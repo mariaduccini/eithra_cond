@@ -22,8 +22,11 @@ A situação de vigência não é guardada em lugar nenhum: ela é lida do prazo
 hora. E o valor do contrato é informação operacional — diz quanto se paga, não
 substitui a contabilidade.
 """
+import re
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from apps.core.constants import (
     EntidadeImportacaoHistorica,
@@ -33,7 +36,7 @@ from apps.core.models import ItemImportacaoHistorica, VinculoImportacaoHistorica
 from apps.demandas.models import Demanda
 from apps.estoque.models import ItemCompra
 
-from .constants import StatusProjeto
+from .constants import StatusProjeto, TipoItemProjeto
 from .models import (
     ContratoEquipamento,
     ContratoFornecedor,
@@ -785,3 +788,164 @@ def abrir_demanda_na_etapa(
     )
     ProjetoDemanda.objects.create(projeto=projeto, demanda=demanda)
     return demanda
+
+
+# -- O projeto pela própria tela ------------------------------------------------
+#
+# Criar o projeto, abrir etapas e entregas e juntar dois projetos são decisões do
+# domínio, e não da tela. Aqui ficam as regras que não podem depender do
+# navegador: a identificação que se gera sozinha, o que é etapa e o que é
+# entrega, e o que acontece com os itens e as demandas quando um projeto é
+# absorvido por outro.
+
+# A identificação do projeto nasce do próximo número livre do condomínio:
+# PRJ-001, PRJ-002… Ela nunca vem do navegador e nunca se repete.
+PREFIXO_DE_PROJETO = "PRJ-"
+FORMATO_DE_IDENTIFICACAO = "{prefixo}{numero:03d}"
+_NUMERO_DE_IDENTIFICACAO = re.compile(r"^PRJ-(\d+)$", re.IGNORECASE)
+
+
+def proxima_identificacao(condominio) -> str:
+    """O próximo número livre de identificação de projeto neste condomínio."""
+    numeros = []
+    for identificacao in Projeto.objects.filter(condominio=condominio).values_list(
+        "identificacao", flat=True
+    ):
+        casado = _NUMERO_DE_IDENTIFICACAO.match((identificacao or "").strip())
+        if casado:
+            numeros.append(int(casado.group(1)))
+    return FORMATO_DE_IDENTIFICACAO.format(
+        prefixo=PREFIXO_DE_PROJETO, numero=max(numeros, default=0) + 1
+    )
+
+
+@transaction.atomic
+def criar_projeto(
+    *,
+    condominio,
+    criado_por,
+    nome: str,
+    descricao: str = "",
+    data_inicio=None,
+    data_prevista_fim=None,
+) -> Projeto:
+    """Abre um projeto novo, já com identificação e em estudo."""
+    _exigir_condominio(condominio)
+    _exigir_autor(criado_por)
+    projeto = Projeto(
+        condominio=condominio,
+        criado_por=criado_por,
+        nome=nome,
+        descricao=descricao,
+        data_inicio=data_inicio,
+        data_prevista_fim=data_prevista_fim,
+        identificacao=proxima_identificacao(condominio),
+        status=StatusProjeto.EM_ESTUDO,
+    )
+    _validar(projeto)
+    projeto.save()
+    return projeto
+
+
+@transaction.atomic
+def editar_projeto(*, projeto: Projeto, dados: dict) -> Projeto:
+    """Corrige os detalhes do projeto — nome, descrição e prazos."""
+    return _aplicar(projeto, dados)
+
+
+@transaction.atomic
+def definir_status_projeto(*, projeto: Projeto, status: str) -> Projeto:
+    """Declara o ponto do andamento do projeto: concluído ou cancelado."""
+    projeto.status = status
+    projeto.save(update_fields=["status", "atualizado_em"])
+    return projeto
+
+
+def _proxima_ordem(projeto: Projeto, parent=None) -> int:
+    """A ordem que põe a linha nova no fim do seu nível."""
+    irmaos = ProjetoItem.objects.filter(projeto=projeto, parent=parent)
+    ultima = irmaos.order_by("-ordem").values_list("ordem", flat=True).first()
+    return (ultima or 0) + 1
+
+
+@transaction.atomic
+def criar_etapa(*, projeto: Projeto, nome: str) -> ProjetoItem:
+    """Abre uma etapa no fim do projeto."""
+    etapa = ProjetoItem(
+        projeto=projeto,
+        tipo=TipoItemProjeto.ETAPA,
+        nome=nome,
+        ordem=_proxima_ordem(projeto),
+    )
+    _validar(etapa)
+    etapa.save()
+    return etapa
+
+
+@transaction.atomic
+def criar_entrega(
+    *, projeto: Projeto, etapa: ProjetoItem, nome: str, valor_previsto=None
+) -> ProjetoItem:
+    """Abre uma entrega no fim de uma etapa existente."""
+    entrega = ProjetoItem(
+        projeto=projeto,
+        parent=etapa,
+        tipo=TipoItemProjeto.ENTREGA,
+        nome=nome,
+        valor_previsto=valor_previsto,
+        ordem=_proxima_ordem(projeto, parent=etapa),
+    )
+    _validar(entrega)
+    entrega.save()
+    return entrega
+
+
+@transaction.atomic
+def renomear_item(*, item: ProjetoItem, nome: str) -> ProjetoItem:
+    """Muda o nome de uma etapa ou entrega, sem tocar no resto da linha."""
+    item.nome = nome
+    _validar(item)
+    item.save(update_fields=["nome", "atualizado_em"])
+    return item
+
+
+@transaction.atomic
+def juntar_projetos(*, origem: Projeto, destino: Projeto) -> Projeto:
+    """Move tudo do projeto de origem para o destino e cancela a origem.
+
+    Nada é apagado: as etapas e as entregas passam a pertencer ao destino — a
+    hierarquia continua de pé, porque o item superior continua o mesmo — e as
+    demandas ligadas vêm junto. O projeto de origem não some: fica cancelado, com
+    a observação dizendo onde o trabalho foi parar.
+    """
+    if origem.pk == destino.pk:
+        raise ErroDeGovernanca("Escolha um projeto diferente para receber.")
+    if origem.condominio_id != destino.condominio_id:
+        raise ErroDeGovernanca("Os dois projetos são de condomínios diferentes.")
+
+    ProjetoItem.objects.filter(projeto=origem).update(projeto=destino)
+
+    ja_no_destino = set(
+        ProjetoDemanda.objects.filter(projeto=destino).values_list(
+            "demanda_id", flat=True
+        )
+    )
+    for vinculo in ProjetoDemanda.objects.filter(projeto=origem):
+        if vinculo.demanda_id in ja_no_destino:
+            vinculo.delete()
+        else:
+            vinculo.projeto = destino
+            vinculo.save(update_fields=["projeto"])
+
+    origem.status = StatusProjeto.CANCELADO
+    origem.observacao = _observacao_da_juncao(origem.observacao, destino)
+    origem.save(update_fields=["status", "observacao", "atualizado_em"])
+    return destino
+
+
+def _observacao_da_juncao(observacao: str, destino: Projeto) -> str:
+    """A linha que registra a junção, sem apagar o que já estava escrito."""
+    hoje = timezone.localdate().strftime("%d/%m")
+    marca = f"Juntado em {destino.nome} em {hoje}."
+    anterior = (observacao or "").strip()
+    return f"{anterior}\n{marca}" if anterior else marca

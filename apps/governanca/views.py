@@ -23,7 +23,7 @@ from decimal import Decimal, InvalidOperation
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.formats import number_format
@@ -32,6 +32,7 @@ from django.views.decorators.http import require_POST
 from apps.cadastros.models import Fornecedor
 from apps.condominios import logo
 from apps.condominios.acesso import condominios_do_usuario
+from apps.core import audio
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
 
@@ -41,6 +42,8 @@ from .forms import (
     ContratoForm,
     DocumentoForm,
     GarantiaForm,
+    ProjetoForm,
+    ProjetoItemForm,
     TipoContratoForm,
     TipoDocumentoForm,
 )
@@ -54,6 +57,7 @@ from .models import (
     TipoDocumento,
 )
 from .permissoes import (
+    condominios_para_operar,
     condominios_para_ver,
     pode_gerenciar_tipos,
     pode_operar,
@@ -876,13 +880,216 @@ def abrir_demanda(request, pk, item_pk):
     return redirect("demandas:detalhe", pk=demanda.pk)
 
 
+@login_required
+@require_POST
+def criar_projeto(request):
+    """Abre um projeto pela própria tela e leva direto ao detalhe dele."""
+    visiveis = _condominios_dos_projetos(request)
+    condominio = _condominio_atual(request, visiveis)
+    formulario = ProjetoForm(request.POST)
+    if not formulario.is_valid():
+        messages.error(request, _primeiro_erro(formulario))
+        return redirect(_destino("projetos:lista", condominio))
+    dados = formulario.cleaned_data
+    try:
+        projeto = services.criar_projeto(
+            condominio=condominio,
+            criado_por=request.user,
+            nome=dados["nome"],
+            descricao=dados.get("descricao") or "",
+            data_inicio=dados.get("data_inicio"),
+            data_prevista_fim=dados.get("data_prevista_fim"),
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return redirect(_destino("projetos:lista", condominio))
+    messages.success(request, f"Projeto {projeto.identificacao} aberto.")
+    return redirect("projetos:detalhe", pk=projeto.pk)
+
+
+@login_required
+@require_POST
+def editar_projeto(request, pk):
+    """Corrige os detalhes do projeto: nome, descrição e prazos."""
+    alvo = _projeto_para_operar(request, pk)
+    formulario = ProjetoForm(request.POST, instance=alvo)
+    if not formulario.is_valid():
+        messages.error(request, _primeiro_erro(formulario))
+        return redirect("projetos:detalhe", pk=alvo.pk)
+    try:
+        services.editar_projeto(projeto=alvo, dados=formulario.cleaned_data)
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return redirect("projetos:detalhe", pk=alvo.pk)
+    messages.success(request, "Detalhes do projeto atualizados.")
+    return redirect("projetos:detalhe", pk=alvo.pk)
+
+
+@login_required
+@require_POST
+def concluir_projeto(request, pk):
+    """Declara o projeto concluído."""
+    alvo = _projeto_para_operar(request, pk)
+    services.definir_status_projeto(projeto=alvo, status=StatusProjeto.CONCLUIDO)
+    messages.success(request, "Projeto concluído.")
+    return redirect("projetos:detalhe", pk=alvo.pk)
+
+
+@login_required
+@require_POST
+def cancelar_projeto(request, pk):
+    """Tira o projeto da operação sem apagar nada do que ele reúne."""
+    alvo = _projeto_para_operar(request, pk)
+    services.definir_status_projeto(projeto=alvo, status=StatusProjeto.CANCELADO)
+    messages.success(request, "Projeto cancelado.")
+    return redirect("projetos:detalhe", pk=alvo.pk)
+
+
+@login_required
+@require_POST
+def juntar_projetos(request, pk):
+    """Move o trabalho deste projeto para outro e cancela este."""
+    origem = _projeto_para_operar(request, pk)
+    destino = _obter_ou_404(
+        Projeto.objects.filter(condominio=origem.condominio),
+        request.POST.get("destino"),
+    )
+    if not pode_operar(request.user, destino.condominio):
+        raise PermissionDenied("Esta pessoa não mantém os projetos deste condomínio.")
+    try:
+        services.juntar_projetos(origem=origem, destino=destino)
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return redirect("projetos:detalhe", pk=origem.pk)
+    messages.success(request, f"Trabalho movido para {destino.nome}.")
+    return redirect("projetos:detalhe", pk=destino.pk)
+
+
+@login_required
+@require_POST
+def criar_etapa(request, pk):
+    """Abre uma etapa nova no fim do projeto, escrita na própria linha."""
+    alvo = _projeto_para_operar(request, pk)
+    formulario = ProjetoItemForm(request.POST)
+    if not formulario.is_valid() or not formulario.cleaned_data["nome"].strip():
+        messages.error(request, "Dê um nome à etapa.")
+        return redirect("projetos:detalhe", pk=alvo.pk)
+    try:
+        services.criar_etapa(projeto=alvo, nome=formulario.cleaned_data["nome"])
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    return redirect("projetos:detalhe", pk=alvo.pk)
+
+
+@login_required
+@require_POST
+def criar_entrega(request, pk, item_pk):
+    """Abre uma entrega nova no fim de uma etapa."""
+    alvo, etapa = _item_para_operar(request, pk, item_pk)
+    if etapa.tipo != TipoItemProjeto.ETAPA:
+        raise Http404("Etapa não encontrada.")
+    formulario = ProjetoItemForm(request.POST)
+    if not formulario.is_valid() or not formulario.cleaned_data["nome"].strip():
+        messages.error(request, "Dê um nome à entrega.")
+        return redirect("projetos:detalhe", pk=alvo.pk)
+    try:
+        services.criar_entrega(
+            projeto=alvo,
+            etapa=etapa,
+            nome=formulario.cleaned_data["nome"],
+            valor_previsto=_decimal_ou_none(request.POST.get("valor_previsto")),
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    return redirect("projetos:detalhe", pk=alvo.pk)
+
+
+@login_required
+@require_POST
+def renomear_item(request, pk, item_pk):
+    """Renomeia uma etapa ou entrega pelo toque no nome dela."""
+    alvo, item = _item_para_operar(request, pk, item_pk)
+    formulario = ProjetoItemForm(request.POST, instance=item)
+    if not formulario.is_valid() or not formulario.cleaned_data["nome"].strip():
+        messages.error(request, "O nome não pode ficar em branco.")
+        return redirect("projetos:detalhe", pk=alvo.pk)
+    try:
+        services.renomear_item(item=item, nome=formulario.cleaned_data["nome"])
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    return redirect("projetos:detalhe", pk=alvo.pk)
+
+
+@login_required
+@require_POST
+def transcrever_audio(request):
+    """Transforma a fala em texto do nome do projeto — e para aí.
+
+    É a mesma porta de áudio das Demandas, com a permissão do módulo: quem cria
+    projeto, dita. O texto cai no campo que a pessoa digitaria e nada mais
+    acontece — interpretar segue sendo trabalho de quem recebeu o texto.
+    """
+    condominio = _condominio_para_ditar(request)
+    arquivo = request.FILES.get("audio")
+    resultado = audio.transcrever(
+        audio.PedidoDeAudio(
+            conteudo=audio.ler_conteudo(arquivo),
+            nome_do_arquivo=getattr(arquivo, "name", ""),
+            content_type=getattr(arquivo, "content_type", ""),
+            condominio=condominio,
+            usuario=request.user,
+        )
+    )
+    if resultado.obtida:
+        return JsonResponse({"texto": resultado.texto})
+    return JsonResponse({"mensagem": resultado.erro})
+
+
+def _condominio_para_ditar(request):
+    """O condomínio em que esta pessoa pode ditar o nome de um projeto.
+
+    Ditar é escrever, então quem dita é quem cria: a permissão é a mesma de
+    operar os projetos do condomínio. O condomínio vem do formulário, conferido
+    contra os que a pessoa mantém; com um só, ele é a resposta. Fora da lista,
+    não existe para esta pessoa.
+    """
+    autorizados = condominios_para_operar(request.user)
+    if not autorizados.exists():
+        raise Http404("Nenhum condomínio disponível.")
+    escolhido = (request.POST.get("condominio") or "").strip()
+    if escolhido:
+        condominio = (
+            autorizados.filter(pk=escolhido).first() if _eh_uuid(escolhido) else None
+        )
+        if condominio is None:
+            raise Http404("Condomínio não autorizado.")
+        return condominio
+    if autorizados.count() == 1:
+        return autorizados.first()
+    raise Http404("Informe o condomínio do projeto.")
+
+
+def _primeiro_erro(formulario) -> str:
+    """A primeira frase humana de um formulário recusado."""
+    for erros in formulario.errors.values():
+        if erros:
+            return erros[0]
+    return "Não foi possível guardar o registro."
+
+
 def _render_projetos(request, visiveis, atual):
     """A lista: nome, situação, progresso e os dois totais de cada projeto."""
     linhas = [
         _projeto_para_tela(projeto)
         for projeto in Projeto.objects.do_condominio(atual).ativos()
     ]
-    contexto = {**_base_dos_projetos(visiveis, atual), "projetos": linhas}
+    contexto = {
+        **_base_dos_projetos(visiveis, atual),
+        "projetos": linhas,
+        "pode_operar": pode_operar(request.user, atual),
+        "formulario_projeto": ProjetoForm(),
+        "voz_disponivel": audio.disponivel(),
+    }
     return render(request, "pages/governanca/projetos.html", contexto)
 
 
@@ -896,6 +1103,12 @@ def _render_projeto(request, visiveis, alvo):
         "fornecedores": Fornecedor.objects.filter(
             condominio=alvo.condominio
         ).order_by("nome_razao_social"),
+        "pode_operar": pode_operar(request.user, alvo.condominio),
+        "formulario_projeto": ProjetoForm(instance=alvo),
+        "projetos_para_juntar": Projeto.objects.do_condominio(alvo.condominio)
+        .ativos()
+        .exclude(pk=alvo.pk),
+        "voz_disponivel": audio.disponivel(),
     }
     return render(request, "pages/governanca/projeto.html", contexto)
 

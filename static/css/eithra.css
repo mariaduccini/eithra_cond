@@ -6541,6 +6541,47 @@ a:not(.btn):not(.menu-link):hover {
   border-block-start: 1px solid #f4f6f6;
 }
 
+/* A linha nova — etapa ou entrega — é um convite: parece texto até ser tocada. */
+.eithra-projeto-nova {
+  border-block-start-style: dashed;
+  border-block-start-color: #e4e9e9;
+}
+
+.eithra-projeto-nova input::placeholder {
+  color: #98a2a5;
+}
+
+.eithra-projeto-campo--nome {
+  inline-size: 16rem;
+  flex: 1 1 12rem;
+}
+
+/* O nome da etapa ou entrega é um botão: o toque o troca por um campo. */
+.eithra-projeto-nome-botao {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  border-block-end: 1px dashed transparent;
+}
+
+.eithra-projeto-nome-botao:hover,
+.eithra-projeto-nome-botao:focus-visible {
+  border-block-end-color: currentColor;
+}
+
+.eithra-projeto-nome-form .form-control {
+  max-inline-size: 22rem;
+}
+
+/* O link discreto que revela os detalhes do cadastro novo. */
+.eithra-projeto-mais {
+  font-size: .875rem;
+  text-decoration: none;
+}
+
 @media (max-width: 991.98px) {
   .eithra-projeto-campo,
   .eithra-projeto-fornecedor,

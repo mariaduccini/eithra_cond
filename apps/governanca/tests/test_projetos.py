@@ -253,3 +253,102 @@ class ProjetoTelaTests(TestCase):
         )
         resposta = self.client.get(reverse("projetos:lista"))
         self.assertEqual(resposta.status_code, 403)
+
+    def test_morador_nao_cria_projeto(self):
+        entrar_como(
+            self.client,
+            Papel.MORADOR,
+            self.condominio,
+            email="morador@exemplo.test",
+        )
+        resposta = self.client.post(reverse("projetos:criar"), {"nome": "Projeto escondido"})
+        self.assertEqual(resposta.status_code, 403)
+        self.assertFalse(Projeto.objects.filter(nome="Projeto escondido").exists())
+
+    def test_criar_com_so_o_nome_gera_identificacao_e_em_estudo(self):
+        self.projeto.identificacao = "PRJ-004"
+        self.projeto.save(update_fields=["identificacao"])
+        resposta = self.client.post(reverse("projetos:criar"), {"nome": "Troca do portão"})
+        novo = Projeto.objects.get(nome="Troca do portão")
+        self.assertRedirects(resposta, reverse("projetos:detalhe", args=[novo.pk]))
+        self.assertEqual(novo.identificacao, "PRJ-005")
+        self.assertEqual(novo.status, StatusProjeto.EM_ESTUDO)
+
+    def test_adicionar_etapa_na_linha_grava(self):
+        resposta = self.client.post(
+            reverse("projetos:criar_etapa", args=[self.projeto.pk]),
+            {"nome": "Execução"},
+        )
+        self.assertRedirects(
+            resposta, reverse("projetos:detalhe", args=[self.projeto.pk])
+        )
+        self.assertTrue(
+            ProjetoItem.objects.filter(
+                projeto=self.projeto, tipo=TipoItemProjeto.ETAPA, nome="Execução"
+            ).exists()
+        )
+
+    def test_adicionar_entrega_na_linha_grava_o_valor(self):
+        resposta = self.client.post(
+            reverse("projetos:criar_entrega", args=[self.projeto.pk, self.etapa.pk]),
+            {"nome": "Laudo do engenheiro", "valor_previsto": "1.200,00"},
+        )
+        self.assertRedirects(
+            resposta, reverse("projetos:detalhe", args=[self.projeto.pk])
+        )
+        entrega = ProjetoItem.objects.get(
+            projeto=self.projeto, tipo=TipoItemProjeto.ENTREGA, nome="Laudo do engenheiro"
+        )
+        self.assertEqual(entrega.parent, self.etapa)
+        self.assertEqual(entrega.valor_previsto, Decimal("1200.00"))
+
+    def test_renomear_item_grava(self):
+        resposta = self.client.post(
+            reverse("projetos:renomear_item", args=[self.projeto.pk, self.etapa.pk]),
+            {"nome": "Execução revisada"},
+        )
+        self.assertRedirects(
+            resposta, reverse("projetos:detalhe", args=[self.projeto.pk])
+        )
+        self.etapa.refresh_from_db()
+        self.assertEqual(self.etapa.nome, "Execução revisada")
+
+    def test_juntar_move_tudo_e_cancela_a_origem(self):
+        destino = Projeto.objects.create(
+            condominio=self.condominio, nome="Obra principal", criado_por=self.gestao
+        )
+        demanda = Demanda.objects.create(
+            condominio=self.condominio,
+            titulo="Ligar para o engenheiro",
+            criado_por=self.gestao,
+        )
+        ProjetoDemanda.objects.create(projeto=self.projeto, demanda=demanda)
+        itens_antes = ProjetoItem.objects.filter(projeto=self.projeto).count()
+
+        resposta = self.client.post(
+            reverse("projetos:juntar", args=[self.projeto.pk]),
+            {"destino": str(destino.pk)},
+        )
+        self.assertRedirects(
+            resposta, reverse("projetos:detalhe", args=[destino.pk])
+        )
+
+        self.assertFalse(ProjetoItem.objects.filter(projeto=self.projeto).exists())
+        self.assertEqual(
+            ProjetoItem.objects.filter(projeto=destino).count(), itens_antes
+        )
+        self.assertTrue(
+            ProjetoItem.objects.filter(
+                projeto=destino, nome="Pranchas assinadas"
+            ).exists()
+        )
+        self.assertTrue(
+            ProjetoDemanda.objects.filter(
+                projeto=destino, demanda=demanda
+            ).exists()
+        )
+
+        self.projeto.refresh_from_db()
+        self.assertEqual(self.projeto.status, StatusProjeto.CANCELADO)
+        self.assertIn("Juntado em", self.projeto.observacao)
+        self.assertTrue(Projeto.objects.filter(pk=self.projeto.pk).exists())

@@ -13,7 +13,24 @@ app_name = "projetos"
 
 urlpatterns = [
     path("", views.projetos, name="lista"),
+    path("criar/", views.criar_projeto, name="criar"),
+    path("transcrever/", views.transcrever_audio, name="transcrever"),
     path("<uuid:pk>/", views.projeto, name="detalhe"),
+    path("<uuid:pk>/editar/", views.editar_projeto, name="editar"),
+    path("<uuid:pk>/concluir/", views.concluir_projeto, name="concluir"),
+    path("<uuid:pk>/cancelar/", views.cancelar_projeto, name="cancelar"),
+    path("<uuid:pk>/juntar/", views.juntar_projetos, name="juntar"),
+    path("<uuid:pk>/etapas/", views.criar_etapa, name="criar_etapa"),
+    path(
+        "<uuid:pk>/itens/<uuid:item_pk>/entregas/",
+        views.criar_entrega,
+        name="criar_entrega",
+    ),
+    path(
+        "<uuid:pk>/itens/<uuid:item_pk>/nome/",
+        views.renomear_item,
+        name="renomear_item",
+    ),
     path(
         "<uuid:pk>/itens/<uuid:item_pk>/avancar/",
         views.avancar_item,

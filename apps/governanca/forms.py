@@ -35,6 +35,8 @@ from .models import (
     ContratoFornecedor,
     DocumentoOperacional,
     Garantia,
+    Projeto,
+    ProjetoItem,
     TipoContrato,
     TipoDocumento,
 )
@@ -487,3 +489,55 @@ class DocumentoForm(forms.ModelForm):
             self.initial["contratos"] = ids_contratos
             self.initial["equipamentos"] = ids_equipamentos
             self.initial["garantias"] = ids_garantias
+
+
+class ProjetoForm(forms.ModelForm):
+    """O projeto criado pela própria tela: o nome primeiro, o resto se quiser.
+
+    Só o nome é obrigatório — a descrição e as datas ficam atrás de "Mais
+    detalhes", porque quem abre um projeto quase sempre sabe o nome e ainda não
+    sabe o prazo. A identificação (PRJ-…) não está aqui: ela é gerada pelo
+    domínio, a partir do próximo número livre do condomínio.
+    """
+
+    class Meta:
+        model = Projeto
+        fields = ("nome", "descricao", "data_inicio", "data_prevista_fim")
+        widgets = {
+            "nome": forms.TextInput(
+                attrs={
+                    **TEXTO,
+                    "placeholder": "Ex.: Regularização do AVCB",
+                    "autocomplete": "off",
+                }
+            ),
+            "descricao": forms.Textarea(
+                attrs={**TEXTO, "rows": 3, "placeholder": "O que este projeto é, se quiser detalhar"}
+            ),
+            "data_inicio": forms.DateInput(attrs=DATA),
+            "data_prevista_fim": forms.DateInput(attrs=DATA),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for campo in ("data_inicio", "data_prevista_fim"):
+            self.fields[campo].required = False
+
+
+class ProjetoItemForm(forms.ModelForm):
+    """Uma etapa ou entrega, criada ou renomeada na própria linha.
+
+    O mesmo formulário serve aos dois níveis: o que muda entre etapa e entrega é
+    o ``tipo`` e, na entrega, o ``parent`` — decididos pelo domínio, nunca por um
+    campo escondido na tela. O valor previsto da entrega não passa por aqui: ele
+    é lido como o resto dos valores da linha, com a mesma tolerância à vírgula.
+    """
+
+    class Meta:
+        model = ProjetoItem
+        fields = ("nome",)
+        widgets = {
+            "nome": forms.TextInput(
+                attrs={**TEXTO, "placeholder": "Nome", "autocomplete": "off"}
+            ),
+        }
