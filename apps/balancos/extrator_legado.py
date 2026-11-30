@@ -105,9 +105,16 @@ _RE_PONTO_DECIMAL_FINAL = re.compile(r"\.(\d{2})$")
 _RE_CODIGO_INICIAL = re.compile(r"^\d+(?:[.,]\d+)*\s*")
 
 # "Total de<X>": o subtotal de um grupo ou de uma seção. O OCR cola o rótulo ao
-# nome ("Total deRECEITA", "Total deDESPESASBANCARIAS"), por isso a leitura é
-# feita sobre a chave sem espaços.
-_RE_TOTAL_DE = re.compile(r"^totalde([a-z]+)")
+# nome ("Total deRECEITA", "Total deDESPESASBANCARIAS"), às vezes sem o "de"
+# ("TOTALDE...", "TotaldeTAXAEXTRA") e, não raro, junta uma linha de dados ao
+# total ("queimadas areas comuns Total de MANUTENCAO 31.220,52"). Por isso a
+# busca vale em qualquer posição da linha normalizada sem espaços: qualquer
+# linha que traga "total" é subtotal ou total, nunca lançamento.
+_RE_TOTAL_DE = re.compile(r"total(?:de)?([a-z]+)")
+
+# Cabeçalho de página que o OCR repete na virada: é ele que separa uma página
+# da seguinte quando o texto das páginas é concatenado sem marcador próprio.
+_RE_CABECALHO_DE_PAGINA = re.compile(r"demonstrativodereceitasedespesas")
 
 # "Saldo em 31/12/2023": a abertura e o fechamento do demonstrativo. O OCR
 # costuma colar as palavras ("Saldoem31/12/2023"), por isso o \s* entre elas.
@@ -324,6 +331,7 @@ def ler_balanco_legado_do_texto(
         [
             *varredura.inconsistencias,
             *_subtotais_divergentes(grupos),
+            *_apontar_diferenca_das_despesas(varredura, grupos, soma_despesas),
             *validar_balanco(base),
         ]
     )
@@ -572,6 +580,10 @@ class _VarreduraLegada:
     # Subtotal que cada agrupamento declara ("Total de<X>"), na chave do grupo —
     # o mesmo rótulo guardado como categoria original da despesa.
     subtotais_grupos: dict[str, str] = field(default_factory=dict)
+    # Valor declarado por todo subtotal de grupo lido, na ordem do documento. É o
+    # que permite desconfiar de um "Total de DESPESAS" que, na verdade, repetiu um
+    # subtotal de grupo em vez de somar a seção.
+    subtotais_de_grupo: list[str] = field(default_factory=list)
     inconsistencias: list[Inconsistencia] = field(default_factory=list)
 
 
@@ -592,6 +604,12 @@ def _varrer(texto: str, *, nome_arquivo: str | None = None) -> _VarreduraLegada:
     ultima_descricao: str | None = None
     pendente_de_saldo: str | None = None
     data_da_abertura: date | None = None
+    # Identidade (descrição, valor, grupo) de cada lançamento já lido: é o que
+    # distingue uma repetição de página de duas despesas iguais de verdade.
+    lancamentos_vistos: set[tuple[str, str, str | None]] = set()
+    # Um cabeçalho de página recém-repetido zera o sinal no primeiro lançamento:
+    # só a linha que vem logo depois dele é tratada como repetição de página.
+    cabecalho_recente = False
 
     _definir_competencia(
         varredura,
@@ -608,6 +626,12 @@ def _varrer(texto: str, *, nome_arquivo: str | None = None) -> _VarreduraLegada:
             continue
         colado = chave.replace(" ", "")
         valor = _valor_texto(linha)
+
+        # Cabeçalho de página repetido na virada ("Demonstrativo de Receitas e
+        # Despesas", "Saldo em"). Não é lançamento: só marca que a próxima linha
+        # pode ser uma repetição do que já veio na página anterior.
+        if _RE_CABECALHO_DE_PAGINA.search(colado) or "saldoem" in colado:
+            cabecalho_recente = True
 
         # O rótulo "Saldo em dd/mm/aaaa" costuma vir sem valor, e o número
         # aparece na linha seguinte, sozinho.
@@ -632,20 +656,25 @@ def _varrer(texto: str, *, nome_arquivo: str | None = None) -> _VarreduraLegada:
             grupo = None
             continue
 
-        # "Total de<X>": fecha a seção (X é receita/despesa) ou o grupo X.
-        total_de = _RE_TOTAL_DE.match(colado)
-        if total_de:
-            alvo = total_de.group(1)
+        # "Total de<X>": fecha a seção (X é receita/despesa) ou o grupo X. Nunca
+        # é lançamento: o valor vai para a conferência, não para as linhas.
+        total_de = _RE_TOTAL_DE.search(colado)
+        if total_de or colado.startswith("total"):
+            alvo = total_de.group(1) if total_de else ""
             if alvo in _SECOES:
                 if _SECOES[alvo] == "receitas":
                     varredura.receitas_total = varredura.receitas_total or valor
                 else:
+                    # O primeiro "Total de DESPESAS" pode ser, por engano do OCR,
+                    # o subtotal de um grupo; a troca vem depois da varredura.
                     varredura.despesas_total = varredura.despesas_total or valor
                 secao = None
             else:
                 nome = grupos_por_colado.get(alvo)
                 if nome is not None and valor is not None:
                     varredura.subtotais_grupos[nome] = valor
+                if valor is not None:
+                    varredura.subtotais_de_grupo.append(valor)
                 grupo = None
             continue
 
@@ -710,6 +739,41 @@ def _varrer(texto: str, *, nome_arquivo: str | None = None) -> _VarreduraLegada:
             )
         ultima_descricao = descricao
 
+        # Mesma descrição, mesmo valor e mesmo grupo já lidos: quando a linha vem
+        # logo depois de um cabeçalho de página repetido, é a página virando e o
+        # OCR repetindo o que já estava na anterior — descarta. Fora desse caso a
+        # repetição pode ser real (dois lançamentos iguais), fica e só avisa.
+        identidade = (chave_de_comparacao(descricao), valor or "0.00", grupo)
+        if identidade in lancamentos_vistos:
+            if cabecalho_recente:
+                varredura.inconsistencias.append(
+                    Inconsistencia(
+                        tipo=TipoInconsistencia.LINHA_REPETIDA_NA_PAGINA,
+                        severidade=Severidade.BAIXA,
+                        mensagem=(
+                            f"A linha “{descricao}” repetiu logo depois de um "
+                            "cabeçalho de página; foi descartada como repetição "
+                            "de página."
+                        ),
+                        referencia=descricao,
+                    )
+                )
+                cabecalho_recente = False
+                continue
+            varredura.inconsistencias.append(
+                Inconsistencia(
+                    tipo=TipoInconsistencia.POSSIVEL_DUPLICIDADE,
+                    severidade=Severidade.BAIXA,
+                    mensagem=(
+                        f"A linha “{descricao}” aparece mais de uma vez; confira "
+                        "se é repetição de página ou dois lançamentos iguais."
+                    ),
+                    referencia=descricao,
+                )
+            )
+        lancamentos_vistos.add(identidade)
+        cabecalho_recente = False
+
         if secao == "receitas":
             varredura.receitas.append(
                 _montar_receita(descricao, valor, metodo=METODO_LEGADO)
@@ -718,6 +782,8 @@ def _varrer(texto: str, *, nome_arquivo: str | None = None) -> _VarreduraLegada:
             varredura.despesas.append(
                 _montar_despesa(descricao, valor, grupo=grupo, metodo=METODO_LEGADO)
             )
+
+    _ajustar_total_de_despesas(varredura)
 
     if varredura.competencia is None and data_da_abertura is not None:
         varredura.competencia = _mes_seguinte(data_da_abertura).isoformat()
@@ -895,6 +961,106 @@ def _parece_titulo_de_grupo(bruta: str) -> bool:
     if texto.upper() != texto and not comeca_com_codigo:
         return False
     return 1 <= len(sem_codigo.split()) <= 8
+
+
+def _decimal_ou_none(texto: str | None) -> Decimal | None:
+    """O texto como ``Decimal`` quando ele é um valor; ``None`` quando não é."""
+    if not texto:
+        return None
+    return texto_para_decimal(texto)
+
+
+def _ajustar_total_de_despesas(varredura: _VarreduraLegada) -> None:
+    """Troca um "Total de despesas" que repetiu um subtotal de grupo pelo deduzido.
+
+    Na virada de página o OCR cola a seção ao número e o primeiro "Total de
+    DESPESAS" pode ser, na verdade, o subtotal de um grupo. Quando o total lido é
+    igual a um subtotal de grupo — ou quando não foi lido —, a conta dos saldos
+    (saldo anterior + receitas − saldo final) diz quanto o mês gastou; é ela que
+    passa a valer, com a inconsistência registrada.
+    """
+    total = varredura.despesas_total
+    if total is not None and total not in set(varredura.subtotais_de_grupo):
+        return
+    deduzido = _despesas_deduzidas(varredura)
+    if deduzido is None:
+        return
+    varredura.despesas_total = decimal_para_texto(deduzido)
+    varredura.inconsistencias.append(
+        Inconsistencia(
+            tipo=TipoInconsistencia.TOTAL_DESPESAS_DEDUZIDO,
+            severidade=Severidade.ALTA,
+            mensagem=(
+                "O total de despesas declarado não fecha com a seção "
+                f"({'não encontrado' if total is None else _moeda(texto_para_decimal(total))}); "
+                "usei a conta dos saldos — saldo anterior + receitas − saldo "
+                f"final = {_moeda(deduzido)}."
+            ),
+            referencia="despesas_total",
+        )
+    )
+
+
+def _despesas_deduzidas(varredura: _VarreduraLegada) -> Decimal | None:
+    """Saldo anterior + receitas − saldo final, quando os três existem."""
+    anterior = _decimal_ou_none(varredura.saldo_anterior)
+    receitas = _decimal_ou_none(varredura.receitas_total)
+    final = _decimal_ou_none(varredura.saldo_final)
+    if anterior is None or receitas is None or final is None:
+        return None
+    return anterior + receitas - final
+
+
+def _apontar_diferenca_das_despesas(
+    varredura: _VarreduraLegada, grupos, soma_despesas: Decimal
+) -> tuple[Inconsistencia, ...]:
+    """Aponta o subtotal ou o grupo inteiro que explica a diferença das despesas.
+
+    Quando a soma das linhas não fecha com o total, o que sobra costuma ser uma
+    linha "Total..." que escapou ou um grupo contado duas vezes. O apontamento
+    não remove nada: diz qual subtotal de grupo, somado, fecharia a conta — a
+    pista para a conferência da gestão.
+    """
+    total = (
+        texto_para_decimal(varredura.despesas_total)
+        if varredura.despesas_total
+        else None
+    )
+    if total is None:
+        return ()
+    diferenca = soma_despesas - total
+    if abs(diferenca) <= LIMITE_DO_SUBTOTAL:
+        return ()
+    explica = _subconjunto_que_explica(varredura, grupos, diferenca)
+    if explica is None:
+        return ()
+    return (
+        Inconsistencia(
+            tipo=TipoInconsistencia.TOTAL_DIVERGENTE,
+            severidade=Severidade.MEDIA,
+            mensagem=(
+                f"A soma das despesas é {_moeda(soma_despesas)} e o total é "
+                f"{_moeda(total)}; o que sobra ({_moeda(abs(diferenca))}) é "
+                f"{explica}. Confira se essa linha deveria ficar fora das despesas."
+            ),
+            referencia="despesas_total",
+        ),
+    )
+
+
+def _subconjunto_que_explica(varredura: _VarreduraLegada, grupos, diferenca) -> str | None:
+    """O subtotal "Total..." ou o grupo inteiro cuja soma bate com a diferença."""
+    for valor_texto in varredura.subtotais_de_grupo:
+        valor = texto_para_decimal(valor_texto)
+        if valor is not None and abs(valor - diferenca) <= LIMITE_DO_SUBTOTAL:
+            return f"o subtotal de grupo {_moeda(valor)}"
+    for grupo in grupos:
+        soma = (
+            texto_para_decimal(grupo.soma_extraida) if grupo.soma_extraida else None
+        )
+        if soma is not None and abs(soma - diferenca) <= LIMITE_DO_SUBTOTAL:
+            return f"o grupo “{grupo.nome}” ({_moeda(soma)})"
+    return None
 
 
 def _subtotais_divergentes(grupos) -> tuple[Inconsistencia, ...]:

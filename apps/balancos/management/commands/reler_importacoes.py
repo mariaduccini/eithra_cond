@@ -22,12 +22,20 @@ A saída diz, linha a linha, o que aconteceu com cada arquivo:
 """
 from __future__ import annotations
 
+from decimal import Decimal
+
 from django.core.management.base import BaseCommand
 
 from apps.balancos.constants import LayoutBalanco, StatusImportacao
 from apps.balancos.detector import ErroDeDeteccaoDeLayout
 from apps.balancos.models import ImportacaoBalanco
+from apps.balancos.normalizadores import texto_para_decimal
 from apps.balancos.services import ErroDeReleitura, reler_importacao
+
+# Diferença acima da qual a soma das despesas é considerada fora do total — a
+# mesma folga de R$ 1,00 usada na leitura, que separa o ruído do OCR de uma
+# leitura errada.
+LIMITE_DA_DIVERGENCIA = Decimal("1.00")
 
 
 class Command(BaseCommand):
@@ -48,7 +56,8 @@ class Command(BaseCommand):
             dest="legado_sem_linhas",
             help=(
                 "Relê as importações legadas, sem desfecho, que ficaram sem "
-                "nenhuma receita e nenhuma despesa."
+                "nenhuma receita e nenhuma despesa — ou cuja soma das despesas "
+                "não bate com o total declarado."
             ),
         )
 
@@ -89,7 +98,10 @@ class Command(BaseCommand):
     def _reler_legado_sem_linhas(self) -> int:
         """As importações legadas, sem desfecho, que não renderam lançamento.
 
-        A confirmação continua sendo o fim da linha: o filtro de desfecho vale
+        Além das que ficaram sem nenhuma receita e nenhuma despesa, entram as
+        cuja soma das despesas não bate com o total declarado: é o caso da
+        leitura que trouxe subtotal de grupo no lugar do total da seção. A
+        confirmação continua sendo o fim da linha: o filtro de desfecho vale
         aqui igual ao das desconhecidas, e nenhum balanço confirmado é relido.
         """
         importacoes = (
@@ -102,14 +114,21 @@ class Command(BaseCommand):
             )
             .order_by("condominio__nome", "criado_em")
         )
-        sem_lancamento = [item for item in importacoes if _sem_lancamentos(item)]
-        return self._reler(sem_lancamento, permitir_relida=True)
+        para_reler = [
+            item
+            for item in importacoes
+            if _sem_lancamentos(item) or _despesas_divergentes(item)
+        ]
+        return self._reler(para_reler, permitir_relida=True, detalhar=True)
 
-    def _reler(self, importacoes, *, permitir_relida: bool) -> int:
+    def _reler(
+        self, importacoes, *, permitir_relida: bool, detalhar: bool = False
+    ) -> int:
         """Relê cada importação da seleção e escreve o que aconteceu."""
         total = 0
         for importacao in importacoes:
             total += 1
+            antes = _resumo_financeiro(importacao) if detalhar else None
             try:
                 reler_importacao(importacao, permitir_relida=permitir_relida)
             except (ErroDeReleitura, ErroDeDeteccaoDeLayout) as erro:
@@ -121,6 +140,9 @@ class Command(BaseCommand):
                 f"{importacao.get_layout_detectado_display()} → "
                 f"{importacao.situacao_para_a_gestao}"
             )
+            if detalhar:
+                self.stdout.write(f"    antes:  {antes}")
+                self.stdout.write(f"    depois: {_resumo_financeiro(importacao)}")
         return total
 
 
@@ -128,3 +150,33 @@ def _sem_lancamentos(importacao) -> bool:
     """Se a leitura legada desta importação não rendeu receita nem despesa."""
     dados = importacao.resultado_extraido or {}
     return not dados.get("receitas") and not dados.get("despesas")
+
+
+def _despesas_divergentes(importacao) -> bool:
+    """Se a soma das despesas lidas não bate com o total declarado."""
+    dados = importacao.resultado_extraido or {}
+    total = texto_para_decimal(dados.get("despesas_total"))
+    soma = texto_para_decimal(dados.get("soma_despesas_extraida"))
+    if total is None or soma is None:
+        return False
+    return abs(soma - total) > LIMITE_DA_DIVERGENCIA
+
+
+def _resumo_financeiro(importacao) -> str:
+    """Total de despesas, soma das linhas e se os saldos fecham, em uma linha."""
+    dados = importacao.resultado_extraido or {}
+    total = dados.get("despesas_total") or "—"
+    soma = dados.get("soma_despesas_extraida") or "—"
+    fecham = "fecham" if _saldos_fecham(dados) else "não fecham"
+    return f"total de despesas {total}, soma das linhas {soma}, saldos {fecham}"
+
+
+def _saldos_fecham(dados: dict) -> bool:
+    """Se saldo anterior + receitas − despesas bate com o saldo final."""
+    anterior = texto_para_decimal(dados.get("saldo_anterior"))
+    receitas = texto_para_decimal(dados.get("receitas_total"))
+    despesas = texto_para_decimal(dados.get("despesas_total"))
+    final = texto_para_decimal(dados.get("saldo_final"))
+    if None in (anterior, receitas, despesas, final):
+        return False
+    return abs((anterior + receitas - despesas) - final) <= LIMITE_DA_DIVERGENCIA

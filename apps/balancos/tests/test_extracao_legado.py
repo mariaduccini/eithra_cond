@@ -13,6 +13,8 @@ totais declarados.
 """
 from __future__ import annotations
 
+from decimal import Decimal
+
 from django.test import TestCase
 
 from apps.balancos.categorias import CategoriaEithra
@@ -105,6 +107,106 @@ def texto_do_balancete_escaneado() -> str:
             "2.82.61AGUAEESGOTO 10,27% 5.778,43",
             "2.82.62 TELEFONIA -INTERNET 0,31% 177,15",
             "Total deTARIFASPUBLICAS-CONCESSIONARIAS 19,51% 10.981,20",
+        ]
+    )
+
+
+def texto_do_balancete_abril_2024() -> str:
+    """Um mês de abertura com os defeitos que a leitura legada precisa vencer.
+
+    Reproduz o que o OCR fez com o "Balancete Abr 2024": o subtotal de um grupo
+    colado a uma linha de dados ("... TOTALDE MANUTENCAO ..."), o "Total de
+    DESPESAS" repetindo o subtotal de um grupo em vez de somar a seção, e uma
+    linha que volta na virada de página, logo depois do cabeçalho repetido. Só
+    descrição e valor — nada de nome de pessoa nem de unidade.
+
+    A conta fecha: saldo anterior 723,82 + receitas 72.536,36 − despesas
+    72.736,88 = saldo final 523,30, e a soma das linhas é 72.736,88.
+    """
+    return "\n".join(
+        [
+            "W015A Condominio Exemplo (7)",
+            "Demonstrativo de Receitas e Despesas",
+            "Abr/2024; Detalhado; Agrupado pelo nivel 3; Com conta categoria",
+            "C Saldo em 31/03/2024 723,82",
+            "1 RECEITA",
+            "1.1 TAXA DE CONDOMINIO 72.536,36",
+            "Total de RECEITA 100,00% 72.536,36",
+            "2 DESPESAS",
+            "2.81 DESPESAS BANCARIAS",
+            "2.81.60 TARIFA DE COBRANCA 176,65",
+            "Total de DESPESAS BANCARIAS 0,24% 176,65",
+            "2.82 TARIFAS PUBLICAS",
+            "2.82.60 ENERGIA ELETRICA 4.885,51",
+            "2.82.61 AGUA E ESGOTO 7.661,95",
+            "2.82.62 TELEFONIA E INTERNET 242,88",
+            "Total de TARIFAS PUBLICAS 17,58% 12.790,34",
+            "2.83 MANUTENCAO",
+            "2.83.60 SERVICO DE MANUTENCAO 914,44",
+            "2.83.62 OBRA E REPARO 3.121,88",
+            "2.83.63 JARDIM E PAISAGISMO 16.370,81",
+            "2.83.64 ELEVADOR 350,00",
+            "2.83.65 PISCINA 667,45",
+            "2.83.66 LEITURA DE AGUA 800,00",
+            "2.83.67 PRESTACAO DE SERVICO 161,00",
+            "2.83.68 PRESTACAO DE SERVICO 500,00",
+            "2.83.69 PRESTACAO DE SERVICO 300,00",
+            "2.83.79 AQUISICAO DE PECAS 1.000,00",
+            "2.83.79 AQUISICAO DE PECAS 1.580,88",
+            "2.83.79 AQUISICAO DE PECAS 759,49",
+            "2.83.80 MATERIAIS ELETRICOS 2.838,47",
+            "2.83.81 AQUISICAO DE PECAS 1.856,10",
+            "queimadas areas comuns TOTALDE MANUTENCAO 42,92% 31.220,52",
+            "2.85 MATERIAIS DE CONSUMO",
+            "2.85.1 MATERIAL DE LIMPEZA 1.990,40",
+            "Total de MATERIAIS DE CONSUMO 2,74% 1.990,40",
+            "2.87 MAO DE OBRA TERCEIRIZADA",
+            "2.87.1 HONORARIOS ADVOGADO 1.028,97",
+            "2.87.60 TX DE ADMINISTRACAO 25.530,00",
+            "Total de MAO DE OBRA TERCEIRIZADA 36,51% 26.558,97",
+            "Demonstrativo de Receitas e Despesas",
+            "2.87 MAO DE OBRA TERCEIRIZADA",
+            "2.87.60 TX DE ADMINISTRACAO 25.530,00",
+            "Total de DESPESAS 36,51% 26.558,97",
+            "Saldo em 30/04/2024 523,30",
+        ]
+    )
+
+
+def texto_com_repeticao_de_pagina() -> str:
+    """Uma linha que volta logo depois do cabeçalho de página repetido."""
+    return "\n".join(
+        [
+            "W015A Condominio Exemplo (7)",
+            "Demonstrativo de Receitas e Despesas",
+            "Abr/2024; Detalhado",
+            "C Saldo em 31/03/2024 0,00",
+            "2 DESPESAS",
+            "2.82 TARIFAS PUBLICAS",
+            "2.82.60 ENERGIA ELETRICA 4.885,51",
+            "Total de TARIFAS PUBLICAS 4.885,51",
+            "Demonstrativo de Receitas e Despesas",
+            "2.82 TARIFAS PUBLICAS",
+            "2.82.60 ENERGIA ELETRICA 4.885,51",
+            "2.82.61 AGUA E ESGOTO 7.661,95",
+            "Total de DESPESAS 12.547,46",
+            "Saldo em 30/04/2024 0,00",
+        ]
+    )
+
+
+def texto_com_repeticao_sem_cabecalho() -> str:
+    """Duas despesas iguais seguidas, sem cabeçalho de página no meio."""
+    return "\n".join(
+        [
+            "W015A Condominio Exemplo (7)",
+            "Demonstrativo de Receitas e Despesas",
+            "Abr/2024; Detalhado",
+            "2 DESPESAS",
+            "2.82 TARIFAS PUBLICAS",
+            "2.82.60 ENERGIA ELETRICA 4.885,51",
+            "2.82.60 ENERGIA ELETRICA 4.885,51",
+            "Total de DESPESAS 9.771,02",
         ]
     )
 
@@ -294,6 +396,109 @@ class ChecagemVermelhaDoBalanceteTests(TestCase):
 
         referencias = [item.referencia for item in inconsistencias]
         self.assertIn("saldo", referencias)
+
+
+class LeituraDoBalanceteDeAbril2024Tests(TestCase):
+    """O mês de abertura lido sem subtotal virando despesa nem total de grupo."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.balanco, cls.inconsistencias = ler_balanco_legado_do_texto(
+            texto_do_balancete_abril_2024(), nome_arquivo="Balancete Abr 2024"
+        )
+
+    def test_le_a_competencia(self):
+        self.assertEqual(self.balanco.competencia, "2024-04-01")
+
+    def test_o_total_de_despesas_vem_deduzido_dos_saldos(self):
+        """O "Total de DESPESAS" repetiu um subtotal de grupo: vale o deduzido."""
+        self.assertEqual(self.balanco.despesas_total, "72736.88")
+        self.assertTrue(
+            any(
+                item.tipo == TipoInconsistencia.TOTAL_DESPESAS_DEDUZIDO
+                for item in self.inconsistencias
+            )
+        )
+
+    def test_a_soma_das_despesas_fecha_com_o_total(self):
+        self.assertEqual(self.balanco.soma_despesas_extraida, "72736.88")
+
+    def test_os_saldos_fecham(self):
+        saldo = (
+            Decimal(self.balanco.saldo_anterior)
+            + Decimal(self.balanco.receitas_total)
+            - Decimal(self.balanco.despesas_total)
+        )
+        self.assertEqual(saldo, Decimal(self.balanco.saldo_final))
+        self.assertFalse(
+            any(
+                item.referencia == "saldo"
+                and item.tipo == TipoInconsistencia.TOTAL_DIVERGENTE
+                for item in self.inconsistencias
+            )
+        )
+
+    def test_a_linha_totalde_nao_vira_despesa(self):
+        """O subtotal colado pelo OCR não é lançamento."""
+        self.assertTrue(self.balanco.despesas)
+        self.assertFalse(
+            any(
+                "total" in item.descricao_normalizada
+                for item in self.balanco.despesas
+            )
+        )
+
+    def test_a_linha_repetida_na_pagina_nao_entra_duas_vezes(self):
+        adminstracao = [
+            item
+            for item in self.balanco.despesas
+            if "tx de administracao" in item.descricao_normalizada
+        ]
+        self.assertEqual(len(adminstracao), 1)
+        self.assertTrue(
+            any(
+                item.tipo == TipoInconsistencia.LINHA_REPETIDA_NA_PAGINA
+                for item in self.inconsistencias
+            )
+        )
+
+
+class RepeticaoDeLinhasNaTrocaDePaginaTests(TestCase):
+    """A repetição do OCR na virada de página é descartada; a real fica."""
+
+    def test_linha_repetida_depois_do_cabecalho_e_descartada(self):
+        balanco, inconsistencias = ler_balanco_legado_do_texto(
+            texto_com_repeticao_de_pagina()
+        )
+        energia = [
+            item
+            for item in balanco.despesas
+            if "energia" in item.descricao_normalizada
+        ]
+        self.assertEqual(len(energia), 1)
+        self.assertTrue(
+            any(
+                item.tipo == TipoInconsistencia.LINHA_REPETIDA_NA_PAGINA
+                for item in inconsistencias
+            )
+        )
+
+    def test_repeticao_sem_cabecalho_fica_com_aviso(self):
+        balanco, inconsistencias = ler_balanco_legado_do_texto(
+            texto_com_repeticao_sem_cabecalho()
+        )
+        energia = [
+            item
+            for item in balanco.despesas
+            if "energia" in item.descricao_normalizada
+        ]
+        self.assertEqual(len(energia), 2)
+        self.assertTrue(
+            any(
+                item.tipo == TipoInconsistencia.POSSIVEL_DUPLICIDADE
+                for item in inconsistencias
+            )
+        )
 
 
 class PrivacidadeDoMoradorTests(TestCase):

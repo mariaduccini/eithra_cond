@@ -92,6 +92,14 @@ class TipoInconsistencia(models.TextChoices):
     NATUREZA_NAO_DETERMINADA = "natureza_nao_determinada", "Natureza a confirmar"
     FORNECEDOR_AMBIGUO = "fornecedor_ambiguo", "Fornecedor ambíguo"
     POSSIVEL_DUPLICIDADE = "possivel_duplicidade", "Possível duplicidade"
+    TOTAL_DESPESAS_DEDUZIDO = (
+        "total_despesas_deduzido",
+        "Total de despesas deduzido dos saldos",
+    )
+    LINHA_REPETIDA_NA_PAGINA = (
+        "linha_repetida_na_pagina",
+        "Linha repetida na troca de página",
+    )
 
 
 def trecho_curto(texto: str, *, limite: int = LIMITE_DO_TRECHO) -> str:
