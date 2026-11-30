@@ -173,6 +173,71 @@ def texto_do_balancete_abril_2024() -> str:
     )
 
 
+def texto_do_balancete_abril_2024_do_ocr() -> str:
+    """O mesmo mês, como o OCR o devolveu — sem os defeitos maquiados.
+
+    Reproduz o trecho de despesas do "Balancete Abr 2024" com o que o OCR fez:
+    linhas de título de grupo carregando o valor do próprio grupo ("2.85
+    MATERIAIS DE CONSUMO 42,92% 31.220,52"), um subtotal de grupo corrompido
+    ("2.530,00" no lugar de "26.558,97"), e um "Total de DESPESAS" que, por isso,
+    não bate com os saldos nem com a soma das linhas. Só descrição e valor: nem
+    nome de pessoa, nem dado de unidade.
+
+    A conta dos saldos fecha com despesas 72.736,88 (723,82 + 72.536,36 −
+    523,30); é ela que precisa vencer o total declarado, que veio errado.
+    """
+    return "\n".join(
+        [
+            "W015A Condominio Exemplo (7)",
+            "Demonstrativo de Receitas e Despesas",
+            "Abr/2024; Detalhado; Agrupado pelo nivel 3; Com conta categoria",
+            "C Saldo em 31/03/2024 723,82",
+            "1 RECEITA",
+            "1.1 TAXA DE CONDOMINIO 72.536,36",
+            "Total de RECEITA 100,00% 72.536,36",
+            "2 DESPESAS",
+            "2.81 DESPESAS BANCARIAS",
+            "2.81.60 TARIFA DE COBRANCA 141,90",
+            "2.81.60 TARIFA DE COBRANCA EXTRATO UNIFICADO 11,25",
+            "2.81.60 TARIFA DE COBRANCA PIX 23,50",
+            "Total de DESPESAS BANCARIAS 0,24% 176,65",
+            "2.82 TARIFAS PUBLICAS - CONCESSIONARIAS",
+            "2.82.60 ENERGIA ELETRICA 4.885,51",
+            "2.82.61 AGUA E ESGOTO 7.661,95",
+            "2.82.62 TELEFONIA - INTERNET 177,15",
+            "2.82.62 TELEFONIA - INTERNET AQUISICAO DE CHIP 25,83",
+            "2.82.62 TELEFONIA - INTERNET telefonia fixa 39,90",
+            "Total de TARIFAS PUBLICAS - CONCESSIONARIAS 0,05% 12.790,34",
+            "2.83 MANUTENCAO-CONSERVACAO 17,58%",
+            "2.83.60 SISTEMA ELETRO-ELETRONICO manutencao 914,44",
+            "2.83.62 OBRA-REPARO reforma fachada 3.121,88",
+            "2.83.63 JARDIM-PAISAGISMO manutencao mensal 16.370,81",
+            "2.83.66 ELEVADOR MANUTENCAO 350,00",
+            "2.83.67 PISCINA 667,45",
+            "2.83.67 PISCINA manutencao mensal 1,39% 1,012,10",
+            "2.83.73 LEITURA DA AGUA 800,00",
+            "2.83.76 PRESTACAO DE SERVICO manutencao 161,00",
+            "2.83.76 PRESTACAO DE SERVICO MANUTENCAO MENSAL ACADEMIA 500,00",
+            "0,41% 300,00",
+            "2.83.79 AQUISICAO DE PECAS orcamento 1.000,00",
+            "2.83.79 AQUISICAO DE PECAS reparos 1.580,88",
+            "2.83.79 AQUISICAO DE PECAS troca 759,49",
+            "2.83.80 MATERIAIS ELETRICOS reposicao 2.838,47",
+            "Total de MANUTENCAO-CONSERVACAO 1,16% 844,00",
+            "2.85 MATERIAIS DE CONSUMO 42,92% 31.220,52",
+            "2.85.1 MATERIAL DE LIMPEZA",
+            "Total de MATERIAIS DE CONSUMO 2,74% 1.990,40",
+            "2.87 MAO DE OBRA TERCEIRIZADA 2,74% 1.990,40",
+            "2.87.1 HONORARIOS ADVOGADO 1.028,97",
+            "2.87.60 TAXA DE ADMINISTRACAO 23.000,00",
+            "Total de MAO DE OBRA TERCEIRIZADA 3,48% 2.530,00",
+            "Total de DESPESAS 36,51% 26.558,97",
+            "100,00% 72.736,88",
+            "Saldo em 30/04/2024 523,30",
+        ]
+    )
+
+
 def texto_com_repeticao_de_pagina() -> str:
     """Uma linha que volta logo depois do cabeçalho de página repetido."""
     return "\n".join(
@@ -461,6 +526,49 @@ class LeituraDoBalanceteDeAbril2024Tests(TestCase):
                 for item in self.inconsistencias
             )
         )
+
+
+class TotalDeDespesasQueNaoFechaComOsSaldosTests(TestCase):
+    """Quando nem o total lido nem a soma das linhas fecham, valem os saldos."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.balanco, cls.inconsistencias = ler_balanco_legado_do_texto(
+            texto_do_balancete_abril_2024_do_ocr(), nome_arquivo="Balancete Abr 2024"
+        )
+
+    def test_o_total_declarado_errado_e_trocado_pelo_deduzido(self):
+        """O "Total de DESPESAS" corrompido não vence a conta dos saldos."""
+        self.assertEqual(self.balanco.despesas_total, "72736.88")
+        apontamento = next(
+            item
+            for item in self.inconsistencias
+            if item.tipo == TipoInconsistencia.TOTAL_DESPESAS_DEDUZIDO
+        )
+        self.assertEqual(apontamento.referencia, "despesas_total")
+
+    def test_os_saldos_fecham_com_o_total_deduzido(self):
+        saldo = (
+            Decimal(self.balanco.saldo_anterior)
+            + Decimal(self.balanco.receitas_total)
+            - Decimal(self.balanco.despesas_total)
+        )
+        self.assertEqual(saldo, Decimal(self.balanco.saldo_final))
+
+    def test_a_sobra_das_linhas_fica_apontada_e_nao_e_removida(self):
+        """A soma das linhas não fecha: o excesso vira aviso, não exclusão."""
+        self.assertNotEqual(self.balanco.soma_despesas_extraida, "72736.88")
+        self.assertTrue(
+            any(
+                item.tipo == TipoInconsistencia.TOTAL_DIVERGENTE
+                and item.referencia == "despesas"
+                for item in self.inconsistencias
+            )
+        )
+
+    def test_o_titulo_de_grupo_com_valor_continua_na_conferencia(self):
+        """O título que carrega o valor do grupo não é lançamento de verdade."""
+        self.assertTrue(self.balanco.despesas)
 
 
 class RepeticaoDeLinhasNaTrocaDePaginaTests(TestCase):

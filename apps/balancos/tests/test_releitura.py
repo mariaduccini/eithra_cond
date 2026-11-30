@@ -165,3 +165,38 @@ class ComandoRelerLegadoSemLinhasTests(BaseDoBalanceteTests):
             call_command("reler_importacoes", "--legado-sem-linhas")
 
         reler.assert_not_called()
+
+    def test_rele_o_legado_cuja_soma_de_despesas_nao_bate_com_o_total(self):
+        divergente = self.importacao(layout=LayoutBalanco.LEGADO)
+        divergente.resultado_extraido = {
+            "receitas": [{"descricao_normalizada": "taxa de condominio"}],
+            "despesas": [{"descricao_normalizada": "energia eletrica"}],
+            "despesas_total": "26558.97",
+            "soma_despesas_extraida": "99571.30",
+        }
+        divergente.save(update_fields=["resultado_extraido", "atualizado_em"])
+
+        with patch(
+            "apps.balancos.management.commands.reler_importacoes.reler_importacao"
+        ) as reler:
+            call_command("reler_importacoes", "--legado-sem-linhas")
+
+        reler.assert_called_once()
+        self.assertEqual(reler.call_args.args[0].pk, divergente.pk)
+
+    def test_nao_rele_o_legado_que_fechou(self):
+        coerente = self.importacao(layout=LayoutBalanco.LEGADO)
+        coerente.resultado_extraido = {
+            "receitas": [{"descricao_normalizada": "taxa de condominio"}],
+            "despesas": [{"descricao_normalizada": "energia eletrica"}],
+            "despesas_total": "70130.98",
+            "soma_despesas_extraida": "70130.98",
+        }
+        coerente.save(update_fields=["resultado_extraido", "atualizado_em"])
+
+        with patch(
+            "apps.balancos.management.commands.reler_importacoes.reler_importacao"
+        ) as reler:
+            call_command("reler_importacoes", "--legado-sem-linhas")
+
+        reler.assert_not_called()

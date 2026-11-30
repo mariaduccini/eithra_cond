@@ -975,25 +975,43 @@ def _ajustar_total_de_despesas(varredura: _VarreduraLegada) -> None:
 
     Na virada de página o OCR cola a seção ao número e o primeiro "Total de
     DESPESAS" pode ser, na verdade, o subtotal de um grupo. Quando o total lido é
-    igual a um subtotal de grupo — ou quando não foi lido —, a conta dos saldos
-    (saldo anterior + receitas − saldo final) diz quanto o mês gastou; é ela que
-    passa a valer, com a inconsistência registrada.
+    igual a um subtotal de grupo, quando não foi lido, ou quando ele nem fecha
+    com os saldos nem bate com a soma das linhas, a conta dos saldos (saldo
+    anterior + receitas − saldo final) diz quanto o mês gastou; é ela que passa a
+    valer, com a inconsistência registrada.
+
+    O total declarado é preservado quando fecha com os saldos ou quando a soma
+    das linhas bate com ele: nos dois casos ele tem respaldo, e a divergência —
+    se houver — é do saldo, que fica para a conferência.
     """
     total = varredura.despesas_total
-    if total is not None and total not in set(varredura.subtotais_de_grupo):
+    subtotais = set(varredura.subtotais_de_grupo)
+    if (
+        total is not None
+        and total not in subtotais
+        and (
+            _total_fecha_com_os_saldos(varredura)
+            or _soma_bate_com_o_total(varredura)
+        )
+    ):
         return
     deduzido = _despesas_deduzidas(varredura)
     if deduzido is None:
         return
     varredura.despesas_total = decimal_para_texto(deduzido)
+    if total is None:
+        declarado = "nao foi encontrado"
+    elif total in subtotais:
+        declarado = "repetiu um subtotal de grupo"
+    else:
+        declarado = "nao fecha com os saldos"
     varredura.inconsistencias.append(
         Inconsistencia(
             tipo=TipoInconsistencia.TOTAL_DESPESAS_DEDUZIDO,
             severidade=Severidade.ALTA,
             mensagem=(
-                "O total de despesas declarado não fecha com a seção "
-                f"({'não encontrado' if total is None else _moeda(texto_para_decimal(total))}); "
-                "usei a conta dos saldos — saldo anterior + receitas − saldo "
+                f"O total de despesas declarado {declarado}; usei a conta dos "
+                "saldos - saldo anterior + receitas - saldo "
                 f"final = {_moeda(deduzido)}."
             ),
             referencia="despesas_total",
@@ -1009,6 +1027,37 @@ def _despesas_deduzidas(varredura: _VarreduraLegada) -> Decimal | None:
     if anterior is None or receitas is None or final is None:
         return None
     return anterior + receitas - final
+
+
+def _total_fecha_com_os_saldos(varredura: _VarreduraLegada) -> bool:
+    """Se saldo anterior + receitas - despesas bate com o saldo final.
+
+    A identidade contabil e a prova do total: quando ela nao fecha, o total de
+    despesas declarado esta errado, mesmo que tenha sido encontrado.
+    """
+    anterior = _decimal_ou_none(varredura.saldo_anterior)
+    receitas = _decimal_ou_none(varredura.receitas_total)
+    despesas = _decimal_ou_none(varredura.despesas_total)
+    final = _decimal_ou_none(varredura.saldo_final)
+    if None in (anterior, receitas, despesas, final):
+        return False
+    return abs((anterior + receitas - despesas) - final) <= LIMITE_DO_SUBTOTAL
+
+
+def _soma_bate_com_o_total(varredura: _VarreduraLegada) -> bool:
+    """Se a soma das despesas lançadas bate com o total declarado.
+
+    Quando as duas concordam, o total tem respaldo nas próprias linhas: a
+    divergência dos saldos é do saldo, e não do total. É o que separa "o total
+    lido é um subtotal de grupo" de "o saldo final é que veio errado do OCR".
+    """
+    total = _decimal_ou_none(varredura.despesas_total)
+    if total is None or not varredura.despesas:
+        return False
+    valores = [_decimal_ou_none(item.valor) for item in varredura.despesas]
+    if any(valor is None for valor in valores):
+        return False
+    return abs(sum(valores) - total) <= LIMITE_DO_SUBTOTAL
 
 
 def _apontar_diferenca_das_despesas(
