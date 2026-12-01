@@ -19,6 +19,11 @@
         href="{% url 'vision:atencao' %}{% if condominio_atual %}?condominio={{ condominio_atual.pk }}{% endif %}">
         <i class="bx bx-error-circle me-1" aria-hidden="true"></i>Atenção
       </a>
+      <a
+        class="btn btn-label-secondary"
+        href="{% url 'vision:regras' %}{% if condominio_atual %}?condominio={{ condominio_atual.pk }}{% endif %}">
+        <i class="bx bx-list-check me-1" aria-hidden="true"></i>Regras
+      </a>
       {% include "pages/cadastros/_seletor_condominio.html" %}
     </div>
   </div>

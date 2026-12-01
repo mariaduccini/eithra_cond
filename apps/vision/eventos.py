@@ -58,7 +58,7 @@ def avaliar_deteccoes(camera, deteccoes, *, agora=None) -> list[EventoVision]:
         if not deteccao.dentro_de(camera.regiao_de_interesse):
             continue
 
-        regra = _regra_aplicavel(regras, camera, deteccao.rotulo)
+        regra = _regra_aplicavel(regras, camera, deteccao.rotulo, deteccao.confianca)
         janela = regra.janela_min if regra is not None else JANELA_DE_DEDUPLICACAO_MIN
         evento = _ocorrencia_aberta(camera, deteccao.rotulo, agora, janela)
         if evento is not None:
@@ -68,9 +68,15 @@ def avaliar_deteccoes(camera, deteccoes, *, agora=None) -> list[EventoVision]:
     return tocados
 
 
-def _regra_aplicavel(regras, camera, rotulo):
-    """A primeira regra ativa que casa com esta câmera e este rótulo, se houver."""
+def _regra_aplicavel(regras, camera, rotulo, confianca):
+    """A primeira regra ativa que casa com esta câmera, este rótulo e esta confiança.
+
+    Além de casar a câmera e o rótulo, a regra pode exigir uma confiança mínima
+    própria: uma detecção fraca não basta para disparar uma regra mais exigente.
+    """
     for regra in regras:
+        if confianca < regra.confianca_min:
+            continue
         if regra.vale_para(camera, rotulo):
             return regra
     return None

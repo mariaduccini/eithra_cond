@@ -14,7 +14,7 @@ from django import forms
 
 from apps.cadastros.models import LocalOperacional
 
-from .constants import FinalidadeCamera
+from .constants import FinalidadeCamera, ResultadoDaRegra
 
 TEXTO = {"class": "form-control"}
 SELECAO = {"class": "form-select"}
@@ -180,3 +180,97 @@ class FormularioDeCamera(forms.Form):
         camera.regiao_de_interesse = dados.get("regiao_de_interesse")
         camera.save()
         return camera
+
+
+class FormularioDeRegra(forms.Form):
+    """Cria ou ajusta uma regra operacional do condomínio.
+
+    A regra diz quando o que foi visto vira algo que a gestão precisa olhar. Ela
+    **não** nasce ativa: quem cria uma regra não a liga de uma vez — a ativação é
+    uma decisão à parte, tomada depois, com a regra à vista. É o que impede que
+    uma regra experimental passe a valer sem revisão.
+    """
+
+    nome = forms.CharField(
+        label="Nome",
+        max_length=80,
+        widget=forms.TextInput(attrs=TEXTO),
+        help_text="Como a regra é chamada na operação (ex.: Pessoa na garagem à noite).",
+    )
+    rotulo = forms.CharField(
+        label="O que procura",
+        max_length=60,
+        widget=forms.TextInput(attrs=TEXTO),
+        help_text="O rótulo detectado que a regra observa (ex.: pessoa).",
+    )
+    finalidades = forms.MultipleChoiceField(
+        label="Finalidades",
+        required=False,
+        choices=FinalidadeCamera.choices,
+        widget=forms.SelectMultiple(attrs={"class": "form-select", "size": 6}),
+        help_text="A que finalidades de câmera a regra se aplica. Vazio vale para todas.",
+    )
+    janela_min = forms.IntegerField(
+        label="Janela (min)",
+        min_value=1,
+        max_value=1440,
+        widget=forms.NumberInput(attrs=TEXTO),
+        help_text="Por quanto tempo detecções iguais contam como a mesma ocorrência.",
+    )
+    repeticoes = forms.IntegerField(
+        label="Repetições",
+        min_value=1,
+        max_value=100,
+        widget=forms.NumberInput(attrs=TEXTO),
+        help_text="Quantas detecções na janela antes de a regra disparar.",
+    )
+    confianca_min = forms.FloatField(
+        label="Confiança mínima",
+        required=False,
+        min_value=0.0,
+        max_value=1.0,
+        widget=forms.NumberInput(attrs={**TEXTO, "step": "0.05"}),
+        help_text="Só conta a detecção com confiança a partir daqui (0 a 1).",
+    )
+    resultado = forms.ChoiceField(
+        label="Resultado",
+        choices=ResultadoDaRegra.choices,
+        widget=forms.Select(attrs=SELECAO),
+        help_text="O que a regra produz quando dispara.",
+    )
+
+    def __init__(self, *args, regra=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.regra = regra
+        if regra is not None and not self.is_bound:
+            self.initial.update(
+                {
+                    "nome": regra.nome,
+                    "rotulo": regra.rotulo,
+                    "finalidades": regra.finalidades,
+                    "janela_min": regra.janela_min,
+                    "repeticoes": regra.repeticoes,
+                    "confianca_min": regra.confianca_min,
+                    "resultado": regra.resultado,
+                }
+            )
+
+    def salvar(self, condominio, usuario):
+        """Grava a regra. Na criação, atribui quem a criou; sempre, quem mexeu."""
+        dados = self.cleaned_data
+        regra = self.regra
+        if regra is None:
+            from .models import RegraOperacional
+
+            regra = RegraOperacional(condominio=condominio, criado_por=usuario)
+
+        regra.nome = dados["nome"]
+        regra.rotulo = dados["rotulo"]
+        regra.finalidades = list(dados.get("finalidades") or [])
+        regra.janela_min = dados["janela_min"]
+        regra.repeticoes = dados["repeticoes"]
+        regra.confianca_min = dados.get("confianca_min") or 0.0
+        regra.resultado = dados["resultado"]
+        regra.atualizado_por = usuario
+        regra.save()
+        return regra

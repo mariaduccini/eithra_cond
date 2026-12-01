@@ -27,7 +27,7 @@ from .eventos import (
     descartar_sugestao,
     listar_atencao,
 )
-from .forms import FormularioDeCamera
+from .forms import FormularioDeCamera, FormularioDeRegra
 from .models import (
     ConfiguracaoCamera,
     ConfiguracaoGravador,
@@ -172,6 +172,81 @@ def _regras_que_valem_para(camera):
     return list(RegraOperacional.objects.filter(condominio=camera.condominio))
 
 
+@login_required
+def regras(request):
+    """As regras operacionais do condomínio: criar, ajustar e ligar.
+
+    A regra diz quando o que foi visto vira algo que a gestão precisa olhar.
+    Quem cria não liga de uma vez: a regra nasce desligada, e a ativação é uma
+    decisão à parte. É o que impede uma regra experimental de passar a valer sem
+    revisão. A associação às câmeras é pela finalidade delas, não por lista.
+    """
+    condominios = _condominios_para_ver(request)
+    atual = _condominio_atual(request, condominios)
+
+    editando = None
+    escolhida = request.GET.get("regra")
+    if escolhida:
+        editando = get_object_or_404(
+            RegraOperacional, pk=escolhida, condominio=atual
+        )
+
+    contexto = _contexto_de_regras(atual, condominios, FormularioDeRegra(regra=editando), editando)
+    return render(request, "pages/vision/regras.html", contexto)
+
+
+@require_POST
+def salvar_regra(request, pk=None):
+    """Cria ou ajusta uma regra. Na criação ela continua desligada."""
+    condominios = _condominios_para_ver(request)
+    atual = _condominio_atual(request, condominios)
+
+    regra = None
+    if pk is not None:
+        regra = get_object_or_404(RegraOperacional, pk=pk, condominio=atual)
+
+    formulario = FormularioDeRegra(request.POST, regra=regra)
+    if formulario.is_valid():
+        formulario.salvar(atual, request.user)
+        messages.success(
+            request,
+            "Regra salva. Ela continua desligada até ser ativada na lista.",
+        )
+        return redirect(_endereco_de_regras(atual))
+
+    contexto = _contexto_de_regras(atual, condominios, formulario, regra)
+    return render(request, "pages/vision/regras.html", contexto)
+
+
+@require_POST
+def alternar_regra(request, pk):
+    """Liga ou desliga a regra. É a decisão que faz a regra valer de verdade."""
+    condominios = _condominios_para_ver(request)
+    regra = get_object_or_404(
+        RegraOperacional, pk=pk, condominio__in=condominios
+    )
+    regra.ativa = not regra.ativa
+    regra.atualizado_por = request.user
+    regra.save(update_fields=["ativa", "atualizado_por", "atualizado_em"])
+    messages.success(
+        request, "Regra ativada." if regra.ativa else "Regra desligada."
+    )
+    return redirect(_endereco_de_regras(regra.condominio))
+
+
+def _contexto_de_regras(condominio, condominios, formulario, editando):
+    """O contexto da tela de regras, tanto na lista quanto depois de um erro."""
+    return {
+        "condominios": condominios,
+        "condominio_atual": condominio,
+        "mostrar_seletor": condominios.count() > 1,
+        "regras": list(RegraOperacional.objects.filter(condominio=condominio)),
+        "formulario": formulario,
+        "editando": editando,
+        "endereco_voltando": _endereco_de_volta(condominio),
+    }
+
+
 @require_POST
 def definir_local(request, pk):
     """Liga a câmera a um local operacional, ou desliga de todos.
@@ -267,6 +342,13 @@ def _camera_autorizada(request, pk) -> ConfiguracaoCamera:
 
 def _endereco_de_volta(condominio) -> str:
     endereco = reverse("vision:cameras")
+    if condominio is None:
+        return endereco
+    return f"{endereco}?condominio={condominio.pk}"
+
+
+def _endereco_de_regras(condominio) -> str:
+    endereco = reverse("vision:regras")
     if condominio is None:
         return endereco
     return f"{endereco}?condominio={condominio.pk}"

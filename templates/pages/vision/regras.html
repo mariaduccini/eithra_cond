@@ -1,0 +1,111 @@
+{% extends "layouts/app.html" %}
+
+{# As regras operacionais do condomínio. Dizem quando o que a análise viu vira
+   algo que a gestão precisa olhar. A regra nasce desligada: quem cria não liga
+   de uma vez, e a ativação é uma decisão à parte — é o que impede uma regra
+   experimental de passar a valer sozinha. A associação às câmeras é pela
+   finalidade delas: a regra declara as finalidades e vale para as câmeras que
+   as têm. #}
+
+{% block title %}Regras · Vision · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <a
+        href="{{ endereco_voltando }}"
+        class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-1">
+        <i class="bx bx-chevron-left" aria-hidden="true"></i> Câmeras
+      </a>
+      <h1 class="h4 mb-1">Regras operacionais</h1>
+      <p class="text-body-secondary mb-0">
+        Quando o que foi visto vira alerta ou sugestão de demanda.
+      </p>
+    </div>
+    {% include "pages/cadastros/_seletor_condominio.html" %}
+  </div>
+
+  <section class="eithra-detail-section">
+    <h2 class="h6 mb-2">Regras do condomínio</h2>
+    {% if regras %}
+      <ul class="eithra-lista">
+        {% for regra in regras %}
+          <li class="eithra-linha">
+            <div class="eithra-linha-corpo">
+              <div class="eithra-linha-nome">
+                {{ regra.nome }}
+                {% if regra.ativa %}
+                  <span class="badge bg-label-success ms-1">Ativa</span>
+                {% else %}
+                  <span class="badge bg-label-secondary ms-1">Desligada</span>
+                {% endif %}
+              </div>
+              <div class="eithra-linha-contexto">
+                {{ regra.rotulo }} · {{ regra.get_resultado_display }}
+                · janela {{ regra.janela_min }} min · {{ regra.repeticoes }}×
+                {% if regra.confianca_min %} · confiança ≥ {{ regra.confianca_min }}{% endif %}
+                {% if regra.finalidades %} · {{ regra.finalidades|join:", " }}{% endif %}
+              </div>
+            </div>
+            <div class="eithra-linha-acao d-flex gap-1">
+              <form method="post" action="{% url 'vision:alternar_regra' regra.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                <button
+                  type="submit"
+                  class="btn btn-sm btn-label-{% if regra.ativa %}warning{% else %}success{% endif %}"
+                  title="{% if regra.ativa %}Desligar esta regra{% else %}Ativar esta regra{% endif %}"
+                  aria-label="{% if regra.ativa %}Desligar{% else %}Ativar{% endif %} a regra {{ regra.nome }}">
+                  {% if regra.ativa %}Desligar{% else %}Ativar{% endif %}
+                </button>
+              </form>
+              <a
+                class="btn btn-icon btn-text-secondary rounded-pill"
+                href="{% url 'vision:regras' %}?condominio={{ condominio_atual.pk }}&regra={{ regra.pk }}"
+                title="Editar {{ regra.nome }}"
+                aria-label="Editar a regra {{ regra.nome }}">
+                <i class="bx bx-pencil" aria-hidden="true"></i>
+              </a>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="eithra-vazio mb-0"><i class="bx bx-list-check" aria-hidden="true"></i>Nenhuma regra cadastrada ainda.</p>
+    {% endif %}
+  </section>
+
+  <section class="eithra-detail-section">
+    <h2 class="h6 mb-2">{% if editando %}Editar regra{% else %}Nova regra{% endif %}</h2>
+    <p class="text-body-secondary small">
+      A regra nasce desligada. Ela só passa a valer quando a gestão a ativa na
+      lista acima — regra experimental não vale sozinha.
+    </p>
+    <form
+      method="post"
+      action="{% if editando %}{% url 'vision:editar_regra' editando.pk %}{% else %}{% url 'vision:salvar_regra' %}{% endif %}"
+      novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+      <div class="row g-3">
+        {% include "pages/cadastros/_campo.html" with campo=formulario.nome classe="col-12 col-lg-6" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.rotulo classe="col-12 col-lg-6" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.finalidades classe="col-12 col-lg-6" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.resultado classe="col-12 col-lg-6" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.janela_min classe="col-6 col-lg-4" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.repeticoes classe="col-6 col-lg-4" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.confianca_min classe="col-6 col-lg-4" %}
+      </div>
+      <div class="d-flex flex-wrap gap-2 mt-3">
+        <button type="submit" class="btn btn-primary">
+          <i class="bx bx-check me-1" aria-hidden="true"></i>Salvar regra
+        </button>
+        {% if editando %}
+          <a href="{% url 'vision:regras' %}?condominio={{ condominio_atual.pk }}" class="btn btn-label-secondary">
+            Cancelar edição
+          </a>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+{% endblock %}

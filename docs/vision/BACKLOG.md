@@ -17,7 +17,7 @@ compactações de contexto.
 | 8 | Análise só com finalidade/regra | §8 | FEITO | `eventos.py`, `RegraOperacional`, `b54a0a7` |
 | 5 | Monitoramento robusto (DVR) | A | FEITO | `configuracao.py`, manutenção, prazo de rodada, timeout por câmera, retenção |
 | 10 | Configuração das câmeras | B | FEITO | `forms.py`, `views.configurar_camera`, `camera.html`, `eithra-roi.js`, `test_configuracao.py` |
-| — | Gestão das regras | C | PENDENTE | — |
+| — | Gestão das regras | C | FEITO | `FormularioDeRegra`, `views.regras/salvar_regra/alternar_regra`, `regras.html`, `confianca_min`, `test_regras.py` |
 | 11 | Experiência do usuário | D | PENDENTE | — |
 | 12 | Indicadores | E | PENDENTE | — |
 | 7 | IA local / alternativas ao HOG | F | PENDENTE | — |
@@ -46,7 +46,11 @@ compactações de contexto.
 - [x] **B** — Configuração das câmeras (form `FormularioDeCamera`, tela
       `camera.html`, ROI em porcentagem com prévia em JS sem React; validação no
       backend — análise exige finalidade; configuração inválida não salva).
-- [ ] **C** — Gestão das regras operacionais (CRUD + auditoria).
+- [x] **C** — Gestão das regras operacionais: tela `regras.html`, CRUD
+      (`FormularioDeRegra`), ativar/desligar (`alternar_regra`), parâmetros
+      (janela, repetições, confiança mínima, resultado, finalidades), auditoria
+      (`criado_por`/`atualizado_por`). Regra **nasce desligada**; associação às
+      câmeras **por finalidade** (sem M2M). Migração `0005` (não destrutiva).
 - [ ] **D** — Experiência do usuário (organização do módulo; desktop/mobile).
 - [ ] **E** — Indicadores (fórmulas/denominadores documentados).
 - [ ] **F** — IA local (diagnóstico MSI; alternativas ao HOG; licença).

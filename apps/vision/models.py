@@ -601,6 +601,14 @@ class RegraOperacional(models.Model):
         default=3,
         help_text="Quantas detecções na janela antes de a regra disparar.",
     )
+    confianca_min = models.FloatField(
+        "Confiança mínima",
+        default=0.0,
+        help_text=(
+            "Só conta a detecção com confiança a partir daqui (0 a 1). Zero aceita "
+            "qualquer confiança acima do corte geral da análise."
+        ),
+    )
     resultado = models.CharField(
         "Resultado",
         max_length=20,
@@ -623,6 +631,15 @@ class RegraOperacional(models.Model):
         blank=True,
         related_name="regras_vision_criadas",
         verbose_name="Criada por",
+    )
+    atualizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="regras_vision_atualizadas",
+        verbose_name="Atualizada por",
+        help_text="Quem fez a última alteração — trilha de auditoria da regra.",
     )
     criado_em = models.DateTimeField("Criada em", auto_now_add=True)
     atualizado_em = models.DateTimeField("Atualizada em", auto_now=True)

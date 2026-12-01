@@ -17,4 +17,8 @@ urlpatterns = [
     ),
     path("eventos/<uuid:pk>/confirmar/", views.confirmar_evento, name="confirmar_evento"),
     path("eventos/<uuid:pk>/descartar/", views.descartar_evento, name="descartar_evento"),
+    path("regras/", views.regras, name="regras"),
+    path("regras/salvar/", views.salvar_regra, name="salvar_regra"),
+    path("regras/<uuid:pk>/salvar/", views.salvar_regra, name="editar_regra"),
+    path("regras/<uuid:pk>/alternar/", views.alternar_regra, name="alternar_regra"),
 ]

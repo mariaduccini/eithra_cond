@@ -5,8 +5,8 @@ reler a conversa: onde estamos, o que falta e o que foi provado.
 
 - **Atualizado em:** 2026-12-01 (Asia/Shanghai)
 - **Branch:** `main`
-- **Último commit do Vision:** `359ebbb` (Ciclo 02, Etapa A)
-- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa B na
+- **Último commit do Vision:** `3bf20a0` (Ciclo 02, Etapa B)
+- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa C na
   árvore de trabalho, **ainda não commitada**.
 
 ## Fase atual
@@ -74,28 +74,39 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - ROI pedido em porcentagem com prévia em JS (`eithra-roi.js`, sem React); o
   modelo guarda fração do quadro.
 
+### Etapa C — gestão das regras operacionais (na árvore)
+
+- Tela `regras.html` + `FormularioDeRegra`: criar, editar, ativar/desligar.
+  Parâmetros: rótulo, finalidades, janela, repetições, **confiança mínima** e
+  resultado. Auditoria por `criado_por`/`atualizado_por`.
+- A regra **nasce desligada**; a ativação é decisão à parte — nenhuma regra real
+  é habilitada automaticamente.
+- A confiança mínima da regra é consultada pelo motor (`eventos._regra_aplicavel`):
+  detecção fraca não dispara regra exigente.
+- Associação às câmeras **por finalidade** (sem M2M). **Migração `0005`**.
+
 ## Próxima atividade
 
-1. **Etapa C** — gestão de `RegraOperacional` (criar, ativar, finalidades,
-   auditoria; regra experimental só em ambiente isolado).
+1. **Etapa D** — experiência do usuário (organização do módulo; desktop/mobile).
 2. Indicadores: disponibilidade por período a partir de `EventoDeDisponibilidade`.
 3. Fase 10: levar o alerta à portaria/notificação, reutilizando o existente.
 
 ## Testes
 
 - Comando: `.\test-local.ps1 --noinput --keepdb apps.vision`
-- Resultado: **83 testes OK** em `apps.vision` (após a Etapa B).
+- Resultado: **91 testes OK** em `apps.vision` (após a Etapa C).
 - Cobertura nova do Ciclo 02: `test_trava.py`; `test_monitoramento.py` (Etapa A);
-  `test_configuracao.py` (Etapa B); casos de congelamento com duração, imagem
-  degradada, câmera em manutenção, queda coletiva do gravador e promoção por
-  regra em `test_eventos.py`/`test_checagem.py`.
+  `test_configuracao.py` (Etapa B); `test_regras.py` (Etapa C); casos de
+  congelamento com duração, imagem degradada, câmera em manutenção, queda
+  coletiva do gravador e promoção por regra em `test_eventos.py`/`test_checagem.py`.
 
 ## Commits locais
 
 - `c0b2823` — Fases 06–11.
 - `b54a0a7` — Ciclo 02, primeira fatia (trava, imagem degradada, regras).
 - `359ebbb` — Ciclo 02, Etapa A (monitoramento robusto).
-- Etapa B: **pendente de commit** (na árvore de trabalho).
+- `3bf20a0` — Ciclo 02, Etapa B (configuração das câmeras).
+- Etapa C: **pendente de commit** (na árvore de trabalho).
 
 ## Riscos e limitações
 
