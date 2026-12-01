@@ -365,6 +365,21 @@ class RascunhoNaEtapaUmTests(BaseDeEvidencias):
         self.assertEqual(evidencia.demanda_id, demanda.pk)
         self.assertIsNotNone(evidencia.evento_id)
 
+    def test_confirmar_so_com_o_rascunho_funciona(self):
+        """Sem relato, a prova sozinha já é a novidade — e o Confirmar aceita."""
+        demanda = self._demanda()
+
+        etapa = self._revisar(demanda, texto="", arquivos=[png()])
+
+        self.assertEqual(etapa.status_code, 200)
+        self.assertEqual(RascunhoDeEvidencia.objects.count(), 1)
+
+        resposta = self._confirmar(demanda, etapa, texto="")
+
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(EvidenciaDemanda.objects.count(), 1)
+        self.assertEqual(RascunhoDeEvidencia.objects.count(), 0)
+
     def test_remover_a_miniatura_na_etapa_dois_confirma_sem_evidencia(self):
         demanda = self._demanda()
         self._revisar(demanda, arquivos=[png()])

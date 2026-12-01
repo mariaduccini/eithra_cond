@@ -595,6 +595,17 @@
             </div>
           </div>
 
+          {% comment %}O aviso da janela fica dentro dela, no alto do corpo: a
+          mensagem da página apareceria atrás do modal, e quem registra não a
+          veria. Vale para toda recusa que reabre esta janela.{% endcomment %}
+          {% if erro_atualizacao %}
+            <div class="modal-body pb-0">
+              <div class="alert alert-danger mb-0" role="alert" data-eithra-erro-atualizacao>
+                <i class="bx bx-error-circle me-1" aria-hidden="true"></i>{{ erro_atualizacao }}
+              </div>
+            </div>
+          {% endif %}
+
           {% if etapa_atualizacao == "informacoes" %}
             <div class="modal-body">
               {% comment %}Acima do relato, os botões de situação dizem o que está

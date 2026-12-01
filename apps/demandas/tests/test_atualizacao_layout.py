@@ -260,3 +260,68 @@ class ModalDeAtualizacaoTests(TestCase):
         )
         self.assertIn(".eithra-modal-operacional .modal-body", css)
         self.assertIn(".eithra-modal-operacional .modal-footer", css)
+
+
+class AtualizacaoVaziaTests(TestCase):
+    """Nada para registrar não passa da primeira etapa — e o aviso fica no modal.
+
+    Sem relato, prova, mudança de situação ou de acompanhamento, o Continuar e o
+    Confirmar recusam. O aviso aparece dentro da própria janela: a mensagem da
+    página fica atrás do modal, e quem registra não a veria.
+    """
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
+        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+        self.client.force_login(self.gestao)
+        self.demanda = criar_demanda(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="Elevador parado no oitavo andar",
+        )
+        self.destino = reverse("demandas:atualizar", args=[self.demanda.pk])
+        self.aviso = "Conte o que aconteceu, anexe uma prova ou mude a situação."
+
+    def _janela(self, resposta):
+        html = resposta.content.decode()
+        inicio = html.index('id="atualizar-demanda"')
+        return html[inicio : html.index("</form>", inicio)]
+
+    def test_continuar_vazio_fica_na_etapa_um_com_aviso_no_modal(self):
+        resposta = self.client.post(
+            self.destino, {"etapa_atualizacao": "informacoes"}
+        )
+
+        self.assertEqual(resposta.status_code, 400)
+        self.assertEqual(resposta.context["modal_aberto"], "atualizar")
+        self.assertEqual(resposta.context["etapa_atualizacao"], "informacoes")
+        self.assertIn(self.aviso, self._janela(resposta))
+
+    def test_confirmar_vazio_devolve_o_aviso_no_modal(self):
+        resposta = self.client.post(
+            self.destino, {"etapa_atualizacao": "conclusao"}
+        )
+
+        self.assertEqual(resposta.status_code, 400)
+        self.assertEqual(resposta.context["modal_aberto"], "atualizar")
+        self.assertIn(self.aviso, self._janela(resposta))
+
+    def test_confirmar_com_texto_volta_para_o_historico_com_o_aviso_curto(self):
+        etapa = self.client.post(
+            self.destino,
+            {"etapa_atualizacao": "informacoes", "texto": RELATO},
+        )
+        resposta = self.client.post(
+            self.destino,
+            {
+                "etapa_atualizacao": "conclusao",
+                "texto": RELATO,
+                "confirmacao": etapa.context["confirmacao"],
+            },
+            follow=True,
+        )
+
+        esperado = f"{reverse('demandas:detalhe', args=[self.demanda.pk])}?aba=historico"
+        self.assertEqual(resposta.redirect_chain[-1][0], esperado)
+        self.assertContains(resposta, "Atualização registrada")

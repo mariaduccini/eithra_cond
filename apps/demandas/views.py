@@ -544,6 +544,14 @@ def editar(request, pk):
     return redirect("demandas:detalhe", pk=demanda.pk)
 
 
+# O que a janela diz quando alguém tenta registrar uma atualização sem nada:
+# nem relato, nem prova, nem mudança de situação ou de acompanhamento. O aviso
+# aparece dentro do modal, e a primeira etapa não avança.
+AVISO_DE_ATUALIZACAO_VAZIA = (
+    "Conte o que aconteceu, anexe uma prova ou mude a situação."
+)
+
+
 @login_required
 @require_POST
 def atualizar(request, pk):
@@ -696,7 +704,36 @@ def atualizar(request, pk):
         demanda, proposta_acompanhamento
     )
 
+    # O que conta como atualização: relato, prova, mudança de situação ou de
+    # acompanhamento. Sem nada disso não há o que registrar, e a primeira etapa
+    # não pode avançar — a pessoa continua na janela, com o aviso à vista.
+    mudou_status = proximo_status != demanda.status
+    atualizacao_vazia = not (
+        texto
+        or tem_arquivos
+        or tem_rascunhos
+        or mudou_status
+        or resumo["acompanhamento"]
+    )
+
     if etapa == "informacoes":
+        # O aviso vale para o Continuar de verdade — o envio da primeira etapa.
+        # Tirar uma prova já escolhida também cai aqui, mas não é um passo: não
+        # se cobra conteúdo de quem só está removendo um rascunho.
+        if request.POST.get("etapa_atualizacao") == "informacoes" and atualizacao_vazia:
+            return _render_detalhe(
+                request,
+                demanda,
+                formulario_status=formulario_status,
+                formulario_observacao=formulario_observacao,
+                formulario_acompanhamento=formulario_acompanhamento,
+                modal="atualizar",
+                aba=request.GET.get("aba") or "visao_geral",
+                etapa_atualizacao="informacoes",
+                situacao_escolhida=(request.POST.get("situacao") or "").strip(),
+                erro_atualizacao=AVISO_DE_ATUALIZACAO_VAZIA,
+                status=400,
+            )
         # O arquivo escolhido no relato sobe agora, junto com o Continuar, e
         # fica guardado como rascunho até a confirmação. É o que impede que ele
         # se perca ao atravessar as etapas — a etapa de revisão é outra página,
@@ -758,12 +795,11 @@ def atualizar(request, pk):
             situacao_escolhida=(request.POST.get("situacao") or "").strip(),
         )
 
-    mudou_status = proximo_status != demanda.status
     # O rascunho conta como conteúdo: escolher a prova na primeira etapa e
     # confirmar sem escrever nada é uma atualização legítima — o arquivo sozinho
-    # já é a novidade.
-    if not mudou_status and not texto and not tem_arquivos and not tem_rascunhos:
-        messages.error(request, "Informe uma atualização antes de salvar.")
+    # já é a novidade. Vazio de tudo, o Confirmar recusa e devolve a pessoa à
+    # primeira etapa, com o aviso dentro da própria janela.
+    if atualizacao_vazia:
         return _render_detalhe(
             request,
             demanda,
@@ -773,6 +809,7 @@ def atualizar(request, pk):
             modal="atualizar",
             aba=request.GET.get("aba") or "visao_geral",
             etapa_atualizacao="informacoes",
+            erro_atualizacao=AVISO_DE_ATUALIZACAO_VAZIA,
             status=400,
         )
 
@@ -860,7 +897,7 @@ def atualizar(request, pk):
     if confirmacao:
         _lembrar_confirmacao(request, confirmacao)
 
-    messages.success(request, "Demanda atualizada.")
+    messages.success(request, "Atualização registrada.")
     return redirect(f"{reverse('demandas:detalhe', args=[demanda.pk])}?aba=historico")
 
 
@@ -1764,6 +1801,7 @@ def _render_detalhe(
     resumo_atualizacao=None,
     confirmacao=None,
     situacao_escolhida="",
+    erro_atualizacao="",
     status=200,
 ):
     """Monta a tela da demanda com o que esta pessoa pode fazer com ela."""
@@ -1922,6 +1960,10 @@ def _render_detalhe(
         # A marca que acompanha o formulário de atualização entre a revisão e a
         # confirmação. É o que impede o mesmo envio de virar duas movimentações.
         "confirmacao": confirmacao,
+        # O aviso que a janela de atualização mostra dentro do próprio modal. A
+        # mensagem da página fica atrás da janela; o que a pessoa precisa ler
+        # tem de estar onde ela está olhando.
+        "erro_atualizacao": erro_atualizacao,
         "voz_disponivel": audio.disponivel(),
     }
     return render(request, "pages/demandas/detalhe.html", contexto, status=status)
