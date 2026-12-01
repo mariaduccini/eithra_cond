@@ -5,9 +5,9 @@ reler a conversa: onde estamos, o que falta e o que foi provado.
 
 - **Atualizado em:** 2026-12-01 (Asia/Shanghai)
 - **Branch:** `main`
-- **Último commit do Vision:** commit desta etapa (Ciclo 02, Etapa H)
-- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa H
-  (segurança e dependências) commitada nesta etapa. Etapa I é a próxima.
+- **Último commit do Vision:** commit desta etapa (Ciclo 02, Etapa I)
+- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa I
+  (roteiro de homologação real) commitada nesta etapa. Etapa J é a próxima.
 
 ## Fase atual
 
@@ -170,13 +170,25 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
   web + trava); retenção por `vision_limpar`; licenças (alerta AGPL do
   YOLO/Ultralytics). **Sem migração**; nenhuma dependência nova instalada.
 
+### Etapa I — preparação para homologação real (commit desta etapa)
+
+- **Roteiro** em `docs/vision/homologacao.md`: passo a passo para levar o Vision a
+  **uma** câmera real, em janela controlada — pré-requisitos, variáveis de
+  ambiente, os comandos reais (`vision_diagnostico`, `vision_preparar`,
+  `vision_descobrir`, `vision_checar`, `vision_worker`/`vision_saude`,
+  `vision_limpar`), evidências a coletar, critério de aceite e reversão.
+- **Não executado** (§6): não se acessou câmera nem DVR. Reforça que a
+  homologação valida **disponibilidade e integração**, não a análise generativa
+  (o HOG não roda neste OpenCV). **Documento apenas — nenhum código alterado,
+  nenhum teste se aplica.**
+
 ## Próxima atividade
 
-1. **Etapa I** — Preparação para homologação real: roteiro/procedimento de
-   homologação (não executar; não acessar câmera nem DVR 02).
-2. Depois, **Etapa J** (documentação completa) e **Etapa K** (homologação
-   automatizada integral, incluindo teste da trava com subprocesso real).
-3. Levar o alerta à portaria/notificação, reutilizando o existente.
+1. **Etapa J** — Documentação completa em `docs/vision/`.
+2. **Etapa K** — Homologação automatizada integral (inclui teste da trava com
+   subprocesso real).
+3. Executar a homologação real (`homologacao.md`) quando a responsável autorizar.
+4. Levar o alerta à portaria/notificação, reutilizando o existente.
 
 ## Testes
 
@@ -202,7 +214,9 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - `01b8b19` — Ciclo 02, Etapa F (IA local: diagnóstico, detector plugável,
   achado do HOG indisponível).
 - `e6eb24d` — Ciclo 02, Etapa G (worker e continuidade).
-- Etapa H: **commit desta etapa** (segurança e dependências).
+- `598a56a` — Ciclo 02, Etapa H (segurança e dependências: pin do OpenCV e
+  máscara de credencial).
+- Etapa I: **commit desta etapa** (roteiro de homologação real).
 
 ## Riscos e limitações
 

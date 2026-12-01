@@ -23,7 +23,7 @@ compactações de contexto.
 | 7 | IA local / alternativas ao HOG | F | FEITO | `deteccao.py` (registro plugável), `vision_diagnostico`, `vision_benchmark`, `ia_local.md`, `test_ia_local.py` |
 | 13 | Worker / continuidade | G | FEITO | `worker.py`, `vision_worker`, `vision_saude`, `scripts/vision/`, `worker.md`, `test_worker.py` |
 | 14/15 | Segurança e dependências | H | FEITO | pin do OpenCV corrigido (`opencv-python==5.1.0.95`), máscara do último `@` em `seguranca.py`, `docs/vision/seguranca.md`, `test_seguranca.py` |
-| 16 | Homologação real (procedimento) | I | PENDENTE | — |
+| 16 | Homologação real (procedimento) | I | FEITO | `docs/vision/homologacao.md` (roteiro; não executado — §6) |
 | 17 | Documentação completa | J | PENDENTE | — |
 | 18/19 | Homologação automatizada | K | PENDENTE | — |
 
@@ -80,7 +80,10 @@ compactações de contexto.
       `docs/vision/seguranca.md` (credencial só como nome de variável; permissões no
       domínio; isolamento; retenção; licenças). Sem migração; nenhuma dependência
       nova instalada.
-- [ ] **I** — Preparação para homologação real (procedimento; não executar).
+- [x] **I** — Preparação para homologação real: roteiro em
+      `docs/vision/homologacao.md` (pré-requisitos, variáveis, comandos reais,
+      evidências, critério de aceite, reversão). **Não executado** — não se
+      acessou câmera nem DVR 02. Documento apenas; nenhum código alterado.
 - [ ] **J** — Documentação completa (`docs/vision/`).
 - [ ] **K** — Homologação automatizada integral.
 
