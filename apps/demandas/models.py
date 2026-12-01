@@ -762,6 +762,27 @@ class HistoricoDemanda(models.Model):
     def __str__(self):
         return f"{self.get_tipo_evento_display()} · {self.demanda}"
 
+    def save(self, *args, **kwargs):
+        """Garante que este evento seja mais recente que os que já existem.
+
+        O relógio do sistema pode devolver o mesmo instante para duas gravações
+        seguidas — no Windows, a granularidade passa de dez milissegundos. Dois
+        eventos da mesma demanda nasceriam, então, com o mesmo ``data_hora``, e a
+        ordem da memória ficaria indefinida. O ajuste é de microssegundos: mantém
+        o instante real e apenas desempata, para que a leitura do histórico siga
+        a ordem em que os fatos aconteceram.
+        """
+        if self._state.adding and self.data_hora is not None:
+            ultimo = (
+                HistoricoDemanda.objects.filter(demanda_id=self.demanda_id)
+                .order_by("-data_hora")
+                .values_list("data_hora", flat=True)
+                .first()
+            )
+            if ultimo is not None and self.data_hora <= ultimo:
+                self.data_hora = ultimo + timedelta(microseconds=1)
+        super().save(*args, **kwargs)
+
 
 class EvidenciaDemanda(models.Model):
     """Uma foto ou um vídeo que sustenta o que se sabe sobre a demanda.
