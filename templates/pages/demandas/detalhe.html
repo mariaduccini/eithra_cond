@@ -254,6 +254,7 @@
             <h2 class="eithra-cartao-titulo">Lugares</h2>
           </div>
           <div class="eithra-cartao-corpo">
+            <p class="eithra-alvos-progresso text-body-secondary small mb-2">Feito em {{ alvos_feitos }} de {{ alvos_total }}</p>
             <ul class="eithra-alvos list-unstyled mb-0">
               {% for alvo in alvos %}
                 <li class="eithra-alvo{% if not alvo.pendente %} is-resolvido{% endif %}">
@@ -274,6 +275,20 @@
                 </li>
               {% endfor %}
             </ul>
+            {% if oferecer_concluir_alvos %}
+              {% comment %}Todos os lugares resolvidos: a demanda pode encerrar —
+              mas só quando alguém decide. O botão abre a janela de conclusão de
+              sempre; nada é encerrado sozinho.{% endcomment %}
+              <div class="eithra-alvos-concluir mt-3" data-eithra-alvos-concluir>
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  data-bs-toggle="modal"
+                  data-bs-target="#concluir-demanda">
+                  <i class="bx bx-check-circle me-1" aria-hidden="true"></i>Concluir demanda
+                </button>
+              </div>
+            {% endif %}
           </div>
         </section>
       {% endif %}
@@ -514,6 +529,7 @@
             {% comment %}Os lugares que a demanda alcança. O local acima continua
             sendo o primeiro; aqui se acrescentam os demais e se corrige a lista.{% endcomment %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.alvos %}
+            {% include "pages/demandas/_atalhos_alvos.html" %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.tipo_problema %}
             {% comment %}O peso da demanda é escolha de quem acompanha: editar traz o
             valor de hoje e deixa quem tem permissão mudá-lo como qualquer campo.{% endcomment %}
@@ -1166,6 +1182,11 @@
   guardar uma prova.{% endcomment %}
   {% if pode_adicionar_evidencia %}
     <script src="{% static 'js/eithra-anexos.js' %}"></script>
+  {% endif %}
+  {% comment %}Os atalhos de lugares só existem na janela de edição — sem ela não
+  há lista para marcar.{% endcomment %}
+  {% if pode_editar %}
+    <script src="{% static 'js/eithra-alvos.js' %}"></script>
   {% endif %}
   {% if tem_evidencias %}
     <script>

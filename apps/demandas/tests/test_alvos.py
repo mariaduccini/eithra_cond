@@ -325,3 +325,193 @@ class LocaisDoRelatoTests(TestCase):
 
     def test_sem_lugar_a_lista_e_vazia(self):
         self.assertEqual(locais_do_relato("O elevador parou", self.condominio), [])
+
+
+class AndaresDaFalaRealTests(TestCase):
+    """A leitura do relato como a síndica fala, e não como o cadastro escreve.
+
+    O caso que motivou isto — "trocar a válvula de pressão no 2 e no 10 andar" —
+    não produzia lugar nenhum: a fala real não traz o ordinal depois de todo
+    número. A leitura reconhece lista, intervalo, "todos os andares", garagens e
+    o andar por extenso, sem que quantidade, preço ou unidade virem andar.
+    """
+
+    def setUp(self):
+        self.condominio = criar_condominio()
+        self.andares = {
+            numero: criar_local(self.condominio, f"{numero}º andar")
+            for numero in range(1, 17)
+        }
+        self.garagens = {
+            numero: criar_local(self.condominio, f"G{numero}")
+            for numero in range(1, 5)
+        }
+
+    def _lidos(self, texto):
+        return locais_do_relato(texto, self.condominio)
+
+    def test_numero_solto_ligado_a_palavra_andar(self):
+        self.assertEqual(
+            self._lidos("trocar a válvula de pressão no 2 e no 10 andar"),
+            [self.andares[2], self.andares[10]],
+        )
+
+    def test_andar_por_extenso(self):
+        self.assertEqual(
+            self._lidos("trocar a válvula no segundo e décimo andar"),
+            [self.andares[2], self.andares[10]],
+        )
+
+    def test_lista_de_ordinais(self):
+        self.assertEqual(
+            self._lidos("trocar a válvula no 2º e 10º andar"),
+            [self.andares[2], self.andares[10]],
+        )
+
+    def test_intervalo_sem_ordinal(self):
+        self.assertEqual(
+            self._lidos("pintar do 1 ao 8 andar"),
+            [self.andares[numero] for numero in range(1, 9)],
+        )
+
+    def test_todos_os_andares(self):
+        self.assertEqual(
+            self._lidos("revisar a válvula de todos os andares"),
+            [self.andares[numero] for numero in range(1, 17)],
+        )
+
+    def test_todas_as_garagens(self):
+        self.assertEqual(
+            self._lidos("limpar todas as garagens"),
+            [self.garagens[numero] for numero in range(1, 5)],
+        )
+
+    def test_garagens_nomeadas(self):
+        self.assertEqual(
+            self._lidos("limpar a G1 e a G3"),
+            [self.garagens[1], self.garagens[3]],
+        )
+
+    def test_quantidade_de_pessoas_nao_vira_andar(self):
+        self.assertEqual(
+            self._lidos("2 ou 3 pessoas no 5 andar"), [self.andares[5]]
+        )
+
+    def test_unidade_nao_vira_andar(self):
+        self.assertEqual(
+            self._lidos("apto 1002 no 3 andar"), [self.andares[3]]
+        )
+
+    def test_valor_em_dinheiro_nao_vira_andar(self):
+        self.assertEqual(
+            self._lidos("orçamento de R$ 10 no 4 andar"), [self.andares[4]]
+        )
+
+    def test_sem_lugar_a_lista_e_vazia(self):
+        self.assertEqual(self._lidos("o elevador parou"), [])
+
+    def test_o_alvo_leva_o_equipamento_do_proprio_andar(self):
+        valvula2 = criar_equipamento(
+            self.condominio, "Válvula de pressão", local=self.andares[2]
+        )
+        valvula10 = criar_equipamento(
+            self.condominio, "Válvula de pressão", local=self.andares[10]
+        )
+
+        self.assertEqual(
+            self._lidos("trocar a válvula de pressão no 2 e no 10 andar"),
+            [valvula2, valvula10],
+        )
+
+
+class AtalhosDeAlvosTests(TestCase):
+    """Os atalhos que marcam vários lugares de uma vez (§ da multi-seleção)."""
+
+    def setUp(self):
+        self.condominio = criar_condominio()
+        for numero in range(1, 17):
+            criar_local(self.condominio, f"{numero}º andar")
+        for numero in range(1, 5):
+            criar_local(self.condominio, f"G{numero}")
+
+    def _form(self):
+        data = QueryDict(mutable=True)
+        data["condominio"] = str(self.condominio.pk)
+        data["titulo"] = "Pintar"
+        return DemandaForm(
+            data, condominios=Condominio.objects.filter(pk=self.condominio.pk)
+        )
+
+    def test_cada_atalho_marca_a_faixa_que_promete(self):
+        atalhos = {
+            atalho["rotulo"]: atalho["chaves"]
+            for atalho in self._form().atalhos_de_alvos()
+        }
+
+        self.assertEqual(len(atalhos["1º ao 8º"]), 8)
+        self.assertEqual(len(atalhos["9º ao 16º"]), 8)
+        self.assertEqual(len(atalhos["Todos os andares"]), 16)
+        self.assertEqual(len(atalhos["Todas as garagens"]), 4)
+
+    def test_com_equipamento_escolhido_ha_atalho_de_todos_com_o_nome(self):
+        criar_equipamento(self.condominio, "Válvula de pressão")
+        escolhida = criar_equipamento(self.condominio, "Válvula de pressão")
+        data = QueryDict(mutable=True)
+        data["condominio"] = str(self.condominio.pk)
+        data["titulo"] = "Pintar"
+        data["equipamento"] = str(escolhida.pk)
+        form = DemandaForm(
+            data, condominios=Condominio.objects.filter(pk=self.condominio.pk)
+        )
+
+        rotulos = [atalho["rotulo"] for atalho in form.atalhos_de_alvos()]
+
+        self.assertIn("Todos os Válvula de pressão (2)", rotulos)
+
+
+class DetalheDosAlvosTests(TestCase):
+    """O andamento dos lugares no detalhe e a oferta de concluir a demanda."""
+
+    def setUp(self):
+        self.condominio = criar_condominio()
+        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+        self.client.force_login(self.gestao)
+        self.primeiro = criar_local(self.condominio, "1º andar")
+        self.segundo = criar_local(self.condominio, "2º andar")
+        self.demanda = criar_demanda(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="Pintar",
+            alvos=[self.primeiro, self.segundo],
+        )
+
+    def _detalhe(self):
+        return self.client.get(reverse("demandas:detalhe", args=[self.demanda.pk]))
+
+    def _marcar_feito(self, local):
+        alterar_status_alvo(
+            alvo=self.demanda.alvos.get(local=local),
+            usuario=self.gestao,
+            novo_status=StatusAlvo.FEITO,
+        )
+
+    def test_feito_em_conta_os_lugares_resolvidos(self):
+        self._marcar_feito(self.primeiro)
+
+        self.assertContains(self._detalhe(), "Feito em 1 de 2")
+
+    def test_concluir_demanda_aparece_quando_nao_resta_pendente(self):
+        self._marcar_feito(self.primeiro)
+        self._marcar_feito(self.segundo)
+
+        resposta = self._detalhe()
+
+        self.assertContains(resposta, "data-eithra-alvos-concluir")
+        self.demanda.refresh_from_db()
+        self.assertFalse(self.demanda.esta_encerrada)
+
+    def test_com_lugar_pendente_nao_oferece_concluir(self):
+        self._marcar_feito(self.primeiro)
+
+        self.assertNotContains(self._detalhe(), "data-eithra-alvos-concluir")

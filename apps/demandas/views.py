@@ -1792,14 +1792,27 @@ def _render_detalhe(
         modal = None
 
     provas = [item for evento in historico for item in evento["evidencias"]]
+    alvos = _alvos_para_tela(demanda)
+    alvos_pendentes = sum(1 for item in alvos if item["pendente"])
     contexto = {
         "demanda": _demanda_para_detalhe(demanda),
         "aba": aba_atual,
         "historico": historico,
         # O acompanhamento dos lugares, quando a demanda alcança mais de um: cada
         # lugar com o próprio estado, e o ícone que o faz andar de um toque.
-        "alvos": _alvos_para_tela(demanda),
+        "alvos": alvos,
         "pode_alterar_alvo": pode_observar,
+        # O quanto dos lugares já andou — "Feito em 1 de 2" — e a oferta de
+        # concluir a demanda quando não resta lugar pendente. A demanda só
+        # encerra pelo serviço oficial, nunca sozinha.
+        "alvos_total": len(alvos),
+        "alvos_feitos": len(alvos) - alvos_pendentes,
+        "oferecer_concluir_alvos": (
+            pode_concluir
+            and bool(alvos)
+            and not alvos_pendentes
+            and not demanda.esta_encerrada
+        ),
         # As janelas de ampliação só existem quando há o que ampliar: sem prova
         # no histórico, nenhuma delas ocupa a página.
         "tem_evidencias": bool(provas),

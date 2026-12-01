@@ -47,7 +47,7 @@ from .constants import (
     TipoAdministrativo,
     TipoProblema,
 )
-from .derivacao import Leitura, local_do_relato
+from .derivacao import Leitura, local_do_relato, locais_do_relato
 from .evidencias import ACEITE_DE_EVIDENCIA, limites_legiveis
 from .permissoes import usuario_do_alvo, usuarios_elegiveis_como_responsavel
 from .services import CAMPOS_DO_ACOMPANHAMENTO, LIMITE_DA_OBSERVACAO
@@ -508,6 +508,54 @@ class DemandaForm(forms.Form):
             )
         ]
         return escolhas
+
+    def atalhos_de_alvos(self):
+        """Os atalhos que marcam vários lugares de uma vez.
+
+        Cada atalho traz o rótulo que a tela mostra e as chaves que ele marca:
+        as faixas de andar, todos os andares, todas as garagens e — quando um
+        equipamento já foi escolhido — todos os equipamentos com aquele nome no
+        condomínio. A leitura é a mesma do relato: só entra o que existe no
+        cadastro, e o atalho vazio não é oferecido.
+        """
+        condominio = self.condominio_efetivo
+
+        def chaves(texto):
+            return chaves_dos_lugares(locais_do_relato(texto, condominio))
+
+        atalhos = [
+            {"rotulo": "1º ao 8º", "chaves": chaves("andares 1º ao 8º")},
+            {"rotulo": "9º ao 16º", "chaves": chaves("andares 9º ao 16º")},
+            {"rotulo": "Todos os andares", "chaves": chaves("todos os andares")},
+            {"rotulo": "Todas as garagens", "chaves": chaves("todas as garagens")},
+        ]
+
+        equipamento = self._equipamento_da_entrada()
+        if equipamento is not None:
+            iguais = [
+                item
+                for item in _equipamentos_do_condominio(condominio, equipamento)
+                if item.nome == equipamento.nome
+            ]
+            if len(iguais) > 1:
+                atalhos.append(
+                    {
+                        "rotulo": f"Todos os {equipamento.nome} ({len(iguais)})",
+                        "chaves": chaves_dos_lugares(iguais),
+                    }
+                )
+
+        return [atalho for atalho in atalhos if atalho["chaves"]]
+
+    def _equipamento_da_entrada(self):
+        """O equipamento escolhido nesta etapa, do envio ou do valor inicial."""
+        if self.is_bound:
+            identificador = self.data.get("equipamento")
+        else:
+            identificador = (self.initial or {}).get("equipamento")
+        if not identificador:
+            return None
+        return Equipamento.objects.filter(pk=identificador).first()
 
     def _condominio_escolhido(self, permitidos):
         """Qual condomínio vale para montar a lista de responsáveis e de locais.

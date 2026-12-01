@@ -823,16 +823,68 @@ def local_do_relato(texto: str | None, condominio) -> LocalOperacional | None:
     return candidatos[0][0]
 
 
-# Os andares citados num relato que alcança mais de um lugar. O intervalo
-# exige o ordinal dos dois lados — "1º ao 4º" —, para não confundir "de 1 a 4
-# pessoas" com andares; a lista pega cada ordinal solto depois que a palavra
-# "andar" já apareceu no relato.
-_INTERVALO_DE_ANDARES = re.compile(
-    r"(\d{1,2})\s*[ºªo°]?\s*(?:ao?|até|ate|-|–|—)\s*(\d{1,2})\s*[ºªo°]"
-)
-_ORDINAL_DE_ANDAR = re.compile(r"(\d{1,2})\s*[ºªo°]")
+# Os andares citados num relato que alcança mais de um lugar. A fala real não
+# segue o cadastro: a síndica diz "no 2 e no 10 andar", "segundo e décimo
+# andar", "do 1 ao 8 andar" ou "todos os andares". A leitura abaixo entende
+# essas formas sem IA — e sem confundir quantidade de pessoas, dinheiro ou
+# unidade ("apto 1002", "R$ 10", "2 pessoas") com andar.
+PRIMEIRO_ANDAR = 1
+ULTIMO_ANDAR = 16
+GARAGENS = (1, 2, 3, 4)
+
+# O "o" solto só vale como ordinal quando é palavra inteira: em "2 ou 3", o
+# "o" pertence ao "ou" e não pode virar "2º".
+_ORDINAL = r"(?:º|ª|°|o\b)"
+_NUM = rf"\d{{1,2}}\s*{_ORDINAL}?"
+_CONECTOR = r"(?:,|e|ou|ao|a|ate|-|–|—)"
+_PREPOSICAO = r"(?:no|na|do|da|de|em|nos|nas|dos|das|ao|a|à|os|as)"
+_GLUE = rf"(?:{_PREPOSICAO}\s+)?"
+# Uma expressão de andar: um número, sozinho ou encadeado por conectores e
+# preposições — "no 2 e no 10", "2, 5 e 10", "1 ao 8", "1 a 4", "3 e 7".
+_EXPRESSAO_DE_ANDAR = rf"{_GLUE}{_NUM}(?:\s*{_CONECTOR}\s*{_GLUE}{_NUM})*"
+
 _PALAVRA_ANDAR = re.compile(r"\bandar(?:es)?\b")
+_TODOS_OS_ANDARES = re.compile(
+    r"\b(?:todos?\s+os|todas?\s+as|cada)\s+andar(?:es)?\b"
+)
+# Intervalo com ordinal dos dois lados — "do 9º ao 16º" — vale mesmo sem a
+# palavra "andar": dois ordinais ligados por "ao" só podem ser andares.
+_INTERVALO_ORDINAL = re.compile(
+    rf"(\d{{1,2}})\s*{_ORDINAL}\s*(?:ao|a|ate|-|–|—)\s*(\d{{1,2}})\s*{_ORDINAL}"
+)
+_ANTES_DO_ANDAR = re.compile(rf"({_EXPRESSAO_DE_ANDAR})\s+andar(?:es)?\b")
+_DEPOIS_DO_ANDAR = re.compile(rf"\bandar(?:es)?\s+({_EXPRESSAO_DE_ANDAR})")
+
+_TODAS_AS_GARAGENS = re.compile(
+    r"\b(?:todos?\s+os|todas?\s+as|cada)\s+garage(?:m|ns)\b"
+)
 _ANDAR_NO_NOME = re.compile(r"^(\d{1,2})\s*[ºªo°]")
+_GARAGEM_NO_NOME = re.compile(r"^g\s*([1-4])\b")
+
+# Os conectores que separam o começo e o fim de um intervalo. "e" e "," são
+# conectores de lista; "ao", "a", "ate" e o traço são de intervalo.
+_CONECTORES_DE_INTERVALO = {"ao", "a", "ate", "-", "–", "—"}
+
+# O andar por extenso, do primeiro ao décimo sexto. Já normalizado, sem acento.
+# Os compostos vêm primeiro para "décimo primeiro" não virar "10 1".
+_NUMEROS_POR_EXTENSO = (
+    ("decimo sexto", 16),
+    ("decimo quinto", 15),
+    ("decimo quarto", 14),
+    ("decimo terceiro", 13),
+    ("decimo segundo", 12),
+    ("decimo primeiro", 11),
+    ("primeiro", 1),
+    ("segundo", 2),
+    ("terceiro", 3),
+    ("quarto", 4),
+    ("quinto", 5),
+    ("sexto", 6),
+    ("setimo", 7),
+    ("oitavo", 8),
+    ("nono", 9),
+    ("decimo", 10),
+)
 
 
 def _andar_do_nome(nome_normalizado: str) -> int | None:
@@ -841,41 +893,125 @@ def _andar_do_nome(nome_normalizado: str) -> int | None:
     return int(casa.group(1)) if casa else None
 
 
+def _garagem_do_nome(nome_normalizado: str) -> int | None:
+    """O número da garagem a partir do nome do local, quando o nome é de garagem."""
+    casa = _GARAGEM_NO_NOME.match(nome_normalizado)
+    return int(casa.group(1)) if casa else None
+
+
+def _com_digitos(clausula: str) -> str:
+    """Troca o andar escrito por extenso pelo número, para a leitura ser uma só."""
+    texto = clausula
+    for palavra, numero in _NUMEROS_POR_EXTENSO:
+        texto = re.sub(rf"\b{re.escape(palavra)}\b", str(numero), texto)
+    return texto
+
+
+def _faixa(inicio: int, fim: int) -> list[int]:
+    """De um número ao outro, em ordem, só o que cabe de 1 a 16."""
+    primeiro, ultimo = sorted((inicio, fim))
+    return [
+        numero
+        for numero in range(primeiro, ultimo + 1)
+        if PRIMEIRO_ANDAR <= numero <= ULTIMO_ANDAR
+    ]
+
+
+def _numeros_da_expressao(expressao: str) -> list[int]:
+    """Os andares de uma expressão, em ordem, com os intervalos expandidos."""
+    numeros: list[int] = []
+    anterior = None
+    conector = None
+    for casa in re.finditer(r"(\d{1,2})|(,|e|ou|ao|a|ate|-|–|—)", expressao):
+        numero, conect = casa.group(1), casa.group(2)
+        if numero is None:
+            conector = conect
+            continue
+        valor = int(numero)
+        if anterior is not None and conector in _CONECTORES_DE_INTERVALO:
+            numeros.extend(_faixa(anterior, valor))
+        else:
+            numeros.append(valor)
+        anterior = valor
+        conector = None
+    return numeros
+
+
 def _andares_do_relato(lido: str) -> list[int]:
-    """Os números de andar citados, em ordem, com os intervalos expandidos."""
+    """Os números de andar citados, em ordem e sem repetição."""
     numeros: list[int] = []
 
-    def adicionar(numero: int) -> None:
-        if numero not in numeros:
-            numeros.append(numero)
+    def juntar(valores) -> None:
+        for numero in valores:
+            if PRIMEIRO_ANDAR <= numero <= ULTIMO_ANDAR and numero not in numeros:
+                numeros.append(numero)
 
-    for inicio, fim in _INTERVALO_DE_ANDARES.findall(lido):
-        primeiro, ultimo = int(inicio), int(fim)
-        if primeiro > ultimo:
-            primeiro, ultimo = ultimo, primeiro
-        for numero in range(primeiro, ultimo + 1):
-            adicionar(numero)
+    if _TODOS_OS_ANDARES.search(lido):
+        juntar(range(PRIMEIRO_ANDAR, ULTIMO_ANDAR + 1))
 
-    for numero in _ORDINAL_DE_ANDAR.findall(lido):
-        adicionar(int(numero))
+    for inicio, fim in _INTERVALO_ORDINAL.findall(lido):
+        juntar(_faixa(int(inicio), int(fim)))
+
+    for clausula in re.split(r"[.;!?\n]+", lido):
+        if not _PALAVRA_ANDAR.search(clausula):
+            continue
+        texto = _com_digitos(clausula)
+        for casa in _ANTES_DO_ANDAR.finditer(texto):
+            juntar(_numeros_da_expressao(casa.group(1)))
+        for casa in _DEPOIS_DO_ANDAR.finditer(texto):
+            juntar(_numeros_da_expressao(casa.group(1)))
 
     return numeros
 
 
-def locais_do_relato(texto: str | None, condominio) -> list[LocalOperacional]:
+def _garagens_do_relato(lido: str) -> list[int]:
+    """As garagens citadas: "G1 e G3", ou todas quando o relato as abrange."""
+    numeros: list[int] = []
+
+    def juntar(valor: int) -> None:
+        if valor not in numeros:
+            numeros.append(valor)
+
+    if _TODAS_AS_GARAGENS.search(lido):
+        for valor in GARAGENS:
+            juntar(valor)
+
+    palavras = _palavras(lido)
+    for valor in GARAGENS:
+        if f"g{valor}" in palavras:
+            juntar(valor)
+
+    return numeros
+
+
+def _alvo_com_equipamento(lido, local, equipamentos_por_local):
+    """O equipamento que o relato cita e que fica neste andar, se houver.
+
+    O alvo é o equipamento daquele andar, e o local vem dele; onde o relato não
+    cita equipamento algum, o alvo é o próprio andar.
+    """
+    for equipamento in equipamentos_por_local.get(local.pk, ()):
+        nome = _normalizado(equipamento.nome)
+        if nome and len(nome) >= MINIMO_DO_NOME_DE_LOCAL and _contem(lido, (nome,)):
+            return equipamento
+    return local
+
+
+def locais_do_relato(texto: str | None, condominio) -> list:
     """Os lugares que o relato alcança, quando alcança mais de um.
 
-    Um relato como "pintar os andares 1º ao 4º" não é sobre um lugar só: é
-    sobre quatro. Aqui a leitura reconhece listas e intervalos de andares e
-    devolve o cadastro de cada um deles, na ordem em que foram citados — e é
-    isso que permite registrar uma demanda que alcança vários lugares sem
-    perguntar lugar por lugar.
+    Um relato como "pintar os andares 1º ao 4º" não é sobre um lugar só: é sobre
+    quatro. A leitura reconhece listas, intervalos e "todos os andares" na fala
+    real — "trocar a válvula de pressão no 2 e no 10 andar" — e devolve o
+    cadastro de cada um deles, na ordem em que foram citados. Quando o relato
+    cita um equipamento que existe naqueles andares, cada alvo leva o
+    equipamento do seu andar.
 
-    Nada é inventado: só entram andares que existem no cadastro deste
-    condomínio, e a leitura é conservadora — sem a palavra "andar" no relato,
-    nenhum número é lido como andar. Quando não há intervalo nem lista, o
-    resultado é o lugar único de sempre, e quando o relato não cita lugar
-    nenhum, a lista volta vazia.
+    Nada é inventado: só entram andares e garagens que existem no cadastro deste
+    condomínio. Sem a palavra "andar" no relato, nenhum número vira andar; as
+    garagens entram pelo próprio nome ("G1 e G3") ou por "todas as garagens".
+    Quando não há lista, o resultado é o lugar único de sempre; quando o relato
+    não cita lugar nenhum, a lista volta vazia.
     """
     if condominio is None or not getattr(condominio, "pk", None):
         return []
@@ -883,20 +1019,38 @@ def locais_do_relato(texto: str | None, condominio) -> list[LocalOperacional]:
     if not lido:
         return []
 
-    if _PALAVRA_ANDAR.search(lido):
-        locais = list(LocalOperacional.objects.do_condominio(condominio).ativos())
-        por_andar: dict[int, LocalOperacional] = {}
-        for no_local in locais:
-            numero = _andar_do_nome(_normalizado(no_local.nome))
-            if numero is not None and numero not in por_andar:
-                por_andar[numero] = no_local
-        escolhidos = [
-            por_andar[numero]
-            for numero in _andares_do_relato(lido)
-            if numero in por_andar
-        ]
-        if escolhidos:
-            return escolhidos
+    locais = list(LocalOperacional.objects.do_condominio(condominio).ativos())
+    equipamentos = Equipamento.objects.do_condominio(condominio).ativos()
+    equipamentos_por_local: dict = {}
+    for equipamento in equipamentos:
+        if equipamento.local_id:
+            equipamentos_por_local.setdefault(equipamento.local_id, []).append(
+                equipamento
+            )
+
+    escolhidos = []
+    por_andar = {
+        numero: local
+        for local in locais
+        if (numero := _andar_do_nome(_normalizado(local.nome))) is not None
+    }
+    for numero in _andares_do_relato(lido):
+        local = por_andar.get(numero)
+        if local is not None:
+            escolhidos.append(_alvo_com_equipamento(lido, local, equipamentos_por_local))
+
+    por_garagem = {
+        numero: local
+        for local in locais
+        if (numero := _garagem_do_nome(_normalizado(local.nome))) is not None
+    }
+    for numero in _garagens_do_relato(lido):
+        local = por_garagem.get(numero)
+        if local is not None:
+            escolhidos.append(local)
+
+    if escolhidos:
+        return escolhidos
 
     unico = local_do_relato(texto, condominio)
     return [unico] if unico is not None else []

@@ -517,6 +517,7 @@
                     pintura, por exemplo. O relato já pré-marca uma lista ou um intervalo
                     de andares, e quem registra confere.{% endcomment %}
                     {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.alvos classe="mb-0" %}
+                    {% include "pages/demandas/_atalhos_alvos.html" %}
                   </div>
                   <div class="col-12 col-lg-6">
                     {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.tipo_problema classe="mb-0" %}
@@ -797,6 +798,9 @@
 
 {% block scripts %}
   {{ block.super }}
+  {% comment %}Os atalhos da multi-seleção de lugares — faixas de andar, garagens,
+  equipamentos — marcam várias opções de uma vez.{% endcomment %}
+  <script src="{% static 'js/eithra-alvos.js' %}"></script>
   {% comment %}O controlador de voz só é carregado quando há para onde transcrever:
   sem serviço configurado não existe botão, e não faz sentido baixar código
   para um botão que não está na tela.{% endcomment %}
