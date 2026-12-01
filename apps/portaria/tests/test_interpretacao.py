@@ -58,11 +58,18 @@ class FalaIncompreendidaTests(LeituraDaFalaTests):
                 self.assertEqual(leitura.confianca, Confianca.BAIXA)
                 self.assertEqual(leitura.perguntas, ("O que aconteceu?",))
 
-    def test_fala_sem_assunto_operacional_pergunta_o_que_a_portaria_espera(self):
-        leitura = self._ler("Bom dia, tudo bem por aqui?")
+    def test_fala_curta_e_vazia_de_sentido_continua_insuficiente(self):
+        leitura = self._ler("oi")
 
         self.assertEqual(leitura.tipo, IntencaoPortaria.INSUFICIENTE)
         self.assertTrue(leitura.perguntas)
+
+    def test_fala_longa_sem_sinal_vira_ocorrencia(self):
+        """Quem conta o que aconteceu não fica preso na pergunta da chegada."""
+        leitura = self._ler("Bom dia, tudo bem por aqui?")
+
+        self.assertEqual(leitura.tipo, IntencaoPortaria.RELATO_DE_PROBLEMA)
+        self.assertIn("registrar_ocorrencia", leitura.acoes)
 
 
 class ChegadaTests(LeituraDaFalaTests):
@@ -133,6 +140,12 @@ class ChegadaTests(LeituraDaFalaTests):
             leitura.entidade("status").valor, StatusAutorizacaoPortaria.AUTORIZADO
         )
         self.assertIn("autorizado por Ana pelo interfone", leitura.resumo)
+
+    def test_chegada_curta_nao_vira_ocorrencia(self):
+        """A regra da fala longa não rouba a chegada de quem tem sinal."""
+        leitura = self._ler("Ana chegou pro 302")
+
+        self.assertEqual(leitura.tipo, IntencaoPortaria.CHEGADA)
 
 
 class TipoDeAcessoTests(LeituraDaFalaTests):
@@ -427,6 +440,20 @@ class RelatoDeProblemaTests(LeituraDaFalaTests):
         self.assertEqual(leitura.tipo, IntencaoPortaria.RELATO_DE_PROBLEMA)
         self.assertEqual(leitura.acoes, ("registrar_ocorrencia",))
         self._sem_registros()
+
+    def test_ocorrencia_da_facial_vira_relato_de_problema(self):
+        """Caso real: a descrição diz o que houve sem usar as palavras antigas."""
+        leitura = self._ler(
+            "A facial da entrada de pedestre foi retirada e continua fora do lugar. "
+            "Precisamos saber o que aconteceu."
+        )
+
+        self.assertEqual(leitura.tipo, IntencaoPortaria.RELATO_DE_PROBLEMA)
+        self.assertIn("registrar_ocorrencia", leitura.acoes)
+
+    def test_a_urgencia_da_ocorrencia_sai_das_palavras_de_risco(self):
+        self.assertTrue(interpretacao.ocorrencia_urgente("cheiro de gás na garagem"))
+        self.assertFalse(interpretacao.ocorrencia_urgente("a luz do corredor queimou"))
 
     def test_chegada_que_traz_junto_um_problema_mostra_as_duas_consequencias(self):
         """§25: uma fala, várias consequências — apresentadas, não executadas."""

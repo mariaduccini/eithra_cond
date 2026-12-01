@@ -168,14 +168,22 @@
               <i class="bx bx-microphone" aria-hidden="true"></i>
             </button>
           {% endif %}
+          {% comment %}
+            O enviar fica à vista dentro do próprio campo, ao lado do
+            microfone: no celular não há teclado aberto para apertar Enter, e
+            a fala transcrita precisa de um alvo. O JavaScript o deixa ativo
+            assim que há texto e o destaca quando a transcrição chega; sem
+            JavaScript, ele continua enviando como sempre.
+          {% endcomment %}
+          <button
+            type="submit"
+            class="eithra-portaria-enviar"
+            data-eithra-enviar
+            aria-label="Enviar o relato"
+            title="Enviar o relato">
+            <i class="bx bx-send" aria-hidden="true"></i>
+          </button>
         </div>
-        {% comment %}
-          A ação de interpretar não tem botão visível: o porteiro fala e a
-          transcrição entra no campo, depois envia com Enter (ou o próprio
-          controle de voz, quando a fala basta). O submit segue aqui para o
-          formulário continuar funcionando sem JavaScript.
-        {% endcomment %}
-        <button type="submit" class="visually-hidden">Entender</button>
         {% if voz_disponivel %}
           <p class="eithra-portaria-ditar-recado" data-eithra-ditar-recado hidden aria-live="polite"></p>
         {% endif %}
@@ -229,6 +237,31 @@
                             autocomplete="off">
                           <label class="eithra-chip-opcao" for="tipo-corrigido-{{ tipo.valor }}"><i class="bx {{ tipo.icone }}" aria-hidden="true"></i>{{ tipo.rotulo }}</label>
                         {% endfor %}
+                      </div>
+                    </div>
+                  {% endif %}
+                  {% if proposta.acao.chave == 'ocorrencia' %}
+                    {% comment %}A ocorrência nasce com o peso que a fala sugere —
+                    gás, fogo, água e briga já vêm como Urgente —, e o porteiro
+                    troca num toque se discordar.{% endcomment %}
+                    <div class="eithra-situacao-relato" role="group" aria-label="Prioridade da ocorrência">
+                      <div class="d-flex flex-wrap gap-2">
+                        <input
+                          type="radio"
+                          class="btn-check"
+                          name="prioridade"
+                          id="ocorrencia-prioridade-normal"
+                          value="normal"
+                          autocomplete="off"{% if proposta.ocorrencia.prioridade == 'normal' %} checked{% endif %}>
+                        <label class="eithra-chip-opcao" for="ocorrencia-prioridade-normal"><i class="bx bx-flag" aria-hidden="true"></i>Normal</label>
+                        <input
+                          type="radio"
+                          class="btn-check"
+                          name="prioridade"
+                          id="ocorrencia-prioridade-urgente"
+                          value="urgente"
+                          autocomplete="off"{% if proposta.ocorrencia.prioridade == 'urgente' %} checked{% endif %}>
+                        <label class="eithra-chip-opcao" for="ocorrencia-prioridade-urgente"><i class="bx bx-error" aria-hidden="true"></i>Urgente</label>
                       </div>
                     </div>
                   {% endif %}

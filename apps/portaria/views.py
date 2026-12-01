@@ -13,6 +13,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
+from django.utils.html import format_html
 from django.views.decorators.http import require_POST
 
 from apps.cadastros.models import Fornecedor, LocalOperacional
@@ -456,7 +457,9 @@ def confirmar_relato(request):
             request, "O relato mudou desde a leitura. Diga de novo o que aconteceu."
         )
         return _render_painel(
-            request, relato=relato, proposta=_proposta(intencao, relato)
+            request,
+            relato=relato,
+            proposta=_proposta(intencao, relato, condominio=condominio),
         )
 
     try:
@@ -466,11 +469,14 @@ def confirmar_relato(request):
             condominio,
             request.user,
             relato=relato,
+            prioridade=(request.POST.get("prioridade") or "").strip(),
         )
     except ErroDePortaria as erro:
         messages.error(request, str(erro))
         return _render_painel(
-            request, relato=relato, proposta=_proposta(intencao, relato)
+            request,
+            relato=relato,
+            proposta=_proposta(intencao, relato, condominio=condominio),
         )
 
     messages.success(request, recado)
@@ -545,8 +551,15 @@ CHAVES_DE_ACAO = {
 ROTULOS_DE_ACAO = {
     "chegada": "Registrar chegada",
     "saida": "Registrar saída",
-    "ocorrencia": "Criar demanda",
+    "ocorrencia": "Registrar ocorrência",
 }
+
+# Até onde vai o título sugerido da ocorrência: a própria fala, resumida no
+# tamanho do cartão da demanda.
+LIMITE_DO_TITULO_DA_OCORRENCIA = 80
+
+# As prioridades que a ocorrência da Portaria oferece em chips.
+PRIORIDADES_DA_OCORRENCIA = frozenset({"normal", "urgente"})
 
 # Os três chips que corrigem o tipo de quem chega, com um toque. "Serviço"
 # cobre prestador, técnico e fornecedor: o que a portaria distingue no dia a
@@ -587,10 +600,14 @@ def _tipo_corrigido_do_pedido(request) -> str:
 
 
 def _proposta_do_relato(relato, condominio):
-    return _proposta(interpretacao.interpretar(relato, condominio=condominio), relato)
+    return _proposta(
+        interpretacao.interpretar(relato, condominio=condominio),
+        relato,
+        condominio=condominio,
+    )
 
 
-def _proposta(intencao, relato) -> dict:
+def _proposta(intencao, relato, *, condominio=None) -> dict:
     """O que a portaria escreveu, dito de volta de forma humana.
 
     A tela mostra a leitura e, quando ela já sustenta um registro, a única ação
@@ -614,6 +631,14 @@ def _proposta(intencao, relato) -> dict:
     }
     if escolha is not None:
         proposta["acao"] = {"chave": escolha, "rotulo": ROTULOS_DE_ACAO[escolha]}
+        if escolha == "ocorrencia":
+            # A ocorrência mostra o que o domínio de Demandas já leu do relato
+            # — título, local e prioridade —, para o porteiro confirmar num
+            # toque em vez de reescrever o que já foi dito.
+            ocorrencia = _dados_da_ocorrencia(relato, condominio)
+            proposta["titulo"] = ocorrencia["titulo"] or proposta["titulo"]
+            proposta["contexto"] = ocorrencia["local"]
+            proposta["ocorrencia"] = ocorrencia
     elif pergunta:
         # Enquanto falta informação, o campo se esvazia e passa a perguntar: a
         # resposta volta completando o relato original, sem histórico.
@@ -739,11 +764,39 @@ def _nota_da_leitura(intencao) -> str:
     if interpretacao.ACAO_DE_OCORRENCIA not in intencao.acoes:
         return ""
     if intencao.tipo == IntencaoPortaria.RELATO_DE_PROBLEMA:
-        return "Registrar ocorrência ainda não está disponível por aqui."
-    return (
-        "Há também um problema relatado nesta fala. "
-        "Registrar ocorrência ainda não está disponível por aqui."
-    )
+        # A ocorrência é a própria ação desta rodada: nada a anunciar à parte.
+        return ""
+    return "Há também um problema relatado nesta fala."
+
+
+def _dados_da_ocorrencia(relato: str, condominio) -> dict:
+    """O que a leitura de Demandas já sustenta para a ocorrência da Portaria.
+
+    A tela não inventa local nem título: mostra o que o domínio leu do relato,
+    para o porteiro confirmar com um toque. A prioridade sai do risco dito na
+    fala — gás, fogo, água, briga —, e não de uma regra escrita na tela.
+    """
+    from apps.demandas import interpretacao as interpretacao_demanda
+
+    leitura = interpretacao_demanda.interpretar(relato, condominio=condominio)
+    local = getattr(leitura, "local", None)
+    return {
+        "titulo": _titulo_da_ocorrencia(relato),
+        "local": getattr(local, "nome", "") or "",
+        "prioridade": (
+            "urgente" if interpretacao.ocorrencia_urgente(relato) else "normal"
+        ),
+    }
+
+
+def _titulo_da_ocorrencia(relato: str) -> str:
+    """A fala resumida no título da demanda, na primeira letra maiúscula."""
+    resumo = " ".join((relato or "").split())
+    if not resumo:
+        return ""
+    if len(resumo) > LIMITE_DO_TITULO_DA_OCORRENCIA:
+        resumo = resumo[:LIMITE_DO_TITULO_DA_OCORRENCIA].rstrip()
+    return resumo[:1].upper() + resumo[1:]
 
 
 def _aviso_da_leitura(intencao, escolha) -> str:
@@ -776,7 +829,7 @@ def _local_da_chegada(intencao):
 
 
 def _executar_a_intencao(
-    intencao, escolha, condominio, usuario, *, relato=""
+    intencao, escolha, condominio, usuario, *, relato="", prioridade=""
 ) -> str:
     if escolha == "saida":
         return _recado_de_saida(
@@ -787,16 +840,18 @@ def _executar_a_intencao(
             relato=relato,
             condominio=condominio,
             usuario=usuario,
+            prioridade=prioridade,
         )
     return _executar_chegada(intencao, condominio, usuario)
 
 
-def _executar_demanda_da_portaria(*, relato, condominio, usuario) -> str:
+def _executar_demanda_da_portaria(*, relato, condominio, usuario, prioridade="") -> str:
     """Cria pelo domínio de Demandas o problema confirmado na Portaria.
 
     A Portaria apenas reconhece que o relato é um problema. Título,
     classificação, prioridade, local e equipamento continuam sendo lidos
-    pelo domínio canônico de Demandas.
+    pelo domínio canônico de Demandas. A ocorrência nasce sem responsável: quem
+    a registra é o porteiro, e quem a distribui é a gestão.
     """
     from apps.demandas import interpretacao as interpretacao_demanda
     from apps.demandas.constants import OrigemDemanda
@@ -836,13 +891,21 @@ def _executar_demanda_da_portaria(*, relato, condominio, usuario) -> str:
         registro() if callable(registro) else None
     )
 
+    # A prioridade escolhida nos chips da leitura vale mais do que a lida; sem
+    # escolha válida, a leitura de Demandas continua decidindo.
+    prioridade_final = (
+        prioridade
+        if prioridade in PRIORIDADES_DA_OCORRENCIA
+        else (getattr(leitura, "prioridade", None) or "normal")
+    )
+
     demanda = criar_demanda(
         condominio=condominio,
         criado_por=usuario,
         titulo=titulo,
         descricao=relato,
         origem=OrigemDemanda.PORTARIA,
-        prioridade=getattr(leitura, "prioridade", None) or "normal",
+        prioridade=prioridade_final,
         local=local,
         equipamento=equipamento,
         tipo_problema=tipo_problema,
@@ -851,7 +914,10 @@ def _executar_demanda_da_portaria(*, relato, condominio, usuario) -> str:
         classificacao_sugerida=classificacao_sugerida,
     )
 
-    return f"Demanda criada pela Portaria: {demanda.titulo}."
+    return format_html(
+        'Ocorrência registrada para a síndica. <a href="{}">Ver a demanda</a>',
+        reverse("demandas:detalhe", args=[demanda.pk]),
+    )
 
 
 def _executar_chegada(intencao, condominio, usuario) -> str:

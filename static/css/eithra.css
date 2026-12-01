@@ -1569,6 +1569,85 @@
   color: var(--bs-secondary-color);
 }
 
+/* O enviar do relato fica à vista dentro do próprio campo, ao lado do
+   microfone: no celular não há teclado aberto para apertar Enter, e a fala
+   transcrita precisa de um alvo. Sem borda e sem fundo à vista; o realce
+   aparece sob o dedo e, quando a transcrição chega, assume a cor da ação. */
+.eithra-portaria-enviar {
+  position: absolute;
+  right: 0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--bs-secondary-color);
+  font-size: 1.125rem;
+  line-height: 1;
+}
+
+.eithra-portaria-enviar:hover,
+.eithra-portaria-enviar:focus-visible {
+  background-color: var(--eithra-portaria-lilas-claro);
+  color: var(--eithra-portaria-lilas);
+}
+
+/* Sem texto no campo, o enviar não convida ao toque. */
+.eithra-portaria-enviar:disabled {
+  color: var(--bs-secondary-bg);
+  cursor: default;
+}
+
+/* A fala acabou de chegar: o enviar assume a cor da ação. */
+.eithra-portaria-enviar--destaque,
+.eithra-portaria-enviar--destaque:hover,
+.eithra-portaria-enviar--destaque:focus-visible {
+  background-color: var(--bs-primary);
+  color: #fff;
+}
+
+/* O texto do relato para antes dos botões do campo. Com o microfone à vista,
+   o enviar recua e o espaço cresce para os dois. */
+.eithra-portaria-entrada .eithra-busca .form-control {
+  padding-right: 2.75rem;
+}
+
+.eithra-portaria-relato-campo .eithra-ditar {
+  right: 3.25rem;
+}
+
+.eithra-portaria-entrada .eithra-busca.eithra-portaria-relato-campo .form-control {
+  padding-right: 5.25rem;
+}
+
+@media (max-width: 575.98px) {
+  /* No celular o botão cresce para a área de toque de 44px, do tamanho do
+     próprio campo. */
+  .eithra-portaria-enviar {
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    font-size: 1.25rem;
+  }
+
+  .eithra-portaria-relato-campo .eithra-ditar {
+    right: 3.5rem;
+  }
+
+  .eithra-portaria-entrada .eithra-busca .form-control {
+    padding-right: 3.5rem;
+  }
+
+  .eithra-portaria-entrada .eithra-busca.eithra-portaria-relato-campo .form-control {
+    padding-right: 5.75rem;
+  }
+}
+
 /* Ditado por voz, fora da Portaria.
  *
  * O controle é o mesmo — botão só de ícone, estado de escuta em vermelho,

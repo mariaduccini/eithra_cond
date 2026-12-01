@@ -136,6 +136,9 @@ PALAVRAS_DE_PROBLEMA = (
     "defeito",
     "quebrou",
     "quebrado",
+    "quebrada",
+    "quebrados",
+    "quebradas",
     "avariado",
     "danificado",
     "parou",
@@ -144,10 +147,65 @@ PALAVRAS_DE_PROBLEMA = (
     "vazamento",
     "vazando",
     "barulho",
+    "barulho alto",
     "ruido",
     "nao funciona",
     "nao esta funcionando",
     "fora de servico",
+    "retirado",
+    "retirada",
+    "removido",
+    "removida",
+    "arrancado",
+    "arrancada",
+    "sumiu",
+    "sumiram",
+    "furtado",
+    "furtada",
+    "roubado",
+    "roubada",
+    "fora do lugar",
+    "caiu",
+    "caido",
+    "caida",
+    "solto",
+    "solta",
+    "aberto",
+    "nao fecha",
+    "nao abre",
+    "nao liga",
+    "apagado",
+    "apagada",
+    "queimou",
+    "queimada",
+    "alagado",
+    "alagou",
+    "goteira",
+    "infiltracao",
+    "cheiro de gas",
+    "fumaca",
+    "briga",
+    "discussao",
+    "reclamacao",
+    "precisamos saber",
+    "aconteceu",
+)
+
+# Fala longa sem nenhum sinal conhecido não é dúvida da leitura: é alguém
+# contando o que aconteceu. A partir daqui ela vira ocorrência, e não a
+# pergunta "chegou alguém ou é problema?".
+PALAVRAS_MINIMAS_DE_OCORRENCIA = 5
+
+# Fala com risco à vida ou ao patrimônio: a ocorrência nasce urgente, à frente
+# de qualquer outra leitura de prioridade.
+PALAVRAS_DE_URGENCIA = (
+    "cheiro de gas",
+    "fumaca",
+    "fogo",
+    "alagou",
+    "briga",
+    "ferido",
+    "preso no elevador",
 )
 
 PALAVRAS_DE_PRESTADOR = (
@@ -367,6 +425,11 @@ def interpretar(texto_falado: str | None, *, condominio=None) -> Intencao:
 
     sinais = _sinais_do_texto(lido)
     if not sinais:
+        # Fala longa sem sinal nenhum é alguém contando o que aconteceu, não
+        # dúvida da leitura: vira ocorrência. "Não entendi" fica reservado à
+        # fala curta e vazia de sentido ("oi").
+        if len(lido.split()) >= PALAVRAS_MINIMAS_DE_OCORRENCIA:
+            return _ler_problema(())
         return Intencao(
             tipo=IntencaoPortaria.INSUFICIENTE,
             confianca=Confianca.BAIXA,
@@ -417,6 +480,15 @@ def corrigir_tipo(intencao: Intencao, tipo: str) -> None:
         estado=Estado.DECLARADA,
         motivo="A portaria corrigiu o tipo de quem chegou.",
     )
+
+
+def ocorrencia_urgente(texto_falado: str | None) -> bool:
+    """Se a fala traz risco que faz a ocorrência nascer urgente.
+
+    Gás, fogo, água e briga não esperam a triagem da gestão: o peso sai do que
+    foi dito, e quem confirma ainda pode trocar num toque.
+    """
+    return texto.contem(texto.normalizar(texto_falado), PALAVRAS_DE_URGENCIA)
 
 
 # ---------------------------------------------------------------------------

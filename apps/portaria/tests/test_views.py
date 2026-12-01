@@ -8,6 +8,7 @@ from apps.cadastros.tests import apoio as cadastros_apoio
 from apps.comunidade.models import Pessoa
 from apps.comunidade.tests import apoio as comunidade_apoio
 from apps.condominios.constants import Papel
+from apps.demandas.constants import OrigemDemanda
 from apps.demandas.models import Demanda
 from apps.portaria.constants import HORA_DE_ABERTURA, TipoAcessoPortaria
 from apps.portaria.forms import AutorizacaoPortariaForm, ChegadaNaoPrevistaForm
@@ -2060,10 +2061,11 @@ class PortariaRelatoTests(TestCase):
         self.assertContains(resposta, "data-eithra-corrigir")
         self.assertNotContains(resposta, 'name="acao"')
 
-    # --- o que ainda não tem fluxo por aqui -------------------------------
+    # --- a ocorrência da portaria vai direto para as demandas ------------
 
-    def test_problema_na_fala_nao_abre_ocorrencia(self):
-        """A ocorrência é anunciada, mas quem a registra é o fluxo convencional."""
+    def test_chegada_com_problema_anuncia_o_problema_sem_perder_a_chegada(self):
+        """Uma fala, duas leituras: a chegada é a ação desta rodada; o problema
+        é anunciado, para não se perder o que a portaria contou."""
         cadastros_apoio.criar_fornecedor(
             self.condominio,
             nome_razao_social="Atlas Elevadores Ltda.",
@@ -2077,16 +2079,80 @@ class PortariaRelatoTests(TestCase):
 
         resposta = self._entender(relato)
 
-        self.assertContains(
-            resposta, "Registrar ocorrência ainda não está disponível por aqui."
-        )
+        self.assertContains(resposta, "Há também um problema relatado nesta fala.")
         self.assertEqual(Demanda.objects.count(), 0)
-        self.assertEqual(AutorizacaoPortaria.objects.count(), 0)
 
         self._confirmar(relato, "chegada")
 
         self.assertEqual(Demanda.objects.count(), 0)
-        self.assertEqual(AutorizacaoPortaria.objects.count(), 1)
+
+    def test_o_painel_mostra_o_botao_de_enviar(self):
+        """O relato precisa de um botão visível: no celular não há Enter."""
+        resposta = self.client.get(reverse("portaria:painel"))
+
+        html = resposta.content.decode()
+        self.assertIn("data-eithra-enviar", html)
+        self.assertIn("bx-send", html)
+
+    def test_ocorrencia_do_porteiro_vira_demanda_sem_responsavel(self):
+        relato = (
+            "A facial da entrada de pedestre foi retirada e continua fora do "
+            "lugar. Precisamos saber o que aconteceu."
+        )
+
+        lido = self._entender(relato)
+
+        self.assertContains(lido, 'name="acao" value="ocorrencia"')
+        self.assertEqual(Demanda.objects.count(), 0)
+
+        self._confirmar(relato, "ocorrencia")
+
+        demanda = Demanda.objects.get()
+        self.assertEqual(demanda.descricao, relato)
+        self.assertEqual(demanda.criado_por_id, self.usuario.pk)
+        self.assertIsNone(demanda.responsavel_id)
+        self.assertEqual(demanda.origem, OrigemDemanda.PORTARIA)
+
+    def test_ocorrencia_com_risco_nasce_com_urgente_marcado(self):
+        resposta = self._entender("cheiro de gás na garagem")
+
+        html = resposta.content.decode()
+        self.assertIn('name="acao" value="ocorrencia"', html)
+        self.assertRegex(html, r'id="ocorrencia-prioridade-urgente"[^>]*\schecked')
+
+    def test_a_mensagem_de_sucesso_aponta_para_a_demanda(self):
+        relato = "Tem um barulho estranho no elevador."
+        resposta = self.client.post(
+            reverse("portaria:confirmar"),
+            {
+                "condominio": str(self.condominio.pk),
+                "relato": relato,
+                "acao": "ocorrencia",
+            },
+            follow=True,
+        )
+
+        mensagem = " ".join(str(m) for m in resposta.context["messages"])
+        self.assertIn("Ocorrência registrada para a síndica", mensagem)
+        demanda = Demanda.objects.get()
+        self.assertIn(reverse("demandas:detalhe", args=[demanda.pk]), mensagem)
+        self.assertNotIn("encomenda", mensagem.casefold())
+        self.assertNotIn("whatsapp", mensagem.casefold())
+
+    def test_morador_nao_ve_a_ocorrencia_criada(self):
+        relato = "Tem um barulho estranho no elevador."
+        self._confirmar(relato, "ocorrencia")
+        demanda = Demanda.objects.get()
+
+        morador = apoio.criar_pessoa("morador2@teste.com", "Morador")
+        apoio.criar_vinculo(morador, self.condominio, papel=Papel.MORADOR)
+        self.client.force_login(morador)
+
+        resposta = self.client.get(reverse("demandas:detalhe", args=[demanda.pk]))
+
+        self.assertEqual(resposta.status_code, 404)
+
+    # --- autorização não abre fluxo novo ---------------------------------
 
     def test_autorizacao_nao_abre_fluxo_novo(self):
         """Uma autorização dita na portaria para no aviso, sem registro novo."""

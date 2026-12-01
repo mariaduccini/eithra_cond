@@ -68,7 +68,7 @@
   var ROTULO_GRAVANDO = "Parar a gravação";
   var TEXTO_GRAVANDO = "Gravando…";
   var TEXTO_TRANSCREVENDO = "Transcrevendo…";
-  var TEXTO_PRONTO = "Transcrição pronta. Revise antes de continuar.";
+  var TEXTO_PRONTO = "Transcrição pronta. Revise e toque em enviar.";
   var TEXTO_SEM_CAMPO = "Não foi possível preencher este campo.";
   var TEXTO_FALHA =
     "Não foi possível transcrever o áudio. Tente novamente ou digite o relato.";
@@ -166,6 +166,18 @@
       return;
     }
 
+    // O enviar do próprio campo, quando existe: ele segue o texto — apagado
+    // sem nada escrito, e em destaque quando a fala acabou de chegar.
+    var enviar = formulario.querySelector("[data-eithra-enviar]");
+    // O enviar vale mesmo quando o microfone não se oferece: ele segue o texto
+    // escrito, com ou sem voz.
+    if (enviar) {
+      ajustarEnviar(false);
+      campo.addEventListener("input", function () {
+        ajustarEnviar(false);
+      });
+    }
+
     var token = formulario.querySelector("input[name='csrfmiddlewaretoken']");
     var condominio = formulario.querySelector("[name='condominio']");
     var gravador = null;
@@ -210,6 +222,21 @@
       recado.textContent = "";
       recado.hidden = true;
       recado.classList.remove("text-danger", "text-success");
+    }
+
+    // O enviar do campo acompanha o que está escrito: sem texto, não convida
+    // ao toque; com a transcrição recém-chegada, ganha destaque. Sem botão de
+    // enviar — como nas telas que seguem por etapa — isto não faz nada.
+    function ajustarEnviar(destacar) {
+      if (!enviar) {
+        return;
+      }
+      var temTexto = !!(campo.value || "").trim();
+      enviar.disabled = !temTexto;
+      enviar.classList.toggle(
+        "eithra-portaria-enviar--destaque",
+        !!(destacar && temTexto)
+      );
     }
 
     function repousar() {
@@ -301,6 +328,8 @@
             alvo.dispatchEvent(new Event("input", { bubbles: true }));
             alvo.dispatchEvent(new Event("change", { bubbles: true }));
             alvo.focus();
+            // A fala chegou: o enviar acende para o dedo que não tem Enter.
+            ajustarEnviar(true);
             avisar(TEXTO_PRONTO, "pronto");
             // A fala bastou? Então o EITHRA já leu o relato e segue adiante: a
             // etapa das informações chega preenchida, e quem ditou só confere —
