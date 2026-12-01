@@ -241,3 +241,27 @@ class TipoEventoDemanda(models.TextChoices):
     # resposta é dele, não da gestão —, mas fica no histórico da demanda porque
     # é sobre ela, e é o que quem responde pelo condomínio vai querer reler.
     AVALIACAO = "avaliacao", "Avaliação do morador"
+
+
+class EtapaDoRascunho(models.TextChoices):
+    """Em que etapa da atualização a pessoa parou.
+
+    O rascunho do arquivo existe enquanto a atualização está em andamento, e a
+    etapa diz onde ela está: no relato ou já na revisão, antes de confirmar.
+    """
+
+    INFORMACOES = "informacoes", "Informações"
+    CONCLUSAO = "conclusao", "Conclusão"
+
+
+class SituacaoDaLeitura(models.TextChoices):
+    """O que já se sabe sobre a imagem que está no rascunho.
+
+    Hoje todo rascunho nasce e fica em ``PENDENTE``: nada é lido ainda, e a
+    atualização não depende disso. É por este campo que a leitura local da
+    imagem entra adiante, sem mudar o modelo nem o fluxo — o rascunho já tem
+    onde guardar o que se descobriu dele.
+    """
+
+    PENDENTE = "pendente", "Aguardando leitura"
+    DISPENSADA = "dispensada", "Sem leitura"

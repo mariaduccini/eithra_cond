@@ -11,12 +11,16 @@ Demandas fazem com a prova, não o que o bucket faria com ela.
 """
 from unittest.mock import patch
 
+from datetime import timedelta
+
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.condominios.constants import Papel
+from apps.demandas import rascunhos
 from apps.demandas.constants import StatusDemanda, TipoEventoDemanda, TipoMidiaEvidencia
-from apps.demandas.models import Demanda, EvidenciaDemanda
+from apps.demandas.models import Demanda, EvidenciaDemanda, RascunhoDeEvidencia
 from apps.demandas.services import alterar_status, criar_demanda
 from apps.demandas.tests.apoio import (
     StorageDeMentira,
@@ -237,11 +241,13 @@ class EvidenciaNaAtualizacaoTests(BaseDeEvidencias):
 
         etapa = self._revisar(demanda, arquivos=[png()])
         self.assertEqual(etapa.status_code, 200)
-        # A revisão não toca em nada: só mostra o que vai acontecer.
+        # A revisão não toca em nada: o arquivo escolhido no relato fica como
+        # rascunho, e nenhuma prova existe ainda.
         self.assertEqual(EvidenciaDemanda.objects.count(), 0)
+        self.assertEqual(RascunhoDeEvidencia.objects.count(), 1)
         self.assertEqual(demanda.historico.count(), 1)
 
-        resposta = self._confirmar(demanda, etapa, arquivos=[png()])
+        resposta = self._confirmar(demanda, etapa)
 
         self.assertEqual(resposta.status_code, 302)
         self.assertEqual(EvidenciaDemanda.objects.count(), 1)
@@ -254,7 +260,7 @@ class EvidenciaNaAtualizacaoTests(BaseDeEvidencias):
         demanda = self._demanda()
         etapa = self._revisar(demanda, arquivos=[png()])
 
-        self._confirmar(demanda, etapa, arquivos=[png()])
+        self._confirmar(demanda, etapa)
 
         evidencia = EvidenciaDemanda.objects.get()
         evento = evidencia.evento
@@ -267,7 +273,7 @@ class EvidenciaNaAtualizacaoTests(BaseDeEvidencias):
         demanda = self._demanda()
 
         etapa = self._revisar(demanda, texto="", arquivos=[png()])
-        self._confirmar(demanda, etapa, texto="", arquivos=[png()])
+        self._confirmar(demanda, etapa, texto="")
 
         evidencia = EvidenciaDemanda.objects.get()
         self.assertEqual(evidencia.evento.tipo_evento, TipoEventoDemanda.EVIDENCIA)
@@ -292,27 +298,24 @@ class EvidenciaNaAtualizacaoTests(BaseDeEvidencias):
         demanda.refresh_from_db()
         self.assertEqual(demanda.status, StatusDemanda.CONCLUIDA)
 
-    def test_falha_no_upload_nao_muda_a_situacao_nem_registra_o_relato(self):
-        """Relato, situação e arquivo entram juntos — ou não entram."""
+    def test_falha_no_upload_na_etapa_um_nao_salva_nada(self):
+        """O arquivo escolhido no relato sobe no Continuar; se ele falha, nada fica."""
         self.provider.falhar_ao_enviar = True
         demanda = self._demanda(status=StatusDemanda.EM_ANDAMENTO)
 
-        etapa = self._revisar(
+        resposta = self._revisar(
             demanda,
-            texto="Serviço concluído hoje. Elevador testado e funcionando.",
-            arquivos=[png()],
-        )
-        resposta = self._confirmar(
-            demanda,
-            etapa,
             texto="Serviço concluído hoje. Elevador testado e funcionando.",
             arquivos=[png()],
         )
 
+        # O erro volta para a própria etapa do relato, e nada foi salvo: nem
+        # rascunho, nem movimentação — ela só nasceria no Confirmar.
         self.assertEqual(resposta.status_code, 400)
         demanda.refresh_from_db()
         self.assertEqual(demanda.status, StatusDemanda.EM_ANDAMENTO)
         self.assertEqual(EvidenciaDemanda.objects.count(), 0)
+        self.assertEqual(RascunhoDeEvidencia.objects.count(), 0)
         self.assertEqual(
             demanda.historico.filter(tipo_evento=TipoEventoDemanda.OBSERVACAO).count(),
             0,
@@ -321,15 +324,124 @@ class EvidenciaNaAtualizacaoTests(BaseDeEvidencias):
     def test_confirmacao_repetida_nao_duplica_movimentacao(self):
         demanda = self._demanda()
         etapa = self._revisar(demanda, arquivos=[png()])
-        self._confirmar(demanda, etapa, arquivos=[png()])
+        self._confirmar(demanda, etapa)
 
-        repetida = self._confirmar(demanda, etapa, arquivos=[png()])
+        repetida = self._confirmar(demanda, etapa)
 
         self.assertEqual(repetida.status_code, 302)
         self.assertEqual(EvidenciaDemanda.objects.count(), 1)
         # Criação, a novidade que põe a demanda em andamento e a observação: a
         # confirmação repetida não acrescenta nada a essa linha do tempo.
         self.assertEqual(demanda.historico.count(), 3)
+
+
+class RascunhoNaEtapaUmTests(BaseDeEvidencias):
+    """A prova escolhida no relato: sobe no Continuar e espera como rascunho.
+
+    O arquivo entra logo na primeira etapa e vira rascunho até a confirmação.
+    Estes testes prendem a passagem inteira: o que sobe no Continuar chega à
+    revisão como miniatura, o Confirmar o converte na prova da movimentação, o
+    que não serve mais se tira, e o rascunho nunca escapa de quem o começou.
+    """
+
+    def test_foto_da_etapa_um_vira_evidencia_no_confirmar(self):
+        demanda = self._demanda()
+
+        etapa = self._revisar(demanda, arquivos=[png()])
+
+        # A revisão mostra a miniatura do que foi escolhido, com o botão de
+        # tirar — mas nenhuma prova existe ainda.
+        self.assertEqual(etapa.status_code, 200)
+        self.assertContains(etapa, "remover_rascunho")
+        self.assertEqual(RascunhoDeEvidencia.objects.count(), 1)
+        self.assertEqual(EvidenciaDemanda.objects.count(), 0)
+
+        resposta = self._confirmar(demanda, etapa)
+
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(EvidenciaDemanda.objects.count(), 1)
+        self.assertEqual(RascunhoDeEvidencia.objects.count(), 0)
+        evidencia = EvidenciaDemanda.objects.get()
+        self.assertEqual(evidencia.demanda_id, demanda.pk)
+        self.assertIsNotNone(evidencia.evento_id)
+
+    def test_remover_a_miniatura_na_etapa_dois_confirma_sem_evidencia(self):
+        demanda = self._demanda()
+        self._revisar(demanda, arquivos=[png()])
+        rascunho = RascunhoDeEvidencia.objects.get()
+
+        remocao = self.client.post(
+            reverse("demandas:atualizar", args=[demanda.pk]),
+            {"remover_rascunho": str(rascunho.pk)},
+        )
+
+        self.assertEqual(remocao.status_code, 200)
+        self.assertEqual(RascunhoDeEvidencia.objects.count(), 0)
+        self.assertEqual(len(self.provider.objetos), 0)
+        self.assertNotContains(remocao, "remover_rascunho")
+
+        resposta = self._confirmar(demanda, remocao)
+
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(EvidenciaDemanda.objects.count(), 0)
+
+    def test_arquivo_invalido_na_etapa_um_erra_ali_e_nao_salva(self):
+        demanda = self._demanda()
+
+        resposta = self._revisar(demanda, arquivos=[arquivo_qualquer()])
+
+        self.assertEqual(resposta.status_code, 400)
+        # O erro aparece na própria etapa do relato, onde o arquivo foi escolhido.
+        self.assertContains(
+            resposta, 'name="etapa_atualizacao" value="informacoes"', status_code=400
+        )
+        self.assertEqual(RascunhoDeEvidencia.objects.count(), 0)
+        self.assertEqual(len(self.provider.objetos), 0)
+        self.assertEqual(EvidenciaDemanda.objects.count(), 0)
+
+    def test_rascunho_vencido_e_apagado_com_o_arquivo(self):
+        demanda = self._demanda()
+        self._revisar(demanda, arquivos=[png()])
+        rascunho = RascunhoDeEvidencia.objects.get()
+        RascunhoDeEvidencia.objects.filter(pk=rascunho.pk).update(
+            criado_em=timezone.now() - timedelta(hours=25)
+        )
+
+        quantidade = rascunhos.limpar_rascunhos_vencidos()
+
+        self.assertEqual(quantidade, 1)
+        self.assertEqual(RascunhoDeEvidencia.objects.count(), 0)
+        self.assertEqual(len(self.provider.objetos), 0)
+        self.assertEqual(self.provider.removidos, [rascunho.storage_key])
+
+    def test_outro_usuario_nao_ve_nem_confirma_o_rascunho_de_quem_comecou(self):
+        demanda = self._demanda()
+        self._revisar(demanda, arquivos=[png()])
+        rascunho = RascunhoDeEvidencia.objects.get()
+
+        outro = criar_pessoa("outro@exemplo.test", "Outra")
+        criar_vinculo(outro, self.condominio, papel=Papel.SINDICA)
+        self.client.force_login(outro)
+
+        # Não vê: o arquivo do rascunho não é de quem chegou depois.
+        arquivo = self.client.get(
+            reverse("demandas:rascunho_arquivo", args=[demanda.pk, rascunho.pk])
+        )
+        self.assertEqual(arquivo.status_code, 404)
+
+        # Não confirma: a revisão do outro não traz a miniatura, e o Confirmar
+        # dele não faz nascer prova a partir do rascunho alheio.
+        etapa = self._revisar(demanda, texto="Registro feito por outra pessoa hoje.")
+        self.assertEqual(etapa.status_code, 200)
+        self.assertNotContains(etapa, "remover_rascunho")
+
+        resposta = self._confirmar(
+            demanda, etapa, texto="Registro feito por outra pessoa hoje."
+        )
+
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(EvidenciaDemanda.objects.count(), 0)
+        self.assertEqual(RascunhoDeEvidencia.objects.count(), 1)
 
 
 class EvidenciaPorAudioTests(BaseDeEvidencias):
@@ -349,7 +461,7 @@ class EvidenciaPorAudioTests(BaseDeEvidencias):
         texto = ditado.json()["texto"]
 
         etapa = self._revisar(demanda, texto=texto, arquivos=[png()])
-        resposta = self._confirmar(demanda, etapa, texto=texto, arquivos=[png()])
+        resposta = self._confirmar(demanda, etapa, texto=texto)
 
         self.assertEqual(resposta.status_code, 302)
         evidencia = EvidenciaDemanda.objects.get()

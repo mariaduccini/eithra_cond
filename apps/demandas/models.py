@@ -30,10 +30,12 @@ from .constants import (
     MIMES_DE_EVIDENCIA,
     AguardandoTipo,
     AvaliacaoMorador,
+    EtapaDoRascunho,
     ImpactoDemanda,
     OrigemDemanda,
     PrioridadeDemanda,
     RiscoDemanda,
+    SituacaoDaLeitura,
     StatusDemanda,
     TipoEventoDemanda,
     TipoMidiaEvidencia,
@@ -690,6 +692,119 @@ class EvidenciaDemanda(models.Model):
 
     def __str__(self) -> str:
         return f"Evidência {self.get_tipo_midia_display()} · {self.demanda}"
+
+
+class RascunhoDeEvidencia(models.Model):
+    """O arquivo escolhido na primeira etapa da atualização, antes de confirmar.
+
+    A atualização tem duas etapas, e o arquivo entra logo na primeira, no mesmo
+    lugar em que a pessoa conta o que aconteceu. Só que a movimentação ainda não
+    existe — nada é aplicado antes do Confirmar —, e a evidência precisa de uma
+    movimentação. Este rascunho é a ponte: guarda o que foi escolhido, preso à
+    demanda e a quem escolheu, sem virar prova de nada ainda.
+
+    Ele não é uma evidência: a evidência se prende a um evento, e o evento só
+    nasce na confirmação. O que fica aqui é só o necessário para reencontrar o
+    arquivo no bucket privado e, no Confirmar, virar a evidência verdadeira no
+    mesmo envio — ou nada disso.
+
+    Como o rascunho é de quem começou a atualização, só quem o criou o vê e o
+    confirma: duas pessoas mexendo na mesma demanda ao mesmo tempo não misturam
+    os arquivos uma da outra. O que ficar para trás é apagado depois de um dia
+    parado.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    demanda = models.ForeignKey(
+        Demanda,
+        on_delete=models.CASCADE,
+        related_name="rascunhos_de_evidencia",
+        verbose_name="Demanda",
+    )
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="rascunhos_de_evidencia",
+        verbose_name="Quem escolheu",
+        help_text="Só quem começou a atualização vê e confirma este rascunho.",
+    )
+    etapa = models.CharField(
+        "Etapa em andamento",
+        max_length=20,
+        choices=EtapaDoRascunho.choices,
+        default=EtapaDoRascunho.INFORMACOES,
+    )
+    tipo_midia = models.CharField(
+        "Tipo de mídia",
+        max_length=10,
+        choices=TipoMidiaEvidencia.choices,
+    )
+    nome_original = models.CharField(
+        "Nome do arquivo enviado",
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="Como o arquivo chegou. O nome físico não depende dele.",
+    )
+
+    # Referência do objeto no storage privado, como na evidência. Nunca a URL.
+    storage_provider = models.CharField("Provedor", max_length=50, blank=True, default="")
+    storage_bucket = models.CharField(
+        "Local de armazenamento", max_length=150, blank=True, default=""
+    )
+    storage_key = models.CharField("Referência do objeto", max_length=500)
+    mime_type = models.CharField("Tipo do arquivo", max_length=120)
+    tamanho_bytes = models.PositiveBigIntegerField("Tamanho", default=0)
+    sha256 = models.CharField(
+        "Resumo do conteúdo",
+        max_length=64,
+        validators=[FORMATO_SHA256],
+        help_text="Reconhece o mesmo arquivo repetido.",
+    )
+    situacao_da_leitura = models.CharField(
+        "Leitura da imagem",
+        max_length=20,
+        choices=SituacaoDaLeitura.choices,
+        default=SituacaoDaLeitura.PENDENTE,
+        help_text="A leitura local da imagem grava o que descobriu aqui adiante.",
+    )
+    criado_em = models.DateTimeField("Quando", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Rascunho de evidência"
+        verbose_name_plural = "Rascunhos de evidência"
+        ordering = ["criado_em"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(tamanho_bytes__gte=0),
+                name="demanda_rascunho_tamanho_nao_negativo",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(mime_type__in=MIMES_DE_EVIDENCIA),
+                name="demanda_rascunho_mime_permitido",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["demanda", "criado_por"],
+                name="demanda_rasc_idx",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        erros: dict[str, str] = {}
+
+        erros.update(erros_de_referencia_de_storage(self))
+
+        if self.tamanho_bytes is not None and self.tamanho_bytes < 0:
+            erros["tamanho_bytes"] = "O tamanho do rascunho não pode ser negativo."
+
+        if erros:
+            raise ValidationError(erros)
+
+    def __str__(self) -> str:
+        return f"Rascunho {self.get_tipo_midia_display()} · {self.demanda}"
 
 
 class AcompanhamentoMorador(models.Model):

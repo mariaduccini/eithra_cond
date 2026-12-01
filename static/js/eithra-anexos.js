@@ -77,4 +77,44 @@
       montar(entrada, caixa);
     }
   });
+
+  // A caixa que recebe o arquivo — o mesmo lugar em que a pessoa conta o que
+  // aconteceu. Tocar nela abre o seletor; no computador, arrastar um arquivo
+  // para cima dela também o acrescenta. Os controles de dentro (o clipe, o
+  // campo escondido) cuidam de si, e a caixa não repete o clique deles.
+  document.querySelectorAll("[data-eithra-solta]").forEach(function (caixa) {
+    var entrada = document.querySelector(caixa.getAttribute("data-eithra-solta"));
+    if (!entrada) {
+      return;
+    }
+
+    caixa.addEventListener("click", function (evento) {
+      if (evento.target.closest("button, input, a")) {
+        return;
+      }
+      entrada.click();
+    });
+
+    caixa.addEventListener("dragover", function (evento) {
+      evento.preventDefault();
+    });
+
+    caixa.addEventListener("drop", function (evento) {
+      evento.preventDefault();
+      var soltos = evento.dataTransfer && evento.dataTransfer.files;
+      if (!soltos || !soltos.length) {
+        return;
+      }
+
+      var transporte = new DataTransfer();
+      Array.prototype.slice.call(entrada.files || []).forEach(function (item) {
+        transporte.items.add(item);
+      });
+      Array.prototype.slice.call(soltos).forEach(function (item) {
+        transporte.items.add(item);
+      });
+      entrada.files = transporte.files;
+      entrada.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  });
 })();

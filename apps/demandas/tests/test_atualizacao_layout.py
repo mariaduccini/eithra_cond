@@ -111,7 +111,10 @@ class ModalDeAtualizacaoTests(TestCase):
         janela = self._janela()
         self.assertIn("row g-3", janela)
         self.assertIn('name="acao"', janela)
-        self.assertIn("Na próxima etapa você pode anexar", janela)
+        # A prova é escolhida já nesta etapa: o campo real ocupa a linha inteira,
+        # no mesmo lugar em que a pessoa conta o que aconteceu.
+        self.assertIn('id="id_evidencias_etapa1"', janela)
+        self.assertIn("ou arraste o arquivo aqui", janela)
         self.assertLess(janela.index('name="proxima_acao"'), janela.index("<details"))
         self.assertGreaterEqual(janela.count("col-12 col-lg-6"), 2)
         self.assertNotIn("mb-6", janela)

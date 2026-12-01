@@ -48,4 +48,11 @@ urlpatterns = [
         views.evidencia_arquivo,
         name="evidencia_arquivo",
     ),
+    # O arquivo escolhido na etapa 1 da atualização antes de confirmar. É só
+    # leitura, e só para quem o escolheu: o rascunho é trabalho em andamento.
+    path(
+        "<uuid:pk>/rascunho/<uuid:rascunho_id>/arquivo/",
+        views.rascunho_arquivo,
+        name="rascunho_arquivo",
+    ),
 ]

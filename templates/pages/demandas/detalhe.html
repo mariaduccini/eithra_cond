@@ -589,13 +589,38 @@
                 {% endif %}
                 {% if pode_adicionar_evidencia %}
                   <div class="col-12">
-                    <div class="eithra-evidencia-drop">
+                    {% comment %}O campo real da prova, aqui mesmo onde a pessoa conta o
+                    que aconteceu: tocar na caixa (ou no clipe) abre a câmera ou os
+                    arquivos do celular, e arrastar um arquivo funciona no computador.
+                    As miniaturas aparecem logo abaixo, antes de continuar — o arquivo
+                    sobe junto com o Continuar e fica guardado como rascunho até a
+                    confirmação.{% endcomment %}
+                    <div class="eithra-evidencia-drop" data-eithra-solta="#id_evidencias_etapa1">
+                      <input
+                        type="file"
+                        name="evidencias"
+                        id="id_evidencias_etapa1"
+                        class="eithra-clipe-entrada"
+                        accept="{{ limites_evidencia.aceite }}"
+                        multiple>
                       <i class="bx bx-cloud-upload eithra-evidencia-drop-icone" aria-hidden="true"></i>
                       <div>
                         <div class="fw-medium">Evidências</div>
-                        <div class="small text-body-secondary">Na próxima etapa você pode anexar fotos, vídeos ou PDF ao que contou.</div>
+                        <div class="small text-body-secondary">Toque para anexar foto, documento ou vídeo — ou arraste o arquivo aqui.</div>
                       </div>
+                      <button
+                        type="button"
+                        class="eithra-acao-icone"
+                        data-eithra-clipe="#id_evidencias_etapa1"
+                        title="Anexar foto, documento ou vídeo"
+                        aria-label="Anexar foto, documento ou vídeo">
+                        <i class="bx bx-paperclip" aria-hidden="true"></i>
+                      </button>
                     </div>
+                    <div class="eithra-miniaturas" data-eithra-miniaturas="#id_evidencias_etapa1" hidden></div>
+                    {% for erro in formulario_evidencia.errors.evidencias %}
+                      <div class="text-danger small mt-1">{{ erro }}</div>
+                    {% endfor %}
                   </div>
                 {% endif %}
                 {% if pode_observar %}
@@ -702,10 +727,40 @@
               {% if pode_adicionar_evidencia %}
                 <div class="border-top mt-3 pt-3">
                   <div class="form-label">Provas deste relato</div>
-                  {% comment %}O mesmo clipe do registro, no envio que confirma:
-                  o arquivo só pode viajar junto do que se confirma, e as
-                  miniaturas mostram o que foi escolhido antes de enviar.{% endcomment %}
-                  <div class="eithra-clipe">
+                  {% comment %}O que foi escolhido na primeira etapa chega aqui
+                  como miniatura, presa a quem começou a atualização. Cada uma
+                  se remove com um toque, e o envio curto tira só aquele arquivo
+                  do rascunho — o relato e o resto continuam escritos.{% endcomment %}
+                  {% if rascunhos_da_atualizacao %}
+                    <div class="eithra-miniaturas">
+                      {% for rascunho in rascunhos_da_atualizacao %}
+                        <div class="eithra-miniatura">
+                          {% if rascunho.eh_imagem %}
+                            <img
+                              src="{% url 'demandas:rascunho_arquivo' demanda.pk rascunho.pk %}"
+                              alt="{{ rascunho.nome|default:'Foto escolhida' }}">
+                          {% else %}
+                            <div class="eithra-miniatura-arquivo">
+                              <i class="bx {% if rascunho.eh_video %}bx-video{% else %}bx-file{% endif %}" aria-hidden="true"></i>
+                              <span class="eithra-miniatura-nome">{{ rascunho.nome|default:rascunho.tipo }}</span>
+                            </div>
+                          {% endif %}
+                          <button
+                            type="submit"
+                            name="remover_rascunho"
+                            value="{{ rascunho.pk }}"
+                            class="eithra-miniatura-tirar"
+                            aria-label="Remover {{ rascunho.nome|default:'arquivo escolhido' }}">
+                            <i class="bx bx-x" aria-hidden="true"></i>
+                          </button>
+                        </div>
+                      {% endfor %}
+                    </div>
+                  {% endif %}
+                  {% comment %}O clipe adiciona mais arquivos a este mesmo envio:
+                  o rascunho que veio da primeira etapa e o que se escolhe agora
+                  viajam juntos no Confirmar.{% endcomment %}
+                  <div class="eithra-clipe{% if rascunhos_da_atualizacao %} mt-2{% endif %}">
                     <input
                       type="file"
                       name="evidencias"
@@ -717,12 +772,12 @@
                       type="button"
                       class="eithra-acao-icone"
                       data-eithra-clipe="#id_evidencias_atualizacao"
-                      title="Anexar foto, documento ou vídeo"
-                      aria-label="Anexar foto, documento ou vídeo">
+                      title="Adicionar mais arquivos"
+                      aria-label="Adicionar mais arquivos">
                       <i class="bx bx-paperclip" aria-hidden="true"></i>
                     </button>
                     <span class="eithra-clipe-texto">
-                      Deixe em branco se não houver o que mostrar. {{ limites_evidencia.formatos }},
+                      {% if rascunhos_da_atualizacao %}Adicionar mais{% else %}Deixe em branco se não houver o que mostrar{% endif %}. {{ limites_evidencia.formatos }},
                       até {{ limites_evidencia.foto }} por foto, {{ limites_evidencia.documento }} por documento e {{ limites_evidencia.video }} por vídeo.
                     </span>
                   </div>

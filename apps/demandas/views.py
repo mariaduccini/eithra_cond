@@ -35,10 +35,11 @@ from apps.estoque.permissoes import pode_criar_compra, pode_ver_estoque
 from apps.estoque.services import material_da_demanda
 from apps.manutencoes.permissoes import pode_criar_manutencao
 
-from . import movimentacao
+from . import movimentacao, rascunhos
 from .constants import (
     AguardandoTipo,
     AvaliacaoMorador,
+    EtapaDoRascunho,
     ImpactoDemanda,
     OrigemDemanda,
     PrioridadeDemanda,
@@ -73,7 +74,13 @@ from .forms import (
     SUGESTOES_DE_PROXIMA_ACAO,
     acoes_de_status,
 )
-from .models import AcompanhamentoMorador, Demanda, EvidenciaDemanda, peso_da_prioridade
+from .models import (
+    AcompanhamentoMorador,
+    Demanda,
+    EvidenciaDemanda,
+    RascunhoDeEvidencia,
+    peso_da_prioridade,
+)
 from .permissoes import (
     condominios_para_criar,
     condominios_para_gerenciar,
@@ -459,10 +466,17 @@ def _condominio_para_ditar(request):
 def detalhe(request, pk):
     """A demanda, o que ela é hoje e o que já aconteceu com ela."""
     demanda = _demanda_autorizada(request, pk)
+    modal = request.GET.get("abrir")
+    if modal == "atualizar":
+        # Chamada oportunista: ao abrir a atualização, o que ficou pela metade
+        # há mais de um dia é apagado — arquivo e registro. A tela não mostra
+        # rascunho velho, e o bucket não guarda arquivo sem dono esperando o
+        # próximo comando de limpeza.
+        rascunhos.limpar_rascunhos_vencidos(demanda=demanda, usuario=request.user)
     return _render_detalhe(
         request,
         demanda,
-        modal=request.GET.get("abrir"),
+        modal=modal,
         aba=request.GET.get("aba"),
         # Sem "etapa" na URL, o Atualizar abre no começo do fluxo. Sem o
         # "or", o None que vem do GET anularia o padrão de _render_detalhe e a
@@ -552,6 +566,19 @@ def atualizar(request, pk):
     # trazer vários sob a mesma chave.
     arquivos = [arquivo for arquivo in request.FILES.getlist("evidencias") if arquivo]
     tem_arquivos = bool(arquivos)
+    # Tirar uma prova já escolhida, na revisão, é um envio curto: o próprio
+    # formulário da revisão, com o identificador do rascunho. Ele não confirma
+    # nada — só some com aquele arquivo —, e por isso a tela volta para a
+    # revisão, com o resto do relato intacto.
+    prova_a_remover = (request.POST.get("remover_rascunho") or "").strip()
+    if prova_a_remover:
+        if not pode_observar:
+            raise PermissionDenied("Esta pessoa não pode atualizar esta demanda.")
+        rascunhos.remover_rascunho(
+            demanda=demanda, usuario=request.user, identificador=prova_a_remover
+        )
+        etapa = "informacoes"
+    tem_rascunhos = rascunhos.rascunhos_de(demanda=demanda, usuario=request.user).exists()
     precisa_validar_observacao = bool(texto) or tem_arquivos
     if precisa_validar_observacao and not pode_observar:
         raise PermissionDenied("Esta pessoa não pode registrar observação nesta demanda.")
@@ -650,6 +677,34 @@ def atualizar(request, pk):
     )
 
     if etapa == "informacoes":
+        # O arquivo escolhido no relato sobe agora, junto com o Continuar, e
+        # fica guardado como rascunho até a confirmação. É o que impede que ele
+        # se perca ao atravessar as etapas — a etapa de revisão é outra página,
+        # e sem esta passagem o arquivo escolhido no começo sumiria.
+        try:
+            if tem_arquivos:
+                rascunhos.guardar_rascunhos(
+                    demanda=demanda, arquivos=arquivos, usuario=request.user
+                )
+        except (ErroDeEvidencia, ErroDeStorage) as erro:
+            # O arquivo recusado volta para o lugar onde foi escolhido — a
+            # própria etapa do relato —, e nada ficou salvo: nem o rascunho,
+            # nem a movimentação, que só nasce no Confirmar.
+            formulario_evidencia = EvidenciaDaDemandaForm(request.POST, request.FILES)
+            formulario_evidencia.is_valid()
+            formulario_evidencia.add_error("evidencias", str(erro))
+            return _render_detalhe(
+                request,
+                demanda,
+                formulario_status=formulario_status,
+                formulario_observacao=formulario_observacao,
+                formulario_evidencia=formulario_evidencia,
+                formulario_acompanhamento=formulario_acompanhamento,
+                modal="atualizar",
+                aba=request.GET.get("aba") or "visao_geral",
+                etapa_atualizacao="informacoes",
+                status=400,
+            )
         return _render_detalhe(
             request,
             demanda,
@@ -665,6 +720,11 @@ def atualizar(request, pk):
         )
 
     if etapa == "corrigir":
+        # Voltar ao relato não perde nada: o que já foi escolhido continua no
+        # rascunho, esperando a próxima passagem pela revisão.
+        rascunhos.rascunhos_de(demanda=demanda, usuario=request.user).update(
+            etapa=EtapaDoRascunho.INFORMACOES
+        )
         return _render_detalhe(
             request,
             demanda,
@@ -679,7 +739,10 @@ def atualizar(request, pk):
         )
 
     mudou_status = proximo_status != demanda.status
-    if not mudou_status and not texto and not tem_arquivos:
+    # O rascunho conta como conteúdo: escolher a prova na primeira etapa e
+    # confirmar sem escrever nada é uma atualização legítima — o arquivo sozinho
+    # já é a novidade.
+    if not mudou_status and not texto and not tem_arquivos and not tem_rascunhos:
         messages.error(request, "Informe uma atualização antes de salvar.")
         return _render_detalhe(
             request,
@@ -723,6 +786,17 @@ def atualizar(request, pk):
                     demanda=demanda,
                     usuario=request.user,
                     **proposta_acompanhamento,
+                )
+            if tem_rascunhos:
+                # A prova escolhida na primeira etapa vira evidência agora, no
+                # mesmo envio que confirma: era rascunho só para não se perder
+                # entre as duas telas. Sem relato, ela precisa do mesmo evento
+                # próprio que os arquivos escolhidos na revisão.
+                evento = evento or registrar_evidencia_anexada(
+                    demanda=demanda, usuario=request.user
+                )
+                rascunhos.converter_em_evidencias(
+                    demanda=demanda, usuario=request.user, evento=evento
                 )
             if tem_arquivos:
                 # Sem relato, a evidência precisa de um lugar próprio na linha
@@ -1216,6 +1290,30 @@ def evidencia_arquivo(request, pk, evidencia_id):
         destino = acesso_temporario(evidencia)
     except (ErroDeStorage, ImproperlyConfigured) as erro:
         raise Http404("O arquivo desta evidência não está disponível.") from erro
+    return redirect(destino)
+
+
+@login_required
+def rascunho_arquivo(request, pk, rascunho_id):
+    """Entrega o arquivo de um rascunho da atualização a quem o escolheu.
+
+    O rascunho é trabalho em andamento de quem começou a atualização: além da
+    autorização da demanda, o arquivo só chega a quem o escolheu. Um rascunho de
+    outra pessoa — ou de outra demanda — não é encontrado, e a resposta é 404,
+    sem confirmar que ele existe. Como na evidência, o endereço é temporário e
+    nasce na hora.
+    """
+    demanda = _demanda_autorizada(request, pk)
+    rascunho = get_object_or_404(
+        RascunhoDeEvidencia,
+        pk=rascunho_id,
+        demanda=demanda,
+        criado_por=request.user,
+    )
+    try:
+        destino = acesso_temporario(rascunho)
+    except (ErroDeStorage, ImproperlyConfigured) as erro:
+        raise Http404("O arquivo deste rascunho não está disponível.") from erro
     return redirect(destino)
 
 
@@ -1716,6 +1814,19 @@ def _render_detalhe(
         "limites_evidencia": limites_legiveis(),
         "modal_aberto": modal,
         "etapa_atualizacao": etapa_atualizacao,
+        # O que já foi escolhido na primeira etapa e ainda não confirmado, preso
+        # a quem começou a atualização. Só entra quando a janela está aberta: a
+        # página da demanda não tem por que consultar rascunho nenhum.
+        "rascunhos_da_atualizacao": (
+            [
+                _rascunho_para_tela(item)
+                for item in rascunhos.rascunhos_de(
+                    demanda=demanda, usuario=request.user
+                )
+            ]
+            if modal == "atualizar"
+            else []
+        ),
         # A situação escolhida nos botões do relato, para ela atravessar a
         # revisão sem se perder no caminho.
         "situacao_escolhida": situacao_escolhida,
@@ -3228,6 +3339,25 @@ def _evidencia_para_tela(evidencia):
         "tipo": evidencia.get_tipo_midia_display(),
         "nome": evidencia.nome_original,
         "tamanho": formatar_tamanho(evidencia.tamanho_bytes),
+    }
+
+
+def _rascunho_para_tela(rascunho):
+    """O que a revisão precisa saber sobre um arquivo ainda não confirmado.
+
+    Como na evidência, o endereço do arquivo não mora aqui: a tela aponta para a
+    view que confere a autorização e assina na hora. O que basta é o tipo, para
+    escolher entre a miniatura da foto e o ícone do arquivo.
+    """
+    eh_imagem = rascunho.tipo_midia == TipoMidiaEvidencia.FOTO
+    return {
+        "pk": rascunho.pk,
+        "eh_imagem": eh_imagem,
+        "eh_video": rascunho.tipo_midia == TipoMidiaEvidencia.VIDEO,
+        "eh_documento": rascunho.tipo_midia == TipoMidiaEvidencia.DOCUMENTO,
+        "tipo": rascunho.get_tipo_midia_display(),
+        "nome": rascunho.nome_original,
+        "tamanho": formatar_tamanho(rascunho.tamanho_bytes),
     }
 
 
