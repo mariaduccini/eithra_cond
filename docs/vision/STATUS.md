@@ -5,9 +5,9 @@ reler a conversa: onde estamos, o que falta e o que foi provado.
 
 - **Atualizado em:** 2026-12-01 (Asia/Shanghai)
 - **Branch:** `main`
-- **Último commit do Vision:** `2aa8a5c` (Ciclo 02, Etapa D)
-- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa E
-  (indicadores) commitada nesta etapa.
+- **Último commit do Vision:** `9976fbd` (Ciclo 02, Etapa E)
+- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa F
+  (IA local) commitada nesta etapa.
 
 ## Fase atual
 
@@ -19,11 +19,11 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 | 05 | Inventário de dispositivos/câmeras | CONCLUÍDA (V1) |
 | 06 | Monitoramento de disponibilidade | CONCLUÍDA (histórico + reconexão progressiva) |
 | 07 | Captura controlada / abstração de fonte | CONCLUÍDA (`fontes.py`) |
-| 08 | IA local (visão computacional) | CONCLUÍDA EM AMBIENTE SIMULADO (`deteccao.py`, HOG) |
+| 08 | IA local (visão computacional) | CONCLUÍDA EM AMBIENTE SIMULADO (`deteccao.py`; HOG plugável — ver achado na Etapa F) |
 | 09 | Motor de regras e eventos | CONCLUÍDA (`eventos.py` + `RegraOperacional`) |
 | 10 | Integração com o Eithra | PARCIAL (demanda via `criar_demanda`; falta portaria/notificações) |
 | 11 | UX e indicadores | CONCLUÍDA (telas de câmeras/atenção/configuração + indicadores) |
-| 12 | Homologação automatizada | PARCIAL (109 testes em `apps.vision`) |
+| 12 | Homologação automatizada | PARCIAL (125 testes em `apps.vision`) |
 | 13 | Preparação para implantação | NÃO INICIADA |
 
 ## Ciclo 02 — revisão e amadurecimento
@@ -94,7 +94,7 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - Layout responsivo por classes Bootstrap (`col-6 col-lg-3`, `table-responsive`,
   `flex-wrap`).
 
-### Etapa E — indicadores (commit desta etapa)
+### Etapa E — indicadores (commit `9976fbd`)
 
 - **Módulo `indicadores.py`**: disponibilidade atual, tempo indisponível,
   recuperação média, falhas no período, degradação persistente, eventos
@@ -110,21 +110,43 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - **Tela** `indicadores.html` (atalho na visão geral) e definições em
   `docs/vision/indicadores.md`. **Sem migração** — só usa campos existentes.
 
+### Etapa F — IA local (commit desta etapa)
+
+- **Diagnóstico da máquina** (`vision_diagnostico`): MSI Modern 15 F1MG, Windows
+  11, Intel 12 núcleos, 15,7 GB, GPU Intel integrada, Python 3.12.10, OpenCV
+  5.1.0, NumPy 2.5.5, onnxruntime 1.32.0, sem OpenVINO/torch/tensorflow.
+- **Achado:** o pacote instalado é `opencv-python 5.1.0.95` (não o
+  `opencv-python-headless` declarado) e **não traz `objdetect`** — logo, **não há
+  `HOGDescriptor`**. O HOG **não roda neste ambiente**.
+- **Correção de honestidade:** `DetectorDePessoasHOG.disponivel()`/`detectar()`
+  checam `HOGDescriptor` e se declaram **indisponíveis** em vez de estourar;
+  `detector_disponivel()` passa a refletir o **detector configurado**.
+- **Detector plugável:** registro `DETECTORES`/`DETECTOR_PADRAO` e
+  `detector_por_nome()` (lê `settings.EITHRA_VISION["detector"]`; nome
+  desconhecido cai no padrão). Trocar de modelo é trocar um nome.
+- **Benchmark** (`vision_benchmark`): latência/FPS sobre quadros sintéticos, sem
+  imagem real. Aqui ele **avisa** que o detector não está disponível.
+- **Decisão:** não trocar o detector. A troca por ONNX/OpenVINO só com número na
+  mão e/ou necessidade real. Sem migração; nenhuma dependência nova.
+- Documentado em `docs/vision/ia_local.md` (máquina, achado, alternativas e
+  licenças — inclui o alerta de que YOLO/Ultralytics é AGPL-3.0).
+
 ## Próxima atividade
 
-1. **Etapa F** — IA local: diagnóstico da máquina (MSI), alternativas ao HOG
-   (ONNX Runtime/OpenVINO) e licenças.
+1. **Etapa G** — Worker e continuidade: scripts e documentação do agendador
+   (`agendador.md`), sem serviço permanente.
 2. Levar o alerta à portaria/notificação, reutilizando o existente.
 
 ## Testes
 
 - Comando: `.\test-local.ps1 --noinput --keepdb apps.vision`
-- Resultado: **109 testes OK** em `apps.vision` (após a Etapa E).
+- Resultado: **125 testes OK** em `apps.vision` (após a Etapa F).
 - Cobertura nova do Ciclo 02: `test_trava.py`; `test_monitoramento.py` (Etapa A);
   `test_configuracao.py` (Etapa B); `test_regras.py` (Etapa C);
-  `test_navegacao.py` (Etapa D); `test_indicadores.py` (Etapa E); casos de
-  congelamento com duração, imagem degradada, câmera em manutenção, queda
-  coletiva do gravador e promoção por regra em `test_eventos.py`/`test_checagem.py`.
+  `test_navegacao.py` (Etapa D); `test_indicadores.py` (Etapa E);
+  `test_ia_local.py` (Etapa F); casos de congelamento com duração, imagem
+  degradada, câmera em manutenção, queda coletiva do gravador e promoção por
+  regra em `test_eventos.py`/`test_checagem.py`.
 
 ## Commits locais
 
@@ -134,13 +156,20 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - `3bf20a0` — Ciclo 02, Etapa B (configuração das câmeras).
 - `22483a7` — Ciclo 02, Etapa C (gestão das regras).
 - `2aa8a5c` — Ciclo 02, Etapa D (visão geral e histórico).
-- Etapa E: **commit desta etapa** (indicadores).
+- `9976fbd` — Ciclo 02, Etapa E (indicadores).
+- Etapa F: **commit desta etapa** (IA local: diagnóstico, detector plugável,
+  achado do HOG indisponível).
 
 ## Riscos e limitações
 
 - A IA de visão roda **em ambiente simulado** nos testes (HOG sobre quadros
   sintéticos). Não houve leitura de câmera real nem imagem de pessoa. A
   qualidade generativa real **não** foi medida.
+- **O HOG não roda na máquina do condomínio:** o OpenCV instalado
+  (`opencv-python 5.1.0.95`) não traz `objdetect`. Hoje a análise local está
+  **indisponível** ali (declarado, não silencioso). Voltar a operar exige build
+  de OpenCV com `objdetect` ou um detector alternativo (ONNX/OpenVINO) — ver
+  `ia_local.md`.
 - `EventoVision` nunca grava imagem — só rótulo, região em fração do quadro e
   confiança. Não há reconhecimento facial nem identificação individual.
 - Obstrução da lente tende a cair em "sem imagem" (uniforme); não há detector

@@ -11,6 +11,8 @@ pessoa aqui", nunca "é fulano".
 """
 from dataclasses import dataclass
 
+from django.conf import settings
+
 from .constants import LIMITE_DE_CONFIANCA, ROTULO_PESSOA
 
 
@@ -24,8 +26,13 @@ def _cv2():
 
 
 def detector_disponivel() -> bool:
-    """Se a análise local pode rodar neste ambiente."""
-    return _cv2() is not None
+    """Se a análise local pode rodar neste ambiente.
+
+    Não basta o OpenCV existir: o detector configurado precisa estar de fato
+    operante. Um build de OpenCV sem o módulo ``objdetect`` tem ``cv2``, mas não
+    tem ``HOGDescriptor`` — e aí a resposta honesta é "indisponível".
+    """
+    return detector_por_nome().disponivel()
 
 
 @dataclass(frozen=True)
@@ -77,6 +84,11 @@ class DetectorDePessoasHOG(Detector):
     É um detector clássico: acerta pessoas de corpo inteiro e de frente, e erra
     em ângulos ruins. Serve como primeira camada — melhor um indício honesto com
     limite de confiança do que prometer precisão que este hardware não dá.
+
+    Depende de ``cv2.HOGDescriptor`` existir no OpenCV instalado. Em builds que
+    não trazem o módulo ``objdetect`` (acontece no OpenCV 5.x), o detector se
+    declara indisponível em vez de estourar no meio da rodada — a análise
+    simplesmente não roda, e o diagnóstico aponta o porquê.
     """
 
     rotulo = ROTULO_PESSOA
@@ -89,7 +101,8 @@ class DetectorDePessoasHOG(Detector):
         self._hog = None
 
     def disponivel(self) -> bool:
-        return _cv2() is not None
+        cv2 = _cv2()
+        return cv2 is not None and hasattr(cv2, "HOGDescriptor")
 
     def _carregar(self):
         cv2 = _cv2()
@@ -99,7 +112,7 @@ class DetectorDePessoasHOG(Detector):
 
     def detectar(self, quadro) -> list[Deteccao]:
         cv2 = _cv2()
-        if cv2 is None or quadro is None:
+        if cv2 is None or quadro is None or not hasattr(cv2, "HOGDescriptor"):
             return []
         altura, largura = quadro.shape[0], quadro.shape[1]
         if min(altura, largura) < self._tamanho_minimo:
@@ -138,7 +151,7 @@ def analisar_quadro(quadro, *, detector=None, regiao=None) -> list[Deteccao]:
     Sem região, o quadro inteiro vale. É o ponto único por onde a análise passa,
     para que a regra de recorte viva em um lugar só.
     """
-    detector = detector or DetectorDePessoasHOG()
+    detector = detector or detector_por_nome()
     if not detector.disponivel():
         return []
     deteccoes = detector.detectar(quadro)
@@ -147,10 +160,34 @@ def analisar_quadro(quadro, *, detector=None, regiao=None) -> list[Deteccao]:
     return deteccoes
 
 
+# O registro dos detectores conhecidos. Trocar de detector é trocar o nome na
+# configuração (``EITHRA_VISION["detector"]``); nada mais muda, porque todos
+# falam a mesma língua — uma lista de :class:`Deteccao`. Enquanto não houver
+# evidência de benchmark, o HOG segue como padrão.
+DETECTORES = {
+    "hog": DetectorDePessoasHOG,
+}
+DETECTOR_PADRAO = "hog"
+
+
+def detector_por_nome(nome=None) -> Detector:
+    """O detector pedido, ou o padrão quando o nome não está no registro.
+
+    Nome desconhecido não derruba a análise: cai no padrão. Assim uma
+    configuração errada não deixa o Vision cego.
+    """
+    if nome is None:
+        nome = getattr(settings, "EITHRA_VISION", {}).get("detector", DETECTOR_PADRAO)
+    return DETECTORES.get(nome, DetectorDePessoasHOG)()
+
+
 __all__ = [
+    "DETECTOR_PADRAO",
+    "DETECTORES",
     "Deteccao",
     "Detector",
     "DetectorDePessoasHOG",
     "analisar_quadro",
     "detector_disponivel",
+    "detector_por_nome",
 ]

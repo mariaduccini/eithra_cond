@@ -20,7 +20,7 @@ compactações de contexto.
 | — | Gestão das regras | C | FEITO | `FormularioDeRegra`, `views.regras/salvar_regra/alternar_regra`, `regras.html`, `confianca_min`, `test_regras.py` |
 | 11 | Experiência do usuário | D | FEITO | `views.visao_geral/historico`, `visao_geral.html`, `historico.html`, `test_navegacao.py` |
 | 12 | Indicadores | E | FEITO | `indicadores.py`, `views.indicadores`, `indicadores.html`, `indicadores.md`, `test_indicadores.py` |
-| 7 | IA local / alternativas ao HOG | F | PENDENTE | — |
+| 7 | IA local / alternativas ao HOG | F | FEITO | `deteccao.py` (registro plugável), `vision_diagnostico`, `vision_benchmark`, `ia_local.md`, `test_ia_local.py` |
 | 13 | Worker / continuidade | G | PENDENTE | — |
 | 14/15 | Segurança e dependências | H | PENDENTE | — |
 | 16 | Homologação real (procedimento) | I | PENDENTE | — |
@@ -59,7 +59,14 @@ compactações de contexto.
       `docs/vision/indicadores.md`. Princípio: o que não foi avaliado nunca entra
       como disponível — é "sem avaliação", e a disponibilidade fica "não
       confirmada" em vez de 100%. Sem migração (usa as tabelas existentes).
-- [ ] **F** — IA local (diagnóstico MSI; alternativas ao HOG; licença).
+- [x] **F** — IA local: diagnóstico real da máquina (`vision_diagnostico`:
+      MSI Modern 15 F1MG, OpenCV 5.1.0, onnxruntime 1.32.0, sem OpenVINO) e
+      benchmark (`vision_benchmark`). **Achado:** o OpenCV instalado
+      (`opencv-python 5.1.0.95`) não traz `objdetect` → **sem `HOGDescriptor`**;
+      o HOG não roda aqui, e agora se declara indisponível em vez de estourar.
+      Detector plugável (`DETECTORES`/`detector_por_nome`). **Decisão:** não
+      trocar o detector sem número/necessidade. Licenças em `ia_local.md`.
+      Sem migração; nenhuma dependência nova.
 - [ ] **G** — Worker e continuidade (scripts/docs; sem serviço permanente).
 - [ ] **H** — Segurança e dependências.
 - [ ] **I** — Preparação para homologação real (procedimento; não executar).
