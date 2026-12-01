@@ -10,6 +10,11 @@ urlpatterns = [
     path("atencao/", views.atencao, name="atencao"),
     path("cameras/<uuid:pk>/local/", views.definir_local, name="definir_local"),
     path("cameras/<uuid:pk>/critica/", views.alternar_critica, name="alternar_critica"),
+    path(
+        "cameras/<uuid:pk>/configuracao/",
+        views.configurar_camera,
+        name="configurar_camera",
+    ),
     path("eventos/<uuid:pk>/confirmar/", views.confirmar_evento, name="confirmar_evento"),
     path("eventos/<uuid:pk>/descartar/", views.descartar_evento, name="descartar_evento"),
 ]

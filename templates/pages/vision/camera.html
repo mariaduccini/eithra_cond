@@ -1,0 +1,105 @@
+{% extends "layouts/app.html" %}
+{% load static %}
+
+{# A configuração de uma câmera já descoberta. Não é cadastro de patrimônio: o
+   nome e o local continuam sendo do equipamento, e a tela só ajusta o que é
+   próprio da visão — para que a câmera serve, se o Eithra deve vigiá-la e
+   analisá-la, quando entra em manutenção e que pedaço do quadro interessa.
+   A validação é do backend; aqui só se pede e se mostra o que o domínio aceita. #}
+
+{% block title %}{{ camera.nome }} · Câmeras · Eithra{% endblock %}
+
+{% block content %}
+  <div class="eithra-detail-header mb-3">
+    <a
+      href="{{ endereco_voltando }}"
+      class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-1">
+      <i class="bx bx-chevron-left" aria-hidden="true"></i> Câmeras
+    </a>
+    <div class="text-body-secondary small">Configuração da câmera</div>
+    <h1 class="h4 mb-1">{{ camera.nome }}</h1>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <span class="badge bg-label-{{ camera.tom }}">{{ camera.get_estado_display }}</span>
+      <span class="text-body-secondary small">
+        {{ camera.gravador.nome }} · canal {{ camera.canal }} · {{ condominio_atual.nome }}
+      </span>
+    </div>
+  </div>
+
+  <form method="post" novalidate>
+    {% csrf_token %}
+
+    <section class="eithra-detail-section">
+      <h2 class="h6 mb-2">Identificação</h2>
+      <div class="row g-3">
+        {% include "pages/cadastros/_campo.html" with campo=formulario.nome classe="col-12 col-lg-6" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.local classe="col-12 col-lg-6" %}
+      </div>
+    </section>
+
+    <section class="eithra-detail-section">
+      <h2 class="h6 mb-2">Operação</h2>
+      <div class="row g-3">
+        {% include "pages/cadastros/_campo.html" with campo=formulario.finalidade classe="col-12 col-lg-6" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.timeout_s classe="col-12 col-lg-6" %}
+      </div>
+      <div class="row g-3">
+        {% include "pages/cadastros/_campo.html" with campo=formulario.critica classe="col-12 col-lg-6" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.monitoramento_ativo classe="col-12 col-lg-6" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.analise_habilitada classe="col-12 col-lg-6" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.manutencao_ate classe="col-12 col-lg-6" %}
+      </div>
+    </section>
+
+    <section class="eithra-detail-section">
+      <h2 class="h6 mb-2">Região de interesse</h2>
+      <p class="text-body-secondary small">
+        Só o pedaço do quadro aqui marcado é analisado. Em branco, o quadro inteiro.
+      </p>
+      <div class="row g-3" data-eithra-roi>
+        {% include "pages/cadastros/_campo.html" with campo=formulario.roi_x classe="col-6 col-lg-3" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.roi_y classe="col-6 col-lg-3" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.roi_largura classe="col-6 col-lg-3" %}
+        {% include "pages/cadastros/_campo.html" with campo=formulario.roi_altura classe="col-6 col-lg-3" %}
+      </div>
+      <div class="eithra-roi-quadro" data-eithra-roi-quadro aria-hidden="true">
+        <div class="eithra-roi-caixa" data-eithra-roi-caixa></div>
+      </div>
+    </section>
+
+    {% if regras %}
+      <section class="eithra-detail-section">
+        <h2 class="h6 mb-2">Regras do condomínio</h2>
+        <p class="text-body-secondary small">
+          Regras que podem valer para esta câmera, conforme a finalidade. A gestão
+          das regras fica na área de configurações.
+        </p>
+        <ul class="eithra-lista">
+          {% for regra in regras %}
+            <li class="eithra-linha">
+              <div class="eithra-linha-corpo">
+                <div class="eithra-linha-nome">{{ regra.nome }}</div>
+                <div class="eithra-linha-contexto">
+                  {{ regra.rotulo }} · {{ regra.get_resultado_display }}
+                  {% if not regra.ativa %} · desligada{% endif %}
+                </div>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+
+    <div class="d-flex flex-wrap gap-2">
+      <button type="submit" class="btn btn-primary">
+        <i class="bx bx-check me-1" aria-hidden="true"></i>Salvar configuração
+      </button>
+      <a href="{{ endereco_voltando }}" class="btn btn-label-secondary">Voltar</a>
+    </div>
+  </form>
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <script src="{% static 'js/eithra-roi.js' %}"></script>
+{% endblock %}

@@ -5,9 +5,9 @@ reler a conversa: onde estamos, o que falta e o que foi provado.
 
 - **Atualizado em:** 2026-12-01 (Asia/Shanghai)
 - **Branch:** `main`
-- **Último commit do Vision:** `c0b2823` (Fases 06–11 — histórico, análise e eventos)
-- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento) na árvore de
-  trabalho; **ainda não commitado**.
+- **Último commit do Vision:** `359ebbb` (Ciclo 02, Etapa A)
+- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa B na
+  árvore de trabalho, **ainda não commitada**.
 
 ## Fase atual
 
@@ -22,8 +22,8 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 | 08 | IA local (visão computacional) | CONCLUÍDA EM AMBIENTE SIMULADO (`deteccao.py`, HOG) |
 | 09 | Motor de regras e eventos | CONCLUÍDA (`eventos.py` + `RegraOperacional`) |
 | 10 | Integração com o Eithra | PARCIAL (demanda via `criar_demanda`; falta portaria/notificações) |
-| 11 | UX e indicadores | PARCIAL (tela de atenção; falta configuração de regras/ROI na tela) |
-| 12 | Homologação automatizada | PARCIAL (66 testes em `apps.vision`) |
+| 11 | UX e indicadores | PARCIAL (telas de câmeras/atenção/configuração; faltam indicadores) |
+| 12 | Homologação automatizada | PARCIAL (83 testes em `apps.vision`) |
 | 13 | Preparação para implantação | NÃO INICIADA |
 
 ## Ciclo 02 — revisão e amadurecimento (na árvore, sem commit)
@@ -50,26 +50,52 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - **Migração `0003`.** Campos `congelado_desde` e `monitoramento_ativo`, ajuste
   de `estado` e o modelo `RegraOperacional`. **Não destrutiva** — só acrescenta.
 
+### Etapa A — monitoramento robusto (commit `359ebbb`)
+
+- Limiares em `configuracao.py`, lidos de `settings.EITHRA_VISION` em runtime —
+  sem recompilar. Congelamento em **dois degraus** (suspeita 5 min → confirmado
+  20 min).
+- Teto de duração por rodada (`LIMITE_RODADA_SEGUNDOS`): rodada parcial em vez de
+  rodada que nunca termina. Timeout por câmera (`timeout_s`).
+- Manutenção programada (`manutencao_ate`) com volta automática; queda do
+  gravador não multiplica avisos por câmera.
+- Degradação persistente só vira aviso com `degradada_gera_aviso` (nasce
+  desligado). Retenção de observações via comando `vision_limpar`.
+- **Migração `0004`** (`degradada_desde`, `manutencao_ate`, `timeout_s`). Não
+  destrutiva.
+
+### Etapa B — configuração das câmeras (na árvore)
+
+- Tela `camera.html` + `FormularioDeCamera`: nome, local, finalidade,
+  criticidade, monitoramento, análise, manutenção, timeout e região de interesse.
+- **Validação no backend**: análise habilitada exige finalidade; ROI validado
+  (0–100%, precisa caber no quadro). Configuração inválida **não** é salva — e
+  nada começa a analisar.
+- ROI pedido em porcentagem com prévia em JS (`eithra-roi.js`, sem React); o
+  modelo guarda fração do quadro.
+
 ## Próxima atividade
 
-1. Tela de configuração da câmera: `finalidade`, `analise_habilitada`,
-   `regiao_de_interesse` (ROI visual) e `monitoramento_ativo`.
+1. **Etapa C** — gestão de `RegraOperacional` (criar, ativar, finalidades,
+   auditoria; regra experimental só em ambiente isolado).
 2. Indicadores: disponibilidade por período a partir de `EventoDeDisponibilidade`.
-3. Tela/gestão de `RegraOperacional` (criar, ativar, finalidades).
-4. Fase 10: levar o alerta à portaria/notificação, reutilizando o existente.
+3. Fase 10: levar o alerta à portaria/notificação, reutilizando o existente.
 
 ## Testes
 
-- Comando: `.\test-local.ps1 --noinput --keepdb apps.vision apps.demandas`
-- Resultado: **605 testes OK** (66 em `apps.vision`; 539 em `apps.demandas`).
-- Cobertura nova do Ciclo 02: `test_trava.py`; casos de congelamento com duração,
-  imagem degradada, câmera em manutenção, queda coletiva do gravador e promoção
-  por regra em `test_eventos.py`/`test_checagem.py`.
+- Comando: `.\test-local.ps1 --noinput --keepdb apps.vision`
+- Resultado: **83 testes OK** em `apps.vision` (após a Etapa B).
+- Cobertura nova do Ciclo 02: `test_trava.py`; `test_monitoramento.py` (Etapa A);
+  `test_configuracao.py` (Etapa B); casos de congelamento com duração, imagem
+  degradada, câmera em manutenção, queda coletiva do gravador e promoção por
+  regra em `test_eventos.py`/`test_checagem.py`.
 
 ## Commits locais
 
 - `c0b2823` — Fases 06–11.
-- Ciclo 02: **pendente de commit** (na árvore de trabalho).
+- `b54a0a7` — Ciclo 02, primeira fatia (trava, imagem degradada, regras).
+- `359ebbb` — Ciclo 02, Etapa A (monitoramento robusto).
+- Etapa B: **pendente de commit** (na árvore de trabalho).
 
 ## Riscos e limitações
 
@@ -80,7 +106,8 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
   confiança. Não há reconhecimento facial nem identificação individual.
 - Obstrução da lente tende a cair em "sem imagem" (uniforme); não há detector
   dedicado de obstrução.
-- A UI ainda não expõe finalidade/ROI/análise nem gestão de regras.
+- A UI expõe configuração de câmera (finalidade/ROI/análise), mas ainda falta a
+  gestão de regras (Etapa C) e os indicadores (Etapa E).
 - O agendamento da checagem depende do Agendador do sistema (ver `agendador.md`).
 - Não houve `migrate` no banco operacional: só `makemigrations`.
 - **Sem push remoto** por decisão do ciclo (§1/§2 do protocolo).

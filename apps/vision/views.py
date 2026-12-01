@@ -27,7 +27,13 @@ from .eventos import (
     descartar_sugestao,
     listar_atencao,
 )
-from .models import ConfiguracaoCamera, ConfiguracaoGravador, EventoVision
+from .forms import FormularioDeCamera
+from .models import (
+    ConfiguracaoCamera,
+    ConfiguracaoGravador,
+    EventoVision,
+    RegraOperacional,
+)
 from .permissoes import (
     condominios_para_ver,
     pode_alterar_camera,
@@ -130,6 +136,40 @@ def atencao(request):
         "endereco_voltando": _endereco_de_volta(atual),
     }
     return render(request, "pages/vision/atencao.html", contexto)
+
+
+@login_required
+def configurar_camera(request, pk):
+    """Configura uma câmera já descoberta — nome, local, finalidade e vigia.
+
+    Não cria nem apaga equipamento: só ajusta o que é próprio da visão. A
+    validação é do formulário, no backend; uma configuração incoerente — como
+    análise ligada sem finalidade — é recusada e nada começa a analisar.
+    """
+    camera = _camera_autorizada(request, pk)
+
+    if request.method == "POST":
+        formulario = FormularioDeCamera(request.POST, camera=camera)
+        if formulario.is_valid():
+            formulario.salvar(camera)
+            messages.success(request, "Configuração da câmera atualizada.")
+            return redirect(_endereco_de_volta(camera.condominio))
+    else:
+        formulario = FormularioDeCamera(camera=camera)
+
+    contexto = {
+        "condominio_atual": camera.condominio,
+        "camera": camera,
+        "formulario": formulario,
+        "regras": _regras_que_valem_para(camera),
+        "endereco_voltando": _endereco_de_volta(camera.condominio),
+    }
+    return render(request, "pages/vision/camera.html", contexto)
+
+
+def _regras_que_valem_para(camera):
+    """As regras do condomínio que podem valer para esta câmera, para leitura."""
+    return list(RegraOperacional.objects.filter(condominio=camera.condominio))
 
 
 @require_POST

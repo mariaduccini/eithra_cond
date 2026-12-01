@@ -16,7 +16,7 @@ compactações de contexto.
 | 6 | Imagem congelada/degradada | §6 | FEITO | `analise.py`, `services.py`, `test_monitoramento.py`; suspeita + limites configuráveis |
 | 8 | Análise só com finalidade/regra | §8 | FEITO | `eventos.py`, `RegraOperacional`, `b54a0a7` |
 | 5 | Monitoramento robusto (DVR) | A | FEITO | `configuracao.py`, manutenção, prazo de rodada, timeout por câmera, retenção |
-| 10 | Configuração das câmeras | B | PENDENTE | — |
+| 10 | Configuração das câmeras | B | FEITO | `forms.py`, `views.configurar_camera`, `camera.html`, `eithra-roi.js`, `test_configuracao.py` |
 | — | Gestão das regras | C | PENDENTE | — |
 | 11 | Experiência do usuário | D | PENDENTE | — |
 | 12 | Indicadores | E | PENDENTE | — |
@@ -43,8 +43,9 @@ compactações de contexto.
 - [x] **A** — Monitoramento robusto (correlação por DVR, tempestade de alertas,
       intervalos configuráveis, timeout por câmera, limite por rodada, suspeita
       de congelamento, degradação persistente, causas prováveis).
-- [ ] **B** — Configuração das câmeras (views/forms/template; validação no
-      backend; ROI visual em JS sem React).
+- [x] **B** — Configuração das câmeras (form `FormularioDeCamera`, tela
+      `camera.html`, ROI em porcentagem com prévia em JS sem React; validação no
+      backend — análise exige finalidade; configuração inválida não salva).
 - [ ] **C** — Gestão das regras operacionais (CRUD + auditoria).
 - [ ] **D** — Experiência do usuário (organização do módulo; desktop/mobile).
 - [ ] **E** — Indicadores (fórmulas/denominadores documentados).

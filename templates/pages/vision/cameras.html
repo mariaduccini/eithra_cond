@@ -49,6 +49,7 @@
                   <th scope="col">Local</th>
                   <th scope="col">Crítica</th>
                   <th scope="col">Última imagem</th>
+                  <th scope="col"><span class="visually-hidden">Ações</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -97,6 +98,15 @@
                       </form>
                     </td>
                     <td class="text-body-secondary text-nowrap">{{ camera.ultima_imagem_ok_texto|default:"—" }}</td>
+                    <td class="text-nowrap">
+                      <a
+                        class="btn btn-icon btn-text-secondary rounded-pill"
+                        href="{% url 'vision:configurar_camera' camera.pk %}"
+                        title="Configurar {{ camera.nome }}"
+                        aria-label="Configurar {{ camera.nome }}">
+                        <i class="bx bx-cog" aria-hidden="true"></i>
+                      </a>
+                    </td>
                   </tr>
                 {% endfor %}
               </tbody>
