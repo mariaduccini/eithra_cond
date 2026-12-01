@@ -8,8 +8,10 @@ troca o trecho ``usuario:senha@`` por ``***@`` antes de qualquer registro.
 """
 import re
 
-# "usuario:senha@" logo depois das barras do endereço. Cobre rtsp:// e http://.
-_SEGREDO_NA_URL = re.compile(r"(?<=//)[^/@\s]+:[^/@\s]*@")
+# "usuario:senha@" logo depois das barras do endereço. A senha pode conter "@",
+# então o trecho é tomado até o ÚLTIMO "@" do endereço (o host vem logo depois
+# dele), sem atravessar a barra do caminho. Cobre rtsp:// e http://.
+_SEGREDO_NA_URL = re.compile(r"(?<=//)([^/\s]*)(@[^/\s]*)")
 
 
 def sem_credencial(texto: str) -> str:
@@ -17,5 +19,9 @@ def sem_credencial(texto: str) -> str:
 
     É seguro chamar com qualquer texto, inclusive vazio: o que não parece uma
     URL com credencial volta exatamente como veio.
+
+    A máscara alcança o **último** "@" do endereço, então uma senha que contenha
+    "@" (ou só usuário, sem senha) também sai como ``***@`` — o que vem depois do
+    último "@" é o host, e permanece.
     """
-    return _SEGREDO_NA_URL.sub("***@", texto or "")
+    return _SEGREDO_NA_URL.sub(r"***\2", texto or "")

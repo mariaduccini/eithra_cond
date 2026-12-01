@@ -24,6 +24,25 @@ class SemCredencialTests(SimpleTestCase):
         texto = "O gravador DVR01 não respondeu em 192.0.2.5:554."
         self.assertEqual(sem_credencial(texto), texto)
 
+    def test_senha_com_arroba_nao_escapa(self):
+        # A senha contém "@": mesmo assim, nada dela (nem o usuário) pode sobrar.
+        url = "rtsp://admin:p@ss:w0rd@192.0.2.5:554/cam/realmonitor?channel=1"
+        limpa = sem_credencial(url)
+        self.assertNotIn("p@ss", limpa)
+        self.assertNotIn("admin", limpa)
+        self.assertIn("***@192.0.2.5:554", limpa)
+
+    def test_usuario_sem_senha_tambem_e_escondido(self):
+        # Sem ":" na credencial, antes a máscara não pegava — agora pega.
+        url = "rtsp://admin@192.0.2.5:554/cam/realmonitor?channel=1"
+        limpa = sem_credencial(url)
+        self.assertNotIn("admin", limpa)
+        self.assertIn("***@192.0.2.5:554", limpa)
+
+    def test_url_sem_credencial_nao_e_mexida(self):
+        url = "rtsp://192.0.2.5:554/cam/realmonitor?channel=1"
+        self.assertEqual(sem_credencial(url), url)
+
     def test_texto_vazio_e_aceito(self):
         self.assertEqual(sem_credencial(""), "")
 

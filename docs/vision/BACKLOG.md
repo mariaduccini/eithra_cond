@@ -22,7 +22,7 @@ compactações de contexto.
 | 12 | Indicadores | E | FEITO | `indicadores.py`, `views.indicadores`, `indicadores.html`, `indicadores.md`, `test_indicadores.py` |
 | 7 | IA local / alternativas ao HOG | F | FEITO | `deteccao.py` (registro plugável), `vision_diagnostico`, `vision_benchmark`, `ia_local.md`, `test_ia_local.py` |
 | 13 | Worker / continuidade | G | FEITO | `worker.py`, `vision_worker`, `vision_saude`, `scripts/vision/`, `worker.md`, `test_worker.py` |
-| 14/15 | Segurança e dependências | H | PENDENTE | — |
+| 14/15 | Segurança e dependências | H | FEITO | pin do OpenCV corrigido (`opencv-python==5.1.0.95`), máscara do último `@` em `seguranca.py`, `docs/vision/seguranca.md`, `test_seguranca.py` |
 | 16 | Homologação real (procedimento) | I | PENDENTE | — |
 | 17 | Documentação completa | J | PENDENTE | — |
 | 18/19 | Homologação automatizada | K | PENDENTE | — |
@@ -72,7 +72,14 @@ compactações de contexto.
       concorrência (trava), de frequência e de recursos; scripts de implantação
       futura em `scripts/vision/` (**não executados**; nenhum serviço
       permanente). `docs/vision/worker.md`. Sem migração.
-- [ ] **H** — Segurança e dependências.
+- [x] **H** — Segurança e dependências: pin do OpenCV corrigido em
+      `requirements.txt` (`opencv-python-headless==5.1.0` → `opencv-python==5.1.0.95`;
+      versão inexistente e provedor errado — o `rapidocr` já traz `opencv-python`).
+      Máscara de credencial endurecida (`sem_credencial` agora alcança o **último**
+      `@`: senha com `@` e usuário sem senha deixam de vazar). Revisão registrada em
+      `docs/vision/seguranca.md` (credencial só como nome de variável; permissões no
+      domínio; isolamento; retenção; licenças). Sem migração; nenhuma dependência
+      nova instalada.
 - [ ] **I** — Preparação para homologação real (procedimento; não executar).
 - [ ] **J** — Documentação completa (`docs/vision/`).
 - [ ] **K** — Homologação automatizada integral.

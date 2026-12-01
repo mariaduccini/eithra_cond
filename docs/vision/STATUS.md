@@ -5,9 +5,9 @@ reler a conversa: onde estamos, o que falta e o que foi provado.
 
 - **Atualizado em:** 2026-12-01 (Asia/Shanghai)
 - **Branch:** `main`
-- **Último commit do Vision:** `01b8b19` (Ciclo 02, Etapa F)
-- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa G
-  (worker e continuidade) commitada nesta etapa.
+- **Último commit do Vision:** commit desta etapa (Ciclo 02, Etapa H)
+- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa H
+  (segurança e dependências) commitada nesta etapa. Etapa I é a próxima.
 
 ## Fase atual
 
@@ -23,7 +23,7 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 | 09 | Motor de regras e eventos | CONCLUÍDA (`eventos.py` + `RegraOperacional`) |
 | 10 | Integração com o Eithra | PARCIAL (demanda via `criar_demanda`; falta portaria/notificações) |
 | 11 | UX e indicadores | CONCLUÍDA (telas de câmeras/atenção/configuração + indicadores) |
-| 12 | Homologação automatizada | PARCIAL (146 testes em `apps.vision`) |
+| 12 | Homologação automatizada | PARCIAL (149 testes em `apps.vision`) |
 | 13 | Preparação para implantação | NÃO INICIADA |
 
 ## Ciclo 02 — revisão e amadurecimento
@@ -152,21 +152,41 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - Documentado em `docs/vision/worker.md`; `agendador.md` aponta para o worker.
   **Sem migração**; nenhuma dependência nova.
 
+### Etapa H — segurança e dependências (commit desta etapa)
+
+- **Pin do OpenCV corrigido** em `requirements.txt`: de
+  `opencv-python-headless==5.1.0` (versão **inexistente** e provedor **errado**)
+  para `opencv-python==5.1.0.95` — a versão realmente instalada e usada. O
+  `rapidocr-onnxruntime` já traz `opencv-python`; declarar a variante `headless`
+  instalaria um segundo provedor de `cv2` (os dois escrevem na mesma pasta).
+- **Fenda de máscara fechada** em `seguranca.sem_credencial`: a máscara agora
+  alcança o **último** `@` do endereço. Antes, senha com `@` (`admin:p@ss@host`)
+  deixava resto visível, e usuário sem senha (`rtsp://user@host`) **não** era
+  escondido. Agora ambos saem como `***@`; URL sem credencial não é mexida.
+- **Revisão registrada** em `docs/vision/seguranca.md`: credencial só como nome de
+  variável no banco (valor só no `.env.local`); URL montada e nunca guardada;
+  imagem nunca toca disco/banco/log; permissões no domínio (só `SINDICA` e
+  `SUPERVISORA`; morador **403**; sem certeza, negar); isolamento (worker fora do
+  web + trava); retenção por `vision_limpar`; licenças (alerta AGPL do
+  YOLO/Ultralytics). **Sem migração**; nenhuma dependência nova instalada.
+
 ## Próxima atividade
 
-1. **Etapa H** — Segurança e dependências: revisar credenciais RTSP, exposição de
-   segredos e confirmar a versão real do OpenCV (já há evidência: `opencv-python
-   5.1.0.95`).
-2. Levar o alerta à portaria/notificação, reutilizando o existente.
+1. **Etapa I** — Preparação para homologação real: roteiro/procedimento de
+   homologação (não executar; não acessar câmera nem DVR 02).
+2. Depois, **Etapa J** (documentação completa) e **Etapa K** (homologação
+   automatizada integral, incluindo teste da trava com subprocesso real).
+3. Levar o alerta à portaria/notificação, reutilizando o existente.
 
 ## Testes
 
 - Comando: `.\test-local.ps1 --noinput --keepdb apps.vision`
-- Resultado: **146 testes OK** em `apps.vision` (após a Etapa G).
+- Resultado: **149 testes OK** em `apps.vision` (após a Etapa H; eram 146 na G).
 - Cobertura nova do Ciclo 02: `test_trava.py`; `test_monitoramento.py` (Etapa A);
   `test_configuracao.py` (Etapa B); `test_regras.py` (Etapa C);
   `test_navegacao.py` (Etapa D); `test_indicadores.py` (Etapa E);
-  `test_ia_local.py` (Etapa F); `test_worker.py` (Etapa G); casos de congelamento
+  `test_ia_local.py` (Etapa F); `test_worker.py` (Etapa G); casos novos de
+  máscara de credencial em `test_seguranca.py` (Etapa H); casos de congelamento
   com duração, imagem degradada, câmera em manutenção, queda coletiva do gravador
   e promoção por regra em `test_eventos.py`/`test_checagem.py`.
 
@@ -181,7 +201,8 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - `9976fbd` — Ciclo 02, Etapa E (indicadores).
 - `01b8b19` — Ciclo 02, Etapa F (IA local: diagnóstico, detector plugável,
   achado do HOG indisponível).
-- Etapa G: **commit desta etapa** (worker e continuidade).
+- `e6eb24d` — Ciclo 02, Etapa G (worker e continuidade).
+- Etapa H: **commit desta etapa** (segurança e dependências).
 
 ## Riscos e limitações
 
@@ -204,5 +225,8 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
   execução; a responsividade foi feita por classes Bootstrap, sem conferência na
   tela.
 - O agendamento da checagem depende do Agendador do sistema (ver `agendador.md`).
+- A revisão de segurança (Etapa H) foi **estática** (código e testes): sem leitura
+  de câmera/DVR, sem teste de penetração e sem varredura por ferramenta externa.
+  A `seguranca.sem_credencial` cobre RTSP/HTTP reais; não é sanitizador genérico.
 - Não houve `migrate` no banco operacional: só `makemigrations`.
 - **Sem push remoto** por decisão do ciclo (§1/§2 do protocolo).
