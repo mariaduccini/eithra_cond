@@ -5,9 +5,9 @@ reler a conversa: onde estamos, o que falta e o que foi provado.
 
 - **Atualizado em:** 2026-12-01 (Asia/Shanghai)
 - **Branch:** `main`
-- **Último commit do Vision:** `9976fbd` (Ciclo 02, Etapa E)
-- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa F
-  (IA local) commitada nesta etapa.
+- **Último commit do Vision:** `01b8b19` (Ciclo 02, Etapa F)
+- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa G
+  (worker e continuidade) commitada nesta etapa.
 
 ## Fase atual
 
@@ -23,7 +23,7 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 | 09 | Motor de regras e eventos | CONCLUÍDA (`eventos.py` + `RegraOperacional`) |
 | 10 | Integração com o Eithra | PARCIAL (demanda via `criar_demanda`; falta portaria/notificações) |
 | 11 | UX e indicadores | CONCLUÍDA (telas de câmeras/atenção/configuração + indicadores) |
-| 12 | Homologação automatizada | PARCIAL (125 testes em `apps.vision`) |
+| 12 | Homologação automatizada | PARCIAL (146 testes em `apps.vision`) |
 | 13 | Preparação para implantação | NÃO INICIADA |
 
 ## Ciclo 02 — revisão e amadurecimento
@@ -110,7 +110,7 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - **Tela** `indicadores.html` (atalho na visão geral) e definições em
   `docs/vision/indicadores.md`. **Sem migração** — só usa campos existentes.
 
-### Etapa F — IA local (commit desta etapa)
+### Etapa F — IA local (commit `01b8b19`)
 
 - **Diagnóstico da máquina** (`vision_diagnostico`): MSI Modern 15 F1MG, Windows
   11, Intel 12 núcleos, 15,7 GB, GPU Intel integrada, Python 3.12.10, OpenCV
@@ -131,22 +131,44 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - Documentado em `docs/vision/ia_local.md` (máquina, achado, alternativas e
   licenças — inclui o alerta de que YOLO/Ultralytics é AGPL-3.0).
 
+### Etapa G — worker e continuidade (commit desta etapa)
+
+- **Laço fora do Django web** (`worker.py`): a checagem contínua nunca roda
+  dentro de uma requisição. Dois modos usam o mesmo caminho (`services.checar_todos`):
+  rodada avulsa por agendador (`vision_checar`) ou worker em laço
+  (`vision_worker`). A trava de arquivo impede que os dois rodem juntos.
+- **Batida de coração** gravada de forma atômica (`.tmp` + troca de nome) e
+  **saúde** por comando `vision_saude` (lê só a batida; código de saída `!= 0`
+  quando parado; estados `ok`/`ausente`/`corrompida`/`atrasada`/`outra_maquina`).
+- **Desligamento seguro:** SIGINT/SIGTERM pedem a parada; a rodada em curso
+  termina antes de o laço sair.
+- **Concorrência** (trava), **frequência** (`--intervalo`) e **recursos**
+  (tetos de memória/CPU; acima do teto, a rodada é **pulada**). Teto de recurso
+  inativo sem `psutil` — dito com honestidade.
+- **Descarte de frames antigos** já é propriedade do desenho: `captura.ler_quadro`
+  abre, lê **um** quadro e fecha — não há buffer a acumular.
+- **Scripts de implantação futura** em `scripts/vision/` (tarefa do Agendador no
+  logon, com rollback). **Não executados**; nenhum serviço permanente instalado.
+- Documentado em `docs/vision/worker.md`; `agendador.md` aponta para o worker.
+  **Sem migração**; nenhuma dependência nova.
+
 ## Próxima atividade
 
-1. **Etapa G** — Worker e continuidade: scripts e documentação do agendador
-   (`agendador.md`), sem serviço permanente.
+1. **Etapa H** — Segurança e dependências: revisar credenciais RTSP, exposição de
+   segredos e confirmar a versão real do OpenCV (já há evidência: `opencv-python
+   5.1.0.95`).
 2. Levar o alerta à portaria/notificação, reutilizando o existente.
 
 ## Testes
 
 - Comando: `.\test-local.ps1 --noinput --keepdb apps.vision`
-- Resultado: **125 testes OK** em `apps.vision` (após a Etapa F).
+- Resultado: **146 testes OK** em `apps.vision` (após a Etapa G).
 - Cobertura nova do Ciclo 02: `test_trava.py`; `test_monitoramento.py` (Etapa A);
   `test_configuracao.py` (Etapa B); `test_regras.py` (Etapa C);
   `test_navegacao.py` (Etapa D); `test_indicadores.py` (Etapa E);
-  `test_ia_local.py` (Etapa F); casos de congelamento com duração, imagem
-  degradada, câmera em manutenção, queda coletiva do gravador e promoção por
-  regra em `test_eventos.py`/`test_checagem.py`.
+  `test_ia_local.py` (Etapa F); `test_worker.py` (Etapa G); casos de congelamento
+  com duração, imagem degradada, câmera em manutenção, queda coletiva do gravador
+  e promoção por regra em `test_eventos.py`/`test_checagem.py`.
 
 ## Commits locais
 
@@ -157,8 +179,9 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - `22483a7` — Ciclo 02, Etapa C (gestão das regras).
 - `2aa8a5c` — Ciclo 02, Etapa D (visão geral e histórico).
 - `9976fbd` — Ciclo 02, Etapa E (indicadores).
-- Etapa F: **commit desta etapa** (IA local: diagnóstico, detector plugável,
+- `01b8b19` — Ciclo 02, Etapa F (IA local: diagnóstico, detector plugável,
   achado do HOG indisponível).
+- Etapa G: **commit desta etapa** (worker e continuidade).
 
 ## Riscos e limitações
 

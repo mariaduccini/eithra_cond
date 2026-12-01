@@ -22,6 +22,11 @@ resposta, cada câmera ativa é lida uma de cada vez.
 .\.venv\Scripts\python.exe manage.py vision_checar
 ```
 
+Para a operação contínua existe também o **worker** (`manage.py vision_worker`),
+que roda em laço com batida de coração e desligamento limpo — os dois usam o
+mesmo caminho de checagem e **não** rodam juntos (a trava impede). Os detalhes,
+os scripts de instalação futura e a saúde estão em [worker.md](worker.md).
+
 ## 2. Variáveis no `.env.local`
 
 A credencial do gravador mora **só** no `.env.local` (nunca no banco, nunca no

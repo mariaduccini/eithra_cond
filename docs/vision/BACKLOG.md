@@ -21,7 +21,7 @@ compactações de contexto.
 | 11 | Experiência do usuário | D | FEITO | `views.visao_geral/historico`, `visao_geral.html`, `historico.html`, `test_navegacao.py` |
 | 12 | Indicadores | E | FEITO | `indicadores.py`, `views.indicadores`, `indicadores.html`, `indicadores.md`, `test_indicadores.py` |
 | 7 | IA local / alternativas ao HOG | F | FEITO | `deteccao.py` (registro plugável), `vision_diagnostico`, `vision_benchmark`, `ia_local.md`, `test_ia_local.py` |
-| 13 | Worker / continuidade | G | PENDENTE | — |
+| 13 | Worker / continuidade | G | FEITO | `worker.py`, `vision_worker`, `vision_saude`, `scripts/vision/`, `worker.md`, `test_worker.py` |
 | 14/15 | Segurança e dependências | H | PENDENTE | — |
 | 16 | Homologação real (procedimento) | I | PENDENTE | — |
 | 17 | Documentação completa | J | PENDENTE | — |
@@ -67,7 +67,11 @@ compactações de contexto.
       Detector plugável (`DETECTORES`/`detector_por_nome`). **Decisão:** não
       trocar o detector sem número/necessidade. Licenças em `ia_local.md`.
       Sem migração; nenhuma dependência nova.
-- [ ] **G** — Worker e continuidade (scripts/docs; sem serviço permanente).
+- [x] **G** — Worker e continuidade: laço fora do Django web (`worker.py`),
+      batida de coração, saúde (`vision_saude`), desligamento seguro, controle de
+      concorrência (trava), de frequência e de recursos; scripts de implantação
+      futura em `scripts/vision/` (**não executados**; nenhum serviço
+      permanente). `docs/vision/worker.md`. Sem migração.
 - [ ] **H** — Segurança e dependências.
 - [ ] **I** — Preparação para homologação real (procedimento; não executar).
 - [ ] **J** — Documentação completa (`docs/vision/`).

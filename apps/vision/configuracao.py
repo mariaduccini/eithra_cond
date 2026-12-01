@@ -12,12 +12,15 @@ uma instalação) troca o valor com ``override_settings`` e a mudança vale na h
 from django.conf import settings
 
 from .constants import (
+    BATIDA_VALIDA_SEGUNDOS,
     CONGELADO_MINIMO_MIN,
+    CPU_MAX_PCT,
     DEGRADADA_LIMITE_MIN,
     FALHAS_PARA_AVISO,
     INTERVALO_BASE_MIN,
     INTERVALO_MAX_MIN,
     LIMITE_RODADA_SEGUNDOS,
+    MEMORIA_MAX_MB,
     RETENCAO_OBSERVACAO_DIAS,
     SUSPEITA_CONGELADO_MIN,
     TIMEOUT_RTSP_MS,
@@ -37,6 +40,11 @@ PADROES = {
     "timeout_rtsp_ms": TIMEOUT_RTSP_MS,
     "degradada_limite_min": DEGRADADA_LIMITE_MIN,
     "retencao_observacao_dias": RETENCAO_OBSERVACAO_DIAS,
+    # Saúde do worker (Etapa G): quando a batida de coração vence, e os tetos de
+    # recurso por rodada. Zero em memória/CPU significa "sem teto" (não se mede).
+    "batida_valida_segundos": BATIDA_VALIDA_SEGUNDOS,
+    "memoria_max_mb": MEMORIA_MAX_MB,
+    "cpu_max_pct": CPU_MAX_PCT,
     # Política de degradação: por padrão a imagem escura/clara **não** vira
     # demanda — só marca o estado. Ligar isto é decisão da gestão.
     "degradada_gera_aviso": False,
@@ -92,6 +100,18 @@ def retencao_observacao_dias() -> int:
     return int(_valor("retencao_observacao_dias"))
 
 
+def batida_valida_segundos() -> int:
+    return int(_valor("batida_valida_segundos"))
+
+
+def memoria_max_mb() -> int:
+    return int(_valor("memoria_max_mb"))
+
+
+def cpu_max_pct() -> int:
+    return int(_valor("cpu_max_pct"))
+
+
 def timeout_da_camera(camera) -> int:
     """O timeout de leitura desta câmera, em milissegundos.
 
@@ -107,13 +127,16 @@ def timeout_da_camera(camera) -> int:
 
 __all__ = [
     "PADROES",
+    "batida_valida_segundos",
     "congelado_minimo_min",
+    "cpu_max_pct",
     "degradada_gera_aviso",
     "degradada_limite_min",
     "falhas_para_aviso",
     "intervalo_base_min",
     "intervalo_max_min",
     "limite_rodada_segundos",
+    "memoria_max_mb",
     "retencao_observacao_dias",
     "suspeita_congelado_min",
     "timeout_da_camera",

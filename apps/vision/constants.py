@@ -69,6 +69,13 @@ RETENCAO_OBSERVACAO_DIAS = 30
 INTERVALO_BASE_MIN = 10
 INTERVALO_MAX_MIN = 60
 
+# Saúde do worker (Etapa G). A batida de coração é dada como vencida quando passa
+# disto sem nova batida — três vezes o ritmo normal, para não alarmar por uma
+# rodada lenta. Teto de recursos: zero significa "sem teto" (não se mede).
+BATIDA_VALIDA_SEGUNDOS = 1800
+MEMORIA_MAX_MB = 0
+CPU_MAX_PCT = 0
+
 # Análise local de imagem (Fase 08). A confiança mínima é o corte para o que
 # conta como detecção; a região de interesse é opcional, por câmera.
 LIMITE_DE_CONFIANCA = 0.5
