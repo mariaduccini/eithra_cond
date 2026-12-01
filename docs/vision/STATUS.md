@@ -5,9 +5,9 @@ reler a conversa: onde estamos, o que falta e o que foi provado.
 
 - **Atualizado em:** 2026-12-01 (Asia/Shanghai)
 - **Branch:** `main`
-- **Último commit do Vision:** `22483a7` (Ciclo 02, Etapa C)
-- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa D na
-  árvore de trabalho, **ainda não commitada**.
+- **Último commit do Vision:** `2aa8a5c` (Ciclo 02, Etapa D)
+- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa E
+  (indicadores) commitada nesta etapa.
 
 ## Fase atual
 
@@ -22,11 +22,11 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 | 08 | IA local (visão computacional) | CONCLUÍDA EM AMBIENTE SIMULADO (`deteccao.py`, HOG) |
 | 09 | Motor de regras e eventos | CONCLUÍDA (`eventos.py` + `RegraOperacional`) |
 | 10 | Integração com o Eithra | PARCIAL (demanda via `criar_demanda`; falta portaria/notificações) |
-| 11 | UX e indicadores | PARCIAL (telas de câmeras/atenção/configuração; faltam indicadores) |
-| 12 | Homologação automatizada | PARCIAL (83 testes em `apps.vision`) |
+| 11 | UX e indicadores | CONCLUÍDA (telas de câmeras/atenção/configuração + indicadores) |
+| 12 | Homologação automatizada | PARCIAL (109 testes em `apps.vision`) |
 | 13 | Preparação para implantação | NÃO INICIADA |
 
-## Ciclo 02 — revisão e amadurecimento (na árvore, sem commit)
+## Ciclo 02 — revisão e amadurecimento
 
 - **Trava de execução robusta (`trava.py`).** A trava por arquivo deixa de ficar
   presa: o arquivo guarda dono (PID, máquina, carimbo) e quem chega depois decide
@@ -85,7 +85,7 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
   detecção fraca não dispara regra exigente.
 - Associação às câmeras **por finalidade** (sem M2M). **Migração `0005`**.
 
-### Etapa D — experiência do usuário (na árvore)
+### Etapa D — experiência do usuário (commit `2aa8a5c`)
 
 - **Visão geral** (`visao_geral.html`): resumo das câmeras, o que está na atenção
   e as áreas do módulo (Câmeras, Atenção, Regras, Histórico). Continua um só item
@@ -94,21 +94,37 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - Layout responsivo por classes Bootstrap (`col-6 col-lg-3`, `table-responsive`,
   `flex-wrap`).
 
+### Etapa E — indicadores (commit desta etapa)
+
+- **Módulo `indicadores.py`**: disponibilidade atual, tempo indisponível,
+  recuperação média, falhas no período, degradação persistente, eventos
+  pendentes e decisões sobre sugestões — tudo calculado das tabelas existentes,
+  sem medição externa.
+- **Princípio do "sem avaliação"**: câmera que o Vision não olhou não entra como
+  disponível. Sem nenhuma avaliada, a disponibilidade é `None` ("não
+  confirmada"), nunca 100%. Nos indicadores de tempo, só entram câmeras com
+  estado conhecido no início da janela.
+- A queda do gravador derruba os canais: as transições do gravador entram na
+  mesma linha do tempo da câmera, para não contar a queda do DVR como se cada
+  canal tivesse caído sozinho.
+- **Tela** `indicadores.html` (atalho na visão geral) e definições em
+  `docs/vision/indicadores.md`. **Sem migração** — só usa campos existentes.
+
 ## Próxima atividade
 
-1. **Etapa E** — indicadores (disponibilidade por período; fórmulas e
-   denominadores documentados).
+1. **Etapa F** — IA local: diagnóstico da máquina (MSI), alternativas ao HOG
+   (ONNX Runtime/OpenVINO) e licenças.
 2. Levar o alerta à portaria/notificação, reutilizando o existente.
 
 ## Testes
 
 - Comando: `.\test-local.ps1 --noinput --keepdb apps.vision`
-- Resultado: **95 testes OK** em `apps.vision` (após a Etapa D).
+- Resultado: **109 testes OK** em `apps.vision` (após a Etapa E).
 - Cobertura nova do Ciclo 02: `test_trava.py`; `test_monitoramento.py` (Etapa A);
   `test_configuracao.py` (Etapa B); `test_regras.py` (Etapa C);
-  `test_navegacao.py` (Etapa D); casos de congelamento com duração, imagem
-  degradada, câmera em manutenção, queda coletiva do gravador e promoção por
-  regra em `test_eventos.py`/`test_checagem.py`.
+  `test_navegacao.py` (Etapa D); `test_indicadores.py` (Etapa E); casos de
+  congelamento com duração, imagem degradada, câmera em manutenção, queda
+  coletiva do gravador e promoção por regra em `test_eventos.py`/`test_checagem.py`.
 
 ## Commits locais
 
@@ -117,7 +133,8 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - `359ebbb` — Ciclo 02, Etapa A (monitoramento robusto).
 - `3bf20a0` — Ciclo 02, Etapa B (configuração das câmeras).
 - `22483a7` — Ciclo 02, Etapa C (gestão das regras).
-- Etapa D: **pendente de commit** (na árvore de trabalho).
+- `2aa8a5c` — Ciclo 02, Etapa D (visão geral e histórico).
+- Etapa E: **commit desta etapa** (indicadores).
 
 ## Riscos e limitações
 
@@ -128,8 +145,9 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
   confiança. Não há reconhecimento facial nem identificação individual.
 - Obstrução da lente tende a cair em "sem imagem" (uniforme); não há detector
   dedicado de obstrução.
-- A UI expõe configuração de câmera (finalidade/ROI/análise) e gestão de regras,
-  mas ainda faltam os indicadores (Etapa E).
+- A UI expõe configuração de câmera (finalidade/ROI/análise), gestão de regras e
+  a tela de indicadores (Etapa E). Os indicadores são calculados sob demanda; não
+  há série histórica pré-agregada.
 - **Desktop/mobile não validados visualmente:** não houve navegador nesta
   execução; a responsividade foi feita por classes Bootstrap, sem conferência na
   tela.

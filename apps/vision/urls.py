@@ -8,6 +8,7 @@ app_name = "vision"
 urlpatterns = [
     path("", views.cameras, name="cameras"),
     path("visao-geral/", views.visao_geral, name="visao_geral"),
+    path("indicadores/", views.indicadores, name="indicadores"),
     path("historico/", views.historico, name="historico"),
     path("atencao/", views.atencao, name="atencao"),
     path("cameras/<uuid:pk>/local/", views.definir_local, name="definir_local"),

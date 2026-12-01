@@ -19,7 +19,7 @@ compactações de contexto.
 | 10 | Configuração das câmeras | B | FEITO | `forms.py`, `views.configurar_camera`, `camera.html`, `eithra-roi.js`, `test_configuracao.py` |
 | — | Gestão das regras | C | FEITO | `FormularioDeRegra`, `views.regras/salvar_regra/alternar_regra`, `regras.html`, `confianca_min`, `test_regras.py` |
 | 11 | Experiência do usuário | D | FEITO | `views.visao_geral/historico`, `visao_geral.html`, `historico.html`, `test_navegacao.py` |
-| 12 | Indicadores | E | PENDENTE | — |
+| 12 | Indicadores | E | FEITO | `indicadores.py`, `views.indicadores`, `indicadores.html`, `indicadores.md`, `test_indicadores.py` |
 | 7 | IA local / alternativas ao HOG | F | PENDENTE | — |
 | 13 | Worker / continuidade | G | PENDENTE | — |
 | 14/15 | Segurança e dependências | H | PENDENTE | — |
@@ -54,7 +54,11 @@ compactações de contexto.
 - [x] **D** — Experiência do usuário: visão geral (áreas + resumo) e histórico de
       disponibilidade; organização por áreas, um só item de menu; layout
       responsivo por classes Bootstrap (desktop/mobile não validado visualmente).
-- [ ] **E** — Indicadores (fórmulas/denominadores documentados).
+- [x] **E** — Indicadores: módulo `indicadores.py` (fórmulas e denominadores à
+      vista), tela `indicadores.html`, atalho na visão geral e
+      `docs/vision/indicadores.md`. Princípio: o que não foi avaliado nunca entra
+      como disponível — é "sem avaliação", e a disponibilidade fica "não
+      confirmada" em vez de 100%. Sem migração (usa as tabelas existentes).
 - [ ] **F** — IA local (diagnóstico MSI; alternativas ao HOG; licença).
 - [ ] **G** — Worker e continuidade (scripts/docs; sem serviço permanente).
 - [ ] **H** — Segurança e dependências.

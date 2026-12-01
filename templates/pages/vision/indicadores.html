@@ -1,0 +1,248 @@
+{% extends "layouts/app.html" %}
+
+{# Os indicadores do Vision: os números que se tiram das tabelas que o próprio
+   Vision mantém, cada um com a sua fórmula e o seu denominador à vista. O
+   cuidado central: o que não foi avaliado nunca entra na conta como se
+   estivesse bem — a câmera que o Vision não olhou é "sem avaliação", e a
+   disponibilidade fica "não confirmada" em vez de 100%. Tudo aqui é leitura. #}
+
+{% block title %}Indicadores · Vision · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <a
+        href="{% url 'vision:visao_geral' %}?condominio={{ condominio_atual.pk }}"
+        class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-1">
+        <i class="bx bx-chevron-left" aria-hidden="true"></i> Vision
+      </a>
+      <h1 class="h4 mb-1">Indicadores</h1>
+      <p class="text-body-secondary mb-0">O que os dados das câmeras dizem, com o numerador e o denominador à vista.</p>
+    </div>
+    {% include "pages/cadastros/_seletor_condominio.html" %}
+  </div>
+
+  <section class="mb-4">
+    <h2 class="h6 mb-2">Agora</h2>
+    <div class="row g-3">
+      <div class="col-6 col-lg-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="text-body-secondary small">Câmeras</div>
+            <div class="h4 mb-0">{{ resumo.total }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="text-body-secondary small">Disponibilidade atual</div>
+            {% if resumo.avaliadas %}
+              <div class="h4 mb-0">{% widthratio resumo.disponibilidade 1 100 %}%</div>
+              <div class="text-body-secondary small">{{ resumo.ok }} de {{ resumo.avaliadas }} avaliadas</div>
+            {% else %}
+              <div class="h4 mb-0 text-body-secondary">—</div>
+              <div class="text-body-secondary small">Não confirmada</div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="text-body-secondary small">Com problema</div>
+            <div class="h4 mb-0 {% if resumo.com_problema %}text-danger{% endif %}">{{ resumo.com_problema }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="text-body-secondary small">Sem avaliação</div>
+            <div class="h4 mb-0 {% if resumo.sem_avaliacao %}text-warning{% endif %}">{{ resumo.sem_avaliacao }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="text-body-secondary small mt-2 mb-0">
+      Disponibilidade = câmeras com imagem boa ÷ câmeras avaliadas. Uma câmera
+      sem checagem (ou com o monitoramento desligado) não conta como boa: ela é
+      "sem avaliação", e sem nenhuma avaliada o indicador fica "não confirmado".
+    </p>
+  </section>
+
+  <section class="mb-4">
+    <h2 class="h6 mb-2">Últimos {{ janela_dias }} dias</h2>
+    <div class="row g-3">
+      <div class="col-6 col-lg-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="text-body-secondary small">Tempo indisponível</div>
+            {% if tempo.fracao_indisponivel is not None %}
+              <div class="h4 mb-0">{% widthratio tempo.fracao_indisponivel 1 100 %}%</div>
+              <div class="text-body-secondary small">{{ indisponivel_texto }} fora do ar</div>
+            {% else %}
+              <div class="h4 mb-0 text-body-secondary">—</div>
+              <div class="text-body-secondary small">Sem avaliação na janela</div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="text-body-secondary small">Recuperação média</div>
+            {% if recuperacao.media_segundos is not None %}
+              <div class="h4 mb-0">{{ recuperacao_texto }}</div>
+              <div class="text-body-secondary small">{{ recuperacao.recuperacoes }} recuperação{{ recuperacao.recuperacoes|pluralize }}</div>
+            {% else %}
+              <div class="h4 mb-0 text-body-secondary">—</div>
+              <div class="text-body-secondary small">Nenhuma recuperação no período</div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="text-body-secondary small">Falhas no período</div>
+            <div class="h4 mb-0 {% if falhas.total %}text-danger{% endif %}">{{ falhas.total }}</div>
+            <div class="text-body-secondary small">quedas de câmeras ou gravadores</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card h-100">
+          <div class="card-body">
+            <div class="text-body-secondary small">Eventos pendentes</div>
+            <div class="h4 mb-0 {% if pendentes %}text-warning{% endif %}">{{ pendentes }}</div>
+            <div class="text-body-secondary small">alertas e sugestões abertos</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="text-body-secondary small mt-2 mb-0">
+      Tempo indisponível = tempo fora do ar ÷ tempo observado, somando as câmeras
+      com estado conhecido no início da janela. Recuperação média = uma falha que
+      voltou; falhas ainda abertas no fim da janela não entram na média.
+    </p>
+  </section>
+
+  <section class="eithra-detail-section">
+    <h2 class="h6 mb-2">Disponibilidade por gravador</h2>
+    {% if por_gravador %}
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <caption class="visually-hidden">Disponibilidade por gravador</caption>
+          <thead>
+            <tr>
+              <th scope="col">Gravador</th>
+              <th scope="col">Avaliadas</th>
+              <th scope="col">Com imagem</th>
+              <th scope="col">Disponibilidade</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for grupo in por_gravador %}
+              <tr>
+                <td>{{ grupo.rotulo }}</td>
+                <td>{{ grupo.avaliadas }} de {{ grupo.total }}</td>
+                <td>{{ grupo.ok }}</td>
+                <td>
+                  {% if grupo.avaliadas %}
+                    {% widthratio grupo.disponibilidade 1 100 %}%
+                  {% else %}
+                    <span class="text-body-secondary">sem avaliação</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="eithra-vazio mb-0"><i class="bx bx-cctv" aria-hidden="true"></i>Nenhuma câmera cadastrada.</p>
+    {% endif %}
+  </section>
+
+  <section class="eithra-detail-section">
+    <h2 class="h6 mb-2">Disponibilidade por local</h2>
+    {% if por_local %}
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <caption class="visually-hidden">Disponibilidade por local</caption>
+          <thead>
+            <tr>
+              <th scope="col">Local</th>
+              <th scope="col">Avaliadas</th>
+              <th scope="col">Com imagem</th>
+              <th scope="col">Disponibilidade</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for grupo in por_local %}
+              <tr>
+                <td>{{ grupo.rotulo }}</td>
+                <td>{{ grupo.avaliadas }} de {{ grupo.total }}</td>
+                <td>{{ grupo.ok }}</td>
+                <td>
+                  {% if grupo.avaliadas %}
+                    {% widthratio grupo.disponibilidade 1 100 %}%
+                  {% else %}
+                    <span class="text-body-secondary">sem avaliação</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="eithra-vazio mb-0"><i class="bx bx-map" aria-hidden="true"></i>Nenhuma câmera cadastrada.</p>
+    {% endif %}
+  </section>
+
+  <section class="eithra-detail-section">
+    <h2 class="h6 mb-2">Sem avaliação e atenção</h2>
+    {% if sem_avaliacao or degradadas %}
+      <ul class="eithra-lista">
+        {% for camera in sem_avaliacao %}
+          <li class="eithra-linha">
+            <div class="eithra-linha-corpo">
+              <div class="eithra-linha-nome">{{ camera.nome }}</div>
+              <div class="eithra-linha-contexto">Sem avaliação — o Vision não confirmou que está bem.</div>
+            </div>
+            <div class="eithra-linha-acao">
+              <a
+                class="btn btn-icon btn-text-secondary rounded-pill"
+                href="{% url 'vision:configurar_camera' camera.pk %}"
+                title="Configurar {{ camera.nome }}"
+                aria-label="Configurar {{ camera.nome }}">
+                <i class="bx bx-cog" aria-hidden="true"></i>
+              </a>
+            </div>
+          </li>
+        {% endfor %}
+        {% for camera in degradadas %}
+          <li class="eithra-linha">
+            <div class="eithra-linha-corpo">
+              <div class="eithra-linha-nome">{{ camera.nome }}</div>
+              <div class="eithra-linha-contexto">Imagem degradada há tempo demais — escura ou clara demais.</div>
+            </div>
+            <div class="eithra-linha-acao">
+              <a
+                class="btn btn-icon btn-text-secondary rounded-pill"
+                href="{% url 'vision:configurar_camera' camera.pk %}"
+                title="Configurar {{ camera.nome }}"
+                aria-label="Configurar {{ camera.nome }}">
+                <i class="bx bx-cog" aria-hidden="true"></i>
+              </a>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="eithra-vazio mb-0"><i class="bx bx-check-circle" aria-hidden="true"></i>Todas as câmeras avaliadas, com imagem boa.</p>
+    {% endif %}
+  </section>
+{% endblock %}

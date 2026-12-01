@@ -20,6 +20,7 @@ from django.views.decorators.http import require_POST
 from apps.cadastros.models import LocalOperacional
 from apps.condominios.models import Condominio
 
+from . import indicadores as medidas
 from .constants import EstadoCamera
 from .eventos import (
     ErroDeEvento,
@@ -122,6 +123,57 @@ def historico(request):
         "endereco_volta": _endereco_de_volta(atual),
     }
     return render(request, "pages/vision/historico.html", contexto)
+
+
+@login_required
+def indicadores(request):
+    """Os números do Vision, com a fórmula e o denominador à vista.
+
+    Nada é medido por fora: tudo sai das tabelas que o próprio Vision mantém. O
+    cuidado central é o "sem avaliação" — a câmera que o Vision não chegou a
+    olhar não entra na conta como se estivesse bem; ela aparece à parte, e a
+    disponibilidade fica "não confirmada" em vez de 100%.
+    """
+    condominios = _condominios_para_ver(request)
+    atual = _condominio_atual(request, condominios)
+    desde, agora = medidas.janela_padrao()
+    tempo = medidas.tempo_indisponivel(atual, desde, agora)
+    recuperacao = medidas.tempo_de_recuperacao(atual, desde, agora)
+
+    contexto = {
+        "condominios": condominios,
+        "condominio_atual": atual,
+        "mostrar_seletor": condominios.count() > 1,
+        "resumo": medidas.resumo_de_cameras(atual),
+        "por_gravador": medidas.disponibilidade_por_gravador(atual),
+        "por_local": medidas.disponibilidade_por_local(atual),
+        "sem_avaliacao": medidas.cameras_sem_avaliacao(atual),
+        "tempo": tempo,
+        "recuperacao": recuperacao,
+        "falhas": medidas.falhas_no_periodo(atual, desde, agora),
+        "degradadas": medidas.degradacao_persistente(atual, agora=agora),
+        "pendentes": medidas.eventos_pendentes(atual),
+        "decisoes": medidas.decisoes_sobre_sugestoes(atual),
+        "janela_dias": medidas.JANELA_PADRAO_DIAS,
+        "indisponivel_texto": _duracao(tempo["segundos_indisponivel"]),
+        "recuperacao_texto": _duracao(recuperacao["media_segundos"]),
+        "endereco_voltando": _endereco_de_volta(atual),
+    }
+    return render(request, "pages/vision/indicadores.html", contexto)
+
+
+def _duracao(segundos):
+    """Segundos em texto curto — "3 h 12 min", "45 min", "12 s". Sem valor, vazio."""
+    if segundos is None:
+        return None
+    segundos = int(round(segundos))
+    horas, resto = divmod(segundos, 3600)
+    minutos = resto // 60
+    if horas:
+        return f"{horas} h {minutos} min"
+    if minutos:
+        return f"{minutos} min"
+    return f"{segundos} s"
 
 
 @login_required
