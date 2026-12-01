@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from apps.balancos.tests.apoio import StorageDeMentira, jpg, png
+from apps.cadastros.forms import EquipamentoForm
 from apps.cadastros.models import (
     Equipamento,
     EspecialidadeFornecedor,
@@ -16,6 +17,7 @@ from apps.cadastros.models import (
 )
 from apps.cadastros.tests.apoio import (
     criar_condominio,
+    criar_equipamento,
     criar_local,
     criar_pessoa,
     criar_vinculo,
@@ -660,6 +662,50 @@ class EquipamentosTests(TestCase):
     def test_lista_nao_traz_o_atalho_de_tipos_como_acao_principal(self):
         resposta = self.client.get(self.url)
         self.assertNotContains(resposta, reverse("cadastros:tipos_de_equipamento"))
+
+    def test_repetir_em_cria_um_equipamento_por_local(self):
+        locais = [
+            criar_local(self.condominio, nome=f"{numero}º andar")
+            for numero in (1, 2, 3)
+        ]
+        resposta = self.client.post(
+            reverse("cadastros:criar_equipamento"),
+            {
+                "condominio": str(self.condominio.pk),
+                "nome": "Extintor",
+                "repetir_em": [str(local.pk) for local in locais],
+            },
+            follow=True,
+        )
+        self.assertEqual(Equipamento.objects.filter(nome="Extintor").count(), 3)
+        self.assertContains(resposta, "Criado em 3 locais.")
+
+    def test_local_que_ja_tem_o_mesmo_nome_e_pulado_e_contado(self):
+        ocupado = criar_local(self.condominio, nome="1º andar")
+        livre = criar_local(self.condominio, nome="2º andar")
+        criar_equipamento(self.condominio, nome="Extintor", local=ocupado)
+        resposta = self.client.post(
+            reverse("cadastros:criar_equipamento"),
+            {
+                "condominio": str(self.condominio.pk),
+                "nome": "Extintor",
+                "repetir_em": [str(ocupado.pk), str(livre.pk)],
+            },
+            follow=True,
+        )
+        self.assertEqual(Equipamento.objects.filter(nome="Extintor").count(), 2)
+        self.assertContains(resposta, "Criado em 1 local (1 já tinha).")
+
+    def test_atalho_do_primeiro_ao_oitavo_marca_oito_locais(self):
+        for numero in range(1, 9):
+            criar_local(self.condominio, nome=f"{numero}º andar")
+        criar_local(self.condominio, nome="9º andar")
+        formulario = EquipamentoForm(condominio=self.condominio)
+        atalhos = {
+            atalho["rotulo"]: atalho["chaves"]
+            for atalho in formulario.atalhos_de_repetir()
+        }
+        self.assertEqual(len(atalhos["1º ao 8º"]), 8)
 
 
 class FornecedoresTests(TestCase):

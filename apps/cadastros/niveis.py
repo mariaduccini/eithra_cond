@@ -52,6 +52,12 @@ def _normalizado(nome) -> str:
     return _sem_acento((nome or "").strip()).lower()
 
 
+def andar_do_nome(nome):
+    """O número do andar deste lugar, quando o nome é de um andar; senão None."""
+    andar = _ANDAR.match(_normalizado(nome))
+    return int(andar.group(1)) if andar else None
+
+
 def nivel_do_local(nome) -> str:
     """Diz a que nível do prédio este lugar pertence.
 

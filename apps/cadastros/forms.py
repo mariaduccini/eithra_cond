@@ -18,6 +18,7 @@ from apps.accounts.avatar import ErroDeFoto, validar_foto
 from apps.condominios.constants import Papel
 from apps.condominios.logo import ErroDeLogo, validar_logo
 from apps.condominios.models import Condominio
+from apps.demandas.derivacao import locais_do_relato
 
 from .constants import TipoPessoa
 from .models import (
@@ -324,8 +325,18 @@ class EquipamentoForm(forms.ModelForm):
 
     O local e o tipo só oferecem opções do próprio condomínio: a lista vem do
     vínculo da pessoa com o condomínio em que ela está trabalhando, e nunca do
-    navegador.
+    navegador. Quando o mesmo equipamento existe em vários andares, "Repetir em"
+    marca todos de uma vez — um cadastro por lugar, no mesmo salvamento.
     """
+
+    repetir_em = forms.ModelMultipleChoiceField(
+        label="Repetir em",
+        queryset=LocalOperacional.objects.none(),
+        required=False,
+        widget=forms.SelectMultiple(attrs=MULTIPLA),
+        help_text="Marque os lugares onde este mesmo equipamento também existe: "
+        "um cadastro é criado por lugar.",
+    )
 
     class Meta:
         model = Equipamento
@@ -365,12 +376,16 @@ class EquipamentoForm(forms.ModelForm):
     def __init__(self, *args, condominio=None, **kwargs):
         super().__init__(*args, **kwargs)
         equipamento = self.instance
+        self._condominio_da_tela = condominio
         self.fields["local"].queryset = _escolhiveis(
             LocalOperacional,
             condominio,
             [equipamento.local_id] if equipamento.pk else (),
         )
         self.fields["local"].empty_label = "Sem local definido"
+        self.fields["repetir_em"].queryset = _escolhiveis(
+            LocalOperacional, condominio, ()
+        )
         self.fields["tipo_equipamento"].queryset = _escolhiveis(
             TipoEquipamento,
             condominio,
@@ -380,6 +395,30 @@ class EquipamentoForm(forms.ModelForm):
         # sem tipo.
         self.fields["tipo_equipamento"].required = False
         self.fields["tipo_equipamento"].empty_label = "Sem tipo definido"
+
+    def atalhos_de_repetir(self):
+        """Os atalhos que marcam vários andares ou garagens de uma vez.
+
+        A leitura é a mesma do relato da demanda: só entra o que existe no
+        cadastro deste condomínio, e o atalho vazio não é oferecido. As chaves
+        são os próprios identificadores dos locais — é o valor que a
+        multi-seleção devolve.
+        """
+
+        def chaves(texto):
+            return [
+                str(local.pk)
+                for local in locais_do_relato(texto, self._condominio_da_tela)
+                if isinstance(local, LocalOperacional)
+            ]
+
+        atalhos = [
+            {"rotulo": "1º ao 8º", "chaves": chaves("andares 1º ao 8º")},
+            {"rotulo": "9º ao 16º", "chaves": chaves("andares 9º ao 16º")},
+            {"rotulo": "Todos os andares", "chaves": chaves("todos os andares")},
+            {"rotulo": "Todas as garagens", "chaves": chaves("todas as garagens")},
+        ]
+        return [atalho for atalho in atalhos if atalho["chaves"]]
 
 
 class FornecedorForm(forms.ModelForm):

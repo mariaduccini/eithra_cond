@@ -4,6 +4,7 @@ from django.test import TestCase
 from apps.cadastros.models import Fornecedor, LocalOperacional
 from apps.cadastros.services import (
     criar_equipamento,
+    criar_equipamento_em_locais,
     criar_fornecedor,
     criar_local,
     definir_ativo,
@@ -46,6 +47,26 @@ class CriacaoTests(TestCase):
         )
         self.assertEqual(equipamento.criado_por, self.pessoa)
         self.assertEqual(fornecedor.criado_por, self.pessoa)
+
+    def test_repetir_em_cria_um_por_local_e_pula_o_ocupado(self):
+        ocupado = novo_local(self.condominio, nome="1º andar")
+        livre = novo_local(self.condominio, nome="2º andar")
+        criar_equipamento(
+            condominio=self.condominio,
+            criado_por=self.pessoa,
+            dados={"nome": "Extintor", "local": ocupado},
+        )
+
+        criados, pulados = criar_equipamento_em_locais(
+            condominio=self.condominio,
+            criado_por=self.pessoa,
+            dados={"nome": "Extintor"},
+            locais=[ocupado, livre],
+        )
+
+        self.assertEqual(len(criados), 1)
+        self.assertEqual(pulados, 1)
+        self.assertEqual(criados[0].local, livre)
 
 
 class EdicaoTests(TestCase):

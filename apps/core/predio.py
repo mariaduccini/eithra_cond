@@ -22,7 +22,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.cadastros.models import Equipamento, LocalOperacional
-from apps.cadastros.niveis import NIVEIS, PREDIO, nivel_do_local
+from apps.cadastros.niveis import (
+    BAIXOS,
+    DUPLEX,
+    NIVEIS,
+    PREDIO,
+    andar_do_nome,
+    nivel_do_local,
+)
 from apps.demandas.constants import AreaDemanda, PrioridadeDemanda, StatusAlvo
 from apps.demandas.models import AlvoDemanda, Demanda
 from apps.manutencoes.constants import StatusManutencao
@@ -107,6 +114,7 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
     # isso não há nível que a possa mostrar.
     sem_local = 0
     demandas_abertas = []
+    demandas_por_id = {}
     demandas = (
         Demanda.objects.filter(condominio=condominio, ativo=True)
         .exclude(area=AreaDemanda.ADMINISTRATIVA)
@@ -115,6 +123,7 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
     )
     for demanda in demandas:
         demandas_abertas.append(demanda["pk"])
+        demandas_por_id[demanda["pk"]] = demanda
         registro = locais_por_id.get(demanda["local_id"])
         if registro is not None:
             nivel = registro["_nivel"]
@@ -123,30 +132,29 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
         else:
             sem_local += 1
             nivel = nivel_por_equipamento.get(demanda["equipamento_id"], PREDIO)
-        item = {
-            "pk": demanda["pk"],
-            "titulo": demanda["titulo"],
-            "prioridade": demanda["prioridade"],
-            "urgente": demanda["prioridade"] in PRIORIDADES_URGENTES,
-            "url": reverse("demandas:detalhe", args=[demanda["pk"]]),
-        }
+        item = _item_da_demanda(demanda)
         niveis[nivel]["demandas"].append(item)
         if registro is not None:
             registro["demandas"].append(item)
         if item["urgente"]:
             niveis[nivel]["_urgente"] = True
+            if registro is not None:
+                registro["_urgente"] = True
         else:
             niveis[nivel]["_atencao"] = True
+            if registro is not None:
+                registro["_atencao"] = True
 
     # 3b) Os lugares que ainda faltam numa demanda que alcança vários: cada alvo
-    # pendente conta no nível onde ele está. Assim o prédio mostra o que ainda
-    # não foi feito mesmo quando a demanda já andou em outro nível.
+    # pendente conta no nível onde ele está — e aparece na lista daquele lugar,
+    # para que o andar mostre o que ainda não foi feito ali. Assim o prédio
+    # mostra o pendente mesmo quando a demanda já andou em outro lugar.
     alvos_pendentes = 0
     if demandas_abertas:
         alvos = (
             AlvoDemanda.objects.filter(
                 demanda_id__in=demandas_abertas, status=StatusAlvo.PENDENTE
-            ).values("local_id", "equipamento_id")
+            ).values("demanda_id", "local_id", "equipamento_id")
         )
         for alvo in alvos:
             registro = locais_por_id.get(alvo["local_id"])
@@ -160,6 +168,11 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
             niveis[nivel]["alvos_pendentes"] += 1
             if registro is not None:
                 registro["alvos_pendentes"] += 1
+                demanda = demandas_por_id.get(alvo["demanda_id"])
+                if demanda is not None and all(
+                    item["pk"] != demanda["pk"] for item in registro["demandas"]
+                ):
+                    registro["demandas"].append(_item_da_demanda(demanda))
 
     # 4) As manutenções: a atrasada pesa como urgência; a concluída, como data.
     abertas = ~Q(status__in=SITUACOES_ENCERRADAS)
@@ -184,6 +197,8 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
                 )
         else:
             niveis[nivel]["_urgente"] = True
+            if registro is not None:
+                registro["_urgente"] = True
 
     # 5) Os planos preventivos: a data mais próxima vira a preventiva do local.
     #    O que já venceu é urgência; o que vence de hoje à janela, atenção.
@@ -210,8 +225,12 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
                 )
         if data < referencia:
             niveis[nivel]["_urgente"] = True
+            if registro is not None:
+                registro["_urgente"] = True
         elif data <= limite:
             niveis[nivel]["_atencao"] = True
+            if registro is not None:
+                registro["_atencao"] = True
 
     # 6) As rotinas: o mesmo lugar da preventiva, pela próxima execução — e a
     #    mesma regra de prazo: vencida é urgência, próxima é atenção.
@@ -238,8 +257,12 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
                 )
         if data < referencia:
             niveis[nivel]["_urgente"] = True
+            if registro is not None:
+                registro["_urgente"] = True
         elif data <= limite:
             niveis[nivel]["_atencao"] = True
+            if registro is not None:
+                registro["_atencao"] = True
 
     for chave in NIVEIS:
         nivel = niveis[chave]
@@ -249,12 +272,28 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
             nivel["status"] = ATENCAO
         else:
             nivel["status"] = OK
+        if chave in (BAIXOS, DUPLEX):
+            # Os andares abrem um a um, na ordem do prédio — o 1º antes do 2º.
+            nivel["por_andar"] = True
+            nivel["locais"].sort(
+                key=lambda registro: andar_do_nome(registro["nome"]) or 99
+            )
         nivel["abrir_demanda_url"] = _url_de_criacao(
             "demandas:listagem", condominio, nivel["locais"]
         )
         nivel["registrar_manutencao_url"] = _url_de_criacao(
             "manutencoes:listagem", condominio, nivel["locais"]
         )
+
+    # O mesmo critério do nível, agora por local: é ele que acende a bolinha de
+    # cada andar dentro do nível.
+    for registro in locais_por_id.values():
+        if registro.pop("_urgente", False):
+            registro["status"] = URGENTE
+        elif registro.pop("_atencao", False):
+            registro["status"] = ATENCAO
+        else:
+            registro["status"] = OK
 
     return LeituraDoPredio(
         niveis=niveis, lista=list(niveis.values()), sem_local=sem_local
@@ -270,8 +309,20 @@ def _nivel_novo(chave) -> dict:
         "locais": [],
         "demandas": [],
         "alvos_pendentes": 0,
+        "por_andar": False,
         "_urgente": False,
         "_atencao": False,
+    }
+
+
+def _item_da_demanda(demanda) -> dict:
+    """Uma demanda aberta como a tela a mostra: título, peso e endereço."""
+    return {
+        "pk": demanda["pk"],
+        "titulo": demanda["titulo"],
+        "prioridade": demanda["prioridade"],
+        "urgente": demanda["prioridade"] in PRIORIDADES_URGENTES,
+        "url": reverse("demandas:detalhe", args=[demanda["pk"]]),
     }
 
 
@@ -287,6 +338,9 @@ def _local_novo(local, nivel) -> dict:
         "preventiva_vencida": None,
         "ronda_atrasada": None,
         "ultima_conclusao": None,
+        "status": OK,
+        "_urgente": False,
+        "_atencao": False,
         "_nivel": nivel,
     }
 
@@ -307,6 +361,9 @@ def _registro_avulso(nivel, local_id) -> dict:
         "preventiva_vencida": None,
         "ronda_atrasada": None,
         "ultima_conclusao": None,
+        "status": OK,
+        "_urgente": False,
+        "_atencao": False,
         "_nivel": nivel["chave"],
     }
     nivel["locais"].append(registro)

@@ -6465,6 +6465,22 @@ a:not(.btn):not(.menu-link):hover {
   font-weight: 600;
 }
 
+.eithra-predio-andar {
+  border-block-start: 1px solid var(--eithra-divisor, #e7e3eb);
+}
+
+.eithra-predio-andar-topo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding-block: 0.35rem;
+  color: var(--eithra-texto, #2f4146);
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .eithra-predio-rotulo {
   margin: 0.65rem 0 0.25rem;
   color: var(--eithra-texto-suave, #637075);

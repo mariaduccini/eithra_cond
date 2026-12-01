@@ -529,7 +529,7 @@
             {% comment %}Os lugares que a demanda alcança. O local acima continua
             sendo o primeiro; aqui se acrescentam os demais e se corrige a lista.{% endcomment %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.alvos %}
-            {% include "pages/demandas/_atalhos_alvos.html" %}
+            {% include "pages/demandas/_atalhos_alvos.html" with atalhos_alvos=formulario_demanda.atalhos_de_alvos campo_alvos=formulario_demanda.alvos %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.tipo_problema %}
             {% comment %}O peso da demanda é escolha de quem acompanha: editar traz o
             valor de hoje e deixa quem tem permissão mudá-lo como qualquer campo.{% endcomment %}

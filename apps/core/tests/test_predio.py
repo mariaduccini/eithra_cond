@@ -190,6 +190,58 @@ class AlvosPendentesTests(BaseDoPredioTests):
         self.assertEqual(leitura.niveis["baixos"]["alvos_pendentes"], 1)
 
 
+class AndaresDoPredioTests(BaseDoPredioTests):
+    """Nos níveis de andar, cada andar abre com o próprio estado."""
+
+    def test_baixos_lista_os_andares_em_ordem(self):
+        for numero in (5, 2, 8, 1):
+            self.local(f"{numero}º andar")
+
+        leitura = niveis_do_predio(self.condominio, hoje=self.hoje)
+
+        self.assertTrue(leitura.niveis["baixos"]["por_andar"])
+        self.assertEqual(
+            [registro["nome"] for registro in leitura.niveis["baixos"]["locais"]],
+            ["1º andar", "2º andar", "5º andar", "8º andar"],
+        )
+
+    def test_cada_andar_tem_o_proprio_status(self):
+        self.local("3º andar")
+        self.demanda(self.local("5º andar"), prioridade=PrioridadeDemanda.URGENTE)
+
+        leitura = niveis_do_predio(self.condominio, hoje=self.hoje)
+        por_nome = {
+            registro["nome"]: registro["status"]
+            for registro in leitura.niveis["baixos"]["locais"]
+        }
+
+        self.assertEqual(por_nome["5º andar"], URGENTE)
+        self.assertEqual(por_nome["3º andar"], OK)
+        self.assertEqual(leitura.niveis["baixos"]["status"], URGENTE)
+
+    def test_demanda_com_alvo_pendente_aparece_no_andar(self):
+        terceiro = self.local("3º andar")
+        decimo = self.local("10º andar")
+        criar_demanda(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="Pintar a fachada",
+            alvos=[decimo, terceiro],
+        )
+
+        leitura = niveis_do_predio(self.condominio, hoje=self.hoje)
+        registro = next(
+            item
+            for item in leitura.niveis["baixos"]["locais"]
+            if item["nome"] == "3º andar"
+        )
+
+        self.assertIn(
+            "Pintar a fachada",
+            [item["titulo"] for item in registro["demandas"]],
+        )
+
+
 class PainelDoPredioTests(BaseDoPredioTests):
     """O painel abre com o que há em cada nível — e o morador não entra."""
 

@@ -170,6 +170,39 @@ def criar_equipamento(
 
 
 @transaction.atomic
+def criar_equipamento_em_locais(
+    *, condominio: Condominio, criado_por, dados: dict, locais
+) -> tuple[list, int]:
+    """Registra o mesmo equipamento em vários lugares de uma vez.
+
+    Um equipamento por local marcado, com os demais dados iguais — só o local
+    muda. O lugar que já tem um equipamento com este nome é pulado, porque a
+    unicidade do cadastro é nome mais local; a contagem do que foi pulado volta
+    para a tela. Devolve a lista dos criados e o número de pulados.
+    """
+    dados = {campo: valor for campo, valor in dados.items() if campo != "local"}
+    ocupados = set(
+        Equipamento.objects.filter(
+            condominio=condominio,
+            local__in=locais,
+            nome__iexact=dados.get("nome") or "",
+        ).values_list("local_id", flat=True)
+    )
+    criados = []
+    pulados = 0
+    for local in locais:
+        if local.pk in ocupados:
+            pulados += 1
+            continue
+        criados.append(
+            Equipamento.objects.create(
+                condominio=condominio, criado_por=criado_por, local=local, **dados
+            )
+        )
+    return criados, pulados
+
+
+@transaction.atomic
 def editar_equipamento(*, equipamento: Equipamento, dados: dict) -> Equipamento:
     """Atualiza o cadastro do equipamento."""
     return _aplicar(equipamento, dados)

@@ -40,49 +40,21 @@ na página, e o toque é instantâneo.
         </div>
 
         {% for local in nivel.locais %}
-          <article class="eithra-predio-local">
-            <h3 class="eithra-predio-local-nome">{{ local.nome }}</h3>
-
-            {% if local.equipamentos %}
-              <p class="eithra-predio-rotulo">Equipamentos</p>
-              <ul class="eithra-predio-lista">
-                {% for equipamento in local.equipamentos %}
-                  <li>
-                    {{ equipamento.nome }}{% if equipamento.modelo %} · {{ equipamento.modelo }}{% endif %}
-                  </li>
-                {% endfor %}
-              </ul>
-            {% endif %}
-
-            {% if local.preventiva_vencida or local.ronda_atrasada or local.proxima_preventiva or local.ultima_conclusao %}
-              <p class="eithra-predio-dados">
-                {% comment %}O atraso toma o lugar da próxima preventiva: o que
-                já venceu importa mais do que o que vem depois.{% endcomment %}
-                {% if local.preventiva_vencida %}
-                  <span class="text-danger">Preventiva vencida em {{ local.preventiva_vencida|date:"d/m" }}</span>
-                {% elif local.proxima_preventiva %}
-                  <span>Próxima preventiva: {{ local.proxima_preventiva|date:"d/m/Y" }}</span>
-                {% endif %}
-                {% if local.ronda_atrasada %}
-                  <span class="text-danger">Ronda atrasada desde {{ local.ronda_atrasada|date:"d/m" }}</span>
-                {% endif %}
-                {% if local.ultima_conclusao %}
-                  <span>Última manutenção: {{ local.ultima_conclusao|date:"d/m/Y" }}</span>
-                {% endif %}
-              </p>
-            {% endif %}
-
-            {% if local.demandas %}
-              <p class="eithra-predio-rotulo">Demandas abertas</p>
-              <ul class="eithra-predio-lista">
-                {% for demanda in local.demandas %}
-                  <li>
-                    <a href="{{ demanda.url }}">{{ demanda.titulo }}</a>
-                  </li>
-                {% endfor %}
-              </ul>
-            {% endif %}
-          </article>
+          {% if nivel.por_andar %}
+            {% comment %}Nos níveis de andar, cada andar é uma linha que abre no
+            toque: o que está em dia vem recolhido; o resto, aberto.{% endcomment %}
+            <details class="eithra-predio-andar"{% if local.status != "ok" %} open{% endif %}>
+              <summary class="eithra-predio-andar-topo">
+                <span class="eithra-bolinha eithra-bolinha-{{ local.status }}" aria-hidden="true"></span>{{ local.nome }}
+              </summary>
+              {% include "pages/predio/_local.html" %}
+            </details>
+          {% else %}
+            <article class="eithra-predio-local">
+              <h3 class="eithra-predio-local-nome">{{ local.nome }}</h3>
+              {% include "pages/predio/_local.html" %}
+            </article>
+          {% endif %}
         {% empty %}
           <p class="text-body-secondary small">Nada cadastrado neste nível.</p>
         {% endfor %}

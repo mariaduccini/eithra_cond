@@ -3,22 +3,24 @@ Os atalhos da multi-seleção de lugares: marcam uma faixa de andar, todos os
 andares, todas as garagens ou todos os equipamentos com o mesmo nome de uma vez.
 Cada botão carrega, no próprio dado, as chaves que marca — quem as aplica é o
 controlador da lista, e a tela não guarda uma segunda lista de lugares.
+
+Quem inclui passa sempre dois dados: ``atalhos_alvos`` (a lista de atalhos) e
+``campo_alvos`` (a multi-seleção que eles marcam). A demanda passa os seus; o
+cadastro de equipamento passa os de "Repetir em".
 {% endcomment %}
-{% with atalhos=formulario_demanda.atalhos_de_alvos %}
-  {% if atalhos %}
-    <div class="eithra-atalhos-alvos" role="group" aria-label="Atalhos de lugares">
-      {% for atalho in atalhos %}
-        <button
-          type="button"
-          class="eithra-chip-filtro"
-          data-eithra-alvo-atalho
-          data-alvo-campo="#{{ formulario_demanda.alvos.id_for_label }}"
-          data-alvo-chaves="{{ atalho.chaves|join:' ' }}"
-          aria-label="Marcar {{ atalho.rotulo }}"
-          title="Marcar {{ atalho.rotulo }}">
-          <i class="bx bx-check-double" aria-hidden="true"></i>{{ atalho.rotulo }}
-        </button>
-      {% endfor %}
-    </div>
-  {% endif %}
-{% endwith %}
+{% if atalhos_alvos %}
+  <div class="eithra-atalhos-alvos" role="group" aria-label="Atalhos de lugares">
+    {% for atalho in atalhos_alvos %}
+      <button
+        type="button"
+        class="eithra-chip-filtro"
+        data-eithra-alvo-atalho
+        data-alvo-campo="#{{ campo_alvos.id_for_label }}"
+        data-alvo-chaves="{{ atalho.chaves|join:' ' }}"
+        aria-label="Marcar {{ atalho.rotulo }}"
+        title="Marcar {{ atalho.rotulo }}">
+        <i class="bx bx-check-double" aria-hidden="true"></i>{{ atalho.rotulo }}
+      </button>
+    {% endfor %}
+  </div>
+{% endif %}

@@ -1,4 +1,5 @@
 {% extends "layouts/app.html" %}
+{% load static %}
 
 {# O que existe nos lugares do condomínio e precisa de manutenção. O equipamento
    pertence ao condomínio e, quando se sabe, fica em um local do mesmo
@@ -159,6 +160,10 @@
           <div class="modal-body">
             {% include "pages/cadastros/_campo.html" with campo=formulario_equipamento.nome %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_equipamento.tipo_equipamento %}
+            {% comment %}O mesmo equipamento em vários andares: marca-se todos de
+            uma vez e um cadastro nasce por lugar.{% endcomment %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_equipamento.repetir_em %}
+            {% include "pages/demandas/_atalhos_alvos.html" with atalhos_alvos=formulario_equipamento.atalhos_de_repetir campo_alvos=formulario_equipamento.repetir_em %}
 
             <a
               class="small text-decoration-none d-inline-block mb-6"
@@ -233,5 +238,14 @@
         </div>
       </div>
     {% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  {% comment %}Os atalhos de lugares marcam vários andares de uma vez no campo
+  "Repetir em" — sem a lista aberta, não há o que marcar.{% endcomment %}
+  {% if pode_gerenciar %}
+    <script src="{% static 'js/eithra-alvos.js' %}"></script>
   {% endif %}
 {% endblock %}

@@ -1017,7 +1017,11 @@ def equipamentos(request):
 @login_required
 @require_POST
 def criar_equipamento(request):
-    """Registra um equipamento novo no condomínio em vista."""
+    """Registra um equipamento novo no condomínio em vista.
+
+    Quando "Repetir em" vem preenchido, um equipamento é criado por local
+    marcado — e o que já tem esse nome no lugar é pulado e contado.
+    """
     atual = _condominio_para_gestao(request)
     formulario = EquipamentoForm(request.POST, condominio=atual)
     if not formulario.is_valid():
@@ -1025,10 +1029,21 @@ def criar_equipamento(request):
             request, formulario_criacao=formulario, modal="criar", status=400
         )
 
-    services.criar_equipamento(
-        condominio=atual, criado_por=request.user, dados=formulario.cleaned_data
-    )
-    messages.success(request, "Equipamento cadastrado.")
+    dados = dict(formulario.cleaned_data)
+    locais = dados.pop("repetir_em", None)
+    if locais:
+        criados, pulados = services.criar_equipamento_em_locais(
+            condominio=atual, criado_por=request.user, dados=dados, locais=locais
+        )
+        mensagem = f"Criado em {len(criados)} {'local' if len(criados) == 1 else 'locais'}"
+        if pulados:
+            mensagem += f" ({pulados} {'já tinha' if pulados == 1 else 'já tinham'})"
+        messages.success(request, f"{mensagem}.")
+    else:
+        services.criar_equipamento(
+            condominio=atual, criado_por=request.user, dados=dados
+        )
+        messages.success(request, "Equipamento cadastrado.")
     return redirect(_destino("cadastros:equipamentos", atual))
 
 
@@ -1048,9 +1063,9 @@ def editar_equipamento(request, pk):
             status=400,
         )
 
-    services.editar_equipamento(
-        equipamento=equipamento, dados=formulario.cleaned_data
-    )
+    dados = dict(formulario.cleaned_data)
+    dados.pop("repetir_em", None)
+    services.editar_equipamento(equipamento=equipamento, dados=dados)
     messages.success(request, "Equipamento atualizado.")
     return redirect(_destino("cadastros:equipamentos", atual))
 
