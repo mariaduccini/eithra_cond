@@ -79,6 +79,41 @@ class OrigemDemanda(models.TextChoices):
     OUTRA = "outra", "Outra"
 
 
+class AreaDemanda(models.TextChoices):
+    """A que lado da operação a demanda pertence.
+
+    Operacional é o que acontece com o prédio e sua gente: um vazamento, uma
+    luz queimada, um portão travado — assunto que pede local e, quando for o
+    caso, equipamento. Administrativa é o que se resolve no escritório: uma
+    cobrança, um contrato, um seguro, uma assembleia — assunto que não tem
+    lugar no prédio e por isso nunca pergunta local nem equipamento.
+
+    O padrão é operacional, para que tudo o que já existe continue sendo lido
+    como sempre foi. A área é uma lente, não uma hierarquia: não muda o ciclo
+    da demanda nem substitui a situação.
+    """
+
+    OPERACIONAL = "operacional", "Operacional"
+    ADMINISTRATIVA = "administrativa", "Administrativa"
+
+
+class TipoAdministrativo(models.TextChoices):
+    """A natureza da demanda administrativa.
+
+    É um vocabulário separado do de ``TipoProblema`` de propósito: uma cobrança
+    não é "outro" vazamento, e misturar os dois faria a leitura de falha
+    hidráulica sugerir "cobrança" e vice-versa. A ausência de classificação
+    continua sendo ``None`` — "não identificado", diferente de qualquer valor.
+    """
+
+    FINANCEIRO_COBRANCA = "financeiro_cobranca", "Financeiro e cobrança"
+    CONTRATOS_FORNECEDORES = "contratos_fornecedores", "Contratos e fornecedores"
+    SEGUROS = "seguros", "Seguros"
+    DOCUMENTOS_LEGAL = "documentos_legal", "Documentos e legal"
+    ASSEMBLEIA_COMUNICACAO = "assembleia_comunicacao", "Assembleia e comunicação"
+    PESSOAL = "pessoal", "Pessoal"
+
+
 class TipoProblema(models.TextChoices):
     """A natureza do que está acontecendo, na linguagem de quem lê o relato.
 

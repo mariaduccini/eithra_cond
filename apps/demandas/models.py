@@ -29,6 +29,7 @@ from apps.core.storage import FORMATO_SHA256, erros_de_referencia_de_storage
 from .constants import (
     MIMES_DE_EVIDENCIA,
     AguardandoTipo,
+    AreaDemanda,
     AvaliacaoMorador,
     EtapaDoRascunho,
     ImpactoDemanda,
@@ -37,6 +38,7 @@ from .constants import (
     RiscoDemanda,
     SituacaoDaLeitura,
     StatusDemanda,
+    TipoAdministrativo,
     TipoEventoDemanda,
     TipoMidiaEvidencia,
     TipoProblema,
@@ -44,6 +46,14 @@ from .constants import (
 
 # Situações que encerram a demanda: depois delas nada mais depende de uma ação.
 SITUACOES_ENCERRADAS = (StatusDemanda.CONCLUIDA, StatusDemanda.CANCELADA)
+
+# Assuntos administrativos que nunca podem ser mostrados ao morador: cobrar uma
+# unidade e tratar de pessoa são conversa de escritório, não do prédio. Nem a
+# síndica torna isto visível — a ocultação é da natureza do assunto, não uma
+# escolha de momento.
+TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS = frozenset(
+    {TipoAdministrativo.FINANCEIRO_COBRANCA, TipoAdministrativo.PESSOAL}
+)
 
 # Peso de cada prioridade na ordenação da lista. Quanto menor, mais à frente.
 _PESO_DA_PRIORIDADE = {
@@ -199,6 +209,18 @@ class Demanda(models.Model):
         default=OrigemDemanda.MANUAL,
         help_text="De onde a demanda veio. Nesta fase, sempre registrada pela gestão.",
     )
+    # A que lado da operação a demanda pertence. Operacional é o que acontece
+    # com o prédio (um vazamento, um portão travado); administrativa é o que se
+    # resolve no escritório (uma cobrança, um contrato, um seguro) e por isso
+    # nunca pergunta local nem equipamento. É uma lente, não um ciclo: não muda
+    # a situação da demanda.
+    area = models.CharField(
+        "Área",
+        max_length=20,
+        choices=AreaDemanda.choices,
+        default=AreaDemanda.OPERACIONAL,
+        help_text="Operacional é o prédio; administrativa é o escritório.",
+    )
     solicitante = models.ForeignKey(
         Pessoa,
         on_delete=models.PROTECT,
@@ -269,6 +291,17 @@ class Demanda(models.Model):
         null=True,
         blank=True,
         help_text="A natureza do que está acontecendo, quando identificada.",
+    )
+    # A natureza da demanda administrativa, num vocabulário próprio: uma
+    # cobrança não é "outro" vazamento. Vazio é "não identificado", e só vale
+    # para demanda administrativa — o operacional continua usando ``tipo_problema``.
+    tipo_administrativo = models.CharField(
+        "Tipo administrativo",
+        max_length=30,
+        choices=TipoAdministrativo.choices,
+        null=True,
+        blank=True,
+        help_text="A natureza do assunto administrativo, quando identificada.",
     )
     impacto = models.CharField(
         "Impacto",
@@ -357,6 +390,16 @@ class Demanda(models.Model):
         default=True,
         help_text="Desativar retira a demanda da operação sem apagar o histórico.",
     )
+    # A demanda administrativa nasce oculta para o morador — cobrança, contrato,
+    # pessoal são conversa de escritório. A síndica pode tornar visível o que é
+    # de interesse geral (renovar o seguro, por exemplo); o que é sempre oculto
+    # continua oculto mesmo assim (ver ``TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS``).
+    # A demanda operacional não é afetada: continua visível como sempre foi.
+    visivel_para_morador = models.BooleanField(
+        "Visível para o morador",
+        default=True,
+        help_text="Só pesa na demanda administrativa; a operacional é visível.",
+    )
 
     objects = DemandaQuerySet.as_manager()
 
@@ -387,6 +430,10 @@ class Demanda(models.Model):
             models.Index(fields=["condominio", "prazo"], name="demanda_cond_prazo_idx"),
             models.Index(fields=["condominio", "prioridade"], name="demanda_cond_prior_idx"),
             models.Index(fields=["responsavel", "status"], name="demanda_resp_status_idx"),
+            # Separar o operacional do administrativo é uma leitura por
+            # condomínio: a lista filtra por área e o mapa exclui a
+            # administrativa. O índice segue a mesma pergunta.
+            models.Index(fields=["condominio", "area"], name="demanda_cond_area_idx"),
             # Reconhecer repetição no mesmo equipamento é uma leitura por
             # condomínio: o índice segue a mesma pergunta que a leitura faz.
             models.Index(fields=["condominio", "equipamento"], name="demanda_cond_equip_idx"),
@@ -420,6 +467,30 @@ class Demanda(models.Model):
     def esta_encerrada(self):
         """Concluída ou cancelada: não muda mais de situação."""
         return self.status in (StatusDemanda.CONCLUIDA, StatusDemanda.CANCELADA)
+
+    @property
+    def e_administrativa(self) -> bool:
+        """A demanda é do escritório, não do prédio.
+
+        O que é administrativo não tem lugar no prédio: não aparece no mapa e
+        não pergunta local nem equipamento.
+        """
+        return self.area == AreaDemanda.ADMINISTRATIVA
+
+    @property
+    def pode_aparecer_para_morador(self) -> bool:
+        """Se o morador pode tomar conhecimento desta demanda.
+
+        A operacional é visível como sempre foi. A administrativa nasce oculta,
+        e a síndica pode revelar o que é de interesse geral — mas cobrança e
+        pessoal nunca aparecem, nem com a revelação ligada: o assunto é de
+        escritório, e isso não muda com um toque.
+        """
+        if not self.e_administrativa:
+            return True
+        if self.tipo_administrativo in TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS:
+            return False
+        return bool(self.visivel_para_morador)
 
     @property
     def local_para_exibir(self) -> str:

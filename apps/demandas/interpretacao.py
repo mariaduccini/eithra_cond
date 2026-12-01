@@ -89,6 +89,10 @@ def interpretar(relato, *, condominio=None, hoje=None, ignorar=None) -> derivaca
     leitura = derivacao.interpretar(
         relato, condominio=condominio, hoje=hoje, ignorar=ignorar
     )
+    # O assunto administrativo não tem lugar nem equipamento a descobrir: pedir
+    # ajuda ao serviço só gastaria uma resposta para não mudar nada.
+    if leitura.e_administrativa:
+        return leitura
     if not _vale_consultar(leitura):
         return leitura
 

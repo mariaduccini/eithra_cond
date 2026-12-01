@@ -23,7 +23,7 @@ from django.utils import timezone
 
 from apps.cadastros.models import Equipamento, LocalOperacional
 from apps.cadastros.niveis import NIVEIS, PREDIO, nivel_do_local
-from apps.demandas.constants import PrioridadeDemanda
+from apps.demandas.constants import AreaDemanda, PrioridadeDemanda
 from apps.demandas.models import Demanda
 from apps.manutencoes.constants import StatusManutencao
 from apps.manutencoes.models import SITUACOES_ENCERRADAS, Manutencao, PlanoPreventivo
@@ -102,10 +102,13 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
             {"nome": equipamento["nome"], "modelo": equipamento["modelo"]}
         )
 
-    # 3) As demandas abertas: o que pesa decide o status do nível onde está.
+    # 3) As demandas abertas: o que pesa decide o status do nível onde está. A
+    # demanda de escritório fica de fora: ela não tem lugar no prédio, e por
+    # isso não há nível que a possa mostrar.
     sem_local = 0
     demandas = (
         Demanda.objects.filter(condominio=condominio, ativo=True)
+        .exclude(area=AreaDemanda.ADMINISTRATIVA)
         .abertas()
         .values("pk", "titulo", "prioridade", "local_id", "equipamento_id")
     )

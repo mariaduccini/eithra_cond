@@ -12,16 +12,23 @@ from django.utils import timezone
 
 from .constants import (
     AguardandoTipo,
+    AreaDemanda,
     AvaliacaoMorador,
     ImpactoDemanda,
     OrigemDemanda,
     PrioridadeDemanda,
     RiscoDemanda,
     StatusDemanda,
+    TipoAdministrativo,
     TipoEventoDemanda,
     TipoProblema,
 )
-from .models import AcompanhamentoMorador, Demanda, HistoricoDemanda
+from .models import (
+    TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS,
+    AcompanhamentoMorador,
+    Demanda,
+    HistoricoDemanda,
+)
 
 # A descrição do evento cabe no histórico como uma frase curta. Observações
 # longas são cortadas aqui, e não na tela.
@@ -151,6 +158,9 @@ def criar_demanda(
     impacto=None,
     risco=None,
     classificacao_sugerida=None,
+    area: str = AreaDemanda.OPERACIONAL,
+    tipo_administrativo=None,
+    visivel_para_morador=None,
 ) -> Demanda:
     """Registra a demanda e nasce o primeiro evento do histórico.
 
@@ -162,9 +172,9 @@ def criar_demanda(
     valer: a sugestão existe para ser comparada com a confirmação mais adiante,
     e nunca é apresentada como fato.
 
-    A área não é coluna: ela é derivada do tipo do local cadastrado, e a
-    recorrência é uma leitura do histórico — guardar qualquer uma delas criaria
-    uma segunda fonte de verdade que envelhece sozinha.
+    ``area`` diz a que lado da operação a demanda pertence. A administrativa
+    nasce oculta para o morador — se ``visivel_para_morador`` não vier dito, o
+    padrão dela é o oculto, e o da operacional é o visível como sempre foi.
 
     Quando há ``solicitante``, a origem passa a ser o morador: quem pediu não é
     a gestão, e a procedência é consequência da escolha — não uma segunda
@@ -173,11 +183,15 @@ def criar_demanda(
     if solicitante is not None:
         origem = OrigemDemanda.MORADOR
 
+    if visivel_para_morador is None:
+        visivel_para_morador = area != AreaDemanda.ADMINISTRATIVA
+
     demanda = Demanda.objects.create(
         condominio=condominio,
         titulo=_texto(titulo),
         descricao=_texto_longo(descricao),
         origem=origem,
+        area=area,
         solicitante=solicitante,
         prioridade=prioridade,
         responsavel=responsavel,
@@ -186,12 +200,41 @@ def criar_demanda(
         local_contexto=_texto(local_contexto),
         equipamento=equipamento,
         tipo_problema=tipo_problema or None,
+        tipo_administrativo=tipo_administrativo or None,
         impacto=impacto or None,
         risco=risco or None,
         classificacao_sugerida=classificacao_sugerida,
+        visivel_para_morador=visivel_para_morador,
         criado_por=criado_por,
     )
     _registrar(demanda, criado_por, TipoEventoDemanda.CRIADA, "Demanda criada")
+    return demanda
+
+
+@transaction.atomic
+def definir_visibilidade_para_morador(*, demanda: Demanda, usuario, visivel: bool) -> Demanda:
+    """Liga ou desliga a visibilidade da demanda administrativa para o morador.
+
+    Cobrança e pessoal nunca ficam visíveis: o assunto é de escritório, e nem a
+    síndica o revela. Para o resto do administrativo — renovar o seguro, por
+    exemplo —, o toque decide. A operacional não passa por aqui: ela já é
+    visível como sempre foi.
+    """
+    if demanda.tipo_administrativo in TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS:
+        raise ErroDeDemanda(
+            "Este assunto nunca aparece para o morador."
+        )
+    if bool(visivel) != bool(demanda.visivel_para_morador):
+        _registrar(
+            demanda,
+            usuario,
+            TipoEventoDemanda.EDICAO,
+            "Visível para o morador" if visivel else "Oculto para o morador",
+            anteriores={"visivel_para_morador": bool(demanda.visivel_para_morador)},
+            novos={"visivel_para_morador": bool(visivel)},
+        )
+        demanda.visivel_para_morador = bool(visivel)
+        demanda.save(update_fields=["visivel_para_morador", "atualizado_em"])
     return demanda
 
 
@@ -212,6 +255,8 @@ def editar_demanda(
     tipo_problema=_NAO_INFORMADO,
     impacto=_NAO_INFORMADO,
     risco=_NAO_INFORMADO,
+    area=_NAO_INFORMADO,
+    tipo_administrativo=_NAO_INFORMADO,
 ) -> Demanda:
     """Atualiza o conteúdo da demanda, guardando cada mudança que importa.
 
@@ -375,6 +420,37 @@ def editar_demanda(
             )
             demanda.risco = novo
             campos.append("risco")
+
+    if area is not _NAO_INFORMADO:
+        novo = area or AreaDemanda.OPERACIONAL
+        if novo != demanda.area:
+            _registrar(
+                demanda,
+                usuario,
+                TipoEventoDemanda.EDICAO,
+                f"Área: {AreaDemanda(demanda.area).label} → "
+                f"{AreaDemanda(novo).label}",
+                anteriores={"area": demanda.area},
+                novos={"area": novo},
+            )
+            demanda.area = novo
+            campos.append("area")
+
+    if tipo_administrativo is not _NAO_INFORMADO:
+        novo = tipo_administrativo or None
+        if novo != demanda.tipo_administrativo:
+            _registrar(
+                demanda,
+                usuario,
+                TipoEventoDemanda.EDICAO,
+                "Assunto administrativo: "
+                f"{_rotulo(TipoAdministrativo, demanda.tipo_administrativo)} → "
+                f"{_rotulo(TipoAdministrativo, novo)}",
+                anteriores={"tipo_administrativo": demanda.tipo_administrativo},
+                novos={"tipo_administrativo": novo},
+            )
+            demanda.tipo_administrativo = novo
+            campos.append("tipo_administrativo")
 
     if prioridade != demanda.prioridade:
         _registrar(

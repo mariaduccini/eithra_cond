@@ -46,13 +46,14 @@
   </div>
 
   {% comment %}
-    A busca e o projeto são os recortes à mão. Os outros filtros finos continuam
-    existindo no backend — indicadores e endereços antigos ainda os usam —, mas
-    não ocupam mais a tela: a operação pediu uma lista limpa. O que está em
-    vigor, a aba e a ordenação, viaja escondido, para procurar não desfazer o
-    que já foi ajustado; trocar o termo recomeça na primeira página. A busca não
-    exige Enter, e o projeto se aplica ao ser escolhido — quem cuida disso é o
-    controlador comum das listagens.
+    A busca, o projeto e a área são os recortes à mão. A área separa o que
+    acontece com o prédio do que se resolve no escritório. Os demais filtros
+    finos continuam existindo no backend — indicadores e endereços antigos ainda
+    os usam —, mas não ocupam mais a tela: a operação pediu uma lista limpa. O
+    que está em vigor, a aba e a ordenação, viaja escondido, para procurar não
+    desfazer o que já foi ajustado; trocar o termo recomeça na primeira página. A
+    busca não exige Enter, e o projeto e a área se aplicam ao ser escolhidos —
+    quem cuida disso é o controlador comum das listagens.
   {% endcomment %}
   <form method="get" class="card eithra-filter-shell mb-3" role="search" data-eithra-filtros>
     <div class="card-body">
@@ -65,6 +66,10 @@
         <div class="eithra-search-projeto">
           <label class="visually-hidden" for="{{ filtros.projeto.id_for_label }}">{{ filtros.projeto.label }}</label>
           {{ filtros.projeto }}
+        </div>
+        <div class="eithra-search-projeto">
+          <label class="visually-hidden" for="{{ filtros.area.id_for_label }}">{{ filtros.area.label }}</label>
+          {{ filtros.area }}
         </div>
       </div>
       {% if aba %}<input type="hidden" name="aba" value="{{ aba }}">{% endif %}

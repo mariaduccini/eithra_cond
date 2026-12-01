@@ -39,15 +39,17 @@ from .constants import (
     ACAO_DE_REABERTURA,
     ACOES_DE_STATUS,
     AguardandoTipo,
+    AreaDemanda,
     ImpactoDemanda,
     PrioridadeDemanda,
     RiscoDemanda,
     StatusDemanda,
+    TipoAdministrativo,
     TipoProblema,
 )
 from .derivacao import Leitura, local_do_relato
 from .evidencias import ACEITE_DE_EVIDENCIA, limites_legiveis
-from .permissoes import usuarios_elegiveis_como_responsavel
+from .permissoes import usuario_do_alvo, usuarios_elegiveis_como_responsavel
 from .services import CAMPOS_DO_ACOMPANHAMENTO, LIMITE_DA_OBSERVACAO
 
 
@@ -187,6 +189,14 @@ def _solicitantes_do_condominio(condominio, atual=None):
 ESCOLHAS_DE_TIPO_DE_PROBLEMA = (("", "Não identificado"),) + tuple(TipoProblema.choices)
 ESCOLHAS_DE_IMPACTO = (("", "Não avaliado"),) + tuple(ImpactoDemanda.choices)
 ESCOLHAS_DE_RISCO = (("", "Não avaliado"),) + tuple(RiscoDemanda.choices)
+
+# A área nasce operacional: o vazio fica "a ler", e sem leitura o domínio
+# responde com o padrão. O assunto administrativo tem vocabulário próprio,
+# separado do tipo de problema — vazio é "não identificado".
+ESCOLHAS_DE_AREA = (("", "Não identificado"),) + tuple(AreaDemanda.choices)
+ESCOLHAS_DE_TIPO_ADMINISTRATIVO = (("", "Não identificado"),) + tuple(
+    TipoAdministrativo.choices
+)
 
 # Sugestões para a próxima ação recorrente. Não é catálogo: o campo continua
 # aceitando texto livre — a lista só evita redigitar o que se repete. Quem
@@ -353,6 +363,22 @@ class DemandaForm(forms.Form):
         required=False,
         widget=forms.Select(attrs={"class": "form-select"}),
     )
+    # A área diz a que lado da operação a demanda pertence. O relato já a lê: o
+    # campo existe para a correção de quem registra, e o assunto administrativo
+    # só faz sentido quando a área é administrativa. Em branco, a leitura
+    # responde — e sem leitura o padrão do domínio é operacional.
+    area = forms.ChoiceField(
+        label="Área",
+        choices=ESCOLHAS_DE_AREA,
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    tipo_administrativo = forms.ChoiceField(
+        label="Assunto administrativo",
+        choices=ESCOLHAS_DE_TIPO_ADMINISTRATIVO,
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
 
     def __init__(self, *args, condominios=None, condominio=None, instancia=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -462,12 +488,17 @@ class DemandaForm(forms.Form):
         return self._leitura
 
     def responsavel_sugerido(self, usuario):
-        """Quem responde pela demanda, quando o próprio contexto já responde.
+        """Quem responde pela demanda, quando o contexto já responde.
 
-        Quem registra costuma ser quem acompanha o que registrou — desde que
-        tenha vínculo que o permita. Fora disso não há sugestão: apontar
-        alguém sem base seria decidir no lugar de quem registra.
+        A fala manda: quando o relato pede a demanda para alguém — "deixa
+        comigo", "fala com a administradora" —, é esse alvo que responde, desde
+        que haja quem o ocupe no condomínio. Sem alvo na fala, vale quem
+        registra, desde que possa acompanhar. Fora disso não há sugestão:
+        apontar alguém sem base seria decidir no lugar de quem registra.
         """
+        alvo = self._leitura.alvo_do_responsavel
+        if alvo:
+            return usuario_do_alvo(self.condominio_efetivo, alvo, usuario)
         if usuario is None or not getattr(usuario, "pk", None):
             return None
         if self.fields["responsavel"].queryset.filter(pk=usuario.pk).exists():
@@ -533,10 +564,35 @@ class DemandaForm(forms.Form):
         # O prazo não é criado automaticamente: a regra de prazo continua
         # configurável, mas fora do fluxo de registro. O que a pessoa informar
         # na tela vale; sem informação, a demanda segue sem prazo.
+        self._resolver_area(dados)
         self._resolver_local(dados)
         self._classificar(dados)
         self._conciliar_local_e_equipamento(dados)
         return dados
+
+    def _resolver_area(self, dados):
+        """Fecha a área e o assunto administrativo, sem inventar classificação.
+
+        A escolha de quem registra prevalece. Em branco, vale o que a leitura
+        sustentou e, sem leitura, a demanda é do prédio — o padrão do domínio.
+        O assunto administrativo só existe quando a demanda é administrativa.
+        """
+        area = (
+            self.cleaned_data.get("area")
+            or (self._instancia.area if self._instancia is not None else "")
+            or self._leitura.area_demanda.valor
+            or AreaDemanda.OPERACIONAL
+        )
+        dados["area"] = area
+
+        tipo = self.cleaned_data.get("tipo_administrativo")
+        if not tipo and self._instancia is not None and area == self._instancia.area:
+            tipo = self._instancia.tipo_administrativo
+        if not tipo:
+            tipo = self._leitura.tipo_administrativo.valor
+        dados["tipo_administrativo"] = (
+            tipo if area == AreaDemanda.ADMINISTRATIVA else None
+        )
 
     def _classificar(self, dados):
         """Guarda o que a leitura propôs, sem transformar sugestão em fato.
@@ -927,6 +983,12 @@ class FiltroDeDemandasForm(forms.Form):
         required=False,
         widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
     )
+    area = forms.ChoiceField(
+        label="Área",
+        choices=(),
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
+    )
     prioridade = forms.ChoiceField(
         label="Prioridade",
         choices=(),
@@ -1019,6 +1081,9 @@ class FiltroDeDemandasForm(forms.Form):
         self.fields["status"].choices = [("", "Todas as situações")] + [
             (situacao, StatusDemanda(situacao).label) for situacao in ORDEM_DOS_STATUS
         ]
+        self.fields["area"].choices = [("", "Todas as áreas")] + list(
+            AreaDemanda.choices
+        )
         self.fields["prioridade"].choices = [("", "Todas as prioridades")] + list(
             PrioridadeDemanda.choices
         )

@@ -244,3 +244,51 @@ def usuarios_elegiveis_entre(condominios) -> QuerySet:
     ).values_list("usuario_id", flat=True)
 
     return Usuario.objects.filter(pk__in=ids).distinct()
+
+
+# Os papéis que respondem pela administração do condomínio. É o alvo
+# "administradora" dos chips: quem cuida do escritório.
+PAPEIS_DE_ADMINISTRACAO = frozenset({Papel.ADMINISTRADORA, Papel.SINDICA})
+
+
+def usuario_com_papel(condominio, papeis) -> "object | None":
+    """A primeira pessoa ativa com algum destes papéis no condomínio, ou nada.
+
+    A escolha é determinística — os papéis estão ordenados por nome —, para a
+    mesma demanda apontar sempre para a mesma pessoa enquanto o vínculo existir.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return None
+
+    acesso = (
+        AcessoUsuarioCondominio.objects.select_related("usuario")
+        .filter(
+            condominio=condominio,
+            ativo=True,
+            papel__in=papeis,
+            usuario__is_active=True,
+        )
+        .order_by("usuario__full_name", "usuario__email")
+        .first()
+    )
+    return acesso.usuario if acesso else None
+
+
+def usuario_do_alvo(condominio, alvo, usuario=None):
+    """A pessoa que um rótulo curto aponta, dentro deste condomínio.
+
+    O alvo é sempre resolvido aqui, pelos vínculos reais — nunca por um
+    identificador que venha do navegador. "eu" só vale para quem já pode
+    responder por uma demanda deste condomínio.
+    """
+    if alvo == "eu":
+        if usuario is None or not getattr(usuario, "pk", None):
+            return None
+        if usuarios_elegiveis_como_responsavel(condominio).filter(pk=usuario.pk).exists():
+            return usuario
+        return None
+    if alvo == "administradora":
+        return usuario_com_papel(condominio, PAPEIS_DE_ADMINISTRACAO)
+    if alvo == "supervisao":
+        return usuario_com_papel(condominio, {Papel.SUPERVISORA})
+    return None

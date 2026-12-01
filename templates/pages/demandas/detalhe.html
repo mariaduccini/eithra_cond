@@ -170,10 +170,24 @@
         </div>
         <div class="eithra-cartao-corpo">
           <div class="eithra-info-grid">
-            <div class="eithra-info-item">
-              <span class="eithra-info-rotulo"><i class="bx bx-map-pin" aria-hidden="true"></i>Local</span>
-              <div class="eithra-info-valor">{{ demanda.local }}</div>
-            </div>
+            {% if not demanda.e_administrativa %}
+              <div class="eithra-info-item">
+                <span class="eithra-info-rotulo"><i class="bx bx-map-pin" aria-hidden="true"></i>Local</span>
+                <div class="eithra-info-valor">{{ demanda.local }}</div>
+              </div>
+            {% endif %}
+            {% if demanda.e_administrativa %}
+              <div class="eithra-info-item">
+                <span class="eithra-info-rotulo"><i class="bx bx-layer" aria-hidden="true"></i>Área</span>
+                <div class="eithra-info-valor">{{ demanda.area_demanda }}</div>
+              </div>
+              {% if demanda.assunto_administrativo %}
+                <div class="eithra-info-item">
+                  <span class="eithra-info-rotulo"><i class="bx bx-briefcase" aria-hidden="true"></i>Assunto</span>
+                  <div class="eithra-info-valor">{{ demanda.assunto_administrativo }}</div>
+                </div>
+              {% endif %}
+            {% endif %}
             <div class="eithra-info-item">
               <span class="eithra-info-rotulo"><i class="bx bx-user" aria-hidden="true"></i>Responsável</span>
               <div class="eithra-info-valor">{{ demanda.responsavel }}</div>

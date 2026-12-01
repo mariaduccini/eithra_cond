@@ -38,6 +38,7 @@ from apps.manutencoes.permissoes import pode_criar_manutencao
 from . import movimentacao, rascunhos
 from .constants import (
     AguardandoTipo,
+    AreaDemanda,
     AvaliacaoMorador,
     EtapaDoRascunho,
     ImpactoDemanda,
@@ -45,6 +46,7 @@ from .constants import (
     PrioridadeDemanda,
     RiscoDemanda,
     StatusDemanda,
+    TipoAdministrativo,
     TipoEventoDemanda,
     TipoMidiaEvidencia,
     TipoProblema,
@@ -344,6 +346,8 @@ def criar(request):
                 tipo_problema=dados.get("tipo_problema"),
                 impacto=dados.get("impacto"),
                 risco=dados.get("risco"),
+                area=dados.get("area"),
+                tipo_administrativo=dados.get("tipo_administrativo"),
                 solicitante=dados.get("solicitante"),
                 classificacao_sugerida=dados.get("classificacao_sugerida"),
             )
@@ -505,7 +509,15 @@ def editar(request, pk):
     # ninguém pediu.
     classificacao = {
         campo: dados.get(campo)
-        for campo in ("equipamento", "tipo_problema", "impacto", "risco", "solicitante")
+        for campo in (
+            "equipamento",
+            "tipo_problema",
+            "impacto",
+            "risco",
+            "solicitante",
+            "area",
+            "tipo_administrativo",
+        )
         if campo in request.POST
     }
     editar_demanda(
@@ -897,11 +909,13 @@ def mudar_status(request, pk):
 
 # Os alvos curtos do responsável, na ordem em que a tela os oferece. Cada um
 # resolve para quem está pedindo ou para um papel do condomínio — nunca para um
-# identificador que venha do navegador.
+# identificador que venha do navegador. "Ninguém" é a decisão de tirar o
+# responsável: não aponta pessoa, e por isso é tratada à parte.
 ALVOS_DE_RESPONSAVEL = (
     ("eu", "Eu"),
     ("administradora", "Administradora"),
     ("supervisao", "Supervisão"),
+    ("ninguem", "Ninguém"),
 )
 PAPEIS_DE_ADMINISTRACAO = frozenset({Papel.ADMINISTRADORA, Papel.SINDICA})
 
@@ -946,6 +960,19 @@ def _responsaveis_disponiveis(usuario, demanda):
     """Os chips de responsável que este condomínio oferece, com o atual marcado."""
     disponiveis = []
     for alvo, rotulo in ALVOS_DE_RESPONSAVEL:
+        if alvo == "ninguem":
+            # Tirar o responsável está sempre à mão: não depende de haver quem
+            # ocupe um papel. É a escolha honesta de quem não quer apontar
+            # ninguém agora.
+            disponiveis.append(
+                {
+                    "alvo": alvo,
+                    "rotulo": rotulo,
+                    "nome": "Sem responsável",
+                    "atual": demanda.responsavel_id is None,
+                }
+            )
+            continue
         pessoa = _pessoa_do_alvo(usuario, demanda, alvo)
         if pessoa is None:
             continue
@@ -971,10 +998,16 @@ def mudar_responsavel(request, pk):
     de abrir e salvar a demanda.
     """
     demanda = _demanda_para_observar(request, pk)
-    alvo = _pessoa_do_alvo(request.user, demanda, request.POST.get("alvo", ""))
-    if alvo is None:
-        messages.error(request, "Não encontrei essa pessoa neste condomínio.")
-        return redirect("demandas:detalhe", pk=demanda.pk)
+    escolhido = request.POST.get("alvo", "")
+    if escolhido == "ninguem":
+        # Tirar o responsável é uma decisão, não um erro: a demanda fica sem
+        # ninguém, e é isso que o histórico registra.
+        alvo = None
+    else:
+        alvo = _pessoa_do_alvo(request.user, demanda, escolhido)
+        if alvo is None:
+            messages.error(request, "Não encontrei essa pessoa neste condomínio.")
+            return redirect("demandas:detalhe", pk=demanda.pk)
 
     try:
         editar_demanda(
@@ -1355,6 +1388,13 @@ def _acompanhamento_publico_ou_404(token):
         .first()
     )
     if acompanhamento is None:
+        raise Http404("Acompanhamento não encontrado.")
+
+    # A demanda de escritório não é assunto do morador: cobrança, contrato e
+    # pessoal não aparecem nesta página, nem com o link na mão. A operacional
+    # segue visível como sempre foi, e a administrativa que a síndica revelou
+    # passa — a decisão é do domínio, e é ele que responde por ela.
+    if not acompanhamento.demanda.pode_aparecer_para_morador:
         raise Http404("Acompanhamento não encontrado.")
 
     demanda = acompanhamento.demanda
@@ -1880,6 +1920,10 @@ def _base_da_listagem(request, condominios, filtros):
             queryset = queryset.filter(condominio=dados["condominio"])
         if dados["status"]:
             queryset = queryset.filter(status=dados["status"])
+        # A área separa o que acontece com o prédio do que se resolve no
+        # escritório: é o primeiro recorte de quem quer só um dos dois lados.
+        if dados["area"]:
+            queryset = queryset.filter(area=dados["area"])
         if dados["prioridade"]:
             queryset = queryset.filter(prioridade=dados["prioridade"])
         if dados["local"]:
@@ -2167,6 +2211,11 @@ def _formulario_da_informacao(formulario, condominios, usuario):
             "tipo_problema": dados.get("tipo_problema") or "",
             "impacto": dados.get("impacto") or "",
             "risco": dados.get("risco") or "",
+            # A área e o assunto administrativo atravessam as etapas sem
+            # reabertura: o que a leitura fechou segue adiante e chega inteiro
+            # ao registro.
+            "area": dados.get("area") or "",
+            "tipo_administrativo": dados.get("tipo_administrativo") or "",
         },
     )
 
@@ -2205,17 +2254,22 @@ def _formulario_da_revisao(formulario, condominios, usuario):
             "tipo_problema": dados.get("tipo_problema") or "",
             "impacto": dados.get("impacto") or "",
             "risco": dados.get("risco") or "",
+            "area": dados.get("area") or "",
+            "tipo_administrativo": dados.get("tipo_administrativo") or "",
         },
     )
 
 
 # A classificação que a leitura sustenta e que a tela mostra como proposta, com
-# o rótulo humano do campo e o vocabulário que o traduz. A área não entra aqui:
-# ela é derivada do tipo do local e aparece junto do lugar, onde é lida. A
-# recorrência também não: é leitura do histórico, não classificação da demanda.
+# o rótulo humano do campo e o vocabulário que o traduz. A área derivada do local
+# não entra aqui: ela é derivada do tipo do local e aparece junto do lugar, onde
+# é lida. A recorrência também não: é leitura do histórico, não classificação da
+# demanda. O assunto administrativo entra porque é o que distingue a demanda de
+# escritório — e é isso que a revisão precisa mostrar quando é o caso.
 CLASSIFICACAO_PARA_TELA = (
     ("equipamento", "Equipamento", None),
     ("tipo_problema", "Tipo de problema", TipoProblema),
+    ("tipo_administrativo", "Assunto administrativo", TipoAdministrativo),
     ("impacto", "Impacto", ImpactoDemanda),
     ("risco", "Risco", RiscoDemanda),
 )
@@ -3202,6 +3256,15 @@ def _demanda_para_detalhe(demanda):
             # quando só o equipamento se sabe, do lugar onde ele fica.
             "area": area.valor if area.existe else "",
             "area_motivo": area.motivo if area.existe else "",
+            # A demanda administrativa tem a sua própria área — a do escritório,
+            # e não a do lugar. É ela que a ficha mostra no lugar do local, junto
+            # do assunto, para que a demanda de escritório não apareça vazia.
+            "e_administrativa": demanda.e_administrativa,
+            "area_demanda": demanda.get_area_display(),
+            "assunto_administrativo": _rotulo_de(
+                TipoAdministrativo, demanda.tipo_administrativo
+            ),
+            "visivel_para_morador": demanda.pode_aparecer_para_morador,
             # No cabeçalho o local só aparece quando existe: ali ele identifica a
             # ocorrência, ao lado do equipamento, e "sem local" não acrescenta. O
             # rótulo "Sem local" continua tendo valor na lista, não aqui.

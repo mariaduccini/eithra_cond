@@ -36,10 +36,12 @@ from apps.cadastros.constants import TipoLocal
 from apps.cadastros.models import Equipamento, LocalOperacional
 
 from .constants import (
+    AreaDemanda,
     ImpactoDemanda,
     PrioridadeDemanda,
     RecorrenciaDemanda,
     RiscoDemanda,
+    TipoAdministrativo,
     TipoProblema,
 )
 
@@ -360,6 +362,42 @@ SAUDACOES = (
 )
 
 
+# O que é assunto de escritório, e não do prédio. A ordem decide o empate, e vai
+# do mais específico para o mais genérico: "renovar o seguro" é seguro, não é
+# contrato por causa do "renovar"; "protocolar o AVCB" é documental. A palavra do
+# relato é o que sustenta a leitura, sem depender de IA.
+TIPOS_ADMINISTRATIVOS_DECLARADOS = (
+    (TipoAdministrativo.FINANCEIRO_COBRANCA, (
+        "cobrar", "cobranca", "boleto", "inadimplente", "acordo",
+    )),
+    (TipoAdministrativo.SEGUROS, (
+        "seguro", "apolice", "sinistro",
+    )),
+    (TipoAdministrativo.DOCUMENTOS_LEGAL, (
+        "avcb", "certidao", "documento", "notificacao", "multa",
+    )),
+    (TipoAdministrativo.CONTRATOS_FORNECEDORES, (
+        "contrato", "renovar", "cotacao", "orcamento", "fornecedor",
+    )),
+    (TipoAdministrativo.ASSEMBLEIA_COMUNICACAO, (
+        "ata", "assembleia", "convocacao", "edital", "comunicado",
+    )),
+    (TipoAdministrativo.PESSOAL, (
+        "funcionario", "ferias", "folha", "rescisao", "advogado",
+    )),
+)
+
+# A quem o relato pede que a demanda pertença, dito com as palavras do dia a dia.
+# É um alvo curto — o mesmo vocabulário dos chips da tela —, e a pessoa por trás
+# dele é resolvida depois, pelo vínculo do condomínio. O que o relato diz é só a
+# intenção; quem responde de fato depende de quem tem acesso.
+PALAVRAS_DE_RESPONSAVEL = (
+    ("administradora", ("administradora", "adm")),
+    ("supervisao", ("supervisao",)),
+    ("eu", ("deixa comigo", "para mim", "pra mim", "eu vou", "eu mesmo", "eu resolvo")),
+)
+
+
 @dataclass(frozen=True)
 class Leitura:
     """O que deu para ler do relato — e, em cada proposta, por quê.
@@ -384,13 +422,28 @@ class Leitura:
     origem_do_local: str = OrigemSugestao.RELATO
     equipamento: Equipamento | None = None
     area: Sugestao = field(default_factory=Sugestao)
+    # A que lado da operação a demanda pertence — operacional ou administrativa.
+    # É diferente de ``area`` acima: aquela é o tipo do local cadastrado; esta é
+    # a lente do assunto. Administrativa nunca monta local nem equipamento, e
+    # por isso não tem pergunta de lugar.
+    area_demanda: Sugestao = field(default_factory=Sugestao)
+    tipo_administrativo: Sugestao = field(default_factory=Sugestao)
     tipo_problema: Sugestao = field(default_factory=Sugestao)
     impacto: Sugestao = field(default_factory=Sugestao)
     risco: Sugestao = field(default_factory=Sugestao)
     recorrencia: Sugestao = field(default_factory=Sugestao)
+    # A quem a fala pediu que a demanda pertença, num alvo curto ("eu",
+    # "administradora", "supervisao"). Vazio é "ninguém disse". Quem responde de
+    # fato é resolvido depois, pelo vínculo do condomínio.
+    alvo_do_responsavel: str = ""
     # A pergunta que o relato deixou em aberto. No máximo uma, e só quando
     # responder aquilo muda a classificação.
     pergunta: str = ""
+
+    @property
+    def e_administrativa(self) -> bool:
+        """Se o relato trata de assunto de escritório, e não do prédio."""
+        return self.area_demanda.valor == AreaDemanda.ADMINISTRATIVA
 
     @property
     def leu_alguma_coisa(self) -> bool:
@@ -401,6 +454,8 @@ class Leitura:
             sugestao.existe
             for sugestao in (
                 self.area,
+                self.area_demanda,
+                self.tipo_administrativo,
                 self.tipo_problema,
                 self.impacto,
                 self.risco,
@@ -450,6 +505,8 @@ class Leitura:
                 else "",
             ),
             "area": self.area,
+            "area_demanda": self.area_demanda,
+            "tipo_administrativo": self.tipo_administrativo,
             "tipo_problema": self.tipo_problema,
             "impacto": self.impacto,
             "risco": self.risco,
@@ -951,6 +1008,60 @@ def tipo_de_problema_do_relato(texto: str | None) -> Sugestao:
     return Sugestao()
 
 
+def tipo_administrativo_do_relato(texto: str | None) -> Sugestao:
+    """A natureza do assunto administrativo, quando o relato é do escritório.
+
+    A palavra do relato — cobrar, contrato, seguro, assembleia — é o que
+    sustenta a leitura. Sem palavra administrativa, não há tipo: a ausência é
+    ``None``, e é ela que mantém a demanda no vocabulário operacional.
+    """
+    lido = _normalizado(texto)
+    if not lido:
+        return Sugestao()
+    for tipo, palavras in TIPOS_ADMINISTRATIVOS_DECLARADOS:
+        if _contem(lido, palavras):
+            return Sugestao(
+                valor=tipo,
+                origem=OrigemSugestao.RELATO,
+                confianca=Confianca.ALTA,
+                motivo="O relato trata de um assunto administrativo.",
+            )
+    return Sugestao()
+
+
+def area_da_demanda_do_relato(texto: str | None) -> Sugestao:
+    """A que lado da operação o relato pertence: prédio ou escritório.
+
+    A demanda é administrativa quando o relato nomeia um assunto de escritório
+    — cobrar, contratar, segurar, documentar, reunir, tratar de gente. Fora
+    disso ela é do prédio, e a leitura segue o caminho operacional de sempre.
+    """
+    if tipo_administrativo_do_relato(texto).existe:
+        return Sugestao(
+            valor=AreaDemanda.ADMINISTRATIVA,
+            origem=OrigemSugestao.RELATO,
+            confianca=Confianca.ALTA,
+            motivo="O relato trata de um assunto de escritório.",
+        )
+    return Sugestao()
+
+
+def alvo_do_responsavel_no_relato(texto: str | None) -> str:
+    """A quem a fala pede a demanda, num alvo curto.
+
+    Devolve "eu", "administradora" ou "supervisao", ou vazio quando ninguém
+    disse. É só a intenção dita no relato: quem responde de fato depende de quem
+    tem acesso ao condomínio, e isso é resolvido fora da leitura.
+    """
+    lido = _normalizado(texto)
+    if not lido:
+        return ""
+    for alvo, palavras in PALAVRAS_DE_RESPONSAVEL:
+        if _contem(lido, palavras):
+            return alvo
+    return ""
+
+
 def impacto_do_contexto(texto: str | None, local, equipamento) -> Sugestao:
     """Até onde o fato alcança, quando o relato ou o cadastro já dizem.
 
@@ -1158,6 +1269,20 @@ def interpretar(
     if not texto:
         return Leitura()
 
+    area_demanda = area_da_demanda_do_relato(texto)
+    alvo_do_responsavel = alvo_do_responsavel_no_relato(texto)
+    # O assunto de escritório não tem lugar no prédio: não se pergunta local nem
+    # equipamento, e nada de classificação operacional é montado. A leitura
+    # termina aqui, com o que o relato sustenta sobre o assunto administrativo.
+    if area_demanda.existe:
+        return Leitura(
+            assunto=assunto_do_relato(texto),
+            prioridade=PrioridadeDemanda.NORMAL,
+            area_demanda=area_demanda,
+            tipo_administrativo=tipo_administrativo_do_relato(texto),
+            alvo_do_responsavel=alvo_do_responsavel,
+        )
+
     local = local_do_relato(texto, condominio)
     equipamento, _ = equipamento_do_relato(texto, condominio)
     tipo_problema = tipo_de_problema_do_relato(texto)
@@ -1189,6 +1314,7 @@ def interpretar(
         impacto=impacto,
         risco=risco,
         recorrencia=recorrencia,
+        alvo_do_responsavel=alvo_do_responsavel,
         pergunta=pergunta_do_relato(
             texto,
             condominio,
