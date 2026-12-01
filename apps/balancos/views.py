@@ -26,8 +26,13 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.balancos import classificacao, correcoes, evidencias
-from apps.balancos.categorias import CategoriaEithra
+from apps.balancos.categorias import (
+    CategoriaEithra,
+    SistemaManutencao,
+    pista_da_descricao,
+)
 from apps.balancos.categorias import rotulo as rotulo_da_categoria
+from apps.balancos.categorias import rotulo_sistema
 from apps.balancos.constants import (
     LayoutBalanco,
     StatusBalanco,
@@ -47,6 +52,7 @@ from apps.balancos.extrator_legado import (
     montar_balanco_da_conferencia,
 )
 from apps.balancos.forms import (
+    MOTIVOS_DA_CORRECAO,
     ClassificarDespesaForm,
     ConferenciaDeBalancoForm,
     CorrecaoDeLancamentoForm,
@@ -295,19 +301,28 @@ def balanco(request, pk):
 def corrigir_lancamento(request, pk):
     """Corrige um lançamento do detalhamento, guardando quem decidiu e por quê."""
     instancia = _balanco_para_corrigir(request, pk)
-    formulario = CorrecaoDeLancamentoForm(request.POST, grupos=_grupos_do_balanco(instancia))
+    formulario = CorrecaoDeLancamentoForm(request.POST)
     if not formulario.is_valid():
         return _voltar_ao_balanco(request, instancia, _primeiro_erro(formulario))
     dados = formulario.cleaned_data
-    return _executar_correcao(
-        request,
-        instancia,
-        acao="corrigir",
-        campos=_campos_do_lancamento(dados),
-        lancamento_id=dados["lancamento_id"],
-        justificativa=dados["justificativa"],
-        versao=dados["versao"],
-    )
+    try:
+        corrigir_balanco(
+            instancia,
+            acao="corrigir",
+            usuario=request.user,
+            campos=_campos_do_lancamento(dados),
+            lancamento_id=dados["lancamento_id"],
+            justificativa=dados["justificativa"],
+            versao=dados["versao"],
+        )
+    except ErroDeCorrecao as erro:
+        return _voltar_ao_balanco(request, instancia, str(erro))
+
+    if dados.get("aplicar_parecidos"):
+        _aplicar_aos_parecidos(request, instancia, dados)
+
+    messages.success(request, AVISO_DA_CORRECAO["corrigir"])
+    return redirect("balancos:balanco", pk=instancia.pk)
 
 
 @login_required
@@ -334,7 +349,7 @@ def marcar_nao_despesa(request, pk):
 def adicionar_lancamento(request, pk):
     """Acrescenta ao detalhamento um lançamento que o documento não trouxe."""
     instancia = _balanco_para_corrigir(request, pk)
-    formulario = LancamentoManualForm(request.POST, grupos=_grupos_do_balanco(instancia))
+    formulario = LancamentoManualForm(request.POST)
     if not formulario.is_valid():
         return _voltar_ao_balanco(request, instancia, _primeiro_erro(formulario))
     dados = formulario.cleaned_data
@@ -388,6 +403,7 @@ def classificar_despesas(request, pk):
                 {"codigo": categoria.value, "rotulo": categoria.label}
                 for categoria in CategoriaEithra
                 if categoria not in classificacao.CATEGORIAS_EM_ABERTO
+                and categoria != CategoriaEithra.EXTRAORDINARIAS
             ],
             "versao": versao,
         },
@@ -630,9 +646,115 @@ def _leitura_do_balanco(balanco) -> dict:
     return de_dicionario_validado(balanco.dados_validados).leitura or {}
 
 
-def _grupos_do_balanco(balanco) -> list[str]:
-    """Os agrupamentos que o próprio documento declarou, para os campos de escolha."""
-    return correcoes.grupos_para_opcoes(_leitura_do_balanco(balanco))
+# -- Categorias e parecidos para o toque ----------------------------------------
+#
+# O modal de ajuste não pede categoria digitada: oferece as mais usadas do
+# condomínio em um toque e a lista inteira atrás de "Mais…". "Extraordinárias"
+# não entra — ela virou natureza. "A classificar" e "Outros" também não: são
+# estados de entrada, não destinos.
+
+
+def _opcoes_de_categoria() -> list[dict]:
+    """As categorias oferecidas em toque: o catálogo sem o que é natureza ou estado."""
+    return [
+        {"codigo": categoria.value, "rotulo": categoria.label}
+        for categoria in CategoriaEithra
+        if categoria not in classificacao.CATEGORIAS_EM_ABERTO
+        and categoria != CategoriaEithra.EXTRAORDINARIAS
+    ]
+
+
+def _categorias_mais_usadas(condominio, *, limite: int = 6) -> list[dict]:
+    """As categorias que mais aparecem no histórico do condomínio, em toque.
+
+    Conta os lançamentos efetivos dos meses confirmados e devolve as primeiras.
+    Sem histórico, a lista sai curta de propósito: a tela mostra o que existe e
+    deixa "Mais…" para o resto.
+    """
+    contagem: dict[str, int] = {}
+    for balanco in BalancoMensal.objects.filter(
+        condominio=condominio, status=StatusBalanco.VALIDADO
+    ):
+        leitura = de_dicionario_validado(balanco.dados_validados).leitura or {}
+        for item in correcoes.despesas_efetivas(leitura):
+            codigo = item["categoria_eithra"]
+            contagem[codigo] = contagem.get(codigo, 0) + 1
+
+    permitidas = {opcao["codigo"] for opcao in _opcoes_de_categoria()}
+    ordenadas = sorted(
+        (codigo for codigo in contagem if codigo in permitidas),
+        key=lambda codigo: contagem[codigo],
+        reverse=True,
+    )
+    return [
+        {"codigo": codigo, "rotulo": rotulo_da_categoria(codigo)}
+        for codigo in ordenadas[:limite]
+    ]
+
+
+def _parecidos_por_lancamento(condominio, leitura, *, excluir_balanco_id=None) -> dict:
+    """Quantos parecidos há em outros meses, por lançamento deste mês.
+
+    O mês confirmado não se toca por aqui; só os pendentes entram na conta. A
+    chave é a mesma que a regra usa — o fornecedor, senão a descrição.
+    """
+    indice = correcoes.contagem_de_parecidos(
+        condominio, excluir_balanco_id=excluir_balanco_id
+    )
+    if not indice:
+        return {}
+    por_lancamento = {}
+    for item in correcoes.despesas_efetivas(leitura):
+        chave = correcoes.chave_do_lancamento(item["descricao"], item.get("fornecedor"))
+        if chave and chave in indice:
+            por_lancamento[item["id"]] = indice[chave]
+    return por_lancamento
+
+
+def _aplicar_aos_parecidos(request, instancia, dados: dict) -> None:
+    """Leva a categoria decidida aos parecidos de meses ainda não confirmados.
+
+    Só a categoria (e o sistema) andam; valor e total nunca mudam. Os meses já
+    confirmados ficam como estão — para eles, o caminho é o ``reclassificar_balancos``.
+    """
+    leitura = _leitura_do_balanco(instancia)
+    item = next(
+        (
+            despesa
+            for despesa in correcoes.despesas_efetivas(leitura)
+            if despesa["id"] == dados["lancamento_id"]
+        ),
+        None,
+    )
+    if item is None:
+        return
+    chave = correcoes.chave_do_lancamento(item["descricao"], item.get("fornecedor"))
+    if not chave:
+        return
+
+    contagem = correcoes.contagem_de_parecidos(
+        instancia.condominio, excluir_balanco_id=instancia.pk
+    ).get(chave, {})
+
+    aplicados = correcoes.aplicar_aos_parecidos(
+        instancia.condominio,
+        chave=chave,
+        categoria_eithra=dados.get("categoria") or None,
+        sistema=dados.get("sistema") or None,
+    )
+    if aplicados:
+        plural = "s" if aplicados != 1 else ""
+        messages.info(
+            request,
+            f"Categoria aplicada a {aplicados} lançamento{plural} parecido"
+            f"{plural} em meses não confirmados.",
+        )
+    confirmados = contagem.get("confirmados", 0)
+    if confirmados:
+        messages.info(
+            request,
+            f"{confirmados} em meses já confirmados: use reclassificar_balancos.",
+        )
 
 
 def _campos_do_lancamento(dados: dict) -> dict:
@@ -640,14 +762,20 @@ def _campos_do_lancamento(dados: dict) -> dict:
 
     A categoria vem do catálogo do Eithra e o valor sai daqui como texto decimal:
     dinheiro não atravessa o contrato como número de ponto flutuante.
+
+    O sistema é do catálogo de manutenção e só viaja quando a gestão escolheu
+    um: um ``""`` que a tela manda sem escolha nenhuma apagaria o sistema que o
+    documento sugeriu — e isso não é uma decisão, é ausência de decisão.
     """
-    return {
+    campos = {
         "descricao": dados["descricao"],
         "valor": decimal_para_texto(dados["valor"]),
         "categoria_eithra": dados["categoria"],
         "natureza": dados["natureza"],
-        "grupo": dados["grupo"] or "",
     }
+    if dados.get("sistema"):
+        campos["sistema"] = dados["sistema"]
+    return campos
 
 
 def _primeiro_erro(formulario) -> str:
@@ -1109,7 +1237,19 @@ def _contexto_do_balanco(
     # A versão do mês viaja no formulário: corrigir sobre um estado que já mudou
     # seria pior do que pedir para recarregar.
     versao = balanco.atualizado_em.isoformat() if balanco.atualizado_em else ""
-    grupos = correcoes.grupos_para_opcoes(leitura)
+    # Os parecidos ficam por lançamento: o modal mostra "aplicar aos N" já com o
+    # número certo, sem que ninguém precise procurar.
+    parecidos = _parecidos_por_lancamento(
+        balanco.condominio, leitura, excluir_balanco_id=balanco.pk
+    )
+    for lista in lancamentos.values():
+        for lancamento in lista:
+            dados_parecidos = parecidos.get(lancamento["id"], {})
+            lancamento["parecidos"] = dados_parecidos.get("nao_confirmados", 0)
+            lancamento["parecidos_meses"] = _meses_por_extenso(
+                dados_parecidos.get("meses_nao_confirmados") or []
+            )
+            lancamento["parecidos_confirmados"] = dados_parecidos.get("confirmados", 0)
     ignorados = [
         _lancamento_para_tela(item)
         for item in correcoes.despesas_efetivas(leitura, incluir_ignoradas=True)
@@ -1151,11 +1291,19 @@ def _contexto_do_balanco(
         "ignorados": ignorados,
         "revisoes": revisoes,
         "form_correcao": CorrecaoDeLancamentoForm(
-            auto_id="corrigir-%s", grupos=grupos, initial={"versao": versao}
+            auto_id="corrigir-%s", initial={"versao": versao}
         ),
         "form_adicionar": LancamentoManualForm(
-            auto_id="adicionar-%s", grupos=grupos, initial={"versao": versao}
+            auto_id="adicionar-%s", initial={"versao": versao}
         ),
+        "categorias_chip": _categorias_mais_usadas(balanco.condominio),
+        "categorias_todas": _opcoes_de_categoria(),
+        "sistemas_manutencao": [
+            {"codigo": codigo, "rotulo": rotulo} for codigo, rotulo in SistemaManutencao.choices
+        ],
+        "motivos_correcao": [
+            {"codigo": codigo, "rotulo": rotulo} for codigo, rotulo in MOTIVOS_DA_CORRECAO
+        ],
     }
 
 
@@ -1310,6 +1458,12 @@ def _competencia_por_extenso(iso: str | None) -> str | None:
     return f"{NOMES_DO_MES[referencia.month].capitalize()}/{referencia.year}"
 
 
+def _meses_por_extenso(competencias) -> str:
+    """Os meses de uma lista por extenso: ``Abril/2024, Maio/2024``."""
+    rotulos = (_competencia_por_extenso(iso) for iso in competencias or [])
+    return ", ".join(rotulo for rotulo in rotulos if rotulo)
+
+
 def _dia(iso: str | None) -> str:
     """Dia e mês, como a gestão lê um lançamento: ``10/08``."""
     referencia = _data_iso(iso)
@@ -1356,6 +1510,7 @@ def _lancamento_para_tela(item: dict) -> dict:
     O lido viaja junto porque corrigir exige ver o que o Eithra havia entendido;
     os indicadores dizem, sem badge forte, o que a gestão ajustou à mão.
     """
+    sugestao, palavra = pista_da_descricao(item["descricao"])
     return {
         "id": item["id"],
         "descricao": item["descricao"],
@@ -1365,9 +1520,14 @@ def _lancamento_para_tela(item: dict) -> dict:
         "valor_lido": _moeda(item["lido"]["valor"]),
         "categoria": rotulo_da_categoria(item["categoria_eithra"]),
         "categoria_codigo": item["categoria_eithra"],
+        "sugestao": sugestao or "",
+        "sugestao_rotulo": rotulo_da_categoria(sugestao) if sugestao else "",
+        "sugestao_palavra": palavra or "",
         "natureza": rotulo_da_natureza(item["natureza"]),
         "natureza_codigo": item["natureza"],
         "natureza_tom": TOM_POR_NATUREZA.get(item["natureza"], "secondary"),
+        "sistema_codigo": item.get("sistema") or "",
+        "sistema_rotulo": rotulo_sistema(item.get("sistema") or ""),
         "grupo": item["grupo"] or "",
         "data": _dia(item["data"]),
         "ajustado": item["ajustado"],

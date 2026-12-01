@@ -24,10 +24,11 @@ from apps.balancos.categorias import (
     categorizar,
     sistema_para,
 )
+from apps.balancos.constants import StatusImportacao
 from apps.balancos.management.commands.reclassificar_balancos import (
     reclassificar_leitura,
 )
-from apps.balancos.models import RegraClassificacao
+from apps.balancos.models import ImportacaoBalanco, RegraClassificacao
 from apps.balancos.tests.apoio import criar_vinculo
 from apps.balancos.tests.test_models import criar_balanco, criar_pessoa
 from apps.cadastros.models import Fornecedor
@@ -381,3 +382,170 @@ class TelaClassificarTests(TestCase):
         # Totais oficiais intactos.
         self.assertEqual(dados["receitas_total"], "1000.00")
         self.assertEqual(dados["despesas_total"], "600.00")
+
+
+class AjusteDeLancamentoTests(TestCase):
+    """O modal de ajuste: um toque na categoria certa, o resto pronto.
+
+    Verifica a forma do modal (sem grupo digitável), a sugestão pela palavra,
+    o chip de motivo que dispensa texto, a recusa de mudar valor sem texto e a
+    aplicação aos parecidos — só nos meses ainda não confirmados.
+    """
+
+    def setUp(self):
+        self.gestao = criar_pessoa(email="sindica@exemplo.com.br", nome="Síndica")
+        self.condominio = Condominio.objects.create(nome="Condomínio A")
+        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+        self.client.force_login(self.gestao)
+
+    def _mes(self, *despesas, competencia=AGOSTO):
+        """Um mês confirmado, com o detalhamento já agregado como a tela espera."""
+        validado = _validado(*despesas)
+        correcoes.recalcular_agregados(validado["leitura"])
+        return criar_balanco(
+            self.condominio,
+            self.gestao,
+            competencia=competencia,
+            dados_validados=validado,
+        )
+
+    def _telefone(self, valor="140.00", competencia=AGOSTO):
+        """O caso real: o telefone lido como Água, que a sugestão corrige."""
+        return self._mes(
+            _despesa(
+                "DEB. C/C Telefone - Tim SA Telefone/Internet",
+                valor,
+                CategoriaEithra.AGUA,
+            ),
+            competencia=competencia,
+        )
+
+    def _abrir(self, balanco):
+        return self.client.get(reverse("balancos:balanco", args=[balanco.pk]))
+
+    def test_modal_nao_tem_campo_de_grupo(self):
+        resposta = self._abrir(self._telefone())
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, "No balancete:")
+        self.assertNotContains(resposta, 'name="grupo"')
+
+    def test_sugestao_de_telefone_e_tecnologia(self):
+        resposta = self._abrir(self._telefone())
+
+        self.assertContains(resposta, 'data-sugestao="tecnologia"')
+        # "internet" aparece antes de "telefone" na regra de Tecnologia.
+        self.assertContains(resposta, 'data-sugestao-palavra="internet"')
+
+    def test_chip_classificacao_errada_sem_texto_salva(self):
+        balanco = self._telefone()
+        lancamento_id = balanco.dados_validados["leitura"]["despesas"][0]["id"]
+
+        resposta = self.client.post(
+            reverse("balancos:corrigir_lancamento", args=[balanco.pk]),
+            {
+                "lancamento_id": lancamento_id,
+                "descricao": "DEB. C/C Telefone - Tim SA Telefone/Internet",
+                "valor": "140,00",
+                "valor_lido": "140.00",
+                "categoria": CategoriaEithra.TECNOLOGIA,
+                "natureza": "recorrente_fixa",
+                "motivo": "classificacao_errada",
+                "justificativa": "",
+            },
+            follow=True,
+        )
+
+        self.assertContains(resposta, "Correção registrada.")
+        balanco.refresh_from_db()
+        efetivas = correcoes.despesas_efetivas(balanco.dados_validados["leitura"])
+        self.assertEqual(efetivas[0]["categoria_eithra"], CategoriaEithra.TECNOLOGIA)
+
+    def test_mudanca_de_valor_sem_texto_e_recusada(self):
+        balanco = self._telefone()
+        lancamento_id = balanco.dados_validados["leitura"]["despesas"][0]["id"]
+
+        resposta = self.client.post(
+            reverse("balancos:corrigir_lancamento", args=[balanco.pk]),
+            {
+                "lancamento_id": lancamento_id,
+                "descricao": "DEB. C/C Telefone - Tim SA Telefone/Internet",
+                "valor": "999,00",
+                "valor_lido": "140.00",
+                "categoria": CategoriaEithra.TECNOLOGIA,
+                "natureza": "recorrente_fixa",
+                "motivo": "valor_errado",
+                "justificativa": "",
+            },
+            follow=True,
+        )
+
+        self.assertContains(resposta, "Explique a mudança de valor no texto do ajuste.")
+        balanco.refresh_from_db()
+        efetivas = correcoes.despesas_efetivas(balanco.dados_validados["leitura"])
+        self.assertEqual(efetivas[0]["valor"], "140.00")
+
+    def test_aplicar_aos_parecidos_muda_so_nao_confirmados(self):
+        balanco = self._telefone()
+        julho = self._telefone(competencia=datetime.date(2026, 7, 1))
+        importacao = ImportacaoBalanco.objects.create(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            nome_original="setembro.pdf",
+            mime_type="application/pdf",
+            tamanho_bytes=64,
+            sha256="a" * 64,
+            status=StatusImportacao.PRONTO,
+            resultado_extraido={
+                "competencia": datetime.date(2026, 9, 1).isoformat(),
+                "despesas": [
+                    _despesa(
+                        "DEB. C/C Telefone - Tim SA Telefone/Internet",
+                        "150.00",
+                        CategoriaEithra.AGUA,
+                    )
+                ],
+            },
+        )
+        lancamento_id = balanco.dados_validados["leitura"]["despesas"][0]["id"]
+
+        resposta = self.client.post(
+            reverse("balancos:corrigir_lancamento", args=[balanco.pk]),
+            {
+                "lancamento_id": lancamento_id,
+                "descricao": "DEB. C/C Telefone - Tim SA Telefone/Internet",
+                "valor": "140,00",
+                "valor_lido": "140.00",
+                "categoria": CategoriaEithra.TECNOLOGIA,
+                "natureza": "recorrente_fixa",
+                "motivo": "classificacao_errada",
+                "justificativa": "",
+                "aplicar_parecidos": "on",
+            },
+            follow=True,
+        )
+
+        self.assertContains(resposta, "Correção registrada.")
+        # O parecido do mês não confirmado recebe a categoria.
+        importacao.refresh_from_db()
+        self.assertEqual(
+            importacao.resultado_extraido["despesas"][0]["categoria_eithra"],
+            CategoriaEithra.TECNOLOGIA,
+        )
+        # O mês já confirmado não se toca por aqui.
+        julho.refresh_from_db()
+        efetivas_julho = correcoes.despesas_efetivas(
+            julho.dados_validados["leitura"]
+        )
+        self.assertEqual(efetivas_julho[0]["categoria_eithra"], CategoriaEithra.AGUA)
+        # Nenhum valor nem total muda.
+        balanco.refresh_from_db()
+        self.assertEqual(balanco.dados_validados["despesas_total"], "600.00")
+        self.assertEqual(
+            importacao.resultado_extraido["despesas"][0]["valor"], "150.00"
+        )
+
+    def test_extraordinarias_nao_aparece_nas_opcoes(self):
+        resposta = self._abrir(self._telefone())
+
+        self.assertNotContains(resposta, 'data-categoria="extraordinarias"')

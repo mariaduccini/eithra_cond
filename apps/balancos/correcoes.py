@@ -25,7 +25,7 @@ from decimal import Decimal
 
 from django.utils import timezone
 
-from apps.balancos.categorias import CategoriaEithra
+from apps.balancos.categorias import CategoriaEithra, chave_da_regra
 from apps.balancos.contratos import (
     BalancoExtraidoV1,
     DespesaExtraida,
@@ -289,6 +289,128 @@ def _aprender_regra(
     )
 
 
+# -- Lançamentos parecidos em outros meses --------------------------------------
+#
+# A correção de uma linha ensina a regra do condomínio. Quando a gestão quiser,
+# a mesma categoria pode alcançar os lançamentos que se parecem com ela em
+# outros meses — desde que esses meses ainda não tenham sido confirmados. O mês
+# já confirmado não se toca por aqui: para ele existe o reclassificar_balancos.
+# Em nenhum caso valor ou total muda: o que se acerta é só a categoria.
+
+
+def chave_do_lancamento(descricao: str | None, fornecedor: str | None = None) -> str:
+    """A chave que identifica um lançamento: o fornecedor, senão a descrição."""
+    return chave_da_regra(descricao=descricao, fornecedor=fornecedor)
+
+
+def _chave_da_despesa(despesa: dict) -> str:
+    """A chave de uma despesa, aceitando tanto o formato lido quanto o efetivo."""
+    descricao = despesa.get("descricao_original") or despesa.get("descricao") or ""
+    fornecedor = despesa.get("fornecedor_candidato") or despesa.get("fornecedor")
+    return chave_do_lancamento(descricao, fornecedor)
+
+
+def contagem_de_parecidos(condominio, *, excluir_balanco_id=None) -> dict[str, dict]:
+    """Quantos lançamentos parecidos existem em outros meses, por chave.
+
+    Separa o que ainda não foi confirmado — importações pendentes, que podem
+    receber a categoria agora — do que já virou mês confirmado, que não se
+    altera por aqui. Devolve, por chave, os totais e os meses de cada grupo.
+    """
+    from apps.balancos.constants import StatusBalanco
+    from apps.balancos.contratos import de_dicionario_validado
+    from apps.balancos.models import BalancoMensal, ImportacaoBalanco
+
+    indice: dict[str, dict] = {}
+
+    def registrar(chave, *, competencia, confirmado):
+        if not chave:
+            return
+        registro = indice.setdefault(
+            chave,
+            {
+                "nao_confirmados": 0,
+                "confirmados": 0,
+                "meses_nao_confirmados": [],
+                "meses_confirmados": [],
+            },
+        )
+        if confirmado:
+            registro["confirmados"] += 1
+            meses = registro["meses_confirmados"]
+        else:
+            registro["nao_confirmados"] += 1
+            meses = registro["meses_nao_confirmados"]
+        if competencia and competencia not in meses:
+            meses.append(competencia)
+
+    pendentes = ImportacaoBalanco.objects.filter(
+        condominio=condominio, confirmado_em__isnull=True, descartado_em__isnull=True
+    )
+    for importacao in pendentes:
+        leitura = importacao.resultado_extraido or {}
+        competencia = leitura.get("competencia")
+        for despesa in leitura.get("despesas") or []:
+            registrar(_chave_da_despesa(despesa), competencia=competencia, confirmado=False)
+
+    confirmados = BalancoMensal.objects.filter(
+        condominio=condominio, status=StatusBalanco.VALIDADO
+    )
+    if excluir_balanco_id:
+        confirmados = confirmados.exclude(pk=excluir_balanco_id)
+    for balanco in confirmados:
+        leitura = de_dicionario_validado(balanco.dados_validados).leitura or {}
+        competencia = leitura.get("competencia")
+        for item in despesas_efetivas(leitura):
+            registrar(_chave_da_despesa(item), competencia=competencia, confirmado=True)
+
+    return indice
+
+
+def aplicar_aos_parecidos(
+    condominio, *, chave: str, categoria_eithra: str | None = None, sistema: str | None = None
+) -> int:
+    """Aplica a categoria (e o sistema) aos parecidos de meses não confirmados.
+
+    Só as importações ainda sem desfecho são alteradas: o mês confirmado não se
+    toca por aqui. Nenhum valor e nenhum total oficial muda — só a categoria —,
+    e o detalhamento da importação é recalculado para ficar coerente. Devolve
+    quantos lançamentos foram alterados.
+    """
+    from apps.balancos.models import ImportacaoBalanco
+
+    if not chave:
+        return 0
+
+    alterados = 0
+    for importacao in ImportacaoBalanco.objects.filter(
+        condominio=condominio, confirmado_em__isnull=True, descartado_em__isnull=True
+    ):
+        leitura = dict(importacao.resultado_extraido or {})
+        if not leitura.get("despesas"):
+            continue
+
+        mudou = False
+        for despesa in leitura["despesas"]:
+            if _chave_da_despesa(despesa) != chave:
+                continue
+            if categoria_eithra:
+                despesa["categoria_eithra"] = categoria_eithra
+            if sistema:
+                despesa["sistema"] = sistema
+            mudou = True
+            alterados += 1
+
+        if not mudou:
+            continue
+
+        recalcular_agregados(leitura, inconsistencias=importacao.inconsistencias or ())
+        importacao.resultado_extraido = leitura
+        importacao.save(update_fields=["resultado_extraido", "atualizado_em"])
+
+    return alterados
+
+
 def marcar_como_nao_despesa(
     leitura: dict,
     *,
@@ -333,7 +455,8 @@ def adicionar_lancamento(
     valor: str,
     categoria_eithra: str,
     natureza: str,
-    grupo: str,
+    grupo: str = "",
+    sistema: str = "",
     justificativa: str,
     usuario,
     condominio=None,
@@ -346,6 +469,9 @@ def adicionar_lancamento(
     exatamente esta linha. Como toda correção, o lançamento acrescentado também
     vira regra — a mesma despesa não precisa ser digitada de novo no mês
     seguinte.
+
+    O grupo é procedência do documento: um lançamento digitado não tem grupo, e
+    por isso ele é opcional aqui.
     """
     despesas = leitura.setdefault("despesas", [])
     identificar_despesas(despesas)
@@ -366,7 +492,7 @@ def adicionar_lancamento(
         "categoria_eithra": categoria_eithra,
         "natureza": natureza,
         "categoria_original": grupo or "",
-        "sistema": sistema_para(descricao) or "",
+        "sistema": sistema or sistema_para(descricao) or "",
     }
     despesas.append(novo)
 

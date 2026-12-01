@@ -250,6 +250,13 @@
                                 data-categoria="{{ lancamento.categoria_codigo }}"
                                 data-natureza="{{ lancamento.natureza_codigo }}"
                                 data-grupo="{{ lancamento.grupo }}"
+                                data-sistema="{{ lancamento.sistema_codigo }}"
+                                data-sugestao="{{ lancamento.sugestao }}"
+                                data-sugestao-rotulo="{{ lancamento.sugestao_rotulo }}"
+                                data-sugestao-palavra="{{ lancamento.sugestao_palavra }}"
+                                data-parecidos="{{ lancamento.parecidos }}"
+                                data-parecidos-meses="{{ lancamento.parecidos_meses }}"
+                                data-parecidos-confirmados="{{ lancamento.parecidos_confirmados }}"
                                 title="Corrigir"
                                 aria-label="Corrigir lançamento">
                                 <i class="bx bx-edit-alt" aria-hidden="true"></i>
@@ -330,6 +337,13 @@
                             data-categoria="{{ lancamento.categoria_codigo }}"
                             data-natureza="{{ lancamento.natureza_codigo }}"
                             data-grupo="{{ lancamento.grupo }}"
+                            data-sistema="{{ lancamento.sistema_codigo }}"
+                            data-sugestao="{{ lancamento.sugestao }}"
+                            data-sugestao-rotulo="{{ lancamento.sugestao_rotulo }}"
+                            data-sugestao-palavra="{{ lancamento.sugestao_palavra }}"
+                            data-parecidos="{{ lancamento.parecidos }}"
+                            data-parecidos-meses="{{ lancamento.parecidos_meses }}"
+                            data-parecidos-confirmados="{{ lancamento.parecidos_confirmados }}"
                             title="Corrigir"
                             aria-label="Corrigir lançamento">
                             <i class="bx bx-edit-alt" aria-hidden="true"></i>
@@ -494,6 +508,10 @@
           {% csrf_token %}
           {{ form_correcao.versao }}
           {{ form_correcao.lancamento_id }}
+          {{ form_correcao.valor_lido }}
+          {{ form_correcao.categoria }}
+          {{ form_correcao.sistema }}
+          {{ form_correcao.motivo }}
 
           <div class="modal-header">
             <h5 class="modal-title" id="ajustar-lancamento-titulo">Ajustar lançamento</h5>
@@ -513,22 +531,102 @@
               <label class="form-label" for="{{ form_correcao.valor.id_for_label }}">Valor</label>
               {{ form_correcao.valor }}
             </div>
+
+            <p class="text-body-secondary small mb-3">
+              No balancete: <span class="fw-medium" data-grupo-atual>—</span>
+            </p>
+
             <div class="mb-3">
-              <label class="form-label" for="{{ form_correcao.categoria.id_for_label }}">Categoria</label>
-              {{ form_correcao.categoria }}
+              <span class="form-label d-block">Categoria</span>
+              <div class="alert alert-info py-2 px-2 mb-2 d-none" id="sugestao-categoria">
+                <button type="button" class="btn btn-sm btn-primary" data-aceitar-sugestao>
+                  <span data-sugestao-texto></span>
+                </button>
+              </div>
+              <div class="d-flex flex-wrap gap-2" id="chips-categoria">
+                {% for categoria in categorias_chip %}
+                  <button
+                    type="button"
+                    class="eithra-chip btn btn-sm btn-label-secondary"
+                    data-categoria="{{ categoria.codigo }}">{{ categoria.rotulo }}</button>
+                {% endfor %}
+                <button
+                  type="button"
+                  class="btn btn-sm btn-label-secondary"
+                  data-bs-toggle="collapse"
+                  data-bs-target="#mais-categorias"
+                  aria-expanded="false"
+                  aria-controls="mais-categorias">Mais…</button>
+              </div>
+              <div class="collapse mt-2" id="mais-categorias">
+                <div class="d-flex flex-wrap gap-2">
+                  {% for categoria in categorias_todas %}
+                    <button
+                      type="button"
+                      class="eithra-chip btn btn-sm btn-label-secondary"
+                      data-categoria="{{ categoria.codigo }}">{{ categoria.rotulo }}</button>
+                  {% endfor %}
+                </div>
+              </div>
             </div>
+
             <div class="mb-3">
-              <label class="form-label" for="{{ form_correcao.natureza.id_for_label }}">Natureza</label>
-              {{ form_correcao.natureza }}
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <span class="form-label mb-0">Natureza</span>
+                <button type="button" class="btn btn-sm btn-text-primary p-0" id="mudar-natureza">
+                  Mudar natureza
+                </button>
+              </div>
+              <p class="mb-0" id="natureza-atual"></p>
+              <div class="d-none mt-2" id="natureza-campo">
+                {{ form_correcao.natureza }}
+              </div>
             </div>
+
+            <div class="mb-3 d-none" id="campo-sistema">
+              <span class="form-label d-block">Sistema de manutenção</span>
+              <div class="d-flex flex-wrap gap-2" id="chips-sistema">
+                <button
+                  type="button"
+                  class="eithra-chip btn btn-sm btn-label-secondary"
+                  data-sistema="">Sem sistema</button>
+                {% for sistema in sistemas_manutencao %}
+                  <button
+                    type="button"
+                    class="eithra-chip btn btn-sm btn-label-secondary"
+                    data-sistema="{{ sistema.codigo }}">{{ sistema.rotulo }}</button>
+                {% endfor %}
+              </div>
+            </div>
+
             <div class="mb-3">
-              <label class="form-label" for="{{ form_correcao.grupo.id_for_label }}">Grupo</label>
-              {{ form_correcao.grupo }}
+              <span class="form-label d-block">Motivo do ajuste</span>
+              <div class="d-flex flex-wrap gap-2" id="chips-motivo">
+                {% for motivo in motivos_correcao %}
+                  <button
+                    type="button"
+                    class="eithra-chip btn btn-sm btn-label-secondary"
+                    data-motivo="{{ motivo.codigo }}">{{ motivo.rotulo }}</button>
+                {% endfor %}
+              </div>
+              <div class="mt-2 d-none" id="campo-justificativa">
+                {{ form_correcao.justificativa }}
+                <div class="form-text">
+                  Opcional — só é obrigatório em “Outro motivo” e ao mudar o valor.
+                </div>
+              </div>
             </div>
-            <div>
-              <label class="form-label" for="{{ form_correcao.justificativa.id_for_label }}">Justificativa</label>
-              {{ form_correcao.justificativa }}
-              <div class="form-text">O que mudou e por quê. Fica no histórico do balanço.</div>
+
+            <div class="form-check d-none" id="aplicar-parecidos">
+              <input
+                class="form-check-input"
+                type="checkbox"
+                name="aplicar_parecidos"
+                id="aplicar-parecidos-campo"
+                checked>
+              <label class="form-check-label small" for="aplicar-parecidos-campo">
+                <span id="aplicar-parecidos-texto"></span>
+              </label>
             </div>
           </div>
 
@@ -587,10 +685,6 @@
             <div class="mb-3">
               <label class="form-label" for="{{ form_adicionar.natureza.id_for_label }}">Natureza</label>
               {{ form_adicionar.natureza }}
-            </div>
-            <div class="mb-3">
-              <label class="form-label" for="{{ form_adicionar.grupo.id_for_label }}">Grupo</label>
-              {{ form_adicionar.grupo }}
             </div>
             <div>
               <label class="form-label" for="{{ form_adicionar.justificativa.id_for_label }}">Justificativa</label>
@@ -805,7 +899,8 @@
   {{ block.super }}
   <script>
     // O ajuste de um lançamento usa um modal só: os campos são preenchidos com
-    // o que a linha já mostra, para não obrigar a gestão a redigitar o valor.
+    // o que a linha já mostra. A categoria é um toque, a natureza vem pronta e o
+    // grupo é só procedência — quem lê o balancete, não quem corrige.
     (function () {
       var modal = document.getElementById("ajustar-lancamento");
       if (!modal) {
@@ -813,38 +908,189 @@
       }
 
       var formulario = document.getElementById("form-corrigir");
-      var grupo = formulario.querySelector('[name="grupo"]');
+      var caixaSugestao = document.getElementById("sugestao-categoria");
+      var aceitarSugestao = formulario.querySelector("[data-aceitar-sugestao]");
+      var caixaParecidos = document.getElementById("aplicar-parecidos");
+      var caixaParecidosCampo = document.getElementById("aplicar-parecidos-campo");
+      var rotuloParecidos = document.getElementById("aplicar-parecidos-texto");
 
-      function preencher(nome, valor) {
-        var campo = formulario.querySelector('[name="' + nome + '"]');
-        if (campo) {
-          campo.value = valor || "";
-        }
+      function campo(nome) {
+        return formulario.querySelector('[name="' + nome + '"]');
       }
+
+      function marcarAtivo(container, atributo, valor) {
+        if (!container) {
+          return;
+        }
+        Array.prototype.forEach.call(
+          container.querySelectorAll("button[" + atributo + "]"),
+          function (botao) {
+            var ativo = (botao.getAttribute(atributo) || "") === (valor || "");
+            botao.classList.toggle("btn-primary", ativo);
+            botao.classList.toggle("btn-label-secondary", !ativo);
+          }
+        );
+      }
+
+      function mostrarSistema() {
+        var escolhida = campo("categoria").value;
+        document
+          .getElementById("campo-sistema")
+          .classList.toggle("d-none", escolhida !== "manutencao");
+      }
+
+      document.getElementById("mudar-natureza").addEventListener("click", function () {
+        document.getElementById("natureza-campo").classList.remove("d-none");
+      });
+
+      Array.prototype.forEach.call(
+        document.querySelectorAll(
+          "#chips-categoria button[data-categoria], #mais-categorias button[data-categoria]"
+        ),
+        function (botao) {
+          botao.addEventListener("click", function () {
+            campo("categoria").value = botao.dataset.categoria;
+            marcarAtivo(
+              document.getElementById("chips-categoria"),
+              "data-categoria",
+              botao.dataset.categoria
+            );
+            marcarAtivo(
+              document.getElementById("mais-categorias"),
+              "data-categoria",
+              botao.dataset.categoria
+            );
+            caixaSugestao.classList.add("d-none");
+            mostrarSistema();
+          });
+        }
+      );
+
+      if (aceitarSugestao) {
+        aceitarSugestao.addEventListener("click", function () {
+          var valor = aceitarSugestao.dataset.categoria || "";
+          campo("categoria").value = valor;
+          marcarAtivo(
+            document.getElementById("chips-categoria"),
+            "data-categoria",
+            valor
+          );
+          marcarAtivo(
+            document.getElementById("mais-categorias"),
+            "data-categoria",
+            valor
+          );
+          caixaSugestao.classList.add("d-none");
+          mostrarSistema();
+        });
+      }
+
+      Array.prototype.forEach.call(
+        document.querySelectorAll("#chips-sistema button[data-sistema]"),
+        function (botao) {
+          botao.addEventListener("click", function () {
+            campo("sistema").value = botao.dataset.sistema || "";
+            marcarAtivo(
+              document.getElementById("chips-sistema"),
+              "data-sistema",
+              botao.dataset.sistema || ""
+            );
+          });
+        }
+      );
+
+      Array.prototype.forEach.call(
+        document.querySelectorAll("#chips-motivo button[data-motivo]"),
+        function (botao) {
+          botao.addEventListener("click", function () {
+            campo("motivo").value = botao.dataset.motivo;
+            marcarAtivo(
+              document.getElementById("chips-motivo"),
+              "data-motivo",
+              botao.dataset.motivo
+            );
+            document.getElementById("campo-justificativa").classList.remove("d-none");
+          });
+        }
+      );
 
       modal.addEventListener("show.bs.modal", function (evento) {
         var gatilho = evento.relatedTarget;
         if (!gatilho) {
           return;
         }
+        var dados = gatilho.dataset;
 
-        preencher("lancamento_id", gatilho.dataset.lancamentoId);
-        preencher("descricao", gatilho.dataset.descricao);
-        preencher("valor", gatilho.dataset.valor);
-        preencher("categoria", gatilho.dataset.categoria);
-        preencher("natureza", gatilho.dataset.natureza);
-        preencher("justificativa", "");
+        campo("lancamento_id").value = dados.lancamentoId || "";
+        campo("descricao").value = dados.descricao || "";
+        campo("valor").value = dados.valor || "";
+        campo("valor_lido").value = dados.valor || "";
+        campo("justificativa").value = "";
+        campo("motivo").value = "";
+        campo("sistema").value = dados.sistema || "";
+        campo("categoria").value = dados.categoria || "";
 
-        var atual = gatilho.dataset.grupo || "";
-        if (atual) {
-          var existe = Array.prototype.some.call(grupo.options, function (opcao) {
-            return opcao.value === atual;
-          });
-          if (!existe) {
-            grupo.add(new Option(atual, atual));
-          }
+        document.querySelector("[data-grupo-atual]").textContent =
+          dados.grupo || "sem agrupamento";
+
+        var selectNatureza = campo("natureza");
+        selectNatureza.value = dados.natureza || "";
+        var opcao = selectNatureza.options[selectNatureza.selectedIndex];
+        document.getElementById("natureza-atual").textContent = opcao ? opcao.text : "";
+        document.getElementById("natureza-campo").classList.add("d-none");
+
+        marcarAtivo(
+          document.getElementById("chips-categoria"),
+          "data-categoria",
+          dados.categoria || ""
+        );
+        marcarAtivo(
+          document.getElementById("mais-categorias"),
+          "data-categoria",
+          dados.categoria || ""
+        );
+        marcarAtivo(document.getElementById("chips-sistema"), "data-sistema", dados.sistema || "");
+        marcarAtivo(document.getElementById("chips-motivo"), "data-motivo", "");
+        document.getElementById("campo-justificativa").classList.add("d-none");
+        mostrarSistema();
+
+        var sugestao = dados.sugestao || "";
+        if (sugestao && sugestao !== dados.categoria) {
+          caixaSugestao.classList.remove("d-none");
+          aceitarSugestao.dataset.categoria = sugestao;
+          caixaSugestao.querySelector("[data-sugestao-texto]").textContent =
+            "Sugestão: " +
+            dados.sugestaoRotulo +
+            " (pela palavra '" +
+            dados.sugestaoPalavra +
+            "')";
+        } else {
+          caixaSugestao.classList.add("d-none");
+          aceitarSugestao.dataset.categoria = "";
         }
-        grupo.value = atual;
+
+        var naoConfirmados = parseInt(dados.parecidos || "0", 10);
+        var confirmados = parseInt(dados.parecidosConfirmados || "0", 10);
+        var linhas = [];
+        if (naoConfirmados > 0) {
+          var meses = dados.parecidosMeses ? " em " + dados.parecidosMeses : "";
+          linhas.push(
+            "Aplicar também aos " + naoConfirmados + " lançamentos parecidos" + meses + "."
+          );
+        }
+        if (confirmados > 0) {
+          linhas.push(
+            confirmados + " em meses já confirmados: use reclassificar_balancos."
+          );
+        }
+        if (linhas.length) {
+          caixaParecidos.classList.remove("d-none");
+          rotuloParecidos.textContent = linhas.join(" ");
+          caixaParecidosCampo.checked = naoConfirmados > 0;
+          caixaParecidosCampo.disabled = naoConfirmados === 0;
+        } else {
+          caixaParecidos.classList.add("d-none");
+        }
       });
     })();
 

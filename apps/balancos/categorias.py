@@ -446,9 +446,19 @@ def _primeira_correspondencia(texto: str | None) -> str | None:
     "aguardando" e ``obra`` acharia "obra-prima". A classificação errada é pior
     do que a ausência de classificação.
     """
+    return pista_da_descricao(texto)[0]
+
+
+def pista_da_descricao(texto: str | None) -> tuple[str | None, str | None]:
+    """A categoria e o termo do catálogo que casaram com o texto.
+
+    Diferente de ``_primeira_correspondencia``, devolve também a palavra — é ela
+    que a tela mostra na sugestão ("pela palavra 'telefone'"), para a gestão
+    saber de onde a proposta veio. Sem correspondência, os dois são ``None``.
+    """
     alvo = chave_de_comparacao(texto or "")
     if not alvo:
-        return None
+        return None, None
 
     for categoria, termos in REGRAS:
         for termo in termos:
@@ -458,9 +468,9 @@ def _primeira_correspondencia(texto: str | None) -> str | None:
             else:
                 padrao = rf"(?<![a-z0-9]){re.escape(termo)}(?![a-z0-9])"
             if re.search(padrao, alvo):
-                return categoria
+                return categoria, termo
 
-    return None
+    return None, None
 
 
 def rotulo(categoria: str) -> str:

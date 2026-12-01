@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from django import forms
 
-from apps.balancos.categorias import CategoriaEithra
+from apps.balancos.categorias import CategoriaEithra, SistemaManutencao
 from apps.balancos.constants import TipoVinculoEvidencia
 from apps.balancos.correcoes import LIMITE_DA_JUSTIFICATIVA
 from apps.balancos.evidencias import LIMITE_DA_LEGENDA, ErroDeEvidencia, validar_foto
@@ -208,30 +208,67 @@ class ConferenciaDeBalancoForm(forms.Form):
 #
 # A correção é uma decisão da gestão sobre o que a leitura trouxe. Os campos de
 # categoria e natureza saem do catálogo do Eithra — não se digita categoria livre
-# —, a justificativa é obrigatória, e o valor é sempre ``Decimal``: dinheiro não é
-# número de ponto flutuante.
+# —, o valor é sempre ``Decimal`` e o motivo vem de um toque, não de um texto
+# obrigatório: quem corrige escolhe "Classificação errada" ou "Valor errado", e
+# só escreve quando o motivo é "Outro" ou quando muda o valor.
+
+MOTIVOS_DA_CORRECAO = (
+    ("classificacao_errada", "Classificação errada"),
+    ("valor_errado", "Valor errado"),
+    ("descricao_errada", "Descrição errada"),
+    ("outro", "Outro motivo"),
+)
+
+MOTIVOS_POR_CODIGO = dict(MOTIVOS_DA_CORRECAO)
 
 
 class _FormularioComJustificativa(forms.Form):
-    """Base das correções: toda decisão pede justificativa e a versão do mês."""
+    """Base das correções: o motivo vem de um chip; o texto é opcional.
+
+    O histórico guarda o chip junto com o texto livre, para registrar o que foi
+    decidido e, quando houver, o porquê. Texto vazio só é recusado quando o
+    motivo é "Outro motivo" — nos demais, um toque basta.
+    """
 
     versao = forms.CharField(required=False, widget=forms.HiddenInput())
+    motivo = forms.ChoiceField(
+        choices=MOTIVOS_DA_CORRECAO,
+        required=False,
+        widget=forms.HiddenInput(),
+    )
     justificativa = forms.CharField(
         label="Justificativa",
+        required=False,
         max_length=LIMITE_DA_JUSTIFICATIVA,
-        error_messages={"required": "A correção precisa de uma justificativa."},
         widget=forms.Textarea(attrs={"class": "form-control", "rows": 2}),
     )
 
     def clean_justificativa(self):
-        texto = " ".join(self.cleaned_data["justificativa"].split())
-        if not texto:
-            raise forms.ValidationError("A correção precisa de uma justificativa.")
-        return texto
+        return " ".join((self.cleaned_data.get("justificativa") or "").split())
+
+    def clean(self):
+        dados = super().clean()
+        motivo = dados.get("motivo") or ""
+        texto = dados.get("justificativa") or ""
+        dados["texto_livre"] = texto
+        rotulo = MOTIVOS_POR_CODIGO.get(motivo, "")
+        if motivo == "outro" and not texto:
+            raise forms.ValidationError("Escreva o motivo do ajuste.")
+        if not rotulo and not texto:
+            raise forms.ValidationError("Escolha o motivo do ajuste.")
+        dados["justificativa"] = (
+            f"{rotulo} · {texto}" if (rotulo and texto) else (rotulo or texto)
+        )
+        return dados
 
 
 class _FormularioDoLancamento(_FormularioComJustificativa):
-    """Campos que descrevem um lançamento, lidos ou decididos à mão."""
+    """Campos que descrevem um lançamento, lidos ou decididos à mão.
+
+    O grupo do balancete não está aqui: ele é procedência — o que a administradora
+    escreveu —, e não se corrige. A categoria viaja escondida porque quem escolhe
+    é o chip da tela; a natureza fica atrás de "Mudar natureza".
+    """
 
     descricao = forms.CharField(
         label="Descrição",
@@ -261,17 +298,6 @@ class _FormularioDoLancamento(_FormularioComJustificativa):
         choices=NaturezaDespesa.choices,
         widget=forms.Select(attrs={"class": "form-select"}),
     )
-    grupo = forms.ChoiceField(
-        label="Grupo",
-        required=False,
-        widget=forms.Select(attrs={"class": "form-select"}),
-    )
-
-    def __init__(self, *args, grupos=(), **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["grupo"].choices = [("", "Sem grupo")] + [
-            (nome, nome) for nome in grupos
-        ]
 
     def clean_descricao(self):
         texto = " ".join(self.cleaned_data["descricao"].split())
@@ -295,13 +321,68 @@ class _FormularioDoLancamento(_FormularioComJustificativa):
 
 
 class CorrecaoDeLancamentoForm(_FormularioDoLancamento):
-    """Corrige um lançamento já lido, alcançado pelo seu identificador estável."""
+    """Corrige um lançamento já lido, alcançado pelo seu identificador estável.
 
+    A categoria viaja escondida: quem escolhe é o chip da tela — a sugestão ou o
+    toque da gestão. ``valor_lido`` é o valor que a linha mostrava ao abrir:
+    quando o valor muda, o texto deixa de ser opcional — mudar dinheiro exige
+    explicar por quê.
+    """
+
+    categoria = forms.ChoiceField(
+        label="Categoria",
+        choices=CategoriaEithra.choices,
+        widget=forms.HiddenInput(),
+    )
     lancamento_id = forms.CharField(widget=forms.HiddenInput())
+    valor_lido = forms.CharField(required=False, widget=forms.HiddenInput())
+    aplicar_parecidos = forms.BooleanField(required=False, widget=forms.HiddenInput())
+    sistema = forms.ChoiceField(required=False, widget=forms.HiddenInput())
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["sistema"].choices = [("", "Sem sistema")] + list(
+            SistemaManutencao.choices
+        )
+
+    def clean(self):
+        dados = super().clean()
+        valor_lido = texto_para_decimal(dados.get("valor_lido") or "")
+        valor = dados.get("valor")
+        if (
+            valor is not None
+            and valor_lido is not None
+            and valor != valor_lido
+            and not dados.get("texto_livre")
+        ):
+            raise forms.ValidationError(
+                "Explique a mudança de valor no texto do ajuste."
+            )
+        return dados
 
 
 class LancamentoManualForm(_FormularioDoLancamento):
-    """Acrescenta um lançamento que o documento não trouxe."""
+    """Acrescenta um lançamento que o documento não trouxe.
+
+    A categoria sai da lista nova do catálogo: "Extraordinárias" não é oferecida
+    — ela virou natureza, e a natureza "Extra" já diz o mesmo.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["categoria"].choices = [
+            (categoria.value, categoria.label)
+            for categoria in CategoriaEithra
+            if categoria != CategoriaEithra.EXTRAORDINARIAS
+        ]
+
+    def clean(self):
+        dados = super().clean()
+        # Um lançamento que a gestão digita não existe no documento: não há
+        # categoria lida para comparar. O texto continua obrigatório.
+        if not dados.get("texto_livre"):
+            raise forms.ValidationError("Diga por que este lançamento entra no mês.")
+        return dados
 
 
 class MarcarNaoDespesaForm(_FormularioComJustificativa):

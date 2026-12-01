@@ -125,45 +125,6 @@ def pdf_com_grupo_a_conferir() -> bytes:
     )
 
 
-def pdf_com_grupos_confirmavel() -> bytes:
-    """Balanço confirmável com dois agrupamentos declarados.
-
-    Um agrupamento fecha com o subtotal do documento; o outro não. Serve para
-    exercitar a correção de agrupamento com o mês já valendo pelos totais
-    oficiais — a mesma estrutura de ``pdf_com_grupos_reconciliados``, com os
-    blocos de competência e receitas que a confirmação exige.
-    """
-    return gerar_pdf_textual(
-        "\n".join(
-            [
-                "Condominio Exemplo",
-                "Demonstrativo de Contas",
-                "Competencia: Agosto/2026",
-            ]
-        ),
-        "\n".join(
-            [
-                "Receitas Detalhadas",
-                "Taxa Condominial 50.000,00",
-                "Total de Receitas 50.000,00",
-            ]
-        ),
-        "\n".join(
-            [
-                "Despesas Detalhadas",
-                "Manutencao",
-                "Troca de bomba do recalque 2.500,00",
-                "Reparo de portao 500,00",
-                "TOTAL DA CONTA MANUTENCAO 3.000,00",
-                "Administracao",
-                "Honorarios contabeis 1.200,00",
-                "TOTAL DA CONTA ADMINISTRACAO 2.000,00",
-                "Total de Despesas 5.000,00",
-            ]
-        ),
-    )
-
-
 def detectar_layout_de_mentira(importacao, *, provider=None, conteudo=None):
     """Fecha a importação como pronta para os testes de tela."""
     importacao.layout_detectado = LayoutBalanco.DESCONHECIDO
@@ -1515,12 +1476,6 @@ class BaseCorrecaoTests(BaseConfirmacaoTests):
                 return item.get("total")
         return None
 
-    def _grupo(self, nome, balanco=None):
-        for item in self._leitura(balanco).get("grupos") or []:
-            if item.get("nome") == nome:
-                return item
-        return None
-
     def _correcao_de(self, lancamento, **mudancas):
         """O que a tela enviaria: o lançamento como está, com o que foi decidido."""
         dados = {
@@ -1529,8 +1484,8 @@ class BaseCorrecaoTests(BaseConfirmacaoTests):
             "valor": lancamento["valor"],
             "categoria": lancamento["categoria_eithra"],
             "natureza": lancamento["natureza"],
-            "grupo": lancamento["grupo"] or "",
-            "justificativa": "Conferido contra o documento.",
+            "motivo": "classificacao_errada",
+            "justificativa": "",
         }
         dados.update(mudancas)
         return dados
@@ -1567,7 +1522,6 @@ class BaseCorrecaoTests(BaseConfirmacaoTests):
             "valor": "500,00",
             "categoria": "outros",
             "natureza": "extraordinaria",
-            "grupo": "",
             "justificativa": "Cobrança avulsa do mês.",
         }
         dados.update(campos)
@@ -1653,19 +1607,23 @@ class CorrecaoManualTests(BaseCorrecaoTests):
         self.assertEqual(resposta.status_code, 404)
         self.assertEqual(self._revisoes(), [])
 
-    def test_justificativa_e_obrigatoria(self):
+    def test_mudanca_de_valor_exige_texto(self):
         balanco = self._mes()
         lancamento = self._lancamento("Energia Eletrica")
         antes = self._validado()
 
         self.client.force_login(self.sindica)
+        dados = self._correcao_de(lancamento, valor="2.450,00", justificativa="   ")
+        # A tela manda o valor que estava à vista no campo escondido; é essa
+        # diferença que o guard lê para exigir o texto.
+        dados["valor_lido"] = lancamento["valor"]
         resposta = self.client.post(
             reverse("balancos:corrigir_lancamento", args=[balanco.pk]),
-            self._correcao_de(lancamento, valor="2.450,00", justificativa="   "),
+            dados,
             follow=True,
         )
 
-        self.assertContains(resposta, "A correção precisa de uma justificativa.")
+        self.assertContains(resposta, "Explique a mudança de valor no texto do ajuste.")
         self.assertEqual(self._validado().leitura, antes.leitura)
         self.assertEqual(self._revisoes(), [])
 
@@ -1702,7 +1660,7 @@ class CorrecaoManualTests(BaseCorrecaoTests):
         self.assertEqual(len(revisoes), 1)
         self.assertEqual(revisoes[0]["tipo"], "correcao")
         self.assertEqual(revisoes[0]["lancamento_id"], lancamento["id"])
-        self.assertEqual(revisoes[0]["justificativa"], "Conferido contra o documento.")
+        self.assertEqual(revisoes[0]["justificativa"], "Classificação errada")
         self.assertEqual(revisoes[0]["autor"], "Síndica Teste")
         self.assertEqual(
             revisoes[0]["mudancas"],
@@ -1749,21 +1707,6 @@ class CorrecaoManualTests(BaseCorrecaoTests):
         self.assertEqual(resumo["recorrente_total"], "12000.00")
         self.assertEqual(resumo["extraordinaria_total"], "3450.00")
         self.assertEqual(resumo["nao_determinada_total"], "1200.00")
-
-    def test_alterar_o_grupo_recalcula(self):
-        balanco = self._mes(pdf_com_grupos_confirmavel())
-        self.assertEqual(self._grupo("Manutencao", balanco)["soma_extraida"], "3000.00")
-
-        portao = self._lancamento("Reparo de portao", balanco)
-        self.client.force_login(self.sindica)
-        self.client.post(
-            reverse("balancos:corrigir_lancamento", args=[balanco.pk]),
-            self._correcao_de(portao, grupo="Administracao"),
-            follow=True,
-        )
-
-        self.assertEqual(self._grupo("Manutencao", balanco)["soma_extraida"], "2500.00")
-        self.assertEqual(self._grupo("Administracao", balanco)["soma_extraida"], "1700.00")
 
     def test_nao_despesa_sai_da_soma(self):
         balanco = self._mes()
@@ -1842,7 +1785,7 @@ class CorrecaoManualTests(BaseCorrecaoTests):
                 "valor": "10,00",
                 "categoria": "outros",
                 "natureza": "nao_determinada",
-                "grupo": "",
+                "motivo": "outro",
                 "justificativa": "Teste de rollback.",
             },
             follow=True,
@@ -1884,7 +1827,8 @@ class CorrecaoManualNaTelaTests(BaseCorrecaoTests):
         self.assertContains(resposta, "Adicionar lançamento")
         self.assertContains(resposta, 'data-bs-target="#ajustar-lancamento"', html=False)
         self.assertContains(resposta, 'title="Corrigir"', html=False)
-        self.assertContains(resposta, "Justificativa")
+        self.assertContains(resposta, "No balancete:")
+        self.assertContains(resposta, "Motivo do ajuste")
         self.assertContains(resposta, "Não é despesa")
 
     def test_supervisora_le_o_mes_sem_acao_de_correcao(self):
@@ -1921,7 +1865,7 @@ class CorrecaoManualNaTelaTests(BaseCorrecaoTests):
         self.assertContains(resposta, "Valor:")
         self.assertContains(resposta, "R$ 3.450,00")
         self.assertContains(resposta, "R$ 2.450,00")
-        self.assertContains(resposta, "Conferido contra o documento.")
+        self.assertContains(resposta, "Classificação errada")
         self.assertContains(resposta, "Cobrança avulsa do mês.")
         self.assertContains(resposta, "Síndica Teste")
 

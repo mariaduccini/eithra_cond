@@ -92,7 +92,12 @@ def _sugestao_da_ia(descricao: str) -> str:
     """
     from apps.core import llm
 
-    opcoes = [categoria.value for categoria in CategoriaEithra if categoria not in CATEGORIAS_EM_ABERTO]
+    opcoes = [
+        categoria.value
+        for categoria in CategoriaEithra
+        if categoria not in CATEGORIAS_EM_ABERTO
+        and categoria != CategoriaEithra.EXTRAORDINARIAS
+    ]
     if not opcoes:
         return ""
     resposta = llm.pedir_json(
