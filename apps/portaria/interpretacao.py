@@ -283,6 +283,25 @@ PALAVRAS_GENERICAS_DE_SERVICO = (
     | frozenset(
         {"servico", "servicos", "reparo", "reparos", "conserto", "consertos", "consertar"}
     )
+    # Quem chega e quem visita não dizem qual serviço: "visita" não pode casar
+    # com a demanda "Visita do PS para orçamento…".
+    | frozenset(PALAVRAS_DE_VISITANTE)
+    | frozenset(PALAVRAS_DE_ENTREGA)
+    # Palavras do dia a dia com 4 letras ou mais. Sem esta lista, "a Ana está
+    # aqui" casava com qualquer demanda que tivesse "está" no título, e a
+    # visita virava prestador do condomínio.
+    | frozenset(
+        {
+            "esta", "estao", "estava", "aqui", "agora", "para", "pela", "pelo",
+            "pelos", "pelas", "como", "quando", "onde", "perto", "dele", "dela",
+            "deles", "delas", "isso", "isto", "aquele", "aquela", "outro",
+            "outra", "mais", "muito", "muita", "tambem", "ainda", "depois",
+            "antes", "hoje", "ontem", "amanha", "chegou", "chegaram", "chegando",
+            "entrar", "subir", "quer", "veio", "vieram", "saiu", "sairam",
+            "senhor", "senhora", "moca", "moco", "rapaz", "pessoa", "pessoas",
+            "apto", "apartamento", "unidade", "bloco", "andar", "favor", "obrigado",
+        }
+    )
 )
 
 # Quem vem prestar serviço, e não visitar. São estes que podem ter o condomínio
@@ -981,15 +1000,21 @@ def _servico_do_condominio(lido: str, condominio) -> Entidade:
         for local in LocalOperacional.objects.do_condominio(condominio).ativos()
         if _casa_com_a_fala(lido, local.nome)
     ]
+    # O título de manutenção e de demanda é uma frase livre: uma palavra só em
+    # comum é coincidência. Ele só responde quando já existe um sinal de
+    # serviço na fala (técnico, eletricista, "para ver"…) ou quando duas
+    # palavras que identificam batem.
+    sinal_de_servico = texto.contem(lido, PALAVRAS_DE_PRESTADOR)
+    minimo = 1 if sinal_de_servico else 2
     achados += [
         ("manutenção", manutencao.titulo, manutencao)
         for manutencao in Manutencao.objects.do_condominio(condominio).abertas()
-        if _casa_com_a_fala(lido, manutencao.titulo)
+        if _casa_com_a_fala(lido, manutencao.titulo, minimo=minimo)
     ]
     achados += [
         ("demanda", demanda.titulo, demanda)
         for demanda in Demanda.objects.filter(condominio=condominio).abertas()
-        if _casa_com_a_fala(lido, demanda.titulo)
+        if _casa_com_a_fala(lido, demanda.titulo, minimo=minimo)
     ]
     if not achados:
         return Entidade()
@@ -1015,7 +1040,7 @@ def _servico_do_condominio(lido: str, condominio) -> Entidade:
     )
 
 
-def _casa_com_a_fala(lido: str, nome: str | None) -> bool:
+def _casa_com_a_fala(lido: str, nome: str | None, *, minimo: int = 1) -> bool:
     """Se o nome do cadastro aparece na fala, por palavra que identifica.
 
     "olhar o elevador" responde a "Elevador de serviço": o que casa é uma
@@ -1028,13 +1053,14 @@ def _casa_com_a_fala(lido: str, nome: str | None) -> bool:
     if not nome:
         return False
     ditas = set(re.split(r"[^0-9a-z]+", lido))
-    return any(
+    em_comum = {
         palavra
         for palavra in re.split(r"[^0-9a-z]+", texto.normalizar(nome))
         if len(palavra) >= 4
         and palavra not in PALAVRAS_GENERICAS_DE_SERVICO
         and palavra in ditas
-    )
+    }
+    return len(em_comum) >= minimo
 
 
 def _solicitante_da_fala(lido: str, condominio) -> Entidade:
@@ -1369,9 +1395,15 @@ def _ler_chegada(lido, original, condominio, secundarias) -> Intencao:
     entidades["contexto"] = contexto
     entidades["tipo_acesso"] = tipo
 
-    autorizador = _pessoa_da_fala(lido, original, condominio, PALAVRAS_DE_AUTORIZACAO)
-    if autorizador.existe:
-        entidades["autorizador"] = autorizador
+    # Só há autorizador quando a fala diz que alguém autorizou ou liberou. Sem
+    # isso, a busca do nome caía no nome de quem chega ("visita pro 501,
+    # Carlos") e o próprio visitante aparecia como quem o autorizou.
+    if texto.contem(lido, PALAVRAS_DE_AUTORIZACAO):
+        autorizador = _pessoa_da_fala(
+            lido, original, condominio, PALAVRAS_DE_AUTORIZACAO
+        )
+        if autorizador.existe:
+            entidades["autorizador"] = autorizador
 
     meio = _meio_da_fala(lido)
     if meio.existe:

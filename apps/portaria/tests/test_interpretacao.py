@@ -660,6 +660,45 @@ class ServicoDeDemandaOuManutencaoTests(LeituraDaFalaTests):
         self._sem_registros()
 
 
+    def test_palavra_do_dia_a_dia_nao_relaciona_demanda(self):
+        """Caso real: "está" do título não pode virar o serviço da visita."""
+        apoio.comunidade_apoio.criar_unidade(self.condominio, identificador="302")
+        self._demanda(
+            "A forma como foi instalada a luz de emergência na garagem está incorreta"
+        )
+
+        leitura = self._ler("Oi, a Ana Paula está aqui pro 302")
+
+        self.assertNotIn("servico", leitura.entidades)
+        self.assertEqual(
+            leitura.entidade("tipo_acesso").valor, TipoAcessoPortaria.VISITANTE
+        )
+        self.assertNotIn("autorizador", leitura.entidades)
+        self._sem_registros()
+
+    def test_visita_nao_relaciona_demanda_com_visita_no_titulo(self):
+        """Caso real: "visita pro 501" não é a demanda "Visita do PS…"."""
+        apoio.comunidade_apoio.criar_unidade(self.condominio, identificador="501")
+        self._demanda("Visita do PS para orçamento de revitalização das portas")
+
+        leitura = self._ler("visita pro 501, Carlos")
+
+        self.assertNotIn("servico", leitura.entidades)
+        self.assertEqual(
+            leitura.entidade("tipo_acesso").valor, TipoAcessoPortaria.VISITANTE
+        )
+        self._sem_registros()
+
+    def test_sem_sinal_de_servico_uma_palavra_so_nao_basta(self):
+        """Sem técnico na fala, o título da demanda precisa de duas palavras."""
+        self._demanda("Gerador sem energia")
+
+        leitura = self._ler("Chegou a Marta para ver o gerador.")
+
+        self.assertNotIn("servico", leitura.entidades)
+        self._sem_registros()
+
+
 class VisitaEsperadaTests(LeituraDaFalaTests):
     """A visita que a portaria já esperava completa o que a fala não repetiu (§5)."""
 
