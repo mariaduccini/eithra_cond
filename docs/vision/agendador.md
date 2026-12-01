@@ -70,18 +70,30 @@ Register-ScheduledTask -TaskName 'Eithra - Vision' -Action $acao -Trigger $gatil
     -Settings $config
 ```
 
-## 4. Trava e limpeza
+## 4. Trava e recuperação
 
 A checagem usa uma trava por arquivo
 (`%TEMP%\eithra-vision-checagem.lock`) para impedir duas rodadas ao mesmo tempo:
-a anterior pode ainda estar falando com um gravador lento. Se o processo morrer
-no meio da rodada, a trava fica presa e a próxima rodada é recusada.
+a anterior pode ainda estar falando com um gravador lento.
 
-Nesse caso, apague o arquivo e rode a checagem de novo:
+A trava **se recupera sozinha**. O arquivo guarda quem é o dono (PID, máquina e
+carimbo de tempo), e a rodada seguinte decide por conta própria se pode assumir:
+processo morto, máquina diferente ou arquivo antigo demais viram trava órfã, que
+é assumida com segurança — sem apagar nada à mão. A rodada antiga, se ainda
+estiver viva de verdade, continua protegida.
 
-```powershell
-Remove-Item "$env:TEMP\eithra-vision-checagem.lock"
-```
+Só em um caso extremo — arquivo de trava ilegível **e** recém-criado — a checagem
+recusa a rodada por alguns segundos e tenta de novo na seguinte. Não é preciso
+intervir.
+
+### Ajustes por configuração
+
+Os números do monitoramento vêm com padrões e podem ser trocados por um
+dicionário `EITHRA_VISION` no ambiente, sem migração e sem tocar no código
+(veja `apps/vision/configuracao.py`): intervalo base e teto da reconexão,
+falhas até avisar, tempo mínimo de congelamento e de suspeita, teto de duração
+da rodada, timeouts e a política de degradação (`degradada_gera_aviso`, que
+nasce **desligada**).
 
 ## 5. O que conferir depois de instalar
 

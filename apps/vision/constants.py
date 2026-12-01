@@ -40,8 +40,28 @@ LIMITE_CLARO = 243.0
 # elevador parado); o que denuncia a câmera travada é a repetição *e* a duração.
 CONGELADO_MINIMO_MIN = 20
 
+# Entre a primeira repetição e a confirmação, o Vision não afirma nada: fala de
+# **suspeita** de congelamento. Uma cena parada por alguns minutos é comum; só a
+# insistência dentro da janela vira suspeita, e só a duração mínima confirma.
+SUSPEITA_CONGELADO_MIN = 5
+
+# Degradação (imagem escura ou clara demais): quanto tempo persistindo antes de a
+# política a considerar digna de aviso. Por padrão o aviso **não** é criado —
+# isto só marca o estado; ligar é decisão da gestão (``degradada_gera_aviso``).
+DEGRADADA_LIMITE_MIN = 30
+
 # Quantas rodadas ruins seguidas antes de incomodar a gestão com uma demanda.
 FALHAS_PARA_AVISO = 3
+
+# Uma rodada inteira — todos os gravadores, todas as câmeras — não deve passar
+# disto. Vencido o prazo, a rodada para onde está e o que faltou é visto na
+# próxima: melhor uma checagem parcial do que uma rodada que nunca termina.
+LIMITE_RODADA_SEGUNDOS = 600
+
+# Retenção das observações (minimização de dados). Observação que não virou
+# evento nem alerta é descartável: guardar semana a fio o "vi algo sem
+# consequência" inflaria a base sem servir à operação. Limpeza por comando.
+RETENCAO_OBSERVACAO_DIAS = 30
 
 # Frequência da checagem e reconexão progressiva. No ritmo normal, uma rodada a
 # cada 10 minutos; um aparelho que já falhou é reexaminado com intervalo maior,
@@ -74,6 +94,7 @@ class EstadoCamera(models.TextChoices):
 
     OK = "ok", "Ok"
     SEM_IMAGEM = "sem_imagem", "Sem imagem"
+    SUSPEITA_CONGELADO = "suspeita_congelado", "Suspeita de congelamento"
     IMAGEM_CONGELADA = "imagem_congelada", "Imagem congelada"
     DEGRADADA = "degradada", "Imagem degradada"
     SEM_CONEXAO = "sem_conexao", "Sem conexão"

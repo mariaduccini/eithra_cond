@@ -215,10 +215,34 @@ def listar_atencao(condominio):
     )
 
 
+def limpar_observacoes_antigas(*, agora=None) -> int:
+    """Apaga as observações que nunca viraram nada, passada a retenção.
+
+    Minimização de dados: uma observação que o tempo todo foi só "vi algo sem
+    consequência" não serve à operação e só engorda a base. O que se apaga são
+    **observações abertas** mais antigas que ``retencao_observacao_dias`` — nunca
+    alertas, sugestões ou qualquer evento já decidido, que são histórico. Devolve
+    quantas foram apagadas.
+    """
+    from . import configuracao
+
+    agora = agora or timezone.now()
+    limite = agora - timedelta(days=configuracao.retencao_observacao_dias())
+    antigas = EventoVision.objects.filter(
+        tipo=TipoDeEvento.OBSERVACAO,
+        estado=EstadoDoEvento.ABERTO,
+        quando__lt=limite,
+    )
+    total = antigas.count()
+    antigas.delete()
+    return total
+
+
 __all__ = [
     "ErroDeEvento",
     "avaliar_deteccoes",
     "confirmar_sugestao",
     "descartar_sugestao",
+    "limpar_observacoes_antigas",
     "listar_atencao",
 ]

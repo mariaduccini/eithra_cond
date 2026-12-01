@@ -1,0 +1,64 @@
+# Eithra Vision — Backlog de execução do Ciclo 02
+
+Estado persistente da execução autônoma. Cada item traz situação, evidência e
+critério de aceite. Atualizado a cada etapa; não perder requisitos em
+compactações de contexto.
+
+- **Base:** commit `b54a0a7` (primeira fatia do Ciclo 02).
+- **Regra de commit:** um commit local por etapa; sem push remoto (§6).
+- **Legenda de situação:** FEITO · PARCIAL · PENDENTE · BLOQUEADO.
+
+## Requisitos do protocolo anterior (§) → Etapas
+
+| # | Requisito | Etapa | Situação | Evidência |
+| --- | --- | --- | --- | --- |
+| 4 | Trava de execução robusta | §4 | FEITO | `trava.py`, `tests/test_trava.py`, commit `b54a0a7` |
+| 6 | Imagem congelada/degradada | §6 | FEITO | `analise.py`, `services.py`, `test_monitoramento.py`; suspeita + limites configuráveis |
+| 8 | Análise só com finalidade/regra | §8 | FEITO | `eventos.py`, `RegraOperacional`, `b54a0a7` |
+| 5 | Monitoramento robusto (DVR) | A | FEITO | `configuracao.py`, manutenção, prazo de rodada, timeout por câmera, retenção |
+| 10 | Configuração das câmeras | B | PENDENTE | — |
+| — | Gestão das regras | C | PENDENTE | — |
+| 11 | Experiência do usuário | D | PENDENTE | — |
+| 12 | Indicadores | E | PENDENTE | — |
+| 7 | IA local / alternativas ao HOG | F | PENDENTE | — |
+| 13 | Worker / continuidade | G | PENDENTE | — |
+| 14/15 | Segurança e dependências | H | PENDENTE | — |
+| 16 | Homologação real (procedimento) | I | PENDENTE | — |
+| 17 | Documentação completa | J | PENDENTE | — |
+| 18/19 | Homologação automatizada | K | PENDENTE | — |
+
+## Revisão da entrega anterior (§3)
+
+- **3.1 Trava:** falta teste com **subprocesso real** (não só simulado) e revisão
+  do heartbeat. → coberto na Etapa K.
+- **3.2 Congelado:** dois degraus (suspeita → confirmado) e limites
+  configuráveis. → FEITO na Etapa A.
+- **3.3 Degradado:** distingue momentâneo/persistente; política configurável e
+  desligada por padrão. → FEITO na Etapa A.
+- **3.4 Regras:** retenção/minimização das observações via `vision_limpar`. →
+  FEITO na Etapa A.
+
+## Etapas (executadas em ordem, respeitando dependências)
+
+- [x] **A** — Monitoramento robusto (correlação por DVR, tempestade de alertas,
+      intervalos configuráveis, timeout por câmera, limite por rodada, suspeita
+      de congelamento, degradação persistente, causas prováveis).
+- [ ] **B** — Configuração das câmeras (views/forms/template; validação no
+      backend; ROI visual em JS sem React).
+- [ ] **C** — Gestão das regras operacionais (CRUD + auditoria).
+- [ ] **D** — Experiência do usuário (organização do módulo; desktop/mobile).
+- [ ] **E** — Indicadores (fórmulas/denominadores documentados).
+- [ ] **F** — IA local (diagnóstico MSI; alternativas ao HOG; licença).
+- [ ] **G** — Worker e continuidade (scripts/docs; sem serviço permanente).
+- [ ] **H** — Segurança e dependências.
+- [ ] **I** — Preparação para homologação real (procedimento; não executar).
+- [ ] **J** — Documentação completa (`docs/vision/`).
+- [ ] **K** — Homologação automatizada integral.
+
+## Limites (§6)
+
+Sem push remoto; sem alterar banco operacional; sem aplicar migrations ao banco
+operacional; sem demandas reais; sem acessar câmeras/DVR; sem expor credenciais;
+sem operações destrutivas. Preservar as alterações preexistentes da responsável
+(`.env.example`, `.env.local.example`, `acesso-remoto.ps1`, `local_data/`,
+`manage-local.ps1`).

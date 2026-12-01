@@ -40,13 +40,14 @@ class FonteRTSP(FonteDeVideo):
 
     nome = "rtsp"
 
-    def __init__(self, gravador, canal, subtype=1, usuario="", senha=""):
+    def __init__(self, gravador, canal, subtype=1, usuario="", senha="", timeout_ms=None):
         # O endereço (com a credencial embutida) vive só nesta instância, em
         # memória, e nunca é guardado, impresso ou devolvido em texto.
         self.url = captura.url_da_camera(gravador, canal, subtype, usuario, senha)
+        self.timeout_ms = timeout_ms or TIMEOUT_RTSP_MS
 
     def ler_quadro(self):
-        return captura.ler_quadro(self.url, TIMEOUT_RTSP_MS)
+        return captura.ler_quadro(self.url, self.timeout_ms)
 
 
 class FonteDeArquivo(FonteDeVideo):
@@ -101,12 +102,12 @@ class FonteSintetica(FonteDeVideo):
         return captura.Leitura(quadro=quadro)
 
 
-def abrir_fonte(gravador, canal, subtype=1) -> FonteRTSP:
+def abrir_fonte(gravador, canal, subtype=1, timeout_ms=None) -> FonteRTSP:
     """A fonte de uma câmera real: o adaptador RTSP, com a credencial do ambiente."""
     from .services import credenciais
 
     usuario, senha = credenciais(gravador)
-    return FonteRTSP(gravador, canal, subtype, usuario, senha)
+    return FonteRTSP(gravador, canal, subtype, usuario, senha, timeout_ms)
 
 
 __all__ = [

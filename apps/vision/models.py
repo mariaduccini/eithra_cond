@@ -46,6 +46,7 @@ TOM_POR_ESTADO = {
     EstadoGravador.CREDENCIAL_RECUSADA: "danger",
     EstadoCamera.OK: "success",
     EstadoCamera.SEM_IMAGEM: "danger",
+    EstadoCamera.SUSPEITA_CONGELADO: "warning",
     EstadoCamera.IMAGEM_CONGELADA: "warning",
     EstadoCamera.DEGRADADA: "warning",
     EstadoCamera.SEM_CONEXAO: "danger",
@@ -57,6 +58,7 @@ ICONE_POR_ESTADO = {
     EstadoGravador.CREDENCIAL_RECUSADA: "bx-lock-alt",
     EstadoCamera.OK: "bx-video-recording",
     EstadoCamera.SEM_IMAGEM: "bx-hide",
+    EstadoCamera.SUSPEITA_CONGELADO: "bx-time-five",
     EstadoCamera.IMAGEM_CONGELADA: "bx-pause-circle",
     EstadoCamera.DEGRADADA: "bx-low-vision",
     EstadoCamera.SEM_CONEXAO: "bx-wifi-off",
@@ -268,6 +270,23 @@ class ConfiguracaoCamera(models.Model):
             "cadastro — útil durante manutenção programada."
         ),
     )
+    manutencao_ate = models.DateTimeField(
+        "Em manutenção até",
+        null=True,
+        blank=True,
+        help_text=(
+            "Enquanto o horário não passa, a câmera fica fora da checagem e não "
+            "gera aviso — é a manutenção programada com volta automática."
+        ),
+    )
+    timeout_s = models.PositiveSmallIntegerField(
+        "Timeout (s)",
+        default=0,
+        help_text=(
+            "Tempo máximo de leitura só desta câmera, em segundos. Zero usa o "
+            "padrão do sistema — útil para canal mais lento ou rede pior."
+        ),
+    )
     ativa = models.BooleanField(
         "Ativa",
         default=True,
@@ -296,6 +315,15 @@ class ConfiguracaoCamera(models.Model):
         help_text=(
             "Quando a sequência de quadros iguais começou. Serve para exigir "
             "duração mínima antes de afirmar congelamento."
+        ),
+    )
+    degradada_desde = models.DateTimeField(
+        "Degradada desde",
+        null=True,
+        blank=True,
+        help_text=(
+            "Quando a imagem começou a chegar escura ou clara demais. Serve "
+            "para distinguir degradação momentânea de persistente."
         ),
     )
     quadro_anterior = models.JSONField(

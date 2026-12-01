@@ -26,18 +26,13 @@ from apps.core.automacao import ErroDeAutomacao, resolver_ator_automatico
 from apps.demandas.constants import OrigemDemanda, PrioridadeDemanda
 from apps.demandas.services import criar_demanda, registrar_observacao
 
-from . import captura, deteccao, eventos, fontes
+from . import captura, configuracao, deteccao, eventos, fontes
 from . import log as vision_log
 from .analise import classificar_quadro, quadros_parecidos, resumo_do_quadro, uniforme
 from .constants import (
     CHECAGENS_PARA_CONGELADO,
-    CONGELADO_MINIMO_MIN,
-    FALHAS_PARA_AVISO,
-    INTERVALO_BASE_MIN,
-    INTERVALO_MAX_MIN,
     NOME_TIPO_CAMERA,
     NOME_TIPO_GRAVADOR,
-    TIMEOUT_TCP,
     EstadoCamera,
     EstadoGravador,
 )
@@ -159,7 +154,7 @@ def descobrir_canais(gravador, *, ate: int | None = None) -> list[dict]:
     Devolve uma linha por canal: ``{"canal", "tem_imagem", "resolucao"}``.
     """
     limite = gravador.max_canais if ate is None else min(ate, gravador.max_canais)
-    if not captura.porta_aberta(gravador.host, gravador.porta_rtsp, TIMEOUT_TCP):
+    if not captura.porta_aberta(gravador.host, gravador.porta_rtsp, configuracao.timeout_tcp()):
         raise ErroDeVision(
             f"O gravador {gravador.nome} não respondeu em "
             f"{gravador.host}:{gravador.porta_rtsp}."
@@ -224,14 +219,21 @@ def preparar_resumo_do_quadro(quadro) -> dict:
     return resumo_do_quadro(quadro)
 
 
-def checar_todos() -> list[ConfiguracaoGravador]:
+def checar_todos(*, prazo=None) -> list[ConfiguracaoGravador]:
     """Checa os gravadores ativos, um de cada vez, respeitando a próxima vez.
 
     Um gravador que falhou é reexaminado com intervalo maior — não faz sentido
     bater na mesma porta a cada dez minutos se ela está fechada. Quem está bem
     volta no ritmo normal.
+
+    A rodada inteira respeita um teto de duração (``limite_rodada_segundos``):
+    vencido o prazo, o que faltou fica para a próxima. Sem esse teto, muitos
+    gravadores lentos fariam a rodada encostar na seguinte e a trava recusaria
+    a segunda — perdendo a checagem. Melhor uma rodada parcial que nenhuma.
     """
     agora = timezone.now()
+    if prazo is None:
+        prazo = agora + timedelta(seconds=configuracao.limite_rodada_segundos())
     gravadores = list(
         ConfiguracaoGravador.objects.filter(ativo=True)
         .select_related("equipamento")
@@ -240,23 +242,33 @@ def checar_todos() -> list[ConfiguracaoGravador]:
     for gravador in gravadores:
         if gravador.proxima_checagem_em and gravador.proxima_checagem_em > agora:
             continue
-        checar_gravador(gravador)
+        if _prazo_vencido(prazo):
+            vision_log.registrar("rodada_interrompida", motivo="limite_de_duracao")
+            break
+        checar_gravador(gravador, prazo=prazo)
     return gravadores
 
 
-def checar_gravador(gravador) -> None:
+def _prazo_vencido(prazo) -> bool:
+    """Se a rodada já passou do tempo máximo que pode durar."""
+    return prazo is not None and timezone.now() >= prazo
+
+
+def checar_gravador(gravador, *, prazo=None) -> None:
     """Checa um gravador e suas câmeras, uma de cada vez.
 
     Primeiro a porta: sem resposta, o gravador fica sem conexão e **todas** as
     câmeras também, sem abrir um único RTSP — não faz sentido tentar imagem de
     quem não está na rede. Com resposta, cada câmera ativa é aberta, lida e
-    fechada, uma por vez.
+    fechada, uma por vez. A rodada para se o prazo vencer no meio.
     """
     agora = timezone.now()
     anterior = gravador.estado
     gravador.ultima_checagem = agora
 
-    if not captura.porta_aberta(gravador.host, gravador.porta_rtsp, TIMEOUT_TCP):
+    if not captura.porta_aberta(
+        gravador.host, gravador.porta_rtsp, configuracao.timeout_tcp()
+    ):
         _marcar_gravador_sem_conexao(gravador, agora, anterior)
         for camera in _cameras_ativas(gravador):
             _marcar_camera_sem_conexao(camera, agora)
@@ -266,6 +278,9 @@ def checar_gravador(gravador) -> None:
     _retomar_gravador(gravador, agora, anterior)
 
     for camera in _cameras_ativas(gravador):
+        if _prazo_vencido(prazo):
+            vision_log.registrar("rodada_interrompida", motivo="limite_de_duracao")
+            break
         recusou = _checar_camera(camera, gravador, agora)
         if recusou:
             # Sem credencial válida não se insiste nesse gravador nesta rodada:
@@ -275,10 +290,20 @@ def checar_gravador(gravador) -> None:
     _reagendar(gravador, agora)
 
 
-def _cameras_ativas(gravador):
-    return list(
-        gravador.cameras.filter(ativa=True, monitoramento_ativo=True).order_by("canal")
-    )
+def _cameras_ativas(gravador, *, agora=None):
+    """As câmeras que a checagem deve olhar agora.
+
+    Ficam de fora a câmera desativada, a que teve o monitoramento desligado e a
+    que está dentro da janela de manutenção programada — some da rodada sem
+    apagar o cadastro, e volta sozinha quando o horário passa.
+    """
+    agora = agora or timezone.now()
+    cameras = gravador.cameras.filter(ativa=True, monitoramento_ativo=True)
+    return [
+        camera
+        for camera in cameras.order_by("canal")
+        if camera.manutencao_ate is None or camera.manutencao_ate <= agora
+    ]
 
 
 def _marcar_gravador_sem_conexao(gravador, agora, anterior) -> None:
@@ -307,7 +332,7 @@ def _marcar_gravador_sem_conexao(gravador, agora, anterior) -> None:
         host=gravador.host,
         falhas=gravador.falhas_seguidas,
     )
-    if gravador.falhas_seguidas >= FALHAS_PARA_AVISO:
+    if gravador.falhas_seguidas >= configuracao.falhas_para_aviso():
         _avisar_em_seguranca(_avisar_gravador, gravador)
 
 
@@ -352,6 +377,7 @@ def _marcar_camera_sem_conexao(camera, agora) -> None:
     camera.ultima_falha_em = agora
     camera.iguais_seguidas = 0
     camera.congelado_desde = None
+    camera.degradada_desde = None
     camera.quadro_anterior = None
     camera.ultima_checagem = agora
     _agendar_proxima(camera, agora)
@@ -362,6 +388,7 @@ def _marcar_camera_sem_conexao(camera, agora) -> None:
             "ultima_falha_em",
             "iguais_seguidas",
             "congelado_desde",
+            "degradada_desde",
             "quadro_anterior",
             "ultima_checagem",
             "proxima_checagem_em",
@@ -379,7 +406,12 @@ def _marcar_camera_sem_conexao(camera, agora) -> None:
 
 def _checar_camera(camera, gravador, agora) -> bool:
     """Checa uma câmera. Devolve True quando a credencial foi recusada."""
-    with fontes.abrir_fonte(gravador, camera.canal, camera.subtype) as fonte:
+    with fontes.abrir_fonte(
+        gravador,
+        camera.canal,
+        camera.subtype,
+        timeout_ms=configuracao.timeout_da_camera(camera),
+    ) as fonte:
         leitura = fonte.ler_quadro()
     camera.ultima_checagem = agora
 
@@ -431,6 +463,7 @@ def _registrar_problema(camera, estado, agora) -> None:
     camera.ultima_falha_em = agora
     camera.iguais_seguidas = 0
     camera.congelado_desde = None
+    camera.degradada_desde = None
     camera.quadro_anterior = None
     _agendar_proxima(camera, agora)
     camera.save(
@@ -440,6 +473,7 @@ def _registrar_problema(camera, estado, agora) -> None:
             "ultima_falha_em",
             "iguais_seguidas",
             "congelado_desde",
+            "degradada_desde",
             "quadro_anterior",
             "ultima_checagem",
             "proxima_checagem_em",
@@ -453,19 +487,24 @@ def _registrar_problema(camera, estado, agora) -> None:
         novo=camera.estado,
         descricao="A câmera não entregou imagem utilizável.",
     )
-    if camera.falhas_seguidas >= FALHAS_PARA_AVISO:
+    if camera.falhas_seguidas >= configuracao.falhas_para_aviso():
         _avisar_em_seguranca(_avisar_camera, camera)
 
 
 def _registrar_imagem(camera, resumo, agora, perfil=None) -> None:
-    """A câmera entregou imagem: decide entre ok, degradada e congelada.
+    """A câmera entregou imagem: decide entre ok, suspeita, congelada e degradada.
 
-    "Imagem congelada" só é afirmada quando o quadro praticamente igual ao da
-    rodada anterior se repete **e** a repetição já dura o mínimo configurado —
-    uma cena parada por instantes (garagem vazia, elevador parado) não é câmera
-    travada. "Degradada" é a imagem muito escura ou muito clara: chegou, mas
-    não está boa; não vira demanda sozinha. O que se guarda é só o resumo
-    numérico — a comparação nunca precisa da imagem.
+    O congelamento tem **dois degraus**. Repetir o mesmo quadro por alguns
+    minutos é só **suspeita** — uma cena parada (garagem vazia, elevador) se
+    parece com isso, e não dá para afirmar falha sem evidência. Só quando a
+    repetição dura o mínimo configurado o Vision **afirma** congelamento. Nunca
+    se declara diagnóstico que a evidência não sustenta.
+
+    "Degradada" é a imagem muito escura ou muito clara: chegou, mas não está
+    boa. Por padrão não vira demanda — pode ser a cena (madrugada, farol) e não
+    o equipamento —; a política para escalar isso é configurável e nasce
+    desligada. O que se guarda é só o resumo numérico — a comparação nunca
+    precisa da imagem.
     """
     perfil = perfil or {"uniforme": False, "escuro": False, "claro": False}
     anterior = camera.estado
@@ -480,11 +519,10 @@ def _registrar_imagem(camera, resumo, agora, perfil=None) -> None:
     camera.quadro_anterior = resumo
     camera.ultima_imagem_ok_em = agora
 
-    congelado_ha_tempo = (
-        camera.congelado_desde is not None
-        and (agora - camera.congelado_desde).total_seconds()
-        >= CONGELADO_MINIMO_MIN * 60
-    )
+    parado_ha = 0.0
+    if camera.congelado_desde is not None:
+        parado_ha = (agora - camera.congelado_desde).total_seconds()
+
     campos = [
         "estado",
         "falhas_seguidas",
@@ -492,6 +530,7 @@ def _registrar_imagem(camera, resumo, agora, perfil=None) -> None:
         "ultima_recuperacao_em",
         "iguais_seguidas",
         "congelado_desde",
+        "degradada_desde",
         "quadro_anterior",
         "ultima_imagem_ok_em",
         "ultima_checagem",
@@ -499,10 +538,15 @@ def _registrar_imagem(camera, resumo, agora, perfil=None) -> None:
         "atualizado_em",
     ]
 
-    if camera.iguais_seguidas >= CHECAGENS_PARA_CONGELADO and congelado_ha_tempo:
+    repetiu = camera.iguais_seguidas >= CHECAGENS_PARA_CONGELADO
+    congelado_ha_tempo = parado_ha >= configuracao.congelado_minimo_min() * 60
+    suspeita_ha_tempo = parado_ha >= configuracao.suspeita_congelado_min() * 60
+
+    if repetiu and congelado_ha_tempo:
         camera.estado = EstadoCamera.IMAGEM_CONGELADA
         camera.falhas_seguidas += 1
         camera.ultima_falha_em = agora
+        camera.degradada_desde = None
         _agendar_proxima(camera, agora)
         camera.save(update_fields=campos)
         _registrar_disponibilidade(
@@ -511,17 +555,40 @@ def _registrar_imagem(camera, resumo, agora, perfil=None) -> None:
             anterior=anterior,
             novo=camera.estado,
             descricao=(
-                f"A imagem não muda há cerca de {CONGELADO_MINIMO_MIN} minutos."
+                f"A imagem não muda há cerca de {configuracao.congelado_minimo_min()} "
+                "minutos. Causa provável: fluxo do canal travado — a confirmar."
             ),
         )
-        if camera.falhas_seguidas >= FALHAS_PARA_AVISO:
+        if camera.falhas_seguidas >= configuracao.falhas_para_aviso():
             _avisar_em_seguranca(_avisar_camera, camera)
         return
 
+    if repetiu and suspeita_ha_tempo:
+        # Repetição dentro da janela, mas ainda sem duração que confirme: declara
+        # suspeita. Não conta falha nem incomoda a gestão.
+        camera.estado = EstadoCamera.SUSPEITA_CONGELADO
+        camera.falhas_seguidas = 0
+        camera.degradada_desde = None
+        _agendar_proxima(camera, agora)
+        camera.save(update_fields=campos)
+        _registrar_disponibilidade(
+            condominio=camera.condominio,
+            camera=camera,
+            anterior=anterior,
+            novo=camera.estado,
+            descricao=(
+                "A imagem parou de mudar; pode ser a cena, não a câmera. "
+                "Causa provável: congelamento de imagem — a confirmar."
+            ),
+        )
+        return
+
     if perfil["escuro"] or perfil["claro"]:
-        # Imagem chegou, mas está degradada. Não conta como falha e não gera
+        # Imagem chegou, mas está degradada. Por padrão não conta falha nem gera
         # demanda: pode ser a cena, não o equipamento.
         camera.estado = EstadoCamera.DEGRADADA
+        if camera.degradada_desde is None:
+            camera.degradada_desde = agora
         tem_aviso = camera.demanda_aberta_id is not None
         camera.falhas_seguidas = 0
         _agendar_proxima(camera, agora)
@@ -531,17 +598,22 @@ def _registrar_imagem(camera, resumo, agora, perfil=None) -> None:
             camera=camera,
             anterior=anterior,
             novo=camera.estado,
-            descricao="A imagem chegou escura ou clara demais para uso.",
+            descricao=(
+                "A imagem chegou escura ou clara demais para uso. Causa "
+                "provável: iluminação da cena ou ganho do canal — a confirmar."
+            ),
         )
         if tem_aviso:
             _encerrar_aviso(
                 camera, "Câmera voltou a mandar imagem em {quando}", campo="demanda_aberta"
             )
+        _politica_de_degradacao(camera, agora)
         return
 
     tinha_aviso = camera.demanda_aberta_id is not None
     camera.estado = EstadoCamera.OK
     camera.falhas_seguidas = 0
+    camera.degradada_desde = None
     if anterior != EstadoCamera.OK:
         camera.ultima_recuperacao_em = agora
     _agendar_proxima(camera, agora)
@@ -557,6 +629,27 @@ def _registrar_imagem(camera, resumo, agora, perfil=None) -> None:
         _encerrar_aviso(
             camera, "Câmera voltou a mandar imagem em {quando}", campo="demanda_aberta"
         )
+
+
+def _politica_de_degradacao(camera, agora) -> None:
+    """Aplica a política de degradação — que nasce desligada.
+
+    Distingue a degradação momentânea da persistente pelo tempo desde o primeiro
+    quadro escuro/claro. Só quando a gestão **ligou** a política
+    (``degradada_gera_aviso``) e o limite de persistência foi vencido é que um
+    aviso nasce; do contrário o estado apenas é marcado. Nada de demanda
+    automática por padrão.
+    """
+    if not configuracao.degradada_gera_aviso():
+        return
+    if camera.degradada_desde is None:
+        return
+    persistente_ha = (agora - camera.degradada_desde).total_seconds()
+    if persistente_ha < configuracao.degradada_limite_min() * 60:
+        return
+    if camera.demanda_aberta_id is not None:
+        return
+    _avisar_em_seguranca(_avisar_camera, camera)
 
 
 def _registrar_disponibilidade(*, condominio, anterior, novo, descricao="", gravador=None, camera=None):
@@ -585,10 +678,11 @@ def _agendar_proxima(alvo, agora):
     hora. O objeto é gravado por quem chamou, junto com o resto do estado.
     """
     falhas = alvo.falhas_seguidas
+    base = configuracao.intervalo_base_min()
     if falhas <= 0:
-        minutos = INTERVALO_BASE_MIN
+        minutos = base
     else:
-        minutos = min(INTERVALO_BASE_MIN * (2 ** (falhas - 1)), INTERVALO_MAX_MIN)
+        minutos = min(base * (2 ** (falhas - 1)), configuracao.intervalo_max_min())
     alvo.proxima_checagem_em = agora + timedelta(minutes=minutos)
     return alvo.proxima_checagem_em
 
