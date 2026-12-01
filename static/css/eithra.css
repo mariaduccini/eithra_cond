@@ -6888,3 +6888,53 @@ a:not(.btn):not(.menu-link):hover {
 .eithra-barra-espaco {
   block-size: 5.5rem;
 }
+
+/* Lugares da demanda que alcança mais de um -------------------------------- */
+/* Uma lista de documento: cada lugar é uma linha, com o estado dito em selo e o
+   ícone sem borda que percorre pendente, feito e não precisou. */
+.eithra-alvo {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-block: 0.6rem;
+  border-block-end: 1px solid var(--eithra-divisor, #edf0f0);
+}
+
+.eithra-alvo:last-child {
+  border-block-end: 0;
+}
+
+.eithra-alvo-nome {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  color: var(--eithra-texto, #2f4146);
+  font-weight: 600;
+}
+
+.eithra-alvo.is-resolvido .eithra-alvo-nome {
+  color: var(--eithra-texto-suave, #637075);
+  font-weight: 500;
+}
+
+.eithra-alvo-botao {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--eithra-petroleo, #36545b);
+  font-size: 1.375rem;
+  line-height: 1;
+}
+
+.eithra-alvo-botao:hover,
+.eithra-alvo-botao:focus-visible {
+  background-color: var(--eithra-lilas-claro, #eee9f6);
+  color: var(--eithra-lilas-profundo, #58487c);
+}

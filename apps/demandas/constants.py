@@ -114,6 +114,20 @@ class TipoAdministrativo(models.TextChoices):
     PESSOAL = "pessoal", "Pessoal"
 
 
+class StatusAlvo(models.TextChoices):
+    """O andamento de um lugar da demanda que alcança mais de um lugar.
+
+    Uma demanda como "pintar os andares 1º ao 4º" tem um alvo por andar, e cada
+    um anda por conta própria: o 1º pode estar feito enquanto o 4º ainda espera.
+    São três estados honestos e nenhum a mais — não precisou é resposta, não
+    ausência: o lugar foi olhado e não havia o que fazer ali.
+    """
+
+    PENDENTE = "pendente", "Pendente"
+    FEITO = "feito", "Feito"
+    NAO_PRECISOU = "nao_precisou", "Não precisou"
+
+
 class TipoProblema(models.TextChoices):
     """A natureza do que está acontecendo, na linguagem de quem lê o relato.
 

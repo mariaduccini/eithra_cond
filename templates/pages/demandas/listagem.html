@@ -511,6 +511,13 @@
                   <div class="col-12 col-lg-6">
                     {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.equipamento classe="mb-0" %}
                   </div>
+                  <div class="col-12">
+                    {% comment %}Uma demanda nem sempre acontece num lugar só. O local
+                    acima é o primeiro lugar; aqui se marcam os demais — os andares de uma
+                    pintura, por exemplo. O relato já pré-marca uma lista ou um intervalo
+                    de andares, e quem registra confere.{% endcomment %}
+                    {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.alvos classe="mb-0" %}
+                  </div>
                   <div class="col-12 col-lg-6">
                     {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.tipo_problema classe="mb-0" %}
                   </div>
@@ -564,6 +571,10 @@
             {{ formulario_demanda.solicitante.as_hidden }}
             {{ formulario_demanda.local.as_hidden }}
             {{ formulario_demanda.local_texto.as_hidden }}
+            {% comment %}Os lugares marcados na etapa anterior atravessam ocultos, na
+            ordem em que foram escolhidos — o primeiro continua sendo o local da
+            demanda.{% endcomment %}
+            {{ formulario_demanda.alvos.as_hidden }}
             {% comment %}A classificação confirmada segue adiante sem ser perguntada de
             novo: o que a revisão mostra é o que será gravado.{% endcomment %}
             {{ formulario_demanda.equipamento.as_hidden }}
@@ -590,6 +601,16 @@
                     <div class="text-body-secondary small">Local</div>
                     <div>{{ revisao.local }}</div>
                   </div>
+                  {% if revisao.lugares|length > 1 %}
+                    <div class="col-12">
+                      <div class="text-body-secondary small">Lugares</div>
+                      <ul class="mb-0 ps-3">
+                        {% for lugar in revisao.lugares %}
+                          <li>{{ lugar }}</li>
+                        {% endfor %}
+                      </ul>
+                    </div>
+                  {% endif %}
                   <div class="col-12 col-lg-6">
                     <div class="text-body-secondary small">Responsável</div>
                     <div>{{ revisao.responsavel }}</div>

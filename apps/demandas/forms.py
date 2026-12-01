@@ -58,6 +58,22 @@ def _linha(valor: str | None) -> str:
     return " ".join((valor or "").split())
 
 
+def chave_do_lugar(lugar) -> str:
+    """A identidade de um lugar na multi-seleção de alvos.
+
+    Um lugar é um local ou um equipamento do cadastro; a chave diz qual dos
+    dois é, para que a tela devolva o objeto certo sem duas listas paralelas.
+    """
+    if isinstance(lugar, Equipamento):
+        return f"equipamento:{lugar.pk}"
+    return f"local:{lugar.pk}"
+
+
+def chaves_dos_lugares(lugares) -> list:
+    """As chaves dos lugares de uma lista, na ordem em que vieram."""
+    return [chave_do_lugar(lugar) for lugar in lugares or () if lugar is not None]
+
+
 def _locais_do_condominio(condominio, atual=None):
     """Os locais oferecidos numa escolha.
 
@@ -379,6 +395,19 @@ class DemandaForm(forms.Form):
         required=False,
         widget=forms.Select(attrs={"class": "form-select"}),
     )
+    # Uma demanda nem sempre acontece num lugar só. O campo simples continua
+    # sendo o primeiro lugar — e é ele que preenche o local da demanda —, e
+    # esta multi-seleção acrescenta os demais. Em branco, a demanda é de um
+    # lugar só, como sempre foi.
+    alvos = forms.MultipleChoiceField(
+        label="Vários lugares",
+        required=False,
+        choices=(),
+        widget=forms.SelectMultiple(attrs={"class": "form-select", "size": 8}),
+        help_text="Quando a demanda alcança mais de um lugar — por exemplo, "
+        "os andares de uma pintura. O primeiro lugar da lista é o local da "
+        "demanda.",
+    )
 
     def __init__(self, *args, condominios=None, condominio=None, instancia=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -421,6 +450,9 @@ class DemandaForm(forms.Form):
         self.fields["equipamento"].queryset = _equipamentos_do_condominio(
             self.condominio_efetivo, self._equipamento_atual()
         )
+        # A multi-seleção de lugares oferece os mesmos locais e equipamentos do
+        # cadastro deste condomínio — os ativos, mais o que a demanda já aponta.
+        self.fields["alvos"].choices = self._escolhas_de_alvos()
         self.fields["local_texto"].widget.attrs["list"] = (
             f"{self['local_texto'].id_for_label}_lista"
         )
@@ -456,6 +488,26 @@ class DemandaForm(forms.Form):
         if not solicitante_id:
             return None
         return Pessoa.objects.filter(pk=solicitante_id).first()
+
+    def _escolhas_de_alvos(self):
+        """As opções da multi-seleção de lugares: locais e equipamentos do cadastro.
+
+        Só entram lugares ativos do condomínio — mais o que a demanda já aponta,
+        para que um cadastro desativado depois continue legível.
+        """
+        escolhas = [
+            (chave_do_lugar(local), local.nome)
+            for local in _locais_do_condominio(
+                self.condominio_efetivo, self._local_atual()
+            )
+        ]
+        escolhas += [
+            (chave_do_lugar(equipamento), f"Equipamento: {equipamento.nome}")
+            for equipamento in _equipamentos_do_condominio(
+                self.condominio_efetivo, self._equipamento_atual()
+            )
+        ]
+        return escolhas
 
     def _condominio_escolhido(self, permitidos):
         """Qual condomínio vale para montar a lista de responsáveis e de locais.
@@ -568,6 +620,7 @@ class DemandaForm(forms.Form):
         self._resolver_local(dados)
         self._classificar(dados)
         self._conciliar_local_e_equipamento(dados)
+        self._resolver_alvos(dados)
         return dados
 
     def _resolver_area(self, dados):
@@ -669,6 +722,54 @@ class DemandaForm(forms.Form):
         local = local_do_relato(texto, self.condominio_efetivo)
         dados["local"] = local
         dados["local_contexto"] = "" if local else texto
+
+    def _resolver_alvos(self, dados):
+        """Resolve a multi-seleção de lugares nos objetos do cadastro.
+
+        A lista enviada é a verdade a partir do primeiro lugar: o local (ou o
+        equipamento) do campo simples vem primeiro — é ele que continua sendo o
+        local da demanda —, e os demais seguem na ordem escolhida. Sem o campo
+        na tela, nada é decidido aqui: quem manda é o lugar simples de sempre, e
+        a demanda continua sendo de um lugar só.
+        """
+        if "alvos" not in self.data:
+            dados["alvos"] = None
+            return
+
+        lugares = []
+        for chave in self.cleaned_data.get("alvos") or ():
+            tipo, _, identificador = chave.partition(":")
+            if tipo == "local":
+                lugar = LocalOperacional.objects.filter(pk=identificador).first()
+            else:
+                lugar = Equipamento.objects.filter(pk=identificador).first()
+            if lugar is not None:
+                lugares.append(lugar)
+
+        primeiro = dados.get("equipamento") or dados.get("local")
+        if primeiro is None:
+            dados["alvos"] = lugares
+            return
+
+        # O equipamento sabe onde fica: quando ele é o primeiro lugar, o local
+        # dele não é um segundo alvo.
+        if isinstance(primeiro, Equipamento) and primeiro.local_id:
+            lugares = [
+                lugar
+                for lugar in lugares
+                if not (
+                    isinstance(lugar, LocalOperacional)
+                    and lugar.pk == primeiro.local_id
+                )
+            ]
+
+        dados["alvos"] = [primeiro] + [
+            lugar
+            for lugar in lugares
+            if not (
+                isinstance(lugar, type(primeiro)) and lugar.pk == primeiro.pk
+            )
+        ]
 
 
 

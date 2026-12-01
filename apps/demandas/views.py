@@ -45,6 +45,7 @@ from .constants import (
     OrigemDemanda,
     PrioridadeDemanda,
     RiscoDemanda,
+    StatusAlvo,
     StatusDemanda,
     TipoAdministrativo,
     TipoEventoDemanda,
@@ -56,6 +57,7 @@ from .derivacao import (
     OrigemSugestao,
     area_do_contexto,
     assunto_do_relato,
+    locais_do_relato,
     sustenta_registro,
 )
 from .evidencias import (
@@ -75,9 +77,12 @@ from .forms import (
     ORDEM_DOS_STATUS,
     SUGESTOES_DE_PROXIMA_ACAO,
     acoes_de_status,
+    chave_do_lugar,
+    chaves_dos_lugares,
 )
 from .models import (
     AcompanhamentoMorador,
+    AlvoDemanda,
     Demanda,
     EvidenciaDemanda,
     RascunhoDeEvidencia,
@@ -97,6 +102,7 @@ from .permissoes import (
 from .services import (
     ErroDeDemanda,
     alterar_status,
+    alterar_status_alvo,
     atualizar_acompanhamento,
     contexto_de_governanca,
     criar_demanda,
@@ -350,6 +356,7 @@ def criar(request):
                 tipo_administrativo=dados.get("tipo_administrativo"),
                 solicitante=dados.get("solicitante"),
                 classificacao_sugerida=dados.get("classificacao_sugerida"),
+                alvos=dados.get("alvos"),
             )
             if arquivos:
                 evento = registrar_evidencia_anexada(
@@ -517,6 +524,7 @@ def editar(request, pk):
             "solicitante",
             "area",
             "tipo_administrativo",
+            "alvos",
         )
         if campo in request.POST
     }
@@ -1195,6 +1203,26 @@ def concluir_em_lote(request):
 
 @login_required
 @require_POST
+def mudar_status_alvo(request, pk, alvo_id):
+    """Avança o andamento de um lugar da demanda, de um toque.
+
+    O ícone da lista de lugares percorre os três estados honestos — pendente,
+    feito, não precisou — e volta ao começo. É a mesma autorização de observar:
+    quem diz o que sabe sobre a demanda é quem diz o que já se fez em cada
+    lugar. O movimento vai para o histórico da demanda, para quem responde por
+    ela reler.
+    """
+    demanda = _demanda_para_observar(request, pk)
+    alvo = get_object_or_404(AlvoDemanda, pk=alvo_id, demanda=demanda)
+    try:
+        alterar_status_alvo(alvo=alvo, usuario=request.user)
+    except ErroDeDemanda as erro:
+        messages.error(request, str(erro))
+    return redirect("demandas:detalhe", pk=demanda.pk)
+
+
+@login_required
+@require_POST
 def observar(request, pk):
     """Registra o que se sabe sobre a demanda, sem mexer nos campos dela."""
     demanda = _demanda_para_observar(request, pk)
@@ -1768,6 +1796,10 @@ def _render_detalhe(
         "demanda": _demanda_para_detalhe(demanda),
         "aba": aba_atual,
         "historico": historico,
+        # O acompanhamento dos lugares, quando a demanda alcança mais de um: cada
+        # lugar com o próprio estado, e o ícone que o faz andar de um toque.
+        "alvos": _alvos_para_tela(demanda),
+        "pode_alterar_alvo": pode_observar,
         # As janelas de ampliação só existem quando há o que ampliar: sem prova
         # no histórico, nenhuma delas ocupa a página.
         "tem_evidencias": bool(provas),
@@ -2169,6 +2201,12 @@ def _iniciais_da_demanda(demanda):
         "tipo_problema": demanda.tipo_problema or "",
         "impacto": demanda.impacto or "",
         "risco": demanda.risco or "",
+        # Os lugares que a demanda alcança, quando alcança mais de um. O campo
+        # simples continua sendo o primeiro; aqui vêm todos, para a edição
+        # mostrar o conjunto inteiro.
+        "alvos": chaves_dos_lugares(
+            [alvo.lugar for alvo in demanda.alvos.all()]
+        ),
     }
 
 
@@ -2186,6 +2224,15 @@ def _formulario_da_informacao(formulario, condominios, usuario):
     responsavel = dados.get("responsavel") or formulario.responsavel_sugerido(usuario)
     local = dados.get("local") or leitura.local
     local_texto = dados.get("local_texto") or (local.nome if local else "")
+
+    # O atalho dos andares: quando o relato cita uma lista ou um intervalo de
+    # andares — "pintar os andares 1º ao 4º" —, a multi-seleção já abre com eles
+    # marcados, para a gestão conferir em vez de escolher um por um.
+    alvos = chaves_dos_lugares(dados.get("alvos"))
+    if not alvos:
+        alvos = chaves_dos_lugares(
+            locais_do_relato(dados.get("relato"), dados["condominio"])
+        )
 
     return DemandaForm(
         condominios=condominios,
@@ -2211,6 +2258,9 @@ def _formulario_da_informacao(formulario, condominios, usuario):
             "tipo_problema": dados.get("tipo_problema") or "",
             "impacto": dados.get("impacto") or "",
             "risco": dados.get("risco") or "",
+            # Os lugares que o relato alcança — um só, ou vários andares — já
+            # chegam marcados na multi-seleção.
+            "alvos": alvos,
             # A área e o assunto administrativo atravessam as etapas sem
             # reabertura: o que a leitura fechou segue adiante e chega inteiro
             # ao registro.
@@ -2254,6 +2304,7 @@ def _formulario_da_revisao(formulario, condominios, usuario):
             "tipo_problema": dados.get("tipo_problema") or "",
             "impacto": dados.get("impacto") or "",
             "risco": dados.get("risco") or "",
+            "alvos": chaves_dos_lugares(dados.get("alvos")),
             "area": dados.get("area") or "",
             "tipo_administrativo": dados.get("tipo_administrativo") or "",
         },
@@ -2391,6 +2442,9 @@ def _resumo_do_registro(formulario, usuario):
         "assunto": dados.get("titulo") or leitura.assunto,
         "descricao_original": dados.get("descricao") or dados.get("relato") or "",
         "local": dados.get("local").nome if dados.get("local") else dados.get("local_texto") or "Sem local definido",
+        # Quando a demanda alcança vários lugares, a revisão mostra a lista
+        # inteira — e não só o primeiro, que é o que a linha do local já diz.
+        "lugares": [lugar.nome for lugar in dados.get("alvos") or []],
         # O peso chega calculado pelo motor — ou corrigido por quem registra.
         # A revisão mostra o valor operacional e só ele: a procedência fica
         # guardada para auditoria e não vira rótulo na tela.
@@ -3234,6 +3288,43 @@ def _acoes_da_linha(demanda, usuario):
     permitidos = status_permitidos_para(usuario, demanda)
     manutencao = _manutencao_da_demanda(demanda)
     return _mais_acoes_da_demanda(demanda, usuario, permitidos, manutencao)
+
+
+# Como cada estado de um lugar aparece na lista de lugares: o ícone e o tom
+# dizem, sem texto, o que já foi feito. O toque percorre os três.
+ICONE_DO_ALVO = {
+    StatusAlvo.PENDENTE: "bx-circle",
+    StatusAlvo.FEITO: "bx-check-circle",
+    StatusAlvo.NAO_PRECISOU: "bx-minus-circle",
+}
+TOM_DO_ALVO = {
+    StatusAlvo.PENDENTE: "neutro",
+    StatusAlvo.FEITO: "sucesso",
+    StatusAlvo.NAO_PRECISOU: "teal",
+}
+
+
+def _alvos_para_tela(demanda):
+    """Os lugares que a demanda alcança, com o estado de cada um.
+
+    Só aparece o que existe: uma demanda de um lugar só não tem lista de lugares
+    — o local dela já responde por si. A lista existe para a demanda que alcança
+    vários, e é ali que o andamento de cada um precisa ser lido de relance.
+    """
+    alvos = []
+    for alvo in demanda.alvos.all():
+        alvos.append(
+            {
+                "id": alvo.pk,
+                "rotulo": alvo.rotulo,
+                "status": alvo.status,
+                "status_label": StatusAlvo(alvo.status).label,
+                "icone": ICONE_DO_ALVO.get(alvo.status, "bx-circle"),
+                "tom": TOM_DO_ALVO.get(alvo.status, "neutro"),
+                "pendente": alvo.status == StatusAlvo.PENDENTE,
+            }
+        )
+    return alvos
 
 
 def _demanda_para_detalhe(demanda):

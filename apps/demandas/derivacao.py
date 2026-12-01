@@ -823,6 +823,85 @@ def local_do_relato(texto: str | None, condominio) -> LocalOperacional | None:
     return candidatos[0][0]
 
 
+# Os andares citados num relato que alcança mais de um lugar. O intervalo
+# exige o ordinal dos dois lados — "1º ao 4º" —, para não confundir "de 1 a 4
+# pessoas" com andares; a lista pega cada ordinal solto depois que a palavra
+# "andar" já apareceu no relato.
+_INTERVALO_DE_ANDARES = re.compile(
+    r"(\d{1,2})\s*[ºªo°]?\s*(?:ao?|até|ate|-|–|—)\s*(\d{1,2})\s*[ºªo°]"
+)
+_ORDINAL_DE_ANDAR = re.compile(r"(\d{1,2})\s*[ºªo°]")
+_PALAVRA_ANDAR = re.compile(r"\bandar(?:es)?\b")
+_ANDAR_NO_NOME = re.compile(r"^(\d{1,2})\s*[ºªo°]")
+
+
+def _andar_do_nome(nome_normalizado: str) -> int | None:
+    """O número do andar a partir do nome do local, quando o nome é de andar."""
+    casa = _ANDAR_NO_NOME.match(nome_normalizado)
+    return int(casa.group(1)) if casa else None
+
+
+def _andares_do_relato(lido: str) -> list[int]:
+    """Os números de andar citados, em ordem, com os intervalos expandidos."""
+    numeros: list[int] = []
+
+    def adicionar(numero: int) -> None:
+        if numero not in numeros:
+            numeros.append(numero)
+
+    for inicio, fim in _INTERVALO_DE_ANDARES.findall(lido):
+        primeiro, ultimo = int(inicio), int(fim)
+        if primeiro > ultimo:
+            primeiro, ultimo = ultimo, primeiro
+        for numero in range(primeiro, ultimo + 1):
+            adicionar(numero)
+
+    for numero in _ORDINAL_DE_ANDAR.findall(lido):
+        adicionar(int(numero))
+
+    return numeros
+
+
+def locais_do_relato(texto: str | None, condominio) -> list[LocalOperacional]:
+    """Os lugares que o relato alcança, quando alcança mais de um.
+
+    Um relato como "pintar os andares 1º ao 4º" não é sobre um lugar só: é
+    sobre quatro. Aqui a leitura reconhece listas e intervalos de andares e
+    devolve o cadastro de cada um deles, na ordem em que foram citados — e é
+    isso que permite registrar uma demanda que alcança vários lugares sem
+    perguntar lugar por lugar.
+
+    Nada é inventado: só entram andares que existem no cadastro deste
+    condomínio, e a leitura é conservadora — sem a palavra "andar" no relato,
+    nenhum número é lido como andar. Quando não há intervalo nem lista, o
+    resultado é o lugar único de sempre, e quando o relato não cita lugar
+    nenhum, a lista volta vazia.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return []
+    lido = _normalizado(texto)
+    if not lido:
+        return []
+
+    if _PALAVRA_ANDAR.search(lido):
+        locais = list(LocalOperacional.objects.do_condominio(condominio).ativos())
+        por_andar: dict[int, LocalOperacional] = {}
+        for no_local in locais:
+            numero = _andar_do_nome(_normalizado(no_local.nome))
+            if numero is not None and numero not in por_andar:
+                por_andar[numero] = no_local
+        escolhidos = [
+            por_andar[numero]
+            for numero in _andares_do_relato(lido)
+            if numero in por_andar
+        ]
+        if escolhidos:
+            return escolhidos
+
+    unico = local_do_relato(texto, condominio)
+    return [unico] if unico is not None else []
+
+
 def _cena_casa(lido: str, exige, confirma) -> bool:
     """Se a cena descrita aparece: o que é obrigatório e o que só confirma."""
     if not _contem(lido, exige):

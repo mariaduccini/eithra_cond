@@ -31,6 +31,13 @@ urlpatterns = [
     path("<uuid:pk>/atualizar/", views.atualizar, name="atualizar"),
     path("<uuid:pk>/concluir/", views.concluir, name="concluir"),
     path("<uuid:pk>/situacao/", views.mudar_status, name="mudar_status"),
+    # O andamento de um lugar da demanda: o ícone que percorre pendente, feito
+    # e não precisou. É um POST porque move o estado de um alvo.
+    path(
+        "<uuid:pk>/alvo/<uuid:alvo_id>/situacao/",
+        views.mudar_status_alvo,
+        name="mudar_status_alvo",
+    ),
     path("<uuid:pk>/responsavel/", views.mudar_responsavel, name="mudar_responsavel"),
     path("<uuid:pk>/observar/", views.observar, name="observar"),
     path("<uuid:pk>/acompanhamento/", views.acompanhar, name="acompanhar"),

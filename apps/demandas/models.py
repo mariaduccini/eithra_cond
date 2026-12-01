@@ -37,6 +37,7 @@ from .constants import (
     PrioridadeDemanda,
     RiscoDemanda,
     SituacaoDaLeitura,
+    StatusAlvo,
     StatusDemanda,
     TipoAdministrativo,
     TipoEventoDemanda,
@@ -579,6 +580,123 @@ class Demanda(models.Model):
         para isso — a informação já está lá, derivada.
         """
         return self.historico.order_by("-data_hora").first()
+
+
+class AlvoDemanda(models.Model):
+    """Um lugar que a demanda precisa alcançar, com o andamento dele.
+
+    Uma demanda nem sempre acontece num lugar só: "pintar os andares 1º ao 4º"
+    alcança quatro lugares, e cada um anda por conta própria — o 1º pode estar
+    feito enquanto o 4º ainda espera. O alvo é esse lugar, com o estado dele, e
+    não uma segunda demanda: a lista de alvos é o que a demanda alcança.
+
+    O primeiro alvo continua sendo o local (ou o equipamento) da demanda: o
+    campo antigo não é abandonado, e sim preenchido com o primeiro lugar da
+    lista. É isso que mantém toda a leitura que já existe — a lista, o mapa do
+    prédio, a Governança — funcionando sem precisar saber que os alvos existem.
+
+    Um alvo é um lugar só: um local do cadastro, ou um equipamento. Nunca os
+    dois, e nunca nenhum — a restrição do banco diz isso.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    demanda = models.ForeignKey(
+        Demanda,
+        on_delete=models.CASCADE,
+        related_name="alvos",
+        verbose_name="Demanda",
+    )
+    local = models.ForeignKey(
+        LocalOperacional,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="alvos_de_demanda",
+        verbose_name="Local",
+        help_text="O lugar do cadastro que a demanda alcança, quando é um local.",
+    )
+    equipamento = models.ForeignKey(
+        Equipamento,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="alvos_de_demanda",
+        verbose_name="Equipamento",
+        help_text="O equipamento que a demanda alcança, quando é um equipamento.",
+    )
+    status = models.CharField(
+        "Situação",
+        max_length=20,
+        choices=StatusAlvo.choices,
+        default=StatusAlvo.PENDENTE,
+        help_text="O andamento deste lugar, independente dos demais alvos.",
+    )
+    posicao = models.PositiveIntegerField(
+        "Ordem",
+        default=0,
+        help_text="A ordem em que o lugar aparece na lista da demanda.",
+    )
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+    atualizado_em = models.DateTimeField("Atualizado em", auto_now=True)
+
+    class Meta:
+        verbose_name = "Alvo da demanda"
+        verbose_name_plural = "Alvos da demanda"
+        ordering = ["posicao", "criado_em"]
+        constraints = [
+            # Um alvo é um lugar só. Sem esta restrição, um alvo com local e
+            # equipamento ao mesmo tempo não teria a que nível pertencer.
+            models.CheckConstraint(
+                condition=(
+                    models.Q(local__isnull=False, equipamento__isnull=True)
+                    | models.Q(local__isnull=True, equipamento__isnull=False)
+                ),
+                name="alvo_um_lugar_apenas",
+            ),
+        ]
+        indexes = [
+            # Ler os alvos pendentes de uma demanda — e de um condomínio inteiro,
+            # no mapa do prédio — é a pergunta que o índice segue.
+            models.Index(fields=["demanda", "status"], name="alvo_demanda_status_idx"),
+        ]
+
+    def __str__(self):
+        return self.rotulo
+
+    @property
+    def lugar(self):
+        """O lugar do alvo: o local, o equipamento, ou nada."""
+        return self.local or self.equipamento
+
+    @property
+    def rotulo(self) -> str:
+        """O lugar como a gestão o lê na lista."""
+        lugar = self.lugar
+        return lugar.nome if lugar is not None else "Sem lugar"
+
+    @property
+    def pendente(self) -> bool:
+        """Ainda depende de uma ação neste lugar."""
+        return self.status == StatusAlvo.PENDENTE
+
+    def clean(self):
+        erros = {}
+        if self.local_id and self.equipamento_id:
+            erros["equipamento"] = "Um alvo é um lugar só: um local ou um equipamento."
+        if (
+            self.local_id
+            and self.demanda_id
+            and self.local.condominio_id != self.demanda.condominio_id
+        ):
+            erros["local"] = "O local escolhido não é deste condomínio."
+        if (
+            self.equipamento_id
+            and self.demanda_id
+            and self.equipamento.condominio_id != self.demanda.condominio_id
+        ):
+            erros["equipamento"] = "O equipamento escolhido não é deste condomínio."
+        if erros:
+            raise ValidationError(erros)
 
 
 class HistoricoDemanda(models.Model):

@@ -10,6 +10,8 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
+from apps.cadastros.models import Equipamento, LocalOperacional
+
 from .constants import (
     AguardandoTipo,
     AreaDemanda,
@@ -18,6 +20,7 @@ from .constants import (
     OrigemDemanda,
     PrioridadeDemanda,
     RiscoDemanda,
+    StatusAlvo,
     StatusDemanda,
     TipoAdministrativo,
     TipoEventoDemanda,
@@ -26,6 +29,7 @@ from .constants import (
 from .models import (
     TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS,
     AcompanhamentoMorador,
+    AlvoDemanda,
     Demanda,
     HistoricoDemanda,
 )
@@ -161,6 +165,7 @@ def criar_demanda(
     area: str = AreaDemanda.OPERACIONAL,
     tipo_administrativo=None,
     visivel_para_morador=None,
+    alvos=None,
 ) -> Demanda:
     """Registra a demanda e nasce o primeiro evento do histórico.
 
@@ -208,6 +213,8 @@ def criar_demanda(
         criado_por=criado_por,
     )
     _registrar(demanda, criado_por, TipoEventoDemanda.CRIADA, "Demanda criada")
+    if alvos is not None:
+        definir_alvos(demanda=demanda, alvos=alvos, usuario=criado_por)
     return demanda
 
 
@@ -257,6 +264,7 @@ def editar_demanda(
     risco=_NAO_INFORMADO,
     area=_NAO_INFORMADO,
     tipo_administrativo=_NAO_INFORMADO,
+    alvos=_NAO_INFORMADO,
 ) -> Demanda:
     """Atualiza o conteúdo da demanda, guardando cada mudança que importa.
 
@@ -496,7 +504,143 @@ def editar_demanda(
         campos.append("prazo")
 
     demanda.save(update_fields=campos)
+    if alvos is not _NAO_INFORMADO:
+        definir_alvos(demanda=demanda, alvos=alvos, usuario=usuario)
     return demanda
+
+
+# O ciclo do andamento de um lugar: um toque avança para o próximo, e o último
+# volta ao começo. São três estados honestos, e o toque percorre os três.
+CICLO_DO_ALVO = (StatusAlvo.PENDENTE, StatusAlvo.FEITO, StatusAlvo.NAO_PRECISOU)
+
+
+def proximo_status_alvo(atual: str) -> str:
+    """O estado seguinte do lugar, quando o ícone é tocado."""
+    if atual not in CICLO_DO_ALVO:
+        return StatusAlvo.PENDENTE
+    return CICLO_DO_ALVO[(CICLO_DO_ALVO.index(atual) + 1) % len(CICLO_DO_ALVO)]
+
+
+def _chave_do_alvo(local, equipamento):
+    """A identidade de um lugar, para comparar a lista que chegou com a que há."""
+    if local is not None:
+        return ("local", local.pk)
+    return ("equipamento", equipamento.pk)
+
+
+def _sincronizar_lugar_da_demanda(demanda: Demanda) -> None:
+    """Mantém o local (ou o equipamento) da demanda no primeiro alvo.
+
+    Os campos antigos não são abandonados: eles continuam sendo o primeiro
+    lugar da lista, para que tudo o que já lê a demanda — a listagem, o mapa do
+    prédio, a Governança — siga funcionando sem saber que os alvos existem.
+    """
+    alvos = list(demanda.alvos.order_by("posicao", "criado_em"))
+    if not alvos:
+        return
+
+    primeiro = alvos[0]
+    campos = []
+    if primeiro.local_id:
+        if demanda.local_id != primeiro.local_id:
+            demanda.local = primeiro.local
+            campos.append("local")
+        if demanda.equipamento_id is not None:
+            demanda.equipamento = None
+            campos.append("equipamento")
+    else:
+        if demanda.equipamento_id != primeiro.equipamento_id:
+            demanda.equipamento = primeiro.equipamento
+            campos.append("equipamento")
+        # O equipamento sabe onde fica: o local vem dele, como no registro.
+        local_do_equipamento = primeiro.equipamento.local
+        novo_local_id = local_do_equipamento.pk if local_do_equipamento else None
+        if demanda.local_id != novo_local_id:
+            demanda.local = local_do_equipamento
+            campos.append("local")
+
+    if campos:
+        campos.append("atualizado_em")
+        demanda.save(update_fields=campos)
+
+
+@transaction.atomic
+def definir_alvos(*, demanda: Demanda, alvos, usuario=None) -> list:
+    """Grava os lugares que a demanda alcança, sem perder o andamento deles.
+
+    A lista recebida é a verdade: o lugar que saiu deixa de ser alvo, o que
+    entrou passa a ser, e o que já estava mantém o próprio estado — trocar a
+    ordem dos lugares não apaga o que já se fez. Cada item é um local ou um
+    equipamento do cadastro, e o primeiro da lista vira o local (ou o
+    equipamento) da demanda.
+    """
+    desejados = []
+    vistos = set()
+    for item in alvos or ():
+        local = item if isinstance(item, LocalOperacional) else None
+        equipamento = item if isinstance(item, Equipamento) else None
+        if local is None and equipamento is None:
+            continue
+        chave = _chave_do_alvo(local, equipamento)
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        desejados.append((local, equipamento))
+
+    atuais = {}
+    for alvo in demanda.alvos.all():
+        atuais[_chave_do_alvo(alvo.local, alvo.equipamento)] = alvo
+
+    for chave, alvo in atuais.items():
+        if chave not in vistos:
+            alvo.delete()
+
+    for posicao, (local, equipamento) in enumerate(desejados):
+        chave = _chave_do_alvo(local, equipamento)
+        alvo = atuais.get(chave)
+        if alvo is None:
+            AlvoDemanda.objects.create(
+                demanda=demanda,
+                local=local,
+                equipamento=equipamento,
+                posicao=posicao,
+            )
+        elif alvo.posicao != posicao:
+            alvo.posicao = posicao
+            alvo.save(update_fields=["posicao", "atualizado_em"])
+
+    _sincronizar_lugar_da_demanda(demanda)
+    return list(demanda.alvos.order_by("posicao", "criado_em"))
+
+
+@transaction.atomic
+def alterar_status_alvo(*, alvo: AlvoDemanda, usuario, novo_status: str | None = None):
+    """Move o andamento de um lugar, e registra o movimento no histórico.
+
+    Sem ``novo_status``, o toque avança para o próximo estado do ciclo — é o
+    que o ícone da lista de lugares faz. O evento vai para o histórico da
+    demanda: o andamento de um lugar é decisão sobre a demanda, e é ali que
+    quem responde por ela vai reler. Devolve o evento, ou ``None`` se nada
+    mudou.
+    """
+    destino = novo_status or proximo_status_alvo(alvo.status)
+    if destino not in StatusAlvo.values:
+        raise ErroDeDemanda("Situação de lugar inválida.")
+    if destino == alvo.status:
+        return None
+
+    anterior = alvo.status
+    alvo.status = destino
+    alvo.save(update_fields=["status", "atualizado_em"])
+    return _registrar(
+        alvo.demanda,
+        usuario,
+        TipoEventoDemanda.ACOMPANHAMENTO,
+        f"Lugar {alvo.rotulo}: {StatusAlvo(anterior).label} → "
+        f"{StatusAlvo(destino).label}",
+        anteriores={"alvo": str(alvo.pk), "status": anterior},
+        novos={"alvo": str(alvo.pk), "status": destino},
+    )
 
 
 @transaction.atomic

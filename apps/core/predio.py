@@ -23,8 +23,8 @@ from django.utils import timezone
 
 from apps.cadastros.models import Equipamento, LocalOperacional
 from apps.cadastros.niveis import NIVEIS, PREDIO, nivel_do_local
-from apps.demandas.constants import AreaDemanda, PrioridadeDemanda
-from apps.demandas.models import Demanda
+from apps.demandas.constants import AreaDemanda, PrioridadeDemanda, StatusAlvo
+from apps.demandas.models import AlvoDemanda, Demanda
 from apps.manutencoes.constants import StatusManutencao
 from apps.manutencoes.models import SITUACOES_ENCERRADAS, Manutencao, PlanoPreventivo
 from apps.rotinas.models import RotinaRecorrente
@@ -106,6 +106,7 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
     # demanda de escritório fica de fora: ela não tem lugar no prédio, e por
     # isso não há nível que a possa mostrar.
     sem_local = 0
+    demandas_abertas = []
     demandas = (
         Demanda.objects.filter(condominio=condominio, ativo=True)
         .exclude(area=AreaDemanda.ADMINISTRATIVA)
@@ -113,6 +114,7 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
         .values("pk", "titulo", "prioridade", "local_id", "equipamento_id")
     )
     for demanda in demandas:
+        demandas_abertas.append(demanda["pk"])
         registro = locais_por_id.get(demanda["local_id"])
         if registro is not None:
             nivel = registro["_nivel"]
@@ -135,6 +137,29 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
             niveis[nivel]["_urgente"] = True
         else:
             niveis[nivel]["_atencao"] = True
+
+    # 3b) Os lugares que ainda faltam numa demanda que alcança vários: cada alvo
+    # pendente conta no nível onde ele está. Assim o prédio mostra o que ainda
+    # não foi feito mesmo quando a demanda já andou em outro nível.
+    alvos_pendentes = 0
+    if demandas_abertas:
+        alvos = (
+            AlvoDemanda.objects.filter(
+                demanda_id__in=demandas_abertas, status=StatusAlvo.PENDENTE
+            ).values("local_id", "equipamento_id")
+        )
+        for alvo in alvos:
+            registro = locais_por_id.get(alvo["local_id"])
+            if registro is not None:
+                nivel = registro["_nivel"]
+            elif alvo["local_id"] is not None:
+                nivel = PREDIO
+            else:
+                nivel = nivel_por_equipamento.get(alvo["equipamento_id"], PREDIO)
+            alvos_pendentes += 1
+            niveis[nivel]["alvos_pendentes"] += 1
+            if registro is not None:
+                registro["alvos_pendentes"] += 1
 
     # 4) As manutenções: a atrasada pesa como urgência; a concluída, como data.
     abertas = ~Q(status__in=SITUACOES_ENCERRADAS)
@@ -231,6 +256,7 @@ def _nivel_novo(chave) -> dict:
         "status": OK,
         "locais": [],
         "demandas": [],
+        "alvos_pendentes": 0,
         "_urgente": False,
         "_atencao": False,
     }
@@ -243,6 +269,7 @@ def _local_novo(local, nivel) -> dict:
         "nome": local.nome,
         "equipamentos": [],
         "demandas": [],
+        "alvos_pendentes": 0,
         "proxima_preventiva": None,
         "ultima_conclusao": None,
         "_nivel": nivel,
@@ -260,6 +287,7 @@ def _registro_avulso(nivel, local_id) -> dict:
         "nome": "Sem local definido" if local_id is None else "Outros",
         "equipamentos": [],
         "demandas": [],
+        "alvos_pendentes": 0,
         "proxima_preventiva": None,
         "ultima_conclusao": None,
         "_nivel": nivel["chave"],

@@ -6,7 +6,7 @@ a demanda e o que aconteceu com ela são histórico operacional do condomínio.
 """
 from django.contrib import admin
 
-from apps.demandas.models import Demanda, HistoricoDemanda
+from apps.demandas.models import AlvoDemanda, Demanda, HistoricoDemanda
 
 
 @admin.register(Demanda)
@@ -28,6 +28,19 @@ class DemandaAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None) -> bool:
         """Demanda é histórico operacional; desativa-se, não se apaga pela tela."""
+        return False
+
+
+@admin.register(AlvoDemanda)
+class AlvoDemandaAdmin(admin.ModelAdmin):
+    list_display = ("demanda", "rotulo", "status", "posicao")
+    list_filter = ("status",)
+    search_fields = ("demanda__titulo", "local__nome", "equipamento__nome")
+    autocomplete_fields = ("demanda", "local", "equipamento")
+    readonly_fields = ("id", "criado_em", "atualizado_em")
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        """O alvo pertence ao histórico da demanda; não se apaga pela tela."""
         return False
 
 

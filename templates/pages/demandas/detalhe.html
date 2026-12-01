@@ -243,6 +243,41 @@
         </div>
       </section>
 
+      {% comment %}Os lugares da demanda que alcança mais de um. Cada lugar anda
+      por conta própria: o ícone percorre pendente, feito e não precisou, e o
+      toque é o suficiente. A demanda de um lugar só não tem esta lista — o local
+      dela já responde por si.{% endcomment %}
+      {% if alvos|length > 1 %}
+        <section class="eithra-cartao">
+          <div class="eithra-cartao-cabecalho">
+            <i class="bx bx-list-check" aria-hidden="true"></i>
+            <h2 class="eithra-cartao-titulo">Lugares</h2>
+          </div>
+          <div class="eithra-cartao-corpo">
+            <ul class="eithra-alvos list-unstyled mb-0">
+              {% for alvo in alvos %}
+                <li class="eithra-alvo{% if not alvo.pendente %} is-resolvido{% endif %}">
+                  <span class="eithra-alvo-nome">{{ alvo.rotulo }}</span>
+                  <span class="eithra-chip eithra-chip--{{ alvo.tom }}">{{ alvo.status_label }}</span>
+                  {% if pode_alterar_alvo %}
+                    <form method="post" action="{% url 'demandas:mudar_status_alvo' pk=demanda.pk alvo_id=alvo.id %}">
+                      {% csrf_token %}
+                      <button
+                        type="submit"
+                        class="eithra-alvo-botao"
+                        aria-label="Mudar situação de {{ alvo.rotulo }} — agora {{ alvo.status_label }}"
+                        title="Mudar situação de {{ alvo.rotulo }} — agora {{ alvo.status_label }}">
+                        <i class="bx {{ alvo.icone }}" aria-hidden="true"></i>
+                      </button>
+                    </form>
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </div>
+        </section>
+      {% endif %}
+
       {% comment %}O próximo passo é o que move a demanda: quando existe, ele ganha
       destaque. O acompanhamento também entra aqui, porque ambos respondem "por
       quem a demanda espera agora".{% endcomment %}
@@ -476,6 +511,9 @@
               {% endfor %}
             </datalist>
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.equipamento %}
+            {% comment %}Os lugares que a demanda alcança. O local acima continua
+            sendo o primeiro; aqui se acrescentam os demais e se corrige a lista.{% endcomment %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.alvos %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.tipo_problema %}
             {% comment %}O peso da demanda é escolha de quem acompanha: editar traz o
             valor de hoje e deixa quem tem permissão mudá-lo como qualquer campo.{% endcomment %}

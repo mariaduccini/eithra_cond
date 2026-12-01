@@ -13,8 +13,9 @@ from django.utils import timezone
 from apps.cadastros.models import Equipamento, LocalOperacional
 from apps.condominios.constants import Papel
 from apps.core.predio import ATENCAO, OK, URGENTE, niveis_do_predio
-from apps.demandas.constants import PrioridadeDemanda
+from apps.demandas.constants import PrioridadeDemanda, StatusAlvo
 from apps.demandas.models import Demanda
+from apps.demandas.services import alterar_status_alvo, criar_demanda
 from apps.demandas.tests.apoio import criar_condominio, criar_pessoa, criar_vinculo
 from apps.manutencoes.constants import StatusManutencao
 from apps.manutencoes.models import Manutencao, PlanoPreventivo
@@ -91,6 +92,40 @@ class StatusDoNivelTests(BaseDoPredioTests):
         )
 
         self.assertEqual(self.status("baixos"), ATENCAO)
+
+
+class AlvosPendentesTests(BaseDoPredioTests):
+    """A demanda que alcança vários lugares conta o que falta em cada nível."""
+
+    def demanda_com_alvos(self, locais):
+        return criar_demanda(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="Pintar",
+            alvos=locais,
+        )
+
+    def test_alvo_pendente_conta_no_nivel_dele(self):
+        self.demanda_com_alvos([self.local("3º andar"), self.local("10º andar")])
+
+        leitura = niveis_do_predio(self.condominio, hoje=self.hoje)
+
+        self.assertEqual(leitura.niveis["baixos"]["alvos_pendentes"], 1)
+        self.assertEqual(leitura.niveis["duplex"]["alvos_pendentes"], 1)
+
+    def test_alvo_feito_deixa_de_contar(self):
+        decimo = self.local("10º andar")
+        demanda = self.demanda_com_alvos([self.local("3º andar"), decimo])
+        alterar_status_alvo(
+            alvo=demanda.alvos.get(local=decimo),
+            usuario=self.gestao,
+            novo_status=StatusAlvo.FEITO,
+        )
+
+        leitura = niveis_do_predio(self.condominio, hoje=self.hoje)
+
+        self.assertEqual(leitura.niveis["duplex"]["alvos_pendentes"], 0)
+        self.assertEqual(leitura.niveis["baixos"]["alvos_pendentes"], 1)
 
 
 class PainelDoPredioTests(BaseDoPredioTests):
