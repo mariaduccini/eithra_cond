@@ -74,6 +74,9 @@ INSTRUCAO = (
     "- Sem certeza, deixe a string vazia. Vazio é uma resposta correta.\n"
     "- Nunca invente nome de local ou de equipamento: copie exatamente como "
     "aparece na lista do condomínio.\n"
+    "- Extintor, hidrante, alarme, porta corta-fogo, gás e iluminação de "
+    "emergência são incendio, mesmo quando o defeito é de fechar ou de "
+    "acender.\n"
     "- Não explique, não comente, não numere, não use bloco de código."
 )
 

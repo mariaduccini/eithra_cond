@@ -219,6 +219,16 @@ class Sugestao:
 # A ordem decide o empate, e por isso vai do mais concreto para o mais genérico:
 # "vazamento" ganha de "cano", que poderia estar em qualquer frase.
 TIPOS_DE_PROBLEMA_DECLARADOS = (
+    # O incêndio e a segurança vêm antes de tudo: o extintor vencido e a porta
+    # corta-fogo que não fecha são incêndio mesmo quando lembram outro tipo —
+    # "porta" também é acesso, "gás" também é fluido. Casar cedo evita que a
+    # palavra genérica roube o que é, antes de tudo, segurança.
+    (TipoProblema.INCENDIO, "Sinal de incêndio ou segurança", (
+        "extintor", "hidrante", "mangueira de incendio", "alarme de incendio",
+        "detector de fumaca", "sprinkler", "iluminacao de emergencia",
+        "luz de emergencia", "porta corta-fogo", "corta fogo", "central de gas",
+        "gas", "glp", "avcb", "sinalizacao de emergencia", "rota de fuga",
+    )),
     (TipoProblema.VAZAMENTO, "Vazamento declarado no relato", (
         "vazamento", "vazando", "vazou", "pingando", "gotejando", "transbordando",
     )),
@@ -255,6 +265,18 @@ TIPOS_DE_PROBLEMA_DECLARADOS = (
     (TipoProblema.RUIDO, "Sinal de ruído", (
         "barulho", "ruido", "estrondo", "vibracao", "rangendo", "ranger",
     )),
+    (TipoProblema.AGUA, "Sinal na qualidade da água", (
+        "piscina verde", "agua verde", "agua turva", "cloro", "ph",
+        "caixa d'agua suja", "agua suja", "agua com cheiro",
+    )),
+    # O equipamento com defeito é o último: só entra quando nada mais
+    # específico casou. "Motor", "esteira" e "sauna" convivem com sinais
+    # elétricos, hidráulicos e de ruído — e esses, quando aparecem, falam mais.
+    (TipoProblema.EQUIPAMENTO, "Equipamento com defeito", (
+        "quebrada", "quebrado", "com defeito", "parou de funcionar",
+        "nao liga", "resistencia", "motor", "esteira", "bicicleta",
+        "aparelho", "sauna", "gerador",
+    )),
 )
 
 # A cena descrita, para quando a palavra exata não veio. Duas listas: a primeira
@@ -272,6 +294,12 @@ CENAS_DE_PROBLEMA = (
         "O relato descreve algo que não responde ao comando",
         ("nao responde", "nao funciona", "nao obedece"),
         ("controle", "botao", "interfone", "fechadura", "portao", "cancela"),
+    ),
+    (
+        TipoProblema.AGUA,
+        "Água esverdeada, turva ou suja indica problema na qualidade da água",
+        ("piscina", "agua"),
+        ("verde", "turva", "suja", "cheiro"),
     ),
 )
 
@@ -1209,6 +1237,13 @@ def area_do_contexto(local, equipamento) -> Sugestao:
     return Sugestao()
 
 
+# Itens de segurança contra incêndio. Vencidos, eles são incêndio mesmo sem a
+# palavra: a mangueira entra aqui porque, sozinha, poderia ser a de jardim — é o
+# "vencido" que diz de que mangueira se trata.
+ITENS_DE_INCENDIO = ("extintor", "hidrante", "mangueira")
+SINAIS_DE_VENCIMENTO = ("vencido", "vencida")
+
+
 def tipo_de_problema_do_relato(texto: str | None) -> Sugestao:
     """A natureza do problema, primeiro pelo nome e depois pela cena.
 
@@ -1220,6 +1255,14 @@ def tipo_de_problema_do_relato(texto: str | None) -> Sugestao:
     lido = _normalizado(texto)
     if not lido:
         return Sugestao()
+
+    if _contem(lido, ITENS_DE_INCENDIO) and _contem(lido, SINAIS_DE_VENCIMENTO):
+        return Sugestao(
+            valor=TipoProblema.INCENDIO,
+            origem=OrigemSugestao.RELATO,
+            confianca=Confianca.MEDIA,
+            motivo="Item de segurança contra incêndio vencido",
+        )
 
     for tipo, motivo, palavras in TIPOS_DE_PROBLEMA_DECLARADOS:
         if _contem(lido, palavras):

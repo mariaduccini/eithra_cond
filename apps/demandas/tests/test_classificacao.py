@@ -86,6 +86,64 @@ class CenaDescritaTests(LeituraDoRelatoTests):
         )
 
 
+class IncendioEquipamentoEAguaTests(LeituraDoRelatoTests):
+    """Os tipos novos: incêndio, equipamento com defeito e qualidade da água."""
+
+    def test_extintor_vencido_e_incendio(self):
+        leitura = self._ler("extintor do 7 andar vencido")
+
+        self.assertEqual(leitura.tipo_problema.valor, TipoProblema.INCENDIO)
+
+    def test_gas_perto_da_central_e_incendio_com_risco_urgente(self):
+        leitura = self._ler("cheiro de gás perto da central de gás do playground")
+
+        self.assertEqual(leitura.tipo_problema.valor, TipoProblema.INCENDIO)
+        self.assertEqual(leitura.risco.valor, RiscoDemanda.INCENDIO)
+        self.assertEqual(leitura.prioridade, PrioridadeDemanda.URGENTE)
+
+    def test_porta_corta_fogo_que_nao_fecha_e_incendio(self):
+        leitura = self._ler("a porta corta-fogo do 12 não está fechando sozinha")
+
+        self.assertEqual(leitura.tipo_problema.valor, TipoProblema.INCENDIO)
+
+    def test_piscina_verde_e_qualidade_da_agua(self):
+        leitura = self._ler("a piscina está verde")
+
+        self.assertEqual(leitura.tipo_problema.valor, TipoProblema.AGUA)
+
+    def test_esteira_quebrada_e_equipamento(self):
+        leitura = self._ler("a academia está com a esteira quebrada")
+
+        self.assertEqual(leitura.tipo_problema.valor, TipoProblema.EQUIPAMENTO)
+
+    def test_resistencia_da_sauna_e_equipamento(self):
+        leitura = self._ler("trocar a resistência da sauna")
+
+        self.assertEqual(leitura.tipo_problema.valor, TipoProblema.EQUIPAMENTO)
+
+    def test_portao_que_nao_fecha_continua_acesso(self):
+        leitura = self._ler("o portão da garagem não fecha direito")
+
+        self.assertEqual(leitura.tipo_problema.valor, TipoProblema.ACESSO)
+
+    def test_lampada_queimada_continua_iluminacao(self):
+        leitura = self._ler("lâmpada queimada no hall do 5º andar")
+
+        self.assertEqual(leitura.tipo_problema.valor, TipoProblema.ILUMINACAO)
+
+    def test_vazamento_continua_vazamento(self):
+        leitura = self._ler("vazamento na garagem")
+
+        self.assertEqual(leitura.tipo_problema.valor, TipoProblema.VAZAMENTO)
+
+    def test_bomba_com_barulho_continua_hidraulica(self):
+        leitura = self._ler(
+            "a bomba de recalque da G4 está fazendo barulho estranho"
+        )
+
+        self.assertEqual(leitura.tipo_problema.valor, TipoProblema.HIDRAULICA)
+
+
 class EquipamentoTests(LeituraDoRelatoTests):
     """A escolha do equipamento é do cadastro — e a ambiguidade vira pergunta."""
 

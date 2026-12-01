@@ -146,6 +146,9 @@ class TipoProblema(models.TextChoices):
     ESTRUTURA = "estrutura", "Estrutura ou alvenaria"
     LIMPEZA = "limpeza", "Limpeza ou conservação"
     RUIDO = "ruido", "Ruído"
+    INCENDIO = "incendio", "Incêndio e segurança"
+    EQUIPAMENTO = "equipamento", "Equipamento com defeito"
+    AGUA = "agua", "Qualidade da água"
     OUTRO = "outro", "Outro"
 
 
