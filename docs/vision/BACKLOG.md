@@ -18,7 +18,7 @@ compactações de contexto.
 | 5 | Monitoramento robusto (DVR) | A | FEITO | `configuracao.py`, manutenção, prazo de rodada, timeout por câmera, retenção |
 | 10 | Configuração das câmeras | B | FEITO | `forms.py`, `views.configurar_camera`, `camera.html`, `eithra-roi.js`, `test_configuracao.py` |
 | — | Gestão das regras | C | FEITO | `FormularioDeRegra`, `views.regras/salvar_regra/alternar_regra`, `regras.html`, `confianca_min`, `test_regras.py` |
-| 11 | Experiência do usuário | D | PENDENTE | — |
+| 11 | Experiência do usuário | D | FEITO | `views.visao_geral/historico`, `visao_geral.html`, `historico.html`, `test_navegacao.py` |
 | 12 | Indicadores | E | PENDENTE | — |
 | 7 | IA local / alternativas ao HOG | F | PENDENTE | — |
 | 13 | Worker / continuidade | G | PENDENTE | — |
@@ -51,7 +51,9 @@ compactações de contexto.
       (janela, repetições, confiança mínima, resultado, finalidades), auditoria
       (`criado_por`/`atualizado_por`). Regra **nasce desligada**; associação às
       câmeras **por finalidade** (sem M2M). Migração `0005` (não destrutiva).
-- [ ] **D** — Experiência do usuário (organização do módulo; desktop/mobile).
+- [x] **D** — Experiência do usuário: visão geral (áreas + resumo) e histórico de
+      disponibilidade; organização por áreas, um só item de menu; layout
+      responsivo por classes Bootstrap (desktop/mobile não validado visualmente).
 - [ ] **E** — Indicadores (fórmulas/denominadores documentados).
 - [ ] **F** — IA local (diagnóstico MSI; alternativas ao HOG; licença).
 - [ ] **G** — Worker e continuidade (scripts/docs; sem serviço permanente).

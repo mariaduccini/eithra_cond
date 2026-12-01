@@ -1,0 +1,116 @@
+{% extends "layouts/app.html" %}
+
+{# A porta de entrada do Vision. Não é menu novo: organiza as áreas do módulo —
+   câmeras, atenção, regras e histórico — e mostra de relance o estado atual.
+   Tudo aqui é leitura; cada decisão fica na área própria. #}
+
+{% block title %}Vision · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <h1 class="h4 mb-1">Vision</h1>
+      <p class="text-body-secondary mb-0">O estado das câmeras e o que pede atenção.</p>
+    </div>
+    {% include "pages/cadastros/_seletor_condominio.html" %}
+  </div>
+
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="text-body-secondary small">Câmeras</div>
+          <div class="h4 mb-0">{{ resumo.total }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-lg-3">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="text-body-secondary small">Com imagem</div>
+          <div class="h4 mb-0 text-success">{{ resumo.ok }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-lg-3">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="text-body-secondary small">Com problema</div>
+          <div class="h4 mb-0 {% if resumo.com_problema %}text-danger{% endif %}">{{ resumo.com_problema }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-lg-3">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="text-body-secondary small">Na atenção</div>
+          <div class="h4 mb-0 {% if resumo.atencao %}text-warning{% endif %}">{{ resumo.atencao }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="eithra-detail-section">
+    <h2 class="h6 mb-2">Áreas</h2>
+    <div class="row g-3">
+      <div class="col-12 col-lg-3">
+        <a class="card h-100 text-decoration-none" href="{% url 'vision:cameras' %}?condominio={{ condominio_atual.pk }}">
+          <div class="card-body d-flex align-items-center gap-2">
+            <i class="bx bx-cctv fs-4 text-primary" aria-hidden="true"></i>
+            <span class="fw-medium">Câmeras</span>
+          </div>
+        </a>
+      </div>
+      <div class="col-12 col-lg-3">
+        <a class="card h-100 text-decoration-none" href="{% url 'vision:atencao' %}?condominio={{ condominio_atual.pk }}">
+          <div class="card-body d-flex align-items-center gap-2">
+            <i class="bx bx-error-circle fs-4 text-warning" aria-hidden="true"></i>
+            <span class="fw-medium">Atenção{% if resumo.atencao %} · {{ resumo.atencao }}{% endif %}</span>
+          </div>
+        </a>
+      </div>
+      <div class="col-12 col-lg-3">
+        <a class="card h-100 text-decoration-none" href="{% url 'vision:regras' %}?condominio={{ condominio_atual.pk }}">
+          <div class="card-body d-flex align-items-center gap-2">
+            <i class="bx bx-list-check fs-4 text-primary" aria-hidden="true"></i>
+            <span class="fw-medium">Regras · {{ resumo.regras }}</span>
+          </div>
+        </a>
+      </div>
+      <div class="col-12 col-lg-3">
+        <a class="card h-100 text-decoration-none" href="{% url 'vision:historico' %}?condominio={{ condominio_atual.pk }}">
+          <div class="card-body d-flex align-items-center gap-2">
+            <i class="bx bx-history fs-4 text-secondary" aria-hidden="true"></i>
+            <span class="fw-medium">Histórico</span>
+          </div>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="eithra-detail-section">
+    <h2 class="h6 mb-2">Últimas mudanças de estado</h2>
+    {% if historico %}
+      <ul class="eithra-lista">
+        {% for evento in historico %}
+          <li class="eithra-linha">
+            <div class="eithra-linha-corpo">
+              <div class="eithra-linha-nome">
+                {% if evento.camera %}{{ evento.camera.nome }}{% else %}{{ evento.gravador.nome }}{% endif %}
+              </div>
+              <div class="eithra-linha-contexto">
+                {{ evento.estado }}{% if evento.descricao %} · {{ evento.descricao }}{% endif %}
+              </div>
+            </div>
+            <div class="eithra-linha-acao text-body-secondary small text-nowrap">
+              {{ evento.criado_em|date:"d/m H:i" }}
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+      <a class="small" href="{% url 'vision:historico' %}?condominio={{ condominio_atual.pk }}">Ver histórico completo</a>
+    {% else %}
+      <p class="eithra-vazio mb-0"><i class="bx bx-history" aria-hidden="true"></i>Nenhuma mudança de estado registrada ainda.</p>
+    {% endif %}
+  </section>
+{% endblock %}

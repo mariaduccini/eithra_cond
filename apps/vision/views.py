@@ -31,6 +31,7 @@ from .forms import FormularioDeCamera, FormularioDeRegra
 from .models import (
     ConfiguracaoCamera,
     ConfiguracaoGravador,
+    EventoDeDisponibilidade,
     EventoVision,
     RegraOperacional,
 )
@@ -62,6 +63,65 @@ def _condominio_atual(request, condominios) -> Condominio:
         return condominios.get(pk=escolhido)
     except (Condominio.DoesNotExist, ValueError, TypeError):
         raise Http404("Condomínio não encontrado.")
+
+
+@login_required
+def visao_geral(request):
+    """A porta de entrada do Vision: o que está bem, o que pede olhar e onde ir.
+
+    Reúne num só lugar o resumo das câmeras, o que está na atenção e as últimas
+    mudanças de estado. Não é menu novo: é a área que organiza as demais, com
+    atalhos para câmeras, atenção, regras e histórico.
+    """
+    condominios = _condominios_para_ver(request)
+    atual = _condominio_atual(request, condominios)
+
+    lista = list(
+        ConfiguracaoCamera.objects.filter(gravador__equipamento__condominio=atual)
+    )
+    total = len(lista)
+    ok = sum(1 for camera in lista if camera.estado == EstadoCamera.OK)
+    atencao = listar_atencao(atual)
+    historico = (
+        EventoDeDisponibilidade.objects.filter(condominio=atual)
+        .select_related("camera__equipamento", "gravador__equipamento")
+        .order_by("-criado_em")[:8]
+    )
+    contexto = {
+        "condominios": condominios,
+        "condominio_atual": atual,
+        "mostrar_seletor": condominios.count() > 1,
+        "resumo": {
+            "total": total,
+            "ok": ok,
+            "com_problema": total - ok,
+            "atencao": atencao.count(),
+            "regras": RegraOperacional.objects.filter(condominio=atual).count(),
+        },
+        "historico": historico,
+    }
+    return render(request, "pages/vision/visao_geral.html", contexto)
+
+
+@login_required
+def historico(request):
+    """O que mudou no tempo: as transições de estado de gravadores e câmeras."""
+    condominios = _condominios_para_ver(request)
+    atual = _condominio_atual(request, condominios)
+
+    eventos = (
+        EventoDeDisponibilidade.objects.filter(condominio=atual)
+        .select_related("camera__equipamento", "gravador__equipamento")
+        .order_by("-criado_em")[:200]
+    )
+    contexto = {
+        "condominios": condominios,
+        "condominio_atual": atual,
+        "mostrar_seletor": condominios.count() > 1,
+        "eventos": list(eventos),
+        "endereco_volta": _endereco_de_volta(atual),
+    }
+    return render(request, "pages/vision/historico.html", contexto)
 
 
 @login_required

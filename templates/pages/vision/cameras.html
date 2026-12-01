@@ -16,6 +16,11 @@
     <div class="d-flex flex-wrap align-items-center gap-2">
       <a
         class="btn btn-label-secondary"
+        href="{% url 'vision:visao_geral' %}{% if condominio_atual %}?condominio={{ condominio_atual.pk }}{% endif %}">
+        <i class="bx bx-grid-alt me-1" aria-hidden="true"></i>Visão geral
+      </a>
+      <a
+        class="btn btn-label-secondary"
         href="{% url 'vision:atencao' %}{% if condominio_atual %}?condominio={{ condominio_atual.pk }}{% endif %}">
         <i class="bx bx-error-circle me-1" aria-hidden="true"></i>Atenção
       </a>

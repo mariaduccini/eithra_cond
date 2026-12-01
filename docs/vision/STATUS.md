@@ -5,8 +5,8 @@ reler a conversa: onde estamos, o que falta e o que foi provado.
 
 - **Atualizado em:** 2026-12-01 (Asia/Shanghai)
 - **Branch:** `main`
-- **Último commit do Vision:** `3bf20a0` (Ciclo 02, Etapa B)
-- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa C na
+- **Último commit do Vision:** `22483a7` (Ciclo 02, Etapa C)
+- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa D na
   árvore de trabalho, **ainda não commitada**.
 
 ## Fase atual
@@ -85,20 +85,30 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
   detecção fraca não dispara regra exigente.
 - Associação às câmeras **por finalidade** (sem M2M). **Migração `0005`**.
 
+### Etapa D — experiência do usuário (na árvore)
+
+- **Visão geral** (`visao_geral.html`): resumo das câmeras, o que está na atenção
+  e as áreas do módulo (Câmeras, Atenção, Regras, Histórico). Continua um só item
+  de menu; a visão geral organiza as áreas.
+- **Histórico** (`historico.html`): mudanças de estado de gravadores e câmeras.
+- Layout responsivo por classes Bootstrap (`col-6 col-lg-3`, `table-responsive`,
+  `flex-wrap`).
+
 ## Próxima atividade
 
-1. **Etapa D** — experiência do usuário (organização do módulo; desktop/mobile).
-2. Indicadores: disponibilidade por período a partir de `EventoDeDisponibilidade`.
-3. Fase 10: levar o alerta à portaria/notificação, reutilizando o existente.
+1. **Etapa E** — indicadores (disponibilidade por período; fórmulas e
+   denominadores documentados).
+2. Levar o alerta à portaria/notificação, reutilizando o existente.
 
 ## Testes
 
 - Comando: `.\test-local.ps1 --noinput --keepdb apps.vision`
-- Resultado: **91 testes OK** em `apps.vision` (após a Etapa C).
+- Resultado: **95 testes OK** em `apps.vision` (após a Etapa D).
 - Cobertura nova do Ciclo 02: `test_trava.py`; `test_monitoramento.py` (Etapa A);
-  `test_configuracao.py` (Etapa B); `test_regras.py` (Etapa C); casos de
-  congelamento com duração, imagem degradada, câmera em manutenção, queda
-  coletiva do gravador e promoção por regra em `test_eventos.py`/`test_checagem.py`.
+  `test_configuracao.py` (Etapa B); `test_regras.py` (Etapa C);
+  `test_navegacao.py` (Etapa D); casos de congelamento com duração, imagem
+  degradada, câmera em manutenção, queda coletiva do gravador e promoção por
+  regra em `test_eventos.py`/`test_checagem.py`.
 
 ## Commits locais
 
@@ -106,7 +116,8 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - `b54a0a7` — Ciclo 02, primeira fatia (trava, imagem degradada, regras).
 - `359ebbb` — Ciclo 02, Etapa A (monitoramento robusto).
 - `3bf20a0` — Ciclo 02, Etapa B (configuração das câmeras).
-- Etapa C: **pendente de commit** (na árvore de trabalho).
+- `22483a7` — Ciclo 02, Etapa C (gestão das regras).
+- Etapa D: **pendente de commit** (na árvore de trabalho).
 
 ## Riscos e limitações
 
@@ -117,8 +128,11 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
   confiança. Não há reconhecimento facial nem identificação individual.
 - Obstrução da lente tende a cair em "sem imagem" (uniforme); não há detector
   dedicado de obstrução.
-- A UI expõe configuração de câmera (finalidade/ROI/análise), mas ainda falta a
-  gestão de regras (Etapa C) e os indicadores (Etapa E).
+- A UI expõe configuração de câmera (finalidade/ROI/análise) e gestão de regras,
+  mas ainda faltam os indicadores (Etapa E).
+- **Desktop/mobile não validados visualmente:** não houve navegador nesta
+  execução; a responsividade foi feita por classes Bootstrap, sem conferência na
+  tela.
 - O agendamento da checagem depende do Agendador do sistema (ver `agendador.md`).
 - Não houve `migrate` no banco operacional: só `makemigrations`.
 - **Sem push remoto** por decisão do ciclo (§1/§2 do protocolo).

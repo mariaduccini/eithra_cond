@@ -1,0 +1,58 @@
+{% extends "layouts/app.html" %}
+
+{# O histórico de disponibilidade: cada vez que um gravador ou uma câmera mudou
+   de estado. É o que responde "desde quando está assim?" — leitura, sem decisão
+   aqui. Só o que mudou entra: repetir a mesma checagem não escreve nada. #}
+
+{% block title %}Histórico · Vision · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <a
+        href="{% url 'vision:visao_geral' %}?condominio={{ condominio_atual.pk }}"
+        class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-1">
+        <i class="bx bx-chevron-left" aria-hidden="true"></i> Vision
+      </a>
+      <h1 class="h4 mb-1">Histórico</h1>
+      <p class="text-body-secondary mb-0">As mudanças de estado das câmeras e gravadores.</p>
+    </div>
+    {% include "pages/cadastros/_seletor_condominio.html" %}
+  </div>
+
+  {% if eventos %}
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <caption class="visually-hidden">Mudanças de estado de disponibilidade</caption>
+        <thead>
+          <tr>
+            <th scope="col">Quando</th>
+            <th scope="col">Dispositivo</th>
+            <th scope="col">Mudança</th>
+            <th scope="col">Descrição</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for evento in eventos %}
+            <tr>
+              <td class="text-nowrap text-body-secondary">{{ evento.criado_em|date:"d/m/Y H:i" }}</td>
+              <td>
+                {% if evento.camera %}
+                  {{ evento.camera.nome }}
+                {% else %}
+                  {{ evento.gravador.nome }}
+                {% endif %}
+              </td>
+              <td class="text-nowrap">
+                {% if evento.estado_anterior %}{{ evento.estado_anterior }} → {% endif %}{{ evento.estado }}
+              </td>
+              <td class="text-body-secondary">{{ evento.descricao|default:"—" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    {% include "components/state.html" with state_icon="bx-history" state_title="Nenhuma mudança registrada" state_message="Quando uma câmera ou gravador mudar de estado, a passagem aparece aqui." %}
+  {% endif %}
+{% endblock %}
