@@ -22,6 +22,37 @@ Só o que mudou de comportamento, por entrega. A ordem é a do trabalho.
 - **Migração `0003`.** Campos `congelado_desde`, `monitoramento_ativo`, ajuste de
   `estado` e o modelo `RegraOperacional`. Não destrutiva.
 
+### Ciclo 02 — etapas A a I
+
+- **A — Monitoramento robusto.** Limiares em `configuracao.py` lidos de
+  `settings.EITHRA_VISION` em runtime; congelamento em dois degraus; teto de
+  duração por rodada; timeout por câmera; manutenção programada com volta
+  automática; queda do gravador não multiplica avisos; retenção via `vision_limpar`.
+  **Migração `0004`** (não destrutiva).
+- **B — Configuração das câmeras.** Tela `camera.html` + `FormularioDeCamera`
+  (nome, local, finalidade, criticidade, monitoramento, análise, manutenção,
+  timeout, ROI); análise exige finalidade; ROI validado em %; `eithra-roi.js`.
+- **C — Gestão das regras.** Tela `regras.html` + `FormularioDeRegra`; regra
+  **nasce desligada**; confiança mínima consultada pelo motor; associação às
+  câmeras **por finalidade**. **Migração `0005`**.
+- **D — Experiência do usuário.** Tela `visao_geral.html` (resumo + áreas) e
+  `historico.html` (mudanças de estado); layout responsivo por Bootstrap.
+- **E — Indicadores.** Módulo `indicadores.py`, tela `indicadores.html` e
+  `indicadores.md`; princípio "sem avaliação não é bem"; sem migração.
+- **F — IA local.** `vision_diagnostico` e `vision_benchmark`; achado do HOG
+  indisponível (`opencv-python 5.1.0.95` sem `objdetect`); detector plugável;
+  decisão de não trocar o detector. Sem migração; nenhuma dependência nova.
+- **G — Worker e continuidade.** `worker.py` (laço fora do web), batida de
+  coração, `vision_saude`, desligamento limpo, controle de concorrência/frequência/
+  recursos; scripts de Agendador em `scripts/vision/` (**não executados**). Sem
+  migração.
+- **H — Segurança e dependências.** Pin do OpenCV corrigido
+  (`opencv-python-headless==5.1.0` → `opencv-python==5.1.0.95`); máscara de
+  credencial endurecida (alcança o **último** `@`); revisão em `seguranca.md`.
+  Sem migração.
+- **I — Homologação real.** Roteiro em `homologacao.md` (**não executado**).
+  Sem código alterado.
+
 ## Não lançado — Fases 06–11
 
 - **Disponibilidade com memória (Fase 06).** `ConfiguracaoGravador` e

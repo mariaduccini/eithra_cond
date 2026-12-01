@@ -24,7 +24,7 @@ compactações de contexto.
 | 13 | Worker / continuidade | G | FEITO | `worker.py`, `vision_worker`, `vision_saude`, `scripts/vision/`, `worker.md`, `test_worker.py` |
 | 14/15 | Segurança e dependências | H | FEITO | pin do OpenCV corrigido (`opencv-python==5.1.0.95`), máscara do último `@` em `seguranca.py`, `docs/vision/seguranca.md`, `test_seguranca.py` |
 | 16 | Homologação real (procedimento) | I | FEITO | `docs/vision/homologacao.md` (roteiro; não executado — §6) |
-| 17 | Documentação completa | J | PENDENTE | — |
+| 17 | Documentação completa | J | FEITO | `docs/vision/README.md` (índice), `CHANGELOG.md` com A–I |
 | 18/19 | Homologação automatizada | K | PENDENTE | — |
 
 ## Revisão da entrega anterior (§3)
@@ -84,7 +84,9 @@ compactações de contexto.
       `docs/vision/homologacao.md` (pré-requisitos, variáveis, comandos reais,
       evidências, critério de aceite, reversão). **Não executado** — não se
       acessou câmera nem DVR 02. Documento apenas; nenhum código alterado.
-- [ ] **J** — Documentação completa (`docs/vision/`).
+- [x] **J** — Documentação completa: índice `docs/vision/README.md` (estado →
+      decisões → operação) e `CHANGELOG.md` completado com as Etapas A–I.
+      Documentos existentes conferidos. Documento apenas; nenhum código alterado.
 - [ ] **K** — Homologação automatizada integral.
 
 ## Limites (§6)

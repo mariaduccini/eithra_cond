@@ -5,9 +5,9 @@ reler a conversa: onde estamos, o que falta e o que foi provado.
 
 - **Atualizado em:** 2026-12-01 (Asia/Shanghai)
 - **Branch:** `main`
-- **Último commit do Vision:** commit desta etapa (Ciclo 02, Etapa I)
-- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa I
-  (roteiro de homologação real) commitada nesta etapa. Etapa J é a próxima.
+- **Último commit do Vision:** commit desta etapa (Ciclo 02, Etapa J)
+- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa J
+  (documentação completa) commitada nesta etapa. Etapa K é a próxima.
 
 ## Fase atual
 
@@ -182,13 +182,24 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
   (o HOG não roda neste OpenCV). **Documento apenas — nenhum código alterado,
   nenhum teste se aplica.**
 
+### Etapa J — documentação completa (commit desta etapa)
+
+- **Índice `docs/vision/README.md`**: ponto de entrada que organiza os documentos
+  em estado, decisões e operação/implantação, e explica o que significa
+  "CONCLUÍDA EM AMBIENTE SIMULADO".
+- **`CHANGELOG.md` completado** com as Etapas **A a I** do Ciclo 02 (antes só
+  constava a primeira fatia).
+- **Documentos existentes conferidos**: `diagnostico.md`, `ia_local.md`,
+  `indicadores.md`, `worker.md`, `agendador.md`, `seguranca.md`, `homologacao.md`,
+  `STATUS.md`, `BACKLOG.md`, `18_RELATORIO_EXECUCAO.md`. **Documento apenas —
+  nenhum código alterado, nenhum teste se aplica.**
+
 ## Próxima atividade
 
-1. **Etapa J** — Documentação completa em `docs/vision/`.
-2. **Etapa K** — Homologação automatizada integral (inclui teste da trava com
+1. **Etapa K** — Homologação automatizada integral (inclui teste da trava com
    subprocesso real).
-3. Executar a homologação real (`homologacao.md`) quando a responsável autorizar.
-4. Levar o alerta à portaria/notificação, reutilizando o existente.
+2. Executar a homologação real (`homologacao.md`) quando a responsável autorizar.
+3. Levar o alerta à portaria/notificação, reutilizando o existente.
 
 ## Testes
 
@@ -216,7 +227,8 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - `e6eb24d` — Ciclo 02, Etapa G (worker e continuidade).
 - `598a56a` — Ciclo 02, Etapa H (segurança e dependências: pin do OpenCV e
   máscara de credencial).
-- Etapa I: **commit desta etapa** (roteiro de homologação real).
+- `20b12b8` — Ciclo 02, Etapa I (roteiro de homologação real).
+- Etapa J: **commit desta etapa** (documentação completa).
 
 ## Riscos e limitações
 
