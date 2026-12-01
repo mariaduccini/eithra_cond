@@ -25,12 +25,13 @@ compactações de contexto.
 | 14/15 | Segurança e dependências | H | FEITO | pin do OpenCV corrigido (`opencv-python==5.1.0.95`), máscara do último `@` em `seguranca.py`, `docs/vision/seguranca.md`, `test_seguranca.py` |
 | 16 | Homologação real (procedimento) | I | FEITO | `docs/vision/homologacao.md` (roteiro; não executado — §6) |
 | 17 | Documentação completa | J | FEITO | `docs/vision/README.md` (índice), `CHANGELOG.md` com A–I |
-| 18/19 | Homologação automatizada | K | PENDENTE | — |
+| 18/19 | Homologação automatizada | K | FEITO | `tests/test_integracao.py` (trava com **subprocesso real**), suíte `apps.vision` = 151 OK |
 
 ## Revisão da entrega anterior (§3)
 
-- **3.1 Trava:** falta teste com **subprocesso real** (não só simulado) e revisão
-  do heartbeat. → coberto na Etapa K.
+- **3.1 Trava:** teste com **subprocesso real** feito na Etapa K
+  (`tests/test_integracao.py`): processo vivo → desiste; processo morto → assume a
+  órfã. §3.1 **FEITO**.
 - **3.2 Congelado:** dois degraus (suspeita → confirmado) e limites
   configuráveis. → FEITO na Etapa A.
 - **3.3 Degradado:** distingue momentâneo/persistente; política configurável e
@@ -87,7 +88,21 @@ compactações de contexto.
 - [x] **J** — Documentação completa: índice `docs/vision/README.md` (estado →
       decisões → operação) e `CHANGELOG.md` completado com as Etapas A–I.
       Documentos existentes conferidos. Documento apenas; nenhum código alterado.
-- [ ] **K** — Homologação automatizada integral.
+- [x] **K** — Homologação automatizada integral: teste da trava com **subprocesso
+      real** (`tests/test_integracao.py`) — processo vivo → `TravaOcupada`;
+      processo morto (sai com `os._exit(0)`, sem liberar) → a órfã é assumida.
+      Achado de plataforma: no Windows o `python.exe` do venv é um *shim*, então o
+      teste não usa o PID do `Popen`. Suíte `apps.vision` = **151 OK**. Sem
+      migração.
+
+## Backlog para os próximos ciclos (fora do escopo A–K)
+
+- **Fase 10** — Levar o alerta à portaria/notificação, reutilizando o existente.
+- **Fase 13** — Preparação para implantação (worker como serviço, credenciais de
+  produção, licenciamento).
+- **IA local** — Trocar/instalar OpenCV com `objdetect` **ou** detector ONNX, só
+  com número na mão (ver `ia_local.md`).
+- **Homologação real** — Executar `homologacao.md` com autorização da responsável.
 
 ## Limites (§6)
 

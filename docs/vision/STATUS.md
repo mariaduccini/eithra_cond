@@ -5,9 +5,9 @@ reler a conversa: onde estamos, o que falta e o que foi provado.
 
 - **Atualizado em:** 2026-12-01 (Asia/Shanghai)
 - **Branch:** `main`
-- **Último commit do Vision:** commit desta etapa (Ciclo 02, Etapa J)
-- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento); Etapa J
-  (documentação completa) commitada nesta etapa. Etapa K é a próxima.
+- **Último commit do Vision:** commit desta etapa (Ciclo 02, Etapa K)
+- **Trabalho em andamento:** Ciclo 02 (revisão e amadurecimento) — **Etapas A a K
+  concluídas**; a Etapa K (homologação automatizada) foi commitada nesta etapa.
 
 ## Fase atual
 
@@ -23,7 +23,7 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 | 09 | Motor de regras e eventos | CONCLUÍDA (`eventos.py` + `RegraOperacional`) |
 | 10 | Integração com o Eithra | PARCIAL (demanda via `criar_demanda`; falta portaria/notificações) |
 | 11 | UX e indicadores | CONCLUÍDA (telas de câmeras/atenção/configuração + indicadores) |
-| 12 | Homologação automatizada | PARCIAL (149 testes em `apps.vision`) |
+| 12 | Homologação automatizada | PARCIAL (151 testes em `apps.vision`; falta a homologação real em campo) |
 | 13 | Preparação para implantação | NÃO INICIADA |
 
 ## Ciclo 02 — revisão e amadurecimento
@@ -194,24 +194,37 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
   `STATUS.md`, `BACKLOG.md`, `18_RELATORIO_EXECUCAO.md`. **Documento apenas —
   nenhum código alterado, nenhum teste se aplica.**
 
+### Etapa K — homologação automatizada integral (commit desta etapa)
+
+- **Teste da trava com subprocesso real** (`tests/test_integracao.py`), fechando a
+  lacuna §3.1: um **processo real** pega a trava; enquanto ele vive, a rodada
+  seguinte **desiste** (`TravaOcupada`); quando ele morre (sai com `os._exit(0)`,
+  **sem** liberar), a trava vira órfã e a rodada seguinte **assume sozinha**.
+- **Achado de plataforma registrado:** no Windows o `python.exe` do venv é um
+  *shim* — o PID do `Popen` **não** é o do interpretador que roda o código. Por
+  isso o teste detecta a posse pelo **conteúdo do arquivo da trava** (dono desta
+  máquina) e a morte é pedida ao próprio filho. Fica documentado no teste.
+- **Suíte integral executada:** `.\test-local.ps1 --noinput --keepdb apps.vision`
+  → **151 testes OK** (149 na H + 2 novos). Sem regressão.
+
 ## Próxima atividade
 
-1. **Etapa K** — Homologação automatizada integral (inclui teste da trava com
-   subprocesso real).
-2. Executar a homologação real (`homologacao.md`) quando a responsável autorizar.
-3. Levar o alerta à portaria/notificação, reutilizando o existente.
+1. Executar a homologação real (`homologacao.md`) quando a responsável autorizar.
+2. Levar o alerta à portaria/notificação, reutilizando o existente (Fase 10).
+3. Preparação para implantação (Fase 13).
 
 ## Testes
 
 - Comando: `.\test-local.ps1 --noinput --keepdb apps.vision`
-- Resultado: **149 testes OK** em `apps.vision` (após a Etapa H; eram 146 na G).
+- Resultado: **151 testes OK** em `apps.vision` (após a Etapa K; eram 149 na H).
 - Cobertura nova do Ciclo 02: `test_trava.py`; `test_monitoramento.py` (Etapa A);
   `test_configuracao.py` (Etapa B); `test_regras.py` (Etapa C);
   `test_navegacao.py` (Etapa D); `test_indicadores.py` (Etapa E);
-  `test_ia_local.py` (Etapa F); `test_worker.py` (Etapa G); casos novos de
-  máscara de credencial em `test_seguranca.py` (Etapa H); casos de congelamento
-  com duração, imagem degradada, câmera em manutenção, queda coletiva do gravador
-  e promoção por regra em `test_eventos.py`/`test_checagem.py`.
+  `test_ia_local.py` (Etapa F); `test_worker.py` (Etapa G); máscara de credencial
+  em `test_seguranca.py` (Etapa H); **trava com subprocesso real** em
+  `test_integracao.py` (Etapa K); casos de congelamento com duração, imagem
+  degradada, câmera em manutenção, queda coletiva do gravador e promoção por
+  regra em `test_eventos.py`/`test_checagem.py`.
 
 ## Commits locais
 
@@ -228,7 +241,9 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - `598a56a` — Ciclo 02, Etapa H (segurança e dependências: pin do OpenCV e
   máscara de credencial).
 - `20b12b8` — Ciclo 02, Etapa I (roteiro de homologação real).
-- Etapa J: **commit desta etapa** (documentação completa).
+- `7405908` — Ciclo 02, Etapa J (índice e changelog).
+- Etapa K: **commit desta etapa** (homologação automatizada; trava com
+  subprocesso real).
 
 ## Riscos e limitações
 
@@ -254,5 +269,8 @@ V1 e as Fases 06–11 estão no `main`. Sobre elas, o Ciclo 02 acrescentou:
 - A revisão de segurança (Etapa H) foi **estática** (código e testes): sem leitura
   de câmera/DVR, sem teste de penetração e sem varredura por ferramenta externa.
   A `seguranca.sem_credencial` cobre RTSP/HTTP reais; não é sanitizador genérico.
+- A homologação automatizada (Etapa K) prova a trava com um processo real, mas
+  segue **sem câmera real**: a homologação em campo depende do roteiro de
+  `homologacao.md` e de autorização da responsável.
 - Não houve `migrate` no banco operacional: só `makemigrations`.
 - **Sem push remoto** por decisão do ciclo (§1/§2 do protocolo).
