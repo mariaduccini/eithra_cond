@@ -54,10 +54,17 @@ na página, e o toque é instantâneo.
               </ul>
             {% endif %}
 
-            {% if local.proxima_preventiva or local.ultima_conclusao %}
+            {% if local.preventiva_vencida or local.ronda_atrasada or local.proxima_preventiva or local.ultima_conclusao %}
               <p class="eithra-predio-dados">
-                {% if local.proxima_preventiva %}
+                {% comment %}O atraso toma o lugar da próxima preventiva: o que
+                já venceu importa mais do que o que vem depois.{% endcomment %}
+                {% if local.preventiva_vencida %}
+                  <span class="text-danger">Preventiva vencida em {{ local.preventiva_vencida|date:"d/m" }}</span>
+                {% elif local.proxima_preventiva %}
                   <span>Próxima preventiva: {{ local.proxima_preventiva|date:"d/m/Y" }}</span>
+                {% endif %}
+                {% if local.ronda_atrasada %}
+                  <span class="text-danger">Ronda atrasada desde {{ local.ronda_atrasada|date:"d/m" }}</span>
                 {% endif %}
                 {% if local.ultima_conclusao %}
                   <span>Última manutenção: {{ local.ultima_conclusao|date:"d/m/Y" }}</span>

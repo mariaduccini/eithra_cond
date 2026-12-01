@@ -6,7 +6,9 @@ produz, o equipamento do nível aparecendo no painel e o morador barrado.
 """
 from datetime import timedelta
 
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -19,6 +21,7 @@ from apps.demandas.services import alterar_status_alvo, criar_demanda
 from apps.demandas.tests.apoio import criar_condominio, criar_pessoa, criar_vinculo
 from apps.manutencoes.constants import StatusManutencao
 from apps.manutencoes.models import Manutencao, PlanoPreventivo
+from apps.rotinas.models import RotinaRecorrente
 
 
 class BaseDoPredioTests(TestCase):
@@ -40,6 +43,27 @@ class BaseDoPredioTests(TestCase):
             titulo="Ocorrência do nível",
             prioridade=prioridade,
             local=local,
+        )
+
+    def plano(self, local, dias):
+        """Uma preventiva que vence em ``dias`` — negativo é o que já passou."""
+        return PlanoPreventivo.objects.create(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="Revisar gerador",
+            local=local,
+            proxima_data_prevista=self.hoje + timedelta(days=dias),
+        )
+
+    def rotina(self, local, dias):
+        """Uma ronda cuja próxima execução cai em ``dias``."""
+        return RotinaRecorrente.objects.create(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="Ronda do hall",
+            data_inicio=self.hoje - timedelta(days=30),
+            local=local,
+            proxima_execucao=self.hoje + timedelta(days=dias),
         )
 
     def status(self, chave):
@@ -92,6 +116,44 @@ class StatusDoNivelTests(BaseDoPredioTests):
         )
 
         self.assertEqual(self.status("baixos"), ATENCAO)
+
+
+class AtrasoDoPredioTests(BaseDoPredioTests):
+    """O atraso pinta vermelho: o vencido é urgente, o que vem é atenção."""
+
+    def test_preventiva_vencida_deixa_o_nivel_urgente(self):
+        self.plano(self.local("3º andar"), dias=-1)
+
+        self.assertEqual(self.status("baixos"), URGENTE)
+
+    def test_preventiva_que_vence_em_dez_dias_fica_em_atencao(self):
+        self.plano(self.local("3º andar"), dias=10)
+
+        self.assertEqual(self.status("baixos"), ATENCAO)
+
+    def test_rotina_atrasada_deixa_o_nivel_urgente(self):
+        self.rotina(self.local("3º andar"), dias=-2)
+
+        self.assertEqual(self.status("baixos"), URGENTE)
+
+    def test_rotina_que_vence_em_dez_dias_fica_em_atencao(self):
+        self.rotina(self.local("3º andar"), dias=10)
+
+        self.assertEqual(self.status("baixos"), ATENCAO)
+
+    def test_painel_mostra_a_preventiva_vencida(self):
+        self.plano(self.local("3º andar"), dias=-1)
+
+        resposta = self.get_predio(self.gestao)
+
+        self.assertContains(resposta, "Preventiva vencida")
+
+    def test_painel_mostra_a_ronda_atrasada(self):
+        self.rotina(self.local("3º andar"), dias=-2)
+
+        resposta = self.get_predio(self.gestao)
+
+        self.assertContains(resposta, "Ronda atrasada desde")
 
 
 class AlvosPendentesTests(BaseDoPredioTests):
@@ -149,3 +211,29 @@ class PainelDoPredioTests(BaseDoPredioTests):
         resposta = self.get_predio(morador)
 
         self.assertEqual(resposta.status_code, 403)
+
+
+class CustoDoPredioTests(BaseDoPredioTests):
+    """A tela do prédio lê tudo em consultas fixas — nada cresce por local."""
+
+    # A leitura agregada do prédio mais o que a requisição autenticada sempre
+    # gasta. Não é um número mágico: é o orçamento da tela, com a folga de uma
+    # consulta. Se a leitura passar a consultar por local, este teto acusa.
+    LIMITE_DE_CONSULTAS = 31
+
+    def test_a_tela_nao_multiplica_consultas_por_local(self):
+        for numero in range(1, 17):
+            local = self.local(f"{numero}º andar")
+            Equipamento.objects.create(
+                condominio=self.condominio, nome="Extintor", local=local
+            )
+            self.plano(local, dias=numero - 20)
+            self.rotina(local, dias=numero - 25)
+
+        self.client.force_login(self.gestao)
+        with CaptureQueriesContext(connection) as capturadas:
+            resposta = self.client.get(reverse("core:predio"))
+
+        self.assertEqual(resposta.status_code, 200)
+        # A leitura agrega em memória: dezesseis andares custam o mesmo que um.
+        self.assertLessEqual(len(capturadas), self.LIMITE_DE_CONSULTAS)

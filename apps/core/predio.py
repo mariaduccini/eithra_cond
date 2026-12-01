@@ -185,8 +185,8 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
         else:
             niveis[nivel]["_urgente"] = True
 
-    # 5) Os planos preventivos: a data mais próxima vira a preventiva do local e,
-    #    dentro da janela de atenção, acende o nível.
+    # 5) Os planos preventivos: a data mais próxima vira a preventiva do local.
+    #    O que já venceu é urgência; o que vence de hoje à janela, atenção.
     planos = (
         PlanoPreventivo.objects.filter(condominio=condominio, ativo=True)
         .exclude(proxima_data_prevista__isnull=True)
@@ -204,10 +204,17 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
             registro["proxima_preventiva"] = _mais_proxima(
                 registro["proxima_preventiva"], data
             )
-        if data <= limite:
+            if data < referencia:
+                registro["preventiva_vencida"] = _mais_proxima(
+                    registro["preventiva_vencida"], data
+                )
+        if data < referencia:
+            niveis[nivel]["_urgente"] = True
+        elif data <= limite:
             niveis[nivel]["_atencao"] = True
 
-    # 6) As rotinas: o mesmo lugar da preventiva, pela próxima execução.
+    # 6) As rotinas: o mesmo lugar da preventiva, pela próxima execução — e a
+    #    mesma regra de prazo: vencida é urgência, próxima é atenção.
     rotinas = (
         RotinaRecorrente.objects.filter(condominio=condominio, ativo=True)
         .exclude(proxima_execucao__isnull=True)
@@ -225,7 +232,13 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
             registro["proxima_preventiva"] = _mais_proxima(
                 registro["proxima_preventiva"], data
             )
-        if data <= limite:
+            if data < referencia:
+                registro["ronda_atrasada"] = _mais_proxima(
+                    registro["ronda_atrasada"], data
+                )
+        if data < referencia:
+            niveis[nivel]["_urgente"] = True
+        elif data <= limite:
             niveis[nivel]["_atencao"] = True
 
     for chave in NIVEIS:
@@ -271,6 +284,8 @@ def _local_novo(local, nivel) -> dict:
         "demandas": [],
         "alvos_pendentes": 0,
         "proxima_preventiva": None,
+        "preventiva_vencida": None,
+        "ronda_atrasada": None,
         "ultima_conclusao": None,
         "_nivel": nivel,
     }
@@ -289,6 +304,8 @@ def _registro_avulso(nivel, local_id) -> dict:
         "demandas": [],
         "alvos_pendentes": 0,
         "proxima_preventiva": None,
+        "preventiva_vencida": None,
+        "ronda_atrasada": None,
         "ultima_conclusao": None,
         "_nivel": nivel["chave"],
     }

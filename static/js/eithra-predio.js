@@ -15,6 +15,7 @@
 
   var titulo = document.getElementById("painel-do-predio-titulo");
   var instancia = new window.bootstrap.Offcanvas(painel);
+  var nivelAtual = null;
 
   function mostrar(nivel) {
     var blocos = painel.querySelectorAll(".eithra-predio-nivel");
@@ -32,12 +33,24 @@
     Array.prototype.forEach.call(raiz.querySelectorAll("[data-nivel]"), function (el) {
       el.classList.toggle("selecionado", el.getAttribute("data-nivel") === nivel);
     });
+    nivelAtual = nivel;
+  }
+
+  // O nível aberto viaja no endereço — "#nivel=g4" — para sobreviver à
+  // recarga automática sem devolver a pessoa ao começo.
+  function nivelDoEndereco() {
+    var achado = /^#nivel=([a-z0-9_-]+)$/i.exec(window.location.hash || "");
+    return achado ? achado[1] : null;
   }
 
   // No computador o painel fica sempre aberto ao lado do desenho; no celular,
-  // ele abre por cima. Na tela larga já começa no nível mais urgente.
+  // ele abre por cima. Com o nível no endereço, reabre esse; sem ele, na tela
+  // larga, começa no mais urgente. No celular nunca abre o painel sozinho.
   var largo = window.matchMedia("(min-width: 992px)");
-  if (largo.matches) {
+  var doEndereco = nivelDoEndereco();
+  if (doEndereco) {
+    mostrar(doEndereco);
+  } else if (largo.matches) {
     var inicial = document.querySelector(".eithra-predio .ponto-urgente, .eithra-predio .ponto-atencao");
     mostrar(inicial ? inicial.getAttribute("data-nivel") : "predio");
   }
@@ -134,4 +147,33 @@
       instancia.show();
     }
   });
+
+  // A tela se refaz sozinha: a cada cinco minutos, se a aba estiver à vista e
+  // ninguém estiver digitando, recarrega guardando o nível aberto no endereço.
+  // Quem está no meio de um campo não perde o que escreveu — a atualização
+  // espera a próxima volta.
+  var INTERVALO_DE_ATUALIZACAO = 5 * 60 * 1000;
+
+  function campoEmFoco() {
+    var alvo = document.activeElement;
+    if (!alvo) {
+      return false;
+    }
+    return (
+      alvo.isContentEditable ||
+      alvo.tagName === "INPUT" ||
+      alvo.tagName === "TEXTAREA" ||
+      alvo.tagName === "SELECT"
+    );
+  }
+
+  window.setInterval(function () {
+    if (document.visibilityState !== "visible" || campoEmFoco()) {
+      return;
+    }
+    if (nivelAtual) {
+      window.location.hash = "nivel=" + nivelAtual;
+    }
+    window.location.reload();
+  }, INTERVALO_DE_ATUALIZACAO);
 })();
