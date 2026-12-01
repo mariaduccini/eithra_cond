@@ -9,7 +9,12 @@ arquivo em disco, banco ou log.
 """
 import numpy as np
 
-from .constants import LIMITE_CONGELADO, LIMITE_UNIFORME
+from .constants import (
+    LIMITE_CLARO,
+    LIMITE_CONGELADO,
+    LIMITE_ESCURO,
+    LIMITE_UNIFORME,
+)
 
 LADO_DA_ASSINATURA = 8
 CAMPOS_DA_ASSINATURA = LADO_DA_ASSINATURA * LADO_DA_ASSINATURA
@@ -37,6 +42,28 @@ def uniforme(quadro) -> bool:
     if cinza.size == 0:
         return True
     return float(cinza.std()) < LIMITE_UNIFORME
+
+
+def classificar_quadro(quadro) -> dict:
+    """Descreve o quadro em números, sem afirmar mais do que a evidência permite.
+
+    Devolve média, desvio e três leituras: quase uniforme (sem imagem), muito
+    escuro e muito claro. Escuro e claro **não** são "sem imagem" — podem ser a
+    cena de madrugada ou um farol na lente —; são um aviso de que a imagem está
+    degradada, e por isso continuam contando como imagem que chegou.
+    """
+    cinza = _cinza(quadro)
+    if cinza.size == 0:
+        return {"media": 0.0, "desvio": 0.0, "uniforme": True, "escuro": False, "claro": False}
+    media = float(cinza.mean())
+    desvio = float(cinza.std())
+    return {
+        "media": round(media, 3),
+        "desvio": round(desvio, 3),
+        "uniforme": desvio < LIMITE_UNIFORME,
+        "escuro": media < LIMITE_ESCURO and desvio >= LIMITE_UNIFORME,
+        "claro": media > LIMITE_CLARO and desvio >= LIMITE_UNIFORME,
+    }
 
 
 def resumo_do_quadro(quadro) -> dict:

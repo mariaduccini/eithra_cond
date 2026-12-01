@@ -28,9 +28,10 @@ from apps.demandas.services import criar_demanda, registrar_observacao
 
 from . import captura, deteccao, eventos, fontes
 from . import log as vision_log
-from .analise import quadros_parecidos, resumo_do_quadro, uniforme
+from .analise import classificar_quadro, quadros_parecidos, resumo_do_quadro, uniforme
 from .constants import (
     CHECAGENS_PARA_CONGELADO,
+    CONGELADO_MINIMO_MIN,
     FALHAS_PARA_AVISO,
     INTERVALO_BASE_MIN,
     INTERVALO_MAX_MIN,
@@ -275,7 +276,9 @@ def checar_gravador(gravador) -> None:
 
 
 def _cameras_ativas(gravador):
-    return list(gravador.cameras.filter(ativa=True).order_by("canal"))
+    return list(
+        gravador.cameras.filter(ativa=True, monitoramento_ativo=True).order_by("canal")
+    )
 
 
 def _marcar_gravador_sem_conexao(gravador, agora, anterior) -> None:
@@ -348,6 +351,7 @@ def _marcar_camera_sem_conexao(camera, agora) -> None:
     camera.falhas_seguidas += 1
     camera.ultima_falha_em = agora
     camera.iguais_seguidas = 0
+    camera.congelado_desde = None
     camera.quadro_anterior = None
     camera.ultima_checagem = agora
     _agendar_proxima(camera, agora)
@@ -357,6 +361,7 @@ def _marcar_camera_sem_conexao(camera, agora) -> None:
             "falhas_seguidas",
             "ultima_falha_em",
             "iguais_seguidas",
+            "congelado_desde",
             "quadro_anterior",
             "ultima_checagem",
             "proxima_checagem_em",
@@ -388,12 +393,13 @@ def _checar_camera(camera, gravador, agora) -> bool:
         _registrar_problema(camera, EstadoCamera.SEM_CONEXAO, agora)
         return True
 
-    if not leitura.tem_imagem or uniforme(leitura.quadro):
+    perfil = classificar_quadro(leitura.quadro)
+    if not leitura.tem_imagem or perfil["uniforme"]:
         _registrar_problema(camera, EstadoCamera.SEM_IMAGEM, agora)
         return False
 
     resumo = preparar_resumo_do_quadro(leitura.quadro)
-    _registrar_imagem(camera, resumo, agora)
+    _registrar_imagem(camera, resumo, agora, perfil)
     _analisar(camera, leitura.quadro, agora)
     return False
 
@@ -404,7 +410,9 @@ def _analisar(camera, quadro, agora) -> None:
     A análise é uma fronteira com biblioteca externa: se ela falhar, a leitura
     de disponibilidade — que é o essencial — já aconteceu e não se perde.
     """
-    if not camera.analise_habilitada:
+    if not camera.analise_habilitada or not camera.finalidade:
+        # Sem finalidade cadastrada a câmera não participa da análise: o Vision
+        # só olha conteúdo onde a operação disse para que a câmera serve.
         return
     try:
         vistas = deteccao.analisar_quadro(quadro, regiao=camera.regiao_de_interesse)
@@ -422,6 +430,7 @@ def _registrar_problema(camera, estado, agora) -> None:
     camera.falhas_seguidas += 1
     camera.ultima_falha_em = agora
     camera.iguais_seguidas = 0
+    camera.congelado_desde = None
     camera.quadro_anterior = None
     _agendar_proxima(camera, agora)
     camera.save(
@@ -430,6 +439,7 @@ def _registrar_problema(camera, estado, agora) -> None:
             "falhas_seguidas",
             "ultima_falha_em",
             "iguais_seguidas",
+            "congelado_desde",
             "quadro_anterior",
             "ultima_checagem",
             "proxima_checagem_em",
@@ -447,46 +457,86 @@ def _registrar_problema(camera, estado, agora) -> None:
         _avisar_em_seguranca(_avisar_camera, camera)
 
 
-def _registrar_imagem(camera, resumo, agora) -> None:
-    """A câmera entregou imagem: decide entre ok e congelada, e retoma o aviso.
+def _registrar_imagem(camera, resumo, agora, perfil=None) -> None:
+    """A câmera entregou imagem: decide entre ok, degradada e congelada.
 
-    "Imagem congelada" é o quadro praticamente igual ao da rodada anterior,
-    repetido vezes seguidas. O que se guarda é só o resumo numérico — a
-    comparação nunca precisa da imagem.
+    "Imagem congelada" só é afirmada quando o quadro praticamente igual ao da
+    rodada anterior se repete **e** a repetição já dura o mínimo configurado —
+    uma cena parada por instantes (garagem vazia, elevador parado) não é câmera
+    travada. "Degradada" é a imagem muito escura ou muito clara: chegou, mas
+    não está boa; não vira demanda sozinha. O que se guarda é só o resumo
+    numérico — a comparação nunca precisa da imagem.
     """
+    perfil = perfil or {"uniforme": False, "escuro": False, "claro": False}
     anterior = camera.estado
     parecido = quadros_parecidos(camera.quadro_anterior, resumo)
-    camera.iguais_seguidas = camera.iguais_seguidas + 1 if parecido else 0
+    if parecido:
+        camera.iguais_seguidas += 1
+        if camera.congelado_desde is None:
+            camera.congelado_desde = agora
+    else:
+        camera.iguais_seguidas = 0
+        camera.congelado_desde = None
     camera.quadro_anterior = resumo
     camera.ultima_imagem_ok_em = agora
 
-    if camera.iguais_seguidas >= CHECAGENS_PARA_CONGELADO:
+    congelado_ha_tempo = (
+        camera.congelado_desde is not None
+        and (agora - camera.congelado_desde).total_seconds()
+        >= CONGELADO_MINIMO_MIN * 60
+    )
+    campos = [
+        "estado",
+        "falhas_seguidas",
+        "ultima_falha_em",
+        "ultima_recuperacao_em",
+        "iguais_seguidas",
+        "congelado_desde",
+        "quadro_anterior",
+        "ultima_imagem_ok_em",
+        "ultima_checagem",
+        "proxima_checagem_em",
+        "atualizado_em",
+    ]
+
+    if camera.iguais_seguidas >= CHECAGENS_PARA_CONGELADO and congelado_ha_tempo:
         camera.estado = EstadoCamera.IMAGEM_CONGELADA
         camera.falhas_seguidas += 1
         camera.ultima_falha_em = agora
         _agendar_proxima(camera, agora)
-        camera.save(
-            update_fields=[
-                "estado",
-                "falhas_seguidas",
-                "ultima_falha_em",
-                "iguais_seguidas",
-                "quadro_anterior",
-                "ultima_imagem_ok_em",
-                "ultima_checagem",
-                "proxima_checagem_em",
-                "atualizado_em",
-            ]
-        )
+        camera.save(update_fields=campos)
         _registrar_disponibilidade(
             condominio=camera.condominio,
             camera=camera,
             anterior=anterior,
             novo=camera.estado,
-            descricao="A imagem parou de mudar entre as checagens.",
+            descricao=(
+                f"A imagem não muda há cerca de {CONGELADO_MINIMO_MIN} minutos."
+            ),
         )
         if camera.falhas_seguidas >= FALHAS_PARA_AVISO:
             _avisar_em_seguranca(_avisar_camera, camera)
+        return
+
+    if perfil["escuro"] or perfil["claro"]:
+        # Imagem chegou, mas está degradada. Não conta como falha e não gera
+        # demanda: pode ser a cena, não o equipamento.
+        camera.estado = EstadoCamera.DEGRADADA
+        tem_aviso = camera.demanda_aberta_id is not None
+        camera.falhas_seguidas = 0
+        _agendar_proxima(camera, agora)
+        camera.save(update_fields=campos)
+        _registrar_disponibilidade(
+            condominio=camera.condominio,
+            camera=camera,
+            anterior=anterior,
+            novo=camera.estado,
+            descricao="A imagem chegou escura ou clara demais para uso.",
+        )
+        if tem_aviso:
+            _encerrar_aviso(
+                camera, "Câmera voltou a mandar imagem em {quando}", campo="demanda_aberta"
+            )
         return
 
     tinha_aviso = camera.demanda_aberta_id is not None
@@ -495,19 +545,7 @@ def _registrar_imagem(camera, resumo, agora) -> None:
     if anterior != EstadoCamera.OK:
         camera.ultima_recuperacao_em = agora
     _agendar_proxima(camera, agora)
-    camera.save(
-        update_fields=[
-            "estado",
-            "falhas_seguidas",
-            "ultima_recuperacao_em",
-            "iguais_seguidas",
-            "quadro_anterior",
-            "ultima_imagem_ok_em",
-            "ultima_checagem",
-            "proxima_checagem_em",
-            "atualizado_em",
-        ]
-    )
+    camera.save(update_fields=campos)
     _registrar_disponibilidade(
         condominio=camera.condominio,
         camera=camera,

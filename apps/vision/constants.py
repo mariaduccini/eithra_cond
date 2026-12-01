@@ -29,6 +29,17 @@ LIMITE_UNIFORME = 4.0
 LIMITE_CONGELADO = 1.0
 CHECAGENS_PARA_CONGELADO = 2  # comparações iguais seguidas (3 quadros no total)
 
+# Uma imagem muito escura ou muito clara não é "sem imagem" — pode ser a cena de
+# madrugada ou um farol batendo na lente —, mas também não está boa. É degradada:
+# continua valendo como imagem, e por isso não vira demanda sozinha.
+LIMITE_ESCURO = 12.0
+LIMITE_CLARO = 243.0
+
+# O congelamento só é afirmado depois de repetido e de durar um tempo mínimo. Um
+# quadro parado por instantes pode ser só uma cena sem movimento (garagem vazia,
+# elevador parado); o que denuncia a câmera travada é a repetição *e* a duração.
+CONGELADO_MINIMO_MIN = 20
+
 # Quantas rodadas ruins seguidas antes de incomodar a gestão com uma demanda.
 FALHAS_PARA_AVISO = 3
 
@@ -44,10 +55,10 @@ LIMITE_DE_CONFIANCA = 0.5
 ROTULO_PESSOA = "pessoa"
 
 # Motor de eventos (Fase 09). Uma detecção repetida dentro desta janela não gera
-# evento novo — vira a mesma ocorrência. Ao passar das repetições mínimas, ela
-# vira uma sugestão de demanda para a gestão confirmar.
+# evento novo — vira a mesma ocorrência. A promoção a alerta ou sugestão depende
+# de uma regra operacional ativa, que define a janela e as repetições mínimas;
+# sem regra, a detecção fica só como observação.
 JANELA_DE_DEDUPLICACAO_MIN = 10
-REPETICOES_PARA_SUGESTAO = 3
 
 
 class EstadoGravador(models.TextChoices):
@@ -64,6 +75,7 @@ class EstadoCamera(models.TextChoices):
     OK = "ok", "Ok"
     SEM_IMAGEM = "sem_imagem", "Sem imagem"
     IMAGEM_CONGELADA = "imagem_congelada", "Imagem congelada"
+    DEGRADADA = "degradada", "Imagem degradada"
     SEM_CONEXAO = "sem_conexao", "Sem conexão"
 
 
@@ -104,3 +116,16 @@ class EstadoDoEvento(models.TextChoices):
     ABERTO = "aberto", "Aberto"
     CONFIRMADO = "confirmado", "Confirmado"
     DESCARTADO = "descartado", "Descartado"
+
+
+class ResultadoDaRegra(models.TextChoices):
+    """O que uma regra operacional pode produzir quando dispara.
+
+    Uma regra só promove uma observação a algo que pede atenção. O valor mais
+    comum é a sugestão de demanda — aquilo que vale a pena a gestão olhar. O
+    alerta é para o que exige o olhar na hora.
+    """
+
+    OBSERVACAO = "observacao", "Observação"
+    ALERTA = "alerta", "Alerta"
+    SUGESTAO = "sugestao", "Sugestão de demanda"

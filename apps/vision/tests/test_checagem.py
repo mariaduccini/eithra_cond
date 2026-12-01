@@ -5,14 +5,20 @@ exercita é a decisão do Vision: o que conta como "sem imagem", o que conta com
 "imagem congelada", quando a gestão é incomodada com uma demanda e quando o
 silêncio registra que a imagem voltou.
 """
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from apps.demandas.constants import PrioridadeDemanda, StatusDemanda
 from apps.demandas.models import Demanda
 from apps.vision import captura, services
-from apps.vision.constants import EstadoCamera, EstadoGravador
+from apps.vision.constants import (
+    CONGELADO_MINIMO_MIN,
+    EstadoCamera,
+    EstadoGravador,
+)
 
 from . import apoio
 
@@ -56,15 +62,66 @@ class ChecagemTests(TestCase):
         self.assertEqual(camera.estado, EstadoCamera.SEM_IMAGEM)
         self.assertEqual(camera.falhas_seguidas, 1)
 
-    def test_tres_quadros_iguais_viram_imagem_congelada(self):
+    def test_tres_quadros_iguais_por_tempo_viram_imagem_congelada(self):
         camera = apoio.criar_camera(self.gravador, 1)
         porta, ler = self._ler(captura.Leitura(quadro=apoio.quadro_ruido(7)))
+        # Duas leituras iguais já bastam para a comparação; falta a duração.
         with porta, ler:
-            for _ in range(3):
+            for _ in range(2):
                 services.checar_gravador(self.gravador)
 
         camera.refresh_from_db()
+        self.assertNotEqual(camera.estado, EstadoCamera.IMAGEM_CONGELADA)
+        # Envelhece o marco de congelamento: a imagem está parada há tempo.
+        camera.congelado_desde = timezone.now() - timedelta(
+            minutes=CONGELADO_MINIMO_MIN + 1
+        )
+        camera.save(update_fields=["congelado_desde"])
+
+        with porta, ler:
+            services.checar_gravador(self.gravador)
+
+        camera.refresh_from_db()
         self.assertEqual(camera.estado, EstadoCamera.IMAGEM_CONGELADA)
+
+    def test_imagem_degradada_nao_vira_demanda(self):
+        """Muito escura não é "sem imagem": chegou, mas sem utilidade — sem chamado."""
+        camera = apoio.criar_camera(self.gravador, 1)
+        escuro = apoio.quadro_escuro()
+        porta, ler = self._ler(captura.Leitura(quadro=escuro))
+        with porta, ler:
+            for _ in range(4):
+                services.checar_gravador(self.gravador)
+
+        camera.refresh_from_db()
+        self.assertEqual(camera.estado, EstadoCamera.DEGRADADA)
+        self.assertEqual(camera.falhas_seguidas, 0)
+        self.assertEqual(
+            Demanda.objects.filter(condominio=self.condominio).count(), 0
+        )
+
+    def test_camera_em_manutencao_nao_e_checada(self):
+        """Monitoramento desligado retira a câmera da rodada sem apagá-la."""
+        camera = apoio.criar_camera(self.gravador, 1, monitoramento_ativo=False)
+        porta, ler = self._ler(captura.Leitura(quadro=apoio.quadro_preto()))
+        with porta, ler as ler_mock:
+            services.checar_gravador(self.gravador)
+
+        ler_mock.assert_not_called()
+        camera.refresh_from_db()
+        self.assertIsNone(camera.ultima_checagem)
+
+    def test_queda_do_gravador_nao_gera_demanda_por_camera(self):
+        """Falha coletiva é uma causa só: o DVR responde, não cada câmera."""
+        apoio.criar_camera(self.gravador, 1)
+        apoio.criar_camera(self.gravador, 2)
+        with patch.object(captura, "porta_aberta", return_value=False):
+            for _ in range(3):
+                services.checar_gravador(self.gravador)
+
+        self.assertEqual(
+            Demanda.objects.filter(condominio=self.condominio).count(), 1
+        )
 
     def test_tres_falhas_criam_uma_demanda_e_a_quarta_nao_duplica(self):
         camera = apoio.criar_camera(self.gravador, 1)

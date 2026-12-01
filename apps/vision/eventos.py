@@ -1,9 +1,15 @@
 """O motor de eventos: transformar o que a análise viu em algo que se decide.
 
-A escada é curta de propósito. Uma detecção é só um indício; repetida dentro da
-janela, vira a mesma ocorrência (sem encher a tela de linhas iguais); quando se
-repete o bastante, vira uma **sugestão de demanda** para a gestão confirmar ou
-descartar. Nada aqui cria demanda sozinho: o Vision propõe, a pessoa decide.
+A escada é curta de propósito, e começa devagar. Uma detecção é só uma
+**observação** — ver uma pessoa no quadro não é, por si só, motivo de alerta nem
+de chamado. A observação repetida dentro da janela continua sendo a mesma
+ocorrência (não enche a tela de linhas iguais). Só quando uma **regra
+operacional ativa** casa com a câmera e com o rótulo é que a ocorrência sobe
+para alerta ou para sugestão de demanda, conforme a regra mandar.
+
+Nada aqui cria demanda sozinho: o Vision propõe, a pessoa decide. E sem regra
+ativa — que só existe com a reprovação da gestão — a presença de alguém
+permanece observação, sem incomodar ninguém.
 
 Nenhuma detecção isolada, e nenhuma sequência delas, produz sanção, medida
 disciplinar ou decisão de segurança. O que sai daqui é um convite ao olhar
@@ -19,11 +25,10 @@ from apps.demandas.services import criar_demanda
 from .constants import (
     JANELA_DE_DEDUPLICACAO_MIN,
     LIMITE_DE_CONFIANCA,
-    REPETICOES_PARA_SUGESTAO,
     EstadoDoEvento,
     TipoDeEvento,
 )
-from .models import EventoVision
+from .models import EventoVision, RegraOperacional
 
 
 class ErroDeEvento(Exception):
@@ -33,15 +38,19 @@ class ErroDeEvento(Exception):
 def avaliar_deteccoes(camera, deteccoes, *, agora=None) -> list[EventoVision]:
     """Registra o que a análise viu nesta leitura, sem duplicar ocorrência.
 
-    Uma detecção só entra se a câmera permite análise e a confiança passa do
-    limite. Repetida dentro da janela, ela incrementa a ocorrência já aberta em
-    vez de criar outra; ao passar das repetições mínimas, a ocorrência vira
-    sugestão de demanda. Devolve os eventos tocados nesta leitura.
+    Uma detecção só entra se a câmera permite análise e tem finalidade, e a
+    confiança passa do limite. Nasce sempre como observação. Repetida dentro da
+    janela (que a regra, quando existe, define), incrementa a ocorrência já
+    aberta; quando a regra ativa manda e o número de repetições dela é atingido,
+    a ocorrência sobe para o que a regra produz. Devolve os eventos tocados.
     """
     agora = agora or timezone.now()
-    if camera is None or not camera.analise_habilitada:
+    if camera is None or not camera.analise_habilitada or not camera.finalidade:
         return []
 
+    regras = list(
+        RegraOperacional.objects.filter(condominio=camera.condominio, ativa=True)
+    )
     tocados = []
     for deteccao in deteccoes:
         if deteccao.confianca < LIMITE_DE_CONFIANCA:
@@ -49,17 +58,27 @@ def avaliar_deteccoes(camera, deteccoes, *, agora=None) -> list[EventoVision]:
         if not deteccao.dentro_de(camera.regiao_de_interesse):
             continue
 
-        evento = _ocorrencia_aberta(camera, deteccao.rotulo, agora)
+        regra = _regra_aplicavel(regras, camera, deteccao.rotulo)
+        janela = regra.janela_min if regra is not None else JANELA_DE_DEDUPLICACAO_MIN
+        evento = _ocorrencia_aberta(camera, deteccao.rotulo, agora, janela)
         if evento is not None:
-            tocados.append(_repetir(evento, deteccao, agora))
+            tocados.append(_repetir(evento, deteccao, agora, regra))
             continue
         tocados.append(_abrir(camera, deteccao, agora))
     return tocados
 
 
-def _ocorrencia_aberta(camera, rotulo, agora):
+def _regra_aplicavel(regras, camera, rotulo):
+    """A primeira regra ativa que casa com esta câmera e este rótulo, se houver."""
+    for regra in regras:
+        if regra.vale_para(camera, rotulo):
+            return regra
+    return None
+
+
+def _ocorrencia_aberta(camera, rotulo, agora, janela_min):
     """A ocorrência do mesmo rótulo que ainda está dentro da janela, se houver."""
-    limite = agora - timedelta(minutes=JANELA_DE_DEDUPLICACAO_MIN)
+    limite = agora - timedelta(minutes=janela_min)
     return (
         EventoVision.objects.filter(
             camera=camera,
@@ -73,13 +92,17 @@ def _ocorrencia_aberta(camera, rotulo, agora):
 
 
 def _abrir(camera, deteccao, agora) -> EventoVision:
-    """A primeira vez do rótulo nesta janela: nasce uma ocorrência."""
-    tipo = TipoDeEvento.ALERTA if camera.critica else TipoDeEvento.EVENTO
+    """A primeira vez do rótulo nesta janela: nasce uma observação.
+
+    Observação, e não alerta: o que a análise viu, sozinho, ainda não é motivo
+    para incomodar ninguém. Quem decide se aquilo importa é a regra — e, na
+    ponta, a pessoa.
+    """
     return EventoVision.objects.create(
         condominio=camera.condominio,
         gravador=camera.gravador,
         camera=camera,
-        tipo=tipo,
+        tipo=TipoDeEvento.OBSERVACAO,
         rotulo=deteccao.rotulo,
         confianca=deteccao.confianca,
         regiao=deteccao.caixa,
@@ -88,19 +111,19 @@ def _abrir(camera, deteccao, agora) -> EventoVision:
     )
 
 
-def _repetir(evento, deteccao, agora) -> EventoVision:
-    """A mesma coisa de novo: soma a repetição e, no limite, sugere a demanda."""
+def _repetir(evento, deteccao, agora, regra) -> EventoVision:
+    """A mesma coisa de novo: soma a repetição e, se a regra mandar, sobe o tipo."""
     evento.repeticoes += 1
     evento.quando = agora
     evento.confianca = max(evento.confianca or 0.0, deteccao.confianca)
     evento.regiao = deteccao.caixa
     campos = ["repeticoes", "quando", "confianca", "regiao", "atualizado_em"]
-    if (
-        evento.repeticoes >= REPETICOES_PARA_SUGESTAO
-        and evento.tipo != TipoDeEvento.SUGESTAO
-    ):
-        evento.tipo = TipoDeEvento.SUGESTAO
-        campos.append("tipo")
+    if regra is not None and evento.repeticoes >= regra.repeticoes:
+        # ``ResultadoDaRegra`` e ``TipoDeEvento`` falam a mesma língua: o valor
+        # guardado é o mesmo texto, então a promoção é direta.
+        if evento.tipo != regra.resultado:
+            evento.tipo = regra.resultado
+            campos.append("tipo")
     evento.save(update_fields=campos)
     return evento
 

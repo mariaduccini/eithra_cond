@@ -71,3 +71,18 @@ def quadro_ruido(semente=0, lado=64):
 def quadro_preto(lado=64):
     """Um quadro preto — o que a operação lê como "sem imagem"."""
     return np.zeros((lado, lado, 3), dtype=np.uint8)
+
+
+def quadro_escuro(semente=3, lado=64):
+    """Um quadro quase preto, mas com variação — escuro demais para uso.
+
+    Não é "sem imagem": há sinal (desvio-padrão acima do limite de uniforme),
+    mas a luz é baixa demais para a imagem servir. É o caso da madrugada sem
+    iluminação, e o Vision o trata como degradada, nunca como falha. Os três
+    canais são iguais ao cinza para que a variação sobreviva à média dos canais.
+    """
+    cinza = np.random.default_rng(semente).integers(
+        0, 20, (lado, lado), dtype=np.uint8
+    )
+    return np.stack([cinza, cinza, cinza], axis=2)
+

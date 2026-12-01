@@ -2,7 +2,27 @@
 
 Só o que mudou de comportamento, por entrega. A ordem é a do trabalho.
 
-## Não lançado (trabalho das Fases 06–11)
+## Não lançado — Ciclo 02 (revisão e amadurecimento)
+
+- **Trava de execução robusta.** `trava.py` deixa de ficar presa: o arquivo
+  guarda dono (PID, máquina, carimbo) e quem chega depois assume a trava órfã
+  sozinho — processo morto, máquina diferente ou idade acima do teto. Recuperação
+  segura em paralelo, **sem** depender de apagar o arquivo à mão.
+- **Imagem degradada.** Novo estado `degradada`: imagem muito escura ou muito
+  clara chegou, mas não serve. Não conta falha e não gera demanda.
+- **Congelamento com duração.** "Imagem congelada" só é afirmada quando a
+  repetição do quadro dura o mínimo (20 min). Cena parada (garagem vazia, elevador
+  parado) não é câmera travada.
+- **Presença não é alerta.** Uma detecção nasce sempre como **observação**. Só
+  uma `RegraOperacional` **ativa** promove para alerta ou sugestão; a regra nasce
+  desligada, à espera da aprovação da gestão.
+- **Análise exige finalidade.** A câmera só entra na análise com `finalidade`
+  cadastrada e `analise_habilitada`.
+- **`monitoramento_ativo`.** Retira a câmera da checagem sem apagá-la.
+- **Migração `0003`.** Campos `congelado_desde`, `monitoramento_ativo`, ajuste de
+  `estado` e o modelo `RegraOperacional`. Não destrutiva.
+
+## Não lançado — Fases 06–11
 
 - **Disponibilidade com memória (Fase 06).** `ConfiguracaoGravador` e
   `ConfiguracaoCamera` passam a guardar `ultima_falha_em`, `ultima_recuperacao_em`

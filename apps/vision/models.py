@@ -33,6 +33,7 @@ from .constants import (
     FinalidadeCamera,
     NOME_TIPO_CAMERA,
     NOME_TIPO_GRAVADOR,
+    ResultadoDaRegra,
     TipoDeEvento,
 )
 
@@ -46,6 +47,7 @@ TOM_POR_ESTADO = {
     EstadoCamera.OK: "success",
     EstadoCamera.SEM_IMAGEM: "danger",
     EstadoCamera.IMAGEM_CONGELADA: "warning",
+    EstadoCamera.DEGRADADA: "warning",
     EstadoCamera.SEM_CONEXAO: "danger",
 }
 
@@ -56,6 +58,7 @@ ICONE_POR_ESTADO = {
     EstadoCamera.OK: "bx-video-recording",
     EstadoCamera.SEM_IMAGEM: "bx-hide",
     EstadoCamera.IMAGEM_CONGELADA: "bx-pause-circle",
+    EstadoCamera.DEGRADADA: "bx-low-vision",
     EstadoCamera.SEM_CONEXAO: "bx-wifi-off",
 }
 
@@ -257,6 +260,14 @@ class ConfiguracaoCamera(models.Model):
             "Só o que entra aqui é analisado; vazio significa o quadro inteiro."
         ),
     )
+    monitoramento_ativo = models.BooleanField(
+        "Monitorar disponibilidade",
+        default=True,
+        help_text=(
+            "Desligar retira esta câmera da checagem de imagem sem apagar o "
+            "cadastro — útil durante manutenção programada."
+        ),
+    )
     ativa = models.BooleanField(
         "Ativa",
         default=True,
@@ -277,6 +288,15 @@ class ConfiguracaoCamera(models.Model):
         "Quadros iguais seguidos",
         default=0,
         help_text="Comparações seguidas com o quadro praticamente igual ao anterior.",
+    )
+    congelado_desde = models.DateTimeField(
+        "Congelado desde",
+        null=True,
+        blank=True,
+        help_text=(
+            "Quando a sequência de quadros iguais começou. Serve para exigir "
+            "duração mínima antes de afirmar congelamento."
+        ),
     )
     quadro_anterior = models.JSONField(
         "Resumo do quadro anterior",
@@ -506,3 +526,104 @@ class EventoVision(models.Model):
             TipoDeEvento.ALERTA: "warning",
             TipoDeEvento.SUGESTAO: "warning",
         }.get(self.tipo, "secondary")
+
+
+class RegraOperacional(models.Model):
+    """Diz quando o que foi visto vira algo que a gestão precisa olhar.
+
+    A regra é a ponte entre "há uma pessoa no quadro" e "isto é relevante": sem
+    uma regra ativa, a detecção fica só como observação — nunca vira alerta nem
+    sugestão de demanda. É o que garante o princípio da operação: a simples
+    presença de alguém não é motivo de chamado.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="regras_vision",
+        verbose_name="Condomínio",
+    )
+    nome = models.CharField(
+        "Nome",
+        max_length=80,
+        help_text="Como a regra é chamada na operação (ex.: Pessoa na garagem à noite).",
+    )
+    rotulo = models.CharField(
+        "O que procura",
+        max_length=60,
+        help_text="O rótulo detectado que a regra observa (ex.: pessoa).",
+    )
+    finalidades = models.JSONField(
+        "Finalidades",
+        default=list,
+        blank=True,
+        help_text=(
+            "A quais finalidades de câmera a regra se aplica. Vazio vale para "
+            "todas as finalidades configuradas."
+        ),
+    )
+    janela_min = models.PositiveSmallIntegerField(
+        "Janela (min)",
+        default=10,
+        help_text="Por quanto tempo detecções iguais contam como a mesma ocorrência.",
+    )
+    repeticoes = models.PositiveSmallIntegerField(
+        "Repetições",
+        default=3,
+        help_text="Quantas detecções na janela antes de a regra disparar.",
+    )
+    resultado = models.CharField(
+        "Resultado",
+        max_length=20,
+        choices=ResultadoDaRegra.choices,
+        default=ResultadoDaRegra.SUGESTAO,
+        help_text="O que a regra produz quando dispara.",
+    )
+    ativa = models.BooleanField(
+        "Ativa",
+        default=False,
+        help_text=(
+            "Começa desligada de propósito: uma regra real só vale com a "
+            "reprovação da gestão. Regra experimental roda em ambiente simulado."
+        ),
+    )
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="regras_vision_criadas",
+        verbose_name="Criada por",
+    )
+    criado_em = models.DateTimeField("Criada em", auto_now_add=True)
+    atualizado_em = models.DateTimeField("Atualizada em", auto_now=True)
+
+    class Meta:
+        verbose_name = "Regra operacional do Vision"
+        verbose_name_plural = "Regras operacionais do Vision"
+        ordering = ["condominio", "nome"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["condominio", "nome"],
+                name="regra_vision_unica_por_condominio",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.nome} ({self.rotulo})"
+
+    def vale_para(self, camera, rotulo) -> bool:
+        """Diz se esta regra se aplica a esta detecção nesta câmera.
+
+        Precisa estar ativa, o rótulo tem de bater e — quando a regra lista
+        finalidades — a câmera tem de estar entre elas. A câmera também precisa
+        ter finalidade cadastrada; isso é conferido antes, na própria análise.
+        """
+        if not self.ativa or not camera.finalidade:
+            return False
+        if self.rotulo != rotulo:
+            return False
+        if self.finalidades and camera.finalidade not in self.finalidades:
+            return False
+        return True
