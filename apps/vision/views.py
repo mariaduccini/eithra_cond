@@ -21,10 +21,17 @@ from apps.cadastros.models import LocalOperacional
 from apps.condominios.models import Condominio
 
 from .constants import EstadoCamera
-from .models import ConfiguracaoCamera, ConfiguracaoGravador
+from .eventos import (
+    ErroDeEvento,
+    confirmar_sugestao,
+    descartar_sugestao,
+    listar_atencao,
+)
+from .models import ConfiguracaoCamera, ConfiguracaoGravador, EventoVision
 from .permissoes import (
     condominios_para_ver,
     pode_alterar_camera,
+    pode_decidir_evento,
 )
 
 
@@ -102,6 +109,29 @@ def cameras(request):
     return render(request, "pages/vision/cameras.html", contexto)
 
 
+@login_required
+def atencao(request):
+    """O que a análise viu e ainda pede o olhar da gestão.
+
+    Alertas e sugestões abertos do condomínio em vista, do mais recente para o
+    mais antigo. Cada linha oferece a decisão — confirmar, o que cria a demanda
+    pelo caminho de sempre, ou descartar. Nada aqui acontece sozinho: o Vision
+    propõe, a pessoa decide.
+    """
+    condominios = _condominios_para_ver(request)
+    atual = _condominio_atual(request, condominios)
+
+    lista = list(listar_atencao(atual)[:100])
+    contexto = {
+        "condominios": condominios,
+        "condominio_atual": atual,
+        "mostrar_seletor": condominios.count() > 1,
+        "eventos": lista,
+        "endereco_voltando": _endereco_de_volta(atual),
+    }
+    return render(request, "pages/vision/atencao.html", contexto)
+
+
 @require_POST
 def definir_local(request, pk):
     """Liga a câmera a um local operacional, ou desliga de todos.
@@ -136,6 +166,50 @@ def alternar_critica(request, pk):
     camera.critica = not camera.critica
     camera.save(update_fields=["critica", "atualizado_em"])
     return redirect(_endereco_de_volta(camera.condominio))
+
+
+@require_POST
+def confirmar_evento(request, pk):
+    """A gestão confirmou: a sugestão vira demanda pelo fluxo de sempre."""
+    evento = _evento_autorizado(request, pk)
+    try:
+        confirmar_sugestao(evento, request.user)
+    except ErroDeEvento as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(request, "Demanda criada a partir da sugestão.")
+    return redirect(_endereco_de_volta(evento.condominio))
+
+
+@require_POST
+def descartar_evento(request, pk):
+    """A gestão olhou e não é chamado: o evento sai da lista, sem demanda."""
+    evento = _evento_autorizado(request, pk)
+    try:
+        descartar_sugestao(evento, request.user)
+    except ErroDeEvento as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(request, "Evento descartado.")
+    return redirect(_endereco_de_volta(evento.condominio))
+
+
+def _evento_autorizado(request, pk) -> EventoVision:
+    """O evento pedido, se a pessoa pode decidir sobre ele. Sem permissão, 403."""
+    evento = get_object_or_404(
+        EventoVision.objects.select_related(
+            "camera",
+            "camera__equipamento",
+            "gravador",
+            "gravador__equipamento",
+        ),
+        pk=pk,
+    )
+    if not pode_decidir_evento(request.user, evento):
+        raise PermissionDenied(
+            "Esta pessoa não decide sobre os eventos deste condomínio."
+        )
+    return evento
 
 
 def _camera_autorizada(request, pk) -> ConfiguracaoCamera:

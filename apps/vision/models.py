@@ -11,22 +11,29 @@ ambiente (``EITHRA_DVR01_USUARIO``), e o valor só existe no ``.env.local``,
 lido em memória na hora da checagem. Assim um backup do banco não carrega a
 senha da câmera, e o histórico não a pode vazar por descuido.
 
-Nesta fase o Vision não analisa imagem com IA: ele só responde se a imagem está
-chegando. Por isso os estados falam de disponibilidade, e não de conteúdo.
+Nesta fase o Vision responde a duas perguntas. A primeira é de disponibilidade:
+a imagem está chegando? A segunda nasce da análise local da imagem, que roda
+sem nuvem nenhuma: há algo digno de atenção ali? As duas guardam só números e
+rótulos — a imagem em si nunca é gravada.
 """
 import uuid
 
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
 from apps.cadastros.models import Equipamento
+from apps.condominios.models import Condominio
 from apps.demandas.models import Demanda
 
 from .constants import (
     EstadoCamera,
+    EstadoDoEvento,
     EstadoGravador,
+    FinalidadeCamera,
     NOME_TIPO_CAMERA,
     NOME_TIPO_GRAVADOR,
+    TipoDeEvento,
 )
 
 # A cor e o ícone de cada estado. São decisões de leitura da tela — o vermelho
@@ -143,6 +150,18 @@ class ConfiguracaoGravador(models.Model):
     ultima_checagem = models.DateTimeField(
         "Última checagem", null=True, blank=True
     )
+    ultima_falha_em = models.DateTimeField(
+        "Última falha", null=True, blank=True
+    )
+    ultima_recuperacao_em = models.DateTimeField(
+        "Última recuperação", null=True, blank=True
+    )
+    proxima_checagem_em = models.DateTimeField(
+        "Próxima checagem",
+        null=True,
+        blank=True,
+        help_text="Quando este gravador deve ser checado de novo (reconexão progressiva).",
+    )
     demanda_aberta = models.ForeignKey(
         Demanda,
         on_delete=models.SET_NULL,
@@ -216,6 +235,28 @@ class ConfiguracaoCamera(models.Model):
         default=False,
         help_text="Portaria, portões e garagens: o aviso sobe com prioridade alta.",
     )
+    finalidade = models.CharField(
+        "Finalidade",
+        max_length=20,
+        choices=FinalidadeCamera.choices,
+        blank=True,
+        default="",
+        help_text="Para que esta câmera serve na operação.",
+    )
+    analise_habilitada = models.BooleanField(
+        "Análise habilitada",
+        default=False,
+        help_text="Ligar permite que a análise local de imagem olhe esta câmera.",
+    )
+    regiao_de_interesse = models.JSONField(
+        "Região de interesse",
+        null=True,
+        blank=True,
+        help_text=(
+            "Retângulo em fração do quadro (x, y, largura, altura de 0 a 1). "
+            "Só o que entra aqui é analisado; vazio significa o quadro inteiro."
+        ),
+    )
     ativa = models.BooleanField(
         "Ativa",
         default=True,
@@ -247,6 +288,16 @@ class ConfiguracaoCamera(models.Model):
         ),
     )
     ultima_checagem = models.DateTimeField("Última checagem", null=True, blank=True)
+    ultima_falha_em = models.DateTimeField("Última falha", null=True, blank=True)
+    ultima_recuperacao_em = models.DateTimeField(
+        "Última recuperação", null=True, blank=True
+    )
+    proxima_checagem_em = models.DateTimeField(
+        "Próxima checagem",
+        null=True,
+        blank=True,
+        help_text="Quando esta câmera deve ser checada de novo (reconexão progressiva).",
+    )
     ultima_imagem_ok_em = models.DateTimeField(
         "Última imagem boa",
         null=True,
@@ -302,3 +353,156 @@ class ConfiguracaoCamera(models.Model):
     def ultima_imagem_ok_texto(self) -> str:
         """Quando esta câmera mandou imagem boa, em linguagem curta."""
         return quando_relativo(self.ultima_imagem_ok_em)
+
+
+class EventoDeDisponibilidade(models.Model):
+    """Uma mudança de estado de disponibilidade, no tempo.
+
+    Cada vez que o gravador ou uma câmera sai de um estado para outro, fica uma
+    linha aqui — é o histórico que responde "desde quando está assim?". Só o
+    estado muda o suficiente para valer registro: repetir a mesma checagem não
+    escreve nada, e é o que impede a tabela de crescer sem informação.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="eventos_de_disponibilidade_vision",
+        verbose_name="Condomínio",
+    )
+    gravador = models.ForeignKey(
+        ConfiguracaoGravador,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="historico",
+        verbose_name="Gravador",
+    )
+    camera = models.ForeignKey(
+        ConfiguracaoCamera,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="historico",
+        verbose_name="Câmera",
+    )
+    estado_anterior = models.CharField("Estado anterior", max_length=20, blank=True, default="")
+    estado = models.CharField("Estado", max_length=20)
+    descricao = models.CharField("Descrição", max_length=255, blank=True, default="")
+    criado_em = models.DateTimeField("Quando", default=timezone.now)
+
+    class Meta:
+        verbose_name = "Evento de disponibilidade"
+        verbose_name_plural = "Eventos de disponibilidade"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["camera", "-criado_em"], name="vision_disp_cam_idx"),
+            models.Index(fields=["gravador", "-criado_em"], name="vision_disp_grav_idx"),
+        ]
+
+    def __str__(self) -> str:
+        alvo = self.camera or self.gravador
+        return f"{alvo} — {self.estado}"
+
+
+class EventoVision(models.Model):
+    """O que a análise local viu, na escada do motor de eventos.
+
+    Não é um registro de vídeo: é o rótulo do que foi detectado (por exemplo,
+    "pessoa"), quando, onde no quadro, com que confiança e quantas vezes se
+    repetiu. A imagem nunca é gravada. O evento só vira uma demanda quando a
+    gestão confirma a sugestão — o Vision propõe, a pessoa decide.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="eventos_vision",
+        verbose_name="Condomínio",
+    )
+    gravador = models.ForeignKey(
+        ConfiguracaoGravador,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="eventos",
+        verbose_name="Gravador",
+    )
+    camera = models.ForeignKey(
+        ConfiguracaoCamera,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="eventos",
+        verbose_name="Câmera",
+    )
+    tipo = models.CharField(
+        "Tipo", max_length=20, choices=TipoDeEvento.choices, default=TipoDeEvento.EVENTO
+    )
+    rotulo = models.CharField(
+        "Rótulo", max_length=60, help_text="O que foi detectado (ex.: pessoa)."
+    )
+    confianca = models.FloatField("Confiança", null=True, blank=True)
+    regiao = models.JSONField(
+        "Região",
+        null=True,
+        blank=True,
+        help_text="Retângulo da detecção em fração do quadro (x, y, largura, altura).",
+    )
+    descricao = models.CharField("Descrição", max_length=255, blank=True, default="")
+    repeticoes = models.PositiveSmallIntegerField("Repetições", default=1)
+    estado = models.CharField(
+        "Estado",
+        max_length=20,
+        choices=EstadoDoEvento.choices,
+        default=EstadoDoEvento.ABERTO,
+    )
+    quando = models.DateTimeField("Quando", default=timezone.now)
+    confirmado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="eventos_vision_confirmados",
+        verbose_name="Confirmado por",
+    )
+    confirmado_em = models.DateTimeField("Confirmado em", null=True, blank=True)
+    demanda = models.ForeignKey(
+        Demanda,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="eventos_vision",
+        verbose_name="Demanda",
+        help_text="A demanda criada quando a gestão confirmou a sugestão.",
+    )
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+    atualizado_em = models.DateTimeField("Atualizado em", auto_now=True)
+
+    class Meta:
+        verbose_name = "Evento do Vision"
+        verbose_name_plural = "Eventos do Vision"
+        ordering = ["-quando"]
+        indexes = [
+            models.Index(fields=["camera", "-quando"], name="vision_evt_cam_idx"),
+            models.Index(fields=["condominio", "estado"], name="vision_evt_cond_est_idx"),
+        ]
+
+    def __str__(self) -> str:
+        alvo = self.camera or self.gravador or "Vision"
+        return f"{self.get_tipo_display()}: {self.rotulo} — {alvo}"
+
+    @property
+    def e_sugestao(self) -> bool:
+        return self.tipo == TipoDeEvento.SUGESTAO
+
+    @property
+    def tom(self) -> str:
+        return {
+            TipoDeEvento.OBSERVACAO: "secondary",
+            TipoDeEvento.EVENTO: "info",
+            TipoDeEvento.ALERTA: "warning",
+            TipoDeEvento.SUGESTAO: "warning",
+        }.get(self.tipo, "secondary")

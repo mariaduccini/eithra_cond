@@ -15,6 +15,7 @@ O aviso nasce pelo caminho de sempre — ``criar_demanda``, do módulo de demand
 a mais do mesmo fluxo, não um fluxo novo.
 """
 import os
+from datetime import timedelta
 
 from django.utils import timezone
 
@@ -25,18 +26,21 @@ from apps.core.automacao import ErroDeAutomacao, resolver_ator_automatico
 from apps.demandas.constants import OrigemDemanda, PrioridadeDemanda
 from apps.demandas.services import criar_demanda, registrar_observacao
 
-from . import captura
+from . import captura, deteccao, eventos, fontes
+from . import log as vision_log
 from .analise import quadros_parecidos, resumo_do_quadro, uniforme
 from .constants import (
     CHECAGENS_PARA_CONGELADO,
     FALHAS_PARA_AVISO,
+    INTERVALO_BASE_MIN,
+    INTERVALO_MAX_MIN,
     NOME_TIPO_CAMERA,
     NOME_TIPO_GRAVADOR,
     TIMEOUT_TCP,
     EstadoCamera,
     EstadoGravador,
 )
-from .models import ConfiguracaoCamera, ConfiguracaoGravador
+from .models import ConfiguracaoCamera, ConfiguracaoGravador, EventoDeDisponibilidade
 from .seguranca import sem_credencial
 
 
@@ -160,11 +164,10 @@ def descobrir_canais(gravador, *, ate: int | None = None) -> list[dict]:
             f"{gravador.host}:{gravador.porta_rtsp}."
         )
 
-    usuario, senha = credenciais(gravador)
     linhas = []
     for canal in range(1, limite + 1):
-        url = captura.url_da_camera(gravador, canal, 1, usuario, senha)
-        leitura = captura.ler_quadro(url)
+        with fontes.abrir_fonte(gravador, canal, 1) as fonte:
+            leitura = fonte.ler_quadro()
         if leitura.recusada:
             gravador.estado = EstadoGravador.CREDENCIAL_RECUSADA
             gravador.ultima_checagem = timezone.now()
@@ -221,13 +224,21 @@ def preparar_resumo_do_quadro(quadro) -> dict:
 
 
 def checar_todos() -> list[ConfiguracaoGravador]:
-    """Checa todos os gravadores ativos. Um de cada vez, nunca em paralelo."""
+    """Checa os gravadores ativos, um de cada vez, respeitando a próxima vez.
+
+    Um gravador que falhou é reexaminado com intervalo maior — não faz sentido
+    bater na mesma porta a cada dez minutos se ela está fechada. Quem está bem
+    volta no ritmo normal.
+    """
+    agora = timezone.now()
     gravadores = list(
         ConfiguracaoGravador.objects.filter(ativo=True)
         .select_related("equipamento")
         .order_by("equipamento__nome")
     )
     for gravador in gravadores:
+        if gravador.proxima_checagem_em and gravador.proxima_checagem_em > agora:
+            continue
         checar_gravador(gravador)
     return gravadores
 
@@ -241,50 +252,84 @@ def checar_gravador(gravador) -> None:
     fechada, uma por vez.
     """
     agora = timezone.now()
+    anterior = gravador.estado
     gravador.ultima_checagem = agora
 
     if not captura.porta_aberta(gravador.host, gravador.porta_rtsp, TIMEOUT_TCP):
-        _marcar_gravador_sem_conexao(gravador, agora)
+        _marcar_gravador_sem_conexao(gravador, agora, anterior)
         for camera in _cameras_ativas(gravador):
             _marcar_camera_sem_conexao(camera, agora)
+        _reagendar(gravador, agora)
         return
 
-    _retomar_gravador(gravador, agora)
+    _retomar_gravador(gravador, agora, anterior)
 
     for camera in _cameras_ativas(gravador):
         recusou = _checar_camera(camera, gravador, agora)
         if recusou:
             # Sem credencial válida não se insiste nesse gravador nesta rodada:
             # tentar de novo só repetiria a senha que já foi recusada.
+            _reagendar(gravador, agora)
             return
+    _reagendar(gravador, agora)
 
 
 def _cameras_ativas(gravador):
     return list(gravador.cameras.filter(ativa=True).order_by("canal"))
 
 
-def _marcar_gravador_sem_conexao(gravador, agora) -> None:
+def _marcar_gravador_sem_conexao(gravador, agora, anterior) -> None:
     gravador.estado = EstadoGravador.SEM_CONEXAO
     gravador.falhas_seguidas += 1
+    gravador.ultima_falha_em = agora
     gravador.save(
         update_fields=[
             "estado",
             "falhas_seguidas",
+            "ultima_falha_em",
             "ultima_checagem",
             "atualizado_em",
         ]
+    )
+    _registrar_disponibilidade(
+        condominio=gravador.condominio,
+        gravador=gravador,
+        anterior=anterior,
+        novo=gravador.estado,
+        descricao="O gravador parou de responder.",
+    )
+    vision_log.registrar(
+        "gravador_sem_conexao",
+        gravador=gravador.nome,
+        host=gravador.host,
+        falhas=gravador.falhas_seguidas,
     )
     if gravador.falhas_seguidas >= FALHAS_PARA_AVISO:
         _avisar_em_seguranca(_avisar_gravador, gravador)
 
 
-def _retomar_gravador(gravador, agora) -> None:
+def _retomar_gravador(gravador, agora, anterior) -> None:
     """O gravador respondeu: volta a ok e, se havia aviso, registra que voltou."""
     tinha_aviso = gravador.demanda_aberta_id is not None
     gravador.estado = EstadoGravador.OK
     gravador.falhas_seguidas = 0
+    if anterior != EstadoGravador.OK:
+        gravador.ultima_recuperacao_em = agora
     gravador.save(
-        update_fields=["estado", "falhas_seguidas", "ultima_checagem", "atualizado_em"]
+        update_fields=[
+            "estado",
+            "falhas_seguidas",
+            "ultima_recuperacao_em",
+            "ultima_checagem",
+            "atualizado_em",
+        ]
+    )
+    _registrar_disponibilidade(
+        condominio=gravador.condominio,
+        gravador=gravador,
+        anterior=anterior,
+        novo=gravador.estado,
+        descricao="O gravador voltou a responder.",
     )
     if tinha_aviso:
         _encerrar_aviso(
@@ -298,28 +343,39 @@ def _marcar_camera_sem_conexao(camera, agora) -> None:
     Não abre aviso próprio: o gravador já responde por esta queda, e uma
     demanda por câmera encheria a gestão de avisos da mesma causa.
     """
+    anterior = camera.estado
     camera.estado = EstadoCamera.SEM_CONEXAO
     camera.falhas_seguidas += 1
+    camera.ultima_falha_em = agora
     camera.iguais_seguidas = 0
     camera.quadro_anterior = None
     camera.ultima_checagem = agora
+    _agendar_proxima(camera, agora)
     camera.save(
         update_fields=[
             "estado",
             "falhas_seguidas",
+            "ultima_falha_em",
             "iguais_seguidas",
             "quadro_anterior",
             "ultima_checagem",
+            "proxima_checagem_em",
             "atualizado_em",
         ]
+    )
+    _registrar_disponibilidade(
+        condominio=camera.condominio,
+        camera=camera,
+        anterior=anterior,
+        novo=camera.estado,
+        descricao="O gravador do canal está fora; a câmera ficou sem conexão.",
     )
 
 
 def _checar_camera(camera, gravador, agora) -> bool:
     """Checa uma câmera. Devolve True quando a credencial foi recusada."""
-    usuario, senha = credenciais(gravador)
-    url = captura.url_da_camera(gravador, camera.canal, camera.subtype, usuario, senha)
-    leitura = captura.ler_quadro(url)
+    with fontes.abrir_fonte(gravador, camera.canal, camera.subtype) as fonte:
+        leitura = fonte.ler_quadro()
     camera.ultima_checagem = agora
 
     if leitura.recusada:
@@ -328,6 +384,7 @@ def _checar_camera(camera, gravador, agora) -> bool:
         gravador.save(
             update_fields=["estado", "ultima_checagem", "atualizado_em"]
         )
+        vision_log.registrar("credencial_recusada", gravador=gravador.nome)
         _registrar_problema(camera, EstadoCamera.SEM_CONEXAO, agora)
         return True
 
@@ -337,24 +394,54 @@ def _checar_camera(camera, gravador, agora) -> bool:
 
     resumo = preparar_resumo_do_quadro(leitura.quadro)
     _registrar_imagem(camera, resumo, agora)
+    _analisar(camera, leitura.quadro, agora)
     return False
+
+
+def _analisar(camera, quadro, agora) -> None:
+    """Roda a análise local, se a câmera permitir. Nunca derruba a rodada.
+
+    A análise é uma fronteira com biblioteca externa: se ela falhar, a leitura
+    de disponibilidade — que é o essencial — já aconteceu e não se perde.
+    """
+    if not camera.analise_habilitada:
+        return
+    try:
+        vistas = deteccao.analisar_quadro(quadro, regiao=camera.regiao_de_interesse)
+        eventos.avaliar_deteccoes(camera, vistas, agora=agora)
+    except Exception as erro:  # noqa: BLE001 - fronteira com o detector
+        vision_log.registrar(
+            "analise_falhou", camera=str(camera.pk), erro=type(erro).__name__
+        )
 
 
 def _registrar_problema(camera, estado, agora) -> None:
     """A câmera não entregou imagem utilizável: conta a falha e avisa no limite."""
+    anterior = camera.estado
     camera.estado = estado
     camera.falhas_seguidas += 1
+    camera.ultima_falha_em = agora
     camera.iguais_seguidas = 0
     camera.quadro_anterior = None
+    _agendar_proxima(camera, agora)
     camera.save(
         update_fields=[
             "estado",
             "falhas_seguidas",
+            "ultima_falha_em",
             "iguais_seguidas",
             "quadro_anterior",
             "ultima_checagem",
+            "proxima_checagem_em",
             "atualizado_em",
         ]
+    )
+    _registrar_disponibilidade(
+        condominio=camera.condominio,
+        camera=camera,
+        anterior=anterior,
+        novo=camera.estado,
+        descricao="A câmera não entregou imagem utilizável.",
     )
     if camera.falhas_seguidas >= FALHAS_PARA_AVISO:
         _avisar_em_seguranca(_avisar_camera, camera)
@@ -367,6 +454,7 @@ def _registrar_imagem(camera, resumo, agora) -> None:
     repetido vezes seguidas. O que se guarda é só o resumo numérico — a
     comparação nunca precisa da imagem.
     """
+    anterior = camera.estado
     parecido = quadros_parecidos(camera.quadro_anterior, resumo)
     camera.iguais_seguidas = camera.iguais_seguidas + 1 if parecido else 0
     camera.quadro_anterior = resumo
@@ -375,16 +463,27 @@ def _registrar_imagem(camera, resumo, agora) -> None:
     if camera.iguais_seguidas >= CHECAGENS_PARA_CONGELADO:
         camera.estado = EstadoCamera.IMAGEM_CONGELADA
         camera.falhas_seguidas += 1
+        camera.ultima_falha_em = agora
+        _agendar_proxima(camera, agora)
         camera.save(
             update_fields=[
                 "estado",
                 "falhas_seguidas",
+                "ultima_falha_em",
                 "iguais_seguidas",
                 "quadro_anterior",
                 "ultima_imagem_ok_em",
                 "ultima_checagem",
+                "proxima_checagem_em",
                 "atualizado_em",
             ]
+        )
+        _registrar_disponibilidade(
+            condominio=camera.condominio,
+            camera=camera,
+            anterior=anterior,
+            novo=camera.estado,
+            descricao="A imagem parou de mudar entre as checagens.",
         )
         if camera.falhas_seguidas >= FALHAS_PARA_AVISO:
             _avisar_em_seguranca(_avisar_camera, camera)
@@ -393,21 +492,73 @@ def _registrar_imagem(camera, resumo, agora) -> None:
     tinha_aviso = camera.demanda_aberta_id is not None
     camera.estado = EstadoCamera.OK
     camera.falhas_seguidas = 0
+    if anterior != EstadoCamera.OK:
+        camera.ultima_recuperacao_em = agora
+    _agendar_proxima(camera, agora)
     camera.save(
         update_fields=[
             "estado",
             "falhas_seguidas",
+            "ultima_recuperacao_em",
             "iguais_seguidas",
             "quadro_anterior",
             "ultima_imagem_ok_em",
             "ultima_checagem",
+            "proxima_checagem_em",
             "atualizado_em",
         ]
+    )
+    _registrar_disponibilidade(
+        condominio=camera.condominio,
+        camera=camera,
+        anterior=anterior,
+        novo=camera.estado,
+        descricao="A imagem voltou a chegar.",
     )
     if tinha_aviso:
         _encerrar_aviso(
             camera, "Câmera voltou a mandar imagem em {quando}", campo="demanda_aberta"
         )
+
+
+def _registrar_disponibilidade(*, condominio, anterior, novo, descricao="", gravador=None, camera=None):
+    """Guarda a mudança de estado no tempo — só quando o estado muda de fato.
+
+    Repetir a mesma checagem não escreve nada: o histórico é feito de mudanças,
+    não de batidas. É o que responde "desde quando está assim?".
+    """
+    if anterior == novo:
+        return None
+    return EventoDeDisponibilidade.objects.create(
+        condominio=condominio,
+        gravador=gravador,
+        camera=camera,
+        estado_anterior=anterior or "",
+        estado=novo,
+        descricao=descricao,
+    )
+
+
+def _agendar_proxima(alvo, agora):
+    """Marca quando checar de novo: ritmo normal quando bem, mais devagar ao falhar.
+
+    A reconexão é progressiva: cada falha dobra o intervalo, até um teto. Assim
+    um aparelho fora do ar não é martelado, mas volta a ser visto dentro de uma
+    hora. O objeto é gravado por quem chamou, junto com o resto do estado.
+    """
+    falhas = alvo.falhas_seguidas
+    if falhas <= 0:
+        minutos = INTERVALO_BASE_MIN
+    else:
+        minutos = min(INTERVALO_BASE_MIN * (2 ** (falhas - 1)), INTERVALO_MAX_MIN)
+    alvo.proxima_checagem_em = agora + timedelta(minutes=minutos)
+    return alvo.proxima_checagem_em
+
+
+def _reagendar(gravador, agora) -> None:
+    """Grava a próxima checagem do gravador, depois de já ter salvado o estado."""
+    _agendar_proxima(gravador, agora)
+    gravador.save(update_fields=["proxima_checagem_em", "atualizado_em"])
 
 
 # ---------------------------------------------------------------------------

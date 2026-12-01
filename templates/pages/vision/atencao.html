@@ -1,0 +1,93 @@
+{% extends "layouts/app.html" %}
+
+{# O que a análise local viu e ainda espera uma decisão humana. Não é um registro
+   de vídeo: é o rótulo do que foi detectado. A pessoa confirma (o que cria a
+   demanda pelo caminho de sempre) ou descarta. O Vision propõe, ninguém é
+   acusado — por isso a tela fala de "o que foi visto", não de pessoas. #}
+
+{% block title %}Atenção do Vision · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <h1 class="h4 mb-1">Atenção</h1>
+      <p class="text-body-secondary mb-0">O que a análise viu e ainda espera uma decisão.</p>
+    </div>
+    {% include "pages/cadastros/_seletor_condominio.html" %}
+  </div>
+
+  <p class="mb-4">
+    <a href="{% url 'vision:cameras' %}{% if condominio_atual %}?condominio={{ condominio_atual.pk }}{% endif %}">
+      Ver todas as câmeras
+    </a>
+  </p>
+
+  {% if eventos %}
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <caption class="visually-hidden">Eventos que exigem atenção</caption>
+        <thead>
+          <tr>
+            <th scope="col"><span class="visually-hidden">Tipo</span></th>
+            <th scope="col">O que foi visto</th>
+            <th scope="col">Câmera</th>
+            <th scope="col">Confiança</th>
+            <th scope="col">Decisão</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for evento in eventos %}
+            <tr>
+              <td class="text-nowrap">
+                <i
+                  class="bx {% if evento.e_sugestao %}bx-bulb{% else %}bx-error-circle{% endif %} text-{{ evento.tom }} fs-5"
+                  title="{{ evento.get_tipo_display }}"
+                  aria-label="Tipo: {{ evento.get_tipo_display }}"></i>
+              </td>
+              <td>
+                <span class="fw-medium">{{ evento.rotulo|capfirst }}</span>
+                <div class="text-body-secondary small">
+                  {{ evento.get_tipo_display }}
+                  {% if evento.repeticoes > 1 %} · {{ evento.repeticoes }} vezes{% endif %}
+                  · {{ evento.quando|date:"d/m/Y H:i" }}
+                </div>
+              </td>
+              <td class="text-nowrap">{{ evento.camera.nome|default:"—" }}</td>
+              <td class="text-nowrap">
+                {% if evento.confianca %}{{ evento.confianca|floatformat:2 }}{% else %}—{% endif %}
+              </td>
+              <td class="text-nowrap">
+                <div class="d-flex gap-2">
+                  {% if evento.e_sugestao %}
+                    <form method="post" action="{% url 'vision:confirmar_evento' evento.pk %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                      <button
+                        type="submit"
+                        class="btn btn-sm btn-primary"
+                        aria-label="Confirmar a sugestão e criar a demanda">
+                        Confirmar
+                      </button>
+                    </form>
+                  {% endif %}
+                  <form method="post" action="{% url 'vision:descartar_evento' evento.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                    <button
+                      type="submit"
+                      class="btn btn-sm btn-label-secondary"
+                      aria-label="Descartar este evento, sem criar demanda">
+                      Descartar
+                    </button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    {% include "components/state.html" with state_icon="bx-check-circle" state_title="Nada pede atenção agora" state_message="Quando a análise local detectar algo relevante, aparece aqui para você decidir." %}
+  {% endif %}
+{% endblock %}

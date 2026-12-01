@@ -13,7 +13,14 @@
       <h1 class="h4 mb-1">Câmeras</h1>
       <p class="text-body-secondary mb-0">A imagem de cada câmera e o estado dela.</p>
     </div>
-    {% include "pages/cadastros/_seletor_condominio.html" %}
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <a
+        class="btn btn-label-secondary"
+        href="{% url 'vision:atencao' %}{% if condominio_atual %}?condominio={{ condominio_atual.pk }}{% endif %}">
+        <i class="bx bx-error-circle me-1" aria-hidden="true"></i>Atenção
+      </a>
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+    </div>
   </div>
 
   {% if resumo.total %}

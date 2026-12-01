@@ -1,9 +1,10 @@
 """Quem enxerga e quem mexe no Eithra Vision.
 
-Nesta fase a tela é de leitura e de duas decisões pequenas: dizer em que local
-cada câmera está e marcá-la como crítica. Quem responde pelo condomínio e quem
-supervisiona enxergam; o morador e a portaria não. A regra mora aqui — nunca no
-template — e responde pelo vínculo ativo, como o resto do Eithra.
+Nesta fase a tela é de leitura e de decisões pequenas: dizer em que local cada
+câmera está, marcá-la como crítica e decidir sobre o que a análise viu (confirmar
+uma sugestão ou descartá-la). Quem responde pelo condomínio e quem supervisiona
+enxergam; o morador e a portaria não. A regra mora aqui — nunca no template — e
+responde pelo vínculo ativo, como o resto do Eithra.
 
 A visão é infraestrutura do condomínio, e não conteúdo de morador: por isso o
 morador recebe 403 na tela, e não uma versão recortada dela.
@@ -57,8 +58,21 @@ def pode_ver_camera(usuario, camera) -> bool:
 def pode_alterar_camera(usuario, camera) -> bool:
     """Diz se a pessoa pode mudar o local e a criticidade desta câmera.
 
-    São as duas decisões que a tela oferece, e valem para quem enxerga: quem
+    São duas decisões que a tela oferece, e valem para quem enxerga: quem
     responde pelo condomínio e quem supervisiona. Não é privilégio novo — é o
     mesmo alcance da leitura, aplicado aos dois campos que a operação ajusta.
     """
     return pode_ver_camera(usuario, camera)
+
+
+def pode_decidir_evento(usuario, evento) -> bool:
+    """Diz se a pessoa pode confirmar ou descartar este evento agora.
+
+    O evento pertence ao condomínio, e não à câmera: mesmo que a câmera saia do
+    cadastro, a decisão continua sendo de quem enxerga o condomínio. É o mesmo
+    alcance da leitura — quem vê as câmeras decide sobre o que elas viram.
+    """
+    condominio = getattr(evento, "condominio", None)
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+    return condominios_para_ver(usuario).filter(pk=condominio.pk).exists()
