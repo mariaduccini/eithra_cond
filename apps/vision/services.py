@@ -1,0 +1,558 @@
+"""O que o Eithra Vision faz: prepara os tipos, descobre canais e checa a imagem.
+
+Nenhuma regra aqui abre a câmera por conta própria: quem fala com a rede é
+:mod:`apps.vision.captura`. Este módulo decide sobre o resultado dessa leitura —
+o estado, as falhas seguidas, quando incomodar a gestão com uma demanda e quando
+silenciar porque a imagem voltou.
+
+A decisão desta fase é só de disponibilidade. Não há IA: a pergunta é "a imagem
+está chegando?", e as três maneiras de não (sem imagem, imagem congelada, sem
+conexão) pedem ações diferentes de quem olha a tela — por isso o estado guarda
+qual delas foi.
+
+O aviso nasce pelo caminho de sempre — ``criar_demanda``, do módulo de demandas
+—, assinado pelo ator automático. Nada de demanda paralela: o Vision é um autor
+a mais do mesmo fluxo, não um fluxo novo.
+"""
+import os
+
+from django.utils import timezone
+
+from apps.cadastros.models import Equipamento, LocalOperacional, TipoEquipamento
+from apps.condominios.constants import Papel
+from apps.condominios.models import AcessoUsuarioCondominio
+from apps.core.automacao import ErroDeAutomacao, resolver_ator_automatico
+from apps.demandas.constants import OrigemDemanda, PrioridadeDemanda
+from apps.demandas.services import criar_demanda, registrar_observacao
+
+from . import captura
+from .analise import quadros_parecidos, resumo_do_quadro, uniforme
+from .constants import (
+    CHECAGENS_PARA_CONGELADO,
+    FALHAS_PARA_AVISO,
+    NOME_TIPO_CAMERA,
+    NOME_TIPO_GRAVADOR,
+    TIMEOUT_TCP,
+    EstadoCamera,
+    EstadoGravador,
+)
+from .models import ConfiguracaoCamera, ConfiguracaoGravador
+from .seguranca import sem_credencial
+
+
+class ErroDeVision(Exception):
+    """Uma operação do Vision não pôde ser concluída."""
+
+
+# ---------------------------------------------------------------------------
+# Preparação: tipos de equipamento e o cadastro do gravador
+# ---------------------------------------------------------------------------
+
+
+def preparar_tipos(condominio, *, criado_por=None) -> list[TipoEquipamento]:
+    """Garante os tipos "Gravador (DVR)" e "Câmera" neste condomínio.
+
+    Os tipos nascem aqui, por comando, e nunca por migração de dados: o nome é
+    do condomínio, e criá-lo no banco inteiro seria decidir por quem não pediu.
+    Idempotente — rodar de novo não duplica.
+    """
+    criados = []
+    for nome in (NOME_TIPO_GRAVADOR, NOME_TIPO_CAMERA):
+        if TipoEquipamento.objects.filter(
+            condominio=condominio, nome__iexact=nome
+        ).exists():
+            continue
+        criados.append(
+            TipoEquipamento.objects.create(
+                condominio=condominio, nome=nome, criado_por=criado_por
+            )
+        )
+    return criados
+
+
+def _tipo(condominio, nome) -> TipoEquipamento:
+    """O tipo pedido, criando-o se ainda não existir. Usado pela descoberta."""
+    tipo = TipoEquipamento.objects.filter(
+        condominio=condominio, nome__iexact=nome
+    ).first()
+    if tipo is None:
+        tipo = TipoEquipamento.objects.create(condominio=condominio, nome=nome)
+    return tipo
+
+
+def garantir_gravador(
+    condominio,
+    *,
+    nome: str,
+    host: str,
+    porta_rtsp: int = 554,
+    variavel_usuario: str = "",
+    variavel_senha: str = "",
+    max_canais: int = 16,
+    criado_por=None,
+) -> ConfiguracaoGravador:
+    """Garante o Equipamento do gravador e a configuração de acesso a ele.
+
+    Idempotente: rodar de novo atualiza o endereço e as variáveis, sem criar um
+    segundo gravador nem um segundo Equipamento. A senha em si nunca entra aqui
+    — só o nome da variável que a guarda.
+    """
+    tipo = _tipo(condominio, NOME_TIPO_GRAVADOR)
+    equipamento, _ = Equipamento.objects.get_or_create(
+        condominio=condominio,
+        nome=nome,
+        local=None,
+        defaults={"tipo_equipamento": tipo, "criado_por": criado_por},
+    )
+    gravador, _ = ConfiguracaoGravador.objects.update_or_create(
+        equipamento=equipamento,
+        defaults={
+            "host": host,
+            "porta_rtsp": porta_rtsp,
+            "variavel_usuario": variavel_usuario,
+            "variavel_senha": variavel_senha,
+            "max_canais": max_canais,
+        },
+    )
+    return gravador
+
+
+# ---------------------------------------------------------------------------
+# Credenciais: só o nome no banco, só o valor em memória
+# ---------------------------------------------------------------------------
+
+
+def credenciais(gravador) -> tuple[str, str]:
+    """Lê usuário e senha do ambiente pelos nomes guardados na configuração.
+
+    O banco guarda o **nome** da variável (``EITHRA_DVR01_SENHA``); o valor mora
+    só no ``.env.local`` e nunca é persistido. É o que mantém a senha fora de
+    backup, consulta e histórico.
+    """
+    return _valor_da_variavel(gravador.variavel_usuario), _valor_da_variavel(
+        gravador.variavel_senha
+    )
+
+
+def _valor_da_variavel(nome: str) -> str:
+    return os.environ.get(nome, "") if nome else ""
+
+
+# ---------------------------------------------------------------------------
+# Descoberta de canais
+# ---------------------------------------------------------------------------
+
+
+def descobrir_canais(gravador, *, ate: int | None = None) -> list[dict]:
+    """Procura câmeras nos canais do gravador, um de cada vez.
+
+    Confere a porta antes de qualquer RTSP: sem resposta na 554, nem se tenta
+    abrir canal. Cada canal é aberto, lido (um quadro) e fechado — nunca dois ao
+    mesmo tempo, para não sobrecarregar o gravador. O canal que entrega imagem
+    ganha Equipamento e configuração; rodar de novo não duplica.
+
+    Devolve uma linha por canal: ``{"canal", "tem_imagem", "resolucao"}``.
+    """
+    limite = gravador.max_canais if ate is None else min(ate, gravador.max_canais)
+    if not captura.porta_aberta(gravador.host, gravador.porta_rtsp, TIMEOUT_TCP):
+        raise ErroDeVision(
+            f"O gravador {gravador.nome} não respondeu em "
+            f"{gravador.host}:{gravador.porta_rtsp}."
+        )
+
+    usuario, senha = credenciais(gravador)
+    linhas = []
+    for canal in range(1, limite + 1):
+        url = captura.url_da_camera(gravador, canal, 1, usuario, senha)
+        leitura = captura.ler_quadro(url)
+        if leitura.recusada:
+            gravador.estado = EstadoGravador.CREDENCIAL_RECUSADA
+            gravador.ultima_checagem = timezone.now()
+            gravador.save(update_fields=["estado", "ultima_checagem", "atualizado_em"])
+            raise ErroDeVision(
+                f"O gravador {gravador.nome} recusou a credencial. Confira as "
+                "variáveis de usuário e senha no .env.local."
+            )
+
+        tem_imagem = leitura.tem_imagem and not uniforme(leitura.quadro)
+        resolucao = ""
+        if leitura.tem_imagem:
+            altura, largura = leitura.quadro.shape[0], leitura.quadro.shape[1]
+            resolucao = f"{largura}x{altura}"
+        if tem_imagem:
+            _garantir_camera(gravador, canal)
+        linhas.append(
+            {"canal": canal, "tem_imagem": tem_imagem, "resolucao": resolucao}
+        )
+    return linhas
+
+
+def _garantir_camera(gravador, canal) -> tuple[ConfiguracaoCamera, bool]:
+    """Garante a câmera do canal. Devolve a configuração e se acabou de nascer."""
+    existente = ConfiguracaoCamera.objects.filter(
+        gravador=gravador, canal=canal
+    ).first()
+    if existente is not None:
+        return existente, False
+
+    tipo = _tipo(gravador.condominio, NOME_TIPO_CAMERA)
+    equipamento = Equipamento.objects.create(
+        condominio=gravador.condominio,
+        nome=f"{gravador.nome} · canal {canal}",
+        tipo_equipamento=tipo,
+        local=None,
+    )
+    return (
+        ConfiguracaoCamera.objects.create(
+            equipamento=equipamento, gravador=gravador, canal=canal
+        ),
+        True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Checagem de disponibilidade
+# ---------------------------------------------------------------------------
+
+
+def preparar_resumo_do_quadro(quadro) -> dict:
+    """Resumo numérico do quadro — o que sobrevive, no lugar da imagem."""
+    return resumo_do_quadro(quadro)
+
+
+def checar_todos() -> list[ConfiguracaoGravador]:
+    """Checa todos os gravadores ativos. Um de cada vez, nunca em paralelo."""
+    gravadores = list(
+        ConfiguracaoGravador.objects.filter(ativo=True)
+        .select_related("equipamento")
+        .order_by("equipamento__nome")
+    )
+    for gravador in gravadores:
+        checar_gravador(gravador)
+    return gravadores
+
+
+def checar_gravador(gravador) -> None:
+    """Checa um gravador e suas câmeras, uma de cada vez.
+
+    Primeiro a porta: sem resposta, o gravador fica sem conexão e **todas** as
+    câmeras também, sem abrir um único RTSP — não faz sentido tentar imagem de
+    quem não está na rede. Com resposta, cada câmera ativa é aberta, lida e
+    fechada, uma por vez.
+    """
+    agora = timezone.now()
+    gravador.ultima_checagem = agora
+
+    if not captura.porta_aberta(gravador.host, gravador.porta_rtsp, TIMEOUT_TCP):
+        _marcar_gravador_sem_conexao(gravador, agora)
+        for camera in _cameras_ativas(gravador):
+            _marcar_camera_sem_conexao(camera, agora)
+        return
+
+    _retomar_gravador(gravador, agora)
+
+    for camera in _cameras_ativas(gravador):
+        recusou = _checar_camera(camera, gravador, agora)
+        if recusou:
+            # Sem credencial válida não se insiste nesse gravador nesta rodada:
+            # tentar de novo só repetiria a senha que já foi recusada.
+            return
+
+
+def _cameras_ativas(gravador):
+    return list(gravador.cameras.filter(ativa=True).order_by("canal"))
+
+
+def _marcar_gravador_sem_conexao(gravador, agora) -> None:
+    gravador.estado = EstadoGravador.SEM_CONEXAO
+    gravador.falhas_seguidas += 1
+    gravador.save(
+        update_fields=[
+            "estado",
+            "falhas_seguidas",
+            "ultima_checagem",
+            "atualizado_em",
+        ]
+    )
+    if gravador.falhas_seguidas >= FALHAS_PARA_AVISO:
+        _avisar_em_seguranca(_avisar_gravador, gravador)
+
+
+def _retomar_gravador(gravador, agora) -> None:
+    """O gravador respondeu: volta a ok e, se havia aviso, registra que voltou."""
+    tinha_aviso = gravador.demanda_aberta_id is not None
+    gravador.estado = EstadoGravador.OK
+    gravador.falhas_seguidas = 0
+    gravador.save(
+        update_fields=["estado", "falhas_seguidas", "ultima_checagem", "atualizado_em"]
+    )
+    if tinha_aviso:
+        _encerrar_aviso(
+            gravador, "DVR voltou a responder em {quando}", campo="demanda_aberta"
+        )
+
+
+def _marcar_camera_sem_conexao(camera, agora) -> None:
+    """Marca a câmera sem conexão quando o gravador inteiro está fora.
+
+    Não abre aviso próprio: o gravador já responde por esta queda, e uma
+    demanda por câmera encheria a gestão de avisos da mesma causa.
+    """
+    camera.estado = EstadoCamera.SEM_CONEXAO
+    camera.falhas_seguidas += 1
+    camera.iguais_seguidas = 0
+    camera.quadro_anterior = None
+    camera.ultima_checagem = agora
+    camera.save(
+        update_fields=[
+            "estado",
+            "falhas_seguidas",
+            "iguais_seguidas",
+            "quadro_anterior",
+            "ultima_checagem",
+            "atualizado_em",
+        ]
+    )
+
+
+def _checar_camera(camera, gravador, agora) -> bool:
+    """Checa uma câmera. Devolve True quando a credencial foi recusada."""
+    usuario, senha = credenciais(gravador)
+    url = captura.url_da_camera(gravador, camera.canal, camera.subtype, usuario, senha)
+    leitura = captura.ler_quadro(url)
+    camera.ultima_checagem = agora
+
+    if leitura.recusada:
+        gravador.estado = EstadoGravador.CREDENCIAL_RECUSADA
+        gravador.ultima_checagem = agora
+        gravador.save(
+            update_fields=["estado", "ultima_checagem", "atualizado_em"]
+        )
+        _registrar_problema(camera, EstadoCamera.SEM_CONEXAO, agora)
+        return True
+
+    if not leitura.tem_imagem or uniforme(leitura.quadro):
+        _registrar_problema(camera, EstadoCamera.SEM_IMAGEM, agora)
+        return False
+
+    resumo = preparar_resumo_do_quadro(leitura.quadro)
+    _registrar_imagem(camera, resumo, agora)
+    return False
+
+
+def _registrar_problema(camera, estado, agora) -> None:
+    """A câmera não entregou imagem utilizável: conta a falha e avisa no limite."""
+    camera.estado = estado
+    camera.falhas_seguidas += 1
+    camera.iguais_seguidas = 0
+    camera.quadro_anterior = None
+    camera.save(
+        update_fields=[
+            "estado",
+            "falhas_seguidas",
+            "iguais_seguidas",
+            "quadro_anterior",
+            "ultima_checagem",
+            "atualizado_em",
+        ]
+    )
+    if camera.falhas_seguidas >= FALHAS_PARA_AVISO:
+        _avisar_em_seguranca(_avisar_camera, camera)
+
+
+def _registrar_imagem(camera, resumo, agora) -> None:
+    """A câmera entregou imagem: decide entre ok e congelada, e retoma o aviso.
+
+    "Imagem congelada" é o quadro praticamente igual ao da rodada anterior,
+    repetido vezes seguidas. O que se guarda é só o resumo numérico — a
+    comparação nunca precisa da imagem.
+    """
+    parecido = quadros_parecidos(camera.quadro_anterior, resumo)
+    camera.iguais_seguidas = camera.iguais_seguidas + 1 if parecido else 0
+    camera.quadro_anterior = resumo
+    camera.ultima_imagem_ok_em = agora
+
+    if camera.iguais_seguidas >= CHECAGENS_PARA_CONGELADO:
+        camera.estado = EstadoCamera.IMAGEM_CONGELADA
+        camera.falhas_seguidas += 1
+        camera.save(
+            update_fields=[
+                "estado",
+                "falhas_seguidas",
+                "iguais_seguidas",
+                "quadro_anterior",
+                "ultima_imagem_ok_em",
+                "ultima_checagem",
+                "atualizado_em",
+            ]
+        )
+        if camera.falhas_seguidas >= FALHAS_PARA_AVISO:
+            _avisar_em_seguranca(_avisar_camera, camera)
+        return
+
+    tinha_aviso = camera.demanda_aberta_id is not None
+    camera.estado = EstadoCamera.OK
+    camera.falhas_seguidas = 0
+    camera.save(
+        update_fields=[
+            "estado",
+            "falhas_seguidas",
+            "iguais_seguidas",
+            "quadro_anterior",
+            "ultima_imagem_ok_em",
+            "ultima_checagem",
+            "atualizado_em",
+        ]
+    )
+    if tinha_aviso:
+        _encerrar_aviso(
+            camera, "Câmera voltou a mandar imagem em {quando}", campo="demanda_aberta"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Aviso: uma demanda para a gestão, sem duplicar
+# ---------------------------------------------------------------------------
+
+
+def _avisar_em_seguranca(avisar, alvo) -> None:
+    """Cria o aviso sem deixar uma falha de automação interromper a rodada.
+
+    Sem ator automático configurado, a demanda não pode ser assinada — mas a
+    checagem das demais câmeras precisa continuar. O que se perde é o aviso, não
+    a leitura; a pendência de configuração está dita no agendador.
+    """
+    try:
+        avisar(alvo)
+    except ErroDeAutomacao:
+        pass
+
+
+def _avisar_camera(camera) -> None:
+    """Cria a demanda de câmera sem imagem, se ainda não houver uma aberta."""
+    if camera.demanda_aberta_id is not None:
+        return
+    local = camera.equipamento.local
+    titulo = f"Câmera sem imagem: {camera.nome}"
+    if local is not None:
+        titulo = f"{titulo} ({local.nome})"
+    demanda = _criar_aviso(
+        condominio=camera.condominio,
+        titulo=titulo,
+        descricao=(
+            f"A câmera {camera.nome} foi checada {camera.falhas_seguidas} vezes "
+            "seguidas sem entregar imagem. O Eithra Vision detectou pelo "
+            "endereço configurado; a imagem pode ser conferida no gravador."
+        ),
+        prioridade=(
+            PrioridadeDemanda.ALTA if camera.critica else PrioridadeDemanda.NORMAL
+        ),
+        local=local,
+        equipamento=camera.equipamento,
+    )
+    if demanda is not None:
+        camera.demanda_aberta = demanda
+        camera.save(update_fields=["demanda_aberta", "atualizado_em"])
+
+
+def _avisar_gravador(gravador) -> None:
+    """Cria a demanda de gravador sem conexão, se ainda não houver uma aberta."""
+    if gravador.demanda_aberta_id is not None:
+        return
+    demanda = _criar_aviso(
+        condominio=gravador.condominio,
+        titulo=f"DVR sem conexão: {gravador.nome}",
+        descricao=(
+            f"O gravador {gravador.nome} não respondeu em "
+            f"{gravador.host}:{gravador.porta_rtsp} por "
+            f"{gravador.falhas_seguidas} checagens seguidas."
+        ),
+        prioridade=PrioridadeDemanda.NORMAL,
+        local=gravador.equipamento.local,
+        equipamento=gravador.equipamento,
+    )
+    if demanda is not None:
+        gravador.demanda_aberta = demanda
+        gravador.save(update_fields=["demanda_aberta", "atualizado_em"])
+
+
+def _criar_aviso(
+    *, condominio, titulo, descricao, prioridade, local, equipamento
+):
+    """Cria a demanda assinada pelo ator automático, com o responsável do condomínio."""
+    ator = resolver_ator_automatico()
+    return criar_demanda(
+        condominio=condominio,
+        criado_por=ator,
+        titulo=titulo,
+        descricao=descricao,
+        origem=OrigemDemanda.SISTEMA,
+        prioridade=prioridade,
+        responsavel=responsavel_do_condominio(condominio),
+        local=local,
+        equipamento=equipamento,
+    )
+
+
+def _encerrar_aviso(alvo, frase: str, *, campo: str) -> None:
+    """Registra no histórico que voltou e limpa o aviso — sem concluir a demanda.
+
+    Concluir é decisão da gestão: quem acompanha decide se a volta da imagem
+    encerra o caso. O Vision só conta o fato e libera o campo, para que uma nova
+    queda possa abrir uma nova demanda.
+    """
+    demanda = getattr(alvo, campo, None)
+    if demanda is None:
+        return
+    try:
+        ator = resolver_ator_automatico()
+        registrar_observacao(
+            demanda=demanda,
+            usuario=ator,
+            texto=frase.format(quando=_quando_por_extenso()),
+        )
+    except ErroDeAutomacao:
+        pass
+    setattr(alvo, campo, None)
+    alvo.save(update_fields=[campo, "atualizado_em"])
+
+
+def _quando_por_extenso() -> str:
+    return timezone.localtime(timezone.now()).strftime("%d/%m %H:%M")
+
+
+def responsavel_do_condominio(condominio):
+    """Quem deve responder pelo aviso: a supervisão; sem ela, a síndica.
+
+    A ordem é a da operação: o Vision é do dia a dia, e é a supervisão quem o
+    acompanha. Só quando não há supervisão ativa o aviso sobe para a síndica.
+    Sem ninguém, a demanda nasce sem responsável — e continua visível.
+    """
+    for papel in (Papel.SUPERVISORA, Papel.SINDICA):
+        vinculo = (
+            AcessoUsuarioCondominio.objects.filter(
+                condominio=condominio,
+                ativo=True,
+                papel=papel,
+                usuario__is_active=True,
+            )
+            .select_related("usuario")
+            .order_by("criado_em")
+            .first()
+        )
+        if vinculo is not None:
+            return vinculo.usuario
+    return None
+
+
+__all__ = [
+    "ErroDeVision",
+    "checar_gravador",
+    "checar_todos",
+    "credenciais",
+    "descobrir_canais",
+    "garantir_gravador",
+    "preparar_tipos",
+    "responsavel_do_condominio",
+    "sem_credencial",
+]

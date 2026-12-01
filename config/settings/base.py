@@ -84,6 +84,7 @@ LOCAL_APPS = [
     "apps.governanca",
     "apps.comunidade",
     "apps.portaria",
+    "apps.vision",
     "apps.core",
 ]
 

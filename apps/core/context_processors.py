@@ -33,6 +33,7 @@ from apps.governanca.permissoes import pode_ver_governanca_em_algum
 from apps.manutencoes.permissoes import pode_ver_alguma_manutencao
 from apps.portaria.permissoes import condominios_para_ver, pode_ver_portaria_em_algum
 from apps.rotinas.permissoes import pode_ver_alguma_rotina
+from apps.vision.permissoes import pode_ver_vision_em_algum
 
 NAVIGATION = [
     {"label": "Painel", "view_name": "core:home", "icon": "bx-home"},
@@ -61,6 +62,15 @@ NAVIGATION = [
         "view_name": "portaria:painel",
         "icon": "bx-door-open",
         "visivel_para": pode_ver_portaria_em_algum,
+    },
+    {
+        # As câmeras do condomínio, com o estado de cada uma. É infraestrutura
+        # do prédio, e por isso fica ao lado da portaria: a síndica e a
+        # supervisão é que acompanham. O menu não autoriza — a view é que decide.
+        "label": "Câmeras",
+        "view_name": "vision:cameras",
+        "icon": "bx-cctv",
+        "visivel_para": pode_ver_vision_em_algum,
     },
     {
         "label": "Demandas",

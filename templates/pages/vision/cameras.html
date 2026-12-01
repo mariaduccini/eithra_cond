@@ -1,0 +1,106 @@
+{% extends "layouts/app.html" %}
+
+{# As câmeras do condomínio e o estado de cada uma. É uma tela de leitura com
+   duas decisões pequenas — em que local a câmera está e se ela é crítica —, e
+   nada de vídeo nesta fase: o que a síndica precisa ver de relance é se a
+   imagem está chegando. Sem cards: é um documento, um gravador depois do outro. #}
+
+{% block title %}Câmeras · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <h1 class="h4 mb-1">Câmeras</h1>
+      <p class="text-body-secondary mb-0">A imagem de cada câmera e o estado dela.</p>
+    </div>
+    {% include "pages/cadastros/_seletor_condominio.html" %}
+  </div>
+
+  {% if resumo.total %}
+    <p class="text-body-secondary mb-4">
+      {{ resumo.total }} câmera{{ resumo.total|pluralize }} ·
+      {{ resumo.ok }} ok ·
+      {{ resumo.com_problema }} com problema
+    </p>
+
+    {% for grupo in grupos %}
+      <section class="mb-4">
+        <h2 class="h6 d-flex flex-wrap align-items-center gap-2 mb-2">
+          <i class="bx {{ grupo.gravador.icone }} text-{{ grupo.gravador.tom }}" aria-hidden="true"></i>
+          {{ grupo.gravador.nome }}
+          <span class="text-body-secondary fw-normal small">{{ grupo.gravador.get_estado_display }}</span>
+        </h2>
+
+        {% if grupo.cameras %}
+          <div class="table-responsive">
+            <table class="table align-middle mb-0">
+              <caption class="visually-hidden">Câmeras do {{ grupo.gravador.nome }}</caption>
+              <thead>
+                <tr>
+                  <th scope="col"><span class="visually-hidden">Estado</span></th>
+                  <th scope="col">Câmera</th>
+                  <th scope="col">Local</th>
+                  <th scope="col">Crítica</th>
+                  <th scope="col">Última imagem</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for camera in grupo.cameras %}
+                  <tr>
+                    <td class="text-nowrap">
+                      <i
+                        class="bx {{ camera.icone }} text-{{ camera.tom }} fs-5"
+                        title="{{ camera.get_estado_display }}"
+                        aria-label="Estado: {{ camera.get_estado_display }}"></i>
+                    </td>
+                    <td>
+                      <span class="fw-medium">{{ camera.nome }}</span>
+                      <div class="text-body-secondary small">{{ camera.get_estado_display }}</div>
+                    </td>
+                    <td class="text-nowrap">
+                      <form method="post" action="{% url 'vision:definir_local' camera.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                        <label class="visually-hidden" for="local-{{ camera.pk }}">Local da câmera {{ camera.nome }}</label>
+                        <select
+                          class="form-select form-select-sm"
+                          id="local-{{ camera.pk }}"
+                          name="local"
+                          onchange="this.form.submit()">
+                          <option value="">Sem local</option>
+                          {% for local in locais %}
+                            <option value="{{ local.pk }}"{% if camera.equipamento.local_id == local.pk %} selected{% endif %}>{{ local.nome }}</option>
+                          {% endfor %}
+                        </select>
+                        <noscript><button type="submit" class="btn btn-sm btn-label-secondary mt-1">Salvar local</button></noscript>
+                      </form>
+                    </td>
+                    <td class="text-nowrap">
+                      <form method="post" action="{% url 'vision:alternar_critica' camera.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                        <button
+                          type="submit"
+                          class="btn btn-icon btn-text-{% if camera.critica %}warning{% else %}secondary{% endif %} rounded-pill"
+                          title="{% if camera.critica %}Crítica: o aviso sobe com prioridade alta. Toque para desmarcar.{% else %}Marcar como crítica{% endif %}"
+                          aria-label="{% if camera.critica %}Desmarcar crítica de {{ camera.nome }}{% else %}Marcar {{ camera.nome }} como crítica{% endif %}"
+                          aria-pressed="{% if camera.critica %}true{% else %}false{% endif %}">
+                          <i class="bx {% if camera.critica %}bxs-star{% else %}bx-star{% endif %}" aria-hidden="true"></i>
+                        </button>
+                      </form>
+                    </td>
+                    <td class="text-body-secondary text-nowrap">{{ camera.ultima_imagem_ok_texto|default:"—" }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="text-body-secondary small mb-0">Nenhuma câmera descoberta neste gravador.</p>
+        {% endif %}
+      </section>
+    {% endfor %}
+  {% else %}
+    {% include "components/state.html" with state_icon="bx-cctv" state_title="Nenhuma câmera cadastrada" state_message="Quando o gravador for descoberto, as câmeras que responderem aparecem aqui." %}
+  {% endif %}
+{% endblock %}

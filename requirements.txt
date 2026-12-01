@@ -14,5 +14,8 @@ pillow-heif==0.21.0
 # OCR local de comprovantes (imagem e PDF escaneado), sem nuvem.
 rapidocr-onnxruntime==1.4.4
 pypdfium2==5.15.2
+# Leitura RTSP das câmeras do Eithra Vision (licença Apache 2.0). A variante
+# "headless" é a que não traz interface gráfica — o servidor só lê o quadro.
+opencv-python-headless==5.1.0
 # Bloqueio de tentativas de senha (usuário+IP) e registro no admin.
 django-axes==9.1.0
