@@ -835,7 +835,7 @@ GARAGENS = (1, 2, 3, 4)
 # O "o" solto só vale como ordinal quando é palavra inteira: em "2 ou 3", o
 # "o" pertence ao "ou" e não pode virar "2º".
 _ORDINAL = r"(?:º|ª|°|o\b)"
-_NUM = rf"\d{{1,2}}\s*{_ORDINAL}?"
+_NUM = rf"(?<!\d)\d{{1,2}}(?!\d)\s*{_ORDINAL}?"
 _CONECTOR = r"(?:,|e|ou|ao|a|ate|-|–|—)"
 _PREPOSICAO = r"(?:no|na|do|da|de|em|nos|nas|dos|das|ao|a|à|os|as)"
 _GLUE = rf"(?:{_PREPOSICAO}\s+)?"
@@ -922,7 +922,7 @@ def _numeros_da_expressao(expressao: str) -> list[int]:
     numeros: list[int] = []
     anterior = None
     conector = None
-    for casa in re.finditer(r"(\d{1,2})|(,|e|ou|ao|a|ate|-|–|—)", expressao):
+    for casa in re.finditer(r"(?<!\d)(\d{1,2})(?!\d)|(,|e|ou|ao|a|ate|-|–|—)", expressao):
         numero, conect = casa.group(1), casa.group(2)
         if numero is None:
             conector = conect

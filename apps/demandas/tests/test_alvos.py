@@ -402,6 +402,12 @@ class AndaresDaFalaRealTests(TestCase):
             self._lidos("apto 1002 no 3 andar"), [self.andares[3]]
         )
 
+    def test_final_da_unidade_nao_vira_andar(self):
+        # "1002" não pode emprestar o "02" (ou o "2") para virar o 2º andar.
+        self.assertEqual(
+            self._lidos("vazamento no apto 1002, 10 andar"), [self.andares[10]]
+        )
+
     def test_valor_em_dinheiro_nao_vira_andar(self):
         self.assertEqual(
             self._lidos("orçamento de R$ 10 no 4 andar"), [self.andares[4]]
