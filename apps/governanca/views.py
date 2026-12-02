@@ -1125,13 +1125,28 @@ def _primeiro_erro(formulario) -> str:
 
 def _render_projetos(request, visiveis, atual):
     """A lista: nome, situação, progresso e os dois totais de cada projeto."""
-    linhas = [
-        _projeto_para_tela(projeto)
-        for projeto in Projeto.objects.do_condominio(atual).ativos()
-    ]
+    projetos = list(Projeto.objects.do_condominio(atual).ativos())
+    linhas = [_projeto_para_tela(projeto) for projeto in projetos]
+    # Os em andamento primeiro; concluídos e cancelados ao fim, em tom apagado.
+    ordem = {
+        StatusProjeto.EM_ANDAMENTO: 0,
+        StatusProjeto.AGUARDANDO: 1,
+        StatusProjeto.EM_ESTUDO: 2,
+        StatusProjeto.CONCLUIDO: 3,
+        StatusProjeto.CANCELADO: 4,
+    }
+    linhas.sort(key=lambda linha: ordem.get(linha["status_valor"], 9))
+    abertos = [p for p in projetos if p.status not in STATUS_SO_LEITURA]
+    numeros = {
+        "abertos": len(abertos),
+        "previsto": _moeda_se_houver(sum((p.previsto_total or Decimal("0") for p in abertos), Decimal("0"))),
+        "contratado": _moeda_se_houver(sum((p.contratado_total or Decimal("0") for p in abertos), Decimal("0"))),
+        "pendentes": sum(p.total_de_entregas - p.entregas_concluidas for p in abertos),
+    }
     contexto = {
         **_base_dos_projetos(visiveis, atual),
         "projetos": linhas,
+        "numeros": numeros,
         "pode_operar": pode_operar(request.user, atual),
         "formulario_projeto": ProjetoForm(),
         "voz_disponivel": audio.disponivel(),
@@ -1762,6 +1777,7 @@ def _projeto_para_tela(projeto) -> dict:
         "previsto_texto": _moeda_se_houver(projeto.previsto_total),
         "contratado_texto": _moeda_se_houver(projeto.contratado_total),
         "so_leitura": projeto.status in STATUS_SO_LEITURA,
+        "pendentes": projeto.total_de_entregas - projeto.entregas_concluidas,
         "entregas_concluidas": projeto.entregas_concluidas,
         "total_de_entregas": projeto.total_de_entregas,
     }
@@ -1824,6 +1840,13 @@ def _etapa_para_tela(etapa, entregas) -> dict:
         "pk": etapa.pk,
         "nome": etapa.nome,
         "descricao": etapa.descricao,
+        "aberta": concluidas < len(entregas),
+        # Etapa sem entregas fala por si: mostra a própria situação e anda sozinha.
+        "status": etapa.get_status_display(),
+        "tom": TOM_POR_STATUS_PROJETO.get(etapa.status, "secondary"),
+        "url_avancar": reverse(
+            "projetos:avancar_item", args=[etapa.projeto_id, etapa.pk]
+        ),
         "entregas": [_entrega_para_tela(entrega) for entrega in entregas],
         "total": len(entregas),
         "concluidas": concluidas,

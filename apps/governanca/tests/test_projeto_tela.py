@@ -53,7 +53,14 @@ class ProjetoTelaTests(TestCase):
         self.assertNotIn("R$ 0,00", html)
         self.assertNotIn("0 de 0", html)
         self.assertNotIn("Nenhuma entrega nesta etapa", html)
-        self.assertIn("Previsto R$ 1.200,00", html)
+        self.assertIn("R$ 1.200,00", html)
+        # Etapa sem entregas mostra a própria situação.
+        self.assertNotIn("Sem entregas", html)
+
+    def test_mostra_os_numeros_do_topo(self):
+        html = self._html()
+        self.assertIn("Andamento", html)
+        self.assertIn("0 de 1", html)
 
     def test_concluido_e_so_leitura(self):
         self.projeto.status = StatusProjeto.CONCLUIDO
@@ -85,3 +92,21 @@ class ProjetoTelaTests(TestCase):
             reverse("projetos:abrir_demanda", args=[self.projeto.pk, self.etapa.pk])
         )
         self.assertEqual(resposta.status_code, 302)
+
+
+class ListaDeProjetosTests(TestCase):
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+
+    def test_abertos_primeiro_e_encerrados_apagados(self):
+        Projeto.objects.create(condominio=self.condominio, nome="Velho", criado_por=self.gestao, status=StatusProjeto.CONCLUIDO)
+        Projeto.objects.create(condominio=self.condominio, nome="Novo", criado_por=self.gestao, status=StatusProjeto.EM_ANDAMENTO)
+        resposta = self.client.get(reverse("projetos:lista"))
+        nomes = [linha["nome"] for linha in resposta.context["projetos"]]
+        self.assertEqual(nomes, ["Novo", "Velho"])
+        html = resposta.content.decode()
+        self.assertIn("Encerrados", html)
+        self.assertIn("eithra-linha-encerrada", html)
+        self.assertNotIn("R$ 0,00", html)
+        self.assertEqual(resposta.context["numeros"]["abertos"], 1)
