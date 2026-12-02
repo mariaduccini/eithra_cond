@@ -785,7 +785,7 @@ class TelaDeAcompanhamentoTests(BaseDeTelas):
         # O detalhe é uma leitura só, de cima para baixo — sem abas.
         for secao in ("Demanda", "Informações", "Acompanhamento", "Histórico"):
             self.assertIn(secao, conteudo)
-        self.assertIn("eithra-detalhe-titulo", conteudo)
+        self.assertIn("eithra-doc-titulo", conteudo)
 
     def test_detalhe_mostra_acao_contextual_e_modal_de_atualizacao(self):
         demanda = self._demanda()

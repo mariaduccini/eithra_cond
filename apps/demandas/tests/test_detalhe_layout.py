@@ -16,7 +16,13 @@ from django.urls import reverse
 
 from apps.cadastros.constants import TipoLocal
 from apps.condominios.constants import Papel
-from apps.demandas.services import atualizar_acompanhamento, criar_demanda
+from apps.demandas.constants import StatusAlvo, StatusDemanda
+from apps.demandas.services import (
+    alterar_status,
+    alterar_status_alvo,
+    atualizar_acompanhamento,
+    criar_demanda,
+)
 from apps.demandas.tests.apoio import (
     criar_condominio,
     criar_local,
@@ -86,16 +92,45 @@ class DetalheDaDemandaTests(TestCase):
         self.assertIn("Vazamento visível junto da base da bomba.", conteudo)
 
     def test_as_informacoes_essenciais_continuam(self):
+        """O que qualifica a demanda continua legível — parte nos dados, parte
+        nos chips do topo (local, prazo e prioridade vivem ali)."""
         conteudo = self._abrir().content.decode()
-        for rotulo in ("Local", "Responsável", "Prazo", "Data de registro"):
+        for rotulo in ("Responsável", "Registrada em", "Origem"):
             self.assertIn(rotulo, conteudo)
         self.assertIn("Casa de máquinas", conteudo)
+        self.assertIn("Prioridade:", conteudo)
 
-    def test_as_informacoes_sao_uma_grade_de_pares(self):
-        """Deixaram de ser uma lista vertical: são pares em grade compacta."""
+    def test_as_informacoes_sao_linhas_finas(self):
+        """Os dados são pares rótulo → valor em linhas finas, sem grade."""
         resposta = self._abrir()
-        self.assertContains(resposta, "eithra-info-grid")
-        self.assertContains(resposta, "eithra-info-item")
+        self.assertContains(resposta, "eithra-doc-dados")
+        self.assertContains(resposta, "eithra-doc-dado")
+
+    def test_cada_dado_aparece_uma_vez(self):
+        """Local, prazo e prioridade vivem só nos chips do topo — uma vez cada."""
+        conteudo = self._abrir().content.decode()
+        # O corpo (topo + grade), antes das janelas: as listas de apoio das
+        # janelas de edição não entram nesta conta.
+        corpo = conteudo[
+            conteudo.index("eithra-doc-topo"):conteudo.index('id="editar-demanda"')
+        ]
+        # O local vive só no chip do topo. Conta-se pelo ícone porque a Área —
+        # outro dado — pode coincidir com o nome do lugar: o tipo do local e a
+        # área derivada usam o mesmo rótulo ("Casa de máquinas"), e o texto
+        # sozinho não distinguiria o chip do dado.
+        self.assertEqual(corpo.count("bx-map-pin"), 1)
+        self.assertEqual(conteudo.count("Sem prazo"), 1)
+        self.assertEqual(conteudo.count("Prioridade:"), 1)
+
+    def test_secao_vazia_nao_renderiza_titulo(self):
+        """Sem descrição não existe a seção "Resumo da demanda" na página."""
+        sem_resumo = criar_demanda(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="Demanda sem descrição",
+        )
+        conteudo = self._abrir(demanda=sem_resumo).content.decode()
+        self.assertNotIn(">Resumo da demanda</h2>", conteudo)
 
     # -- Acompanhamento -------------------------------------------------------
 
@@ -126,7 +161,7 @@ class DetalheDaDemandaTests(TestCase):
         """
         conteudo = self._abrir().content.decode()
         cabecalho = conteudo[
-            conteudo.index("eithra-detalhe-topo"):conteudo.index("eithra-detalhe-grade")
+            conteudo.index("eithra-doc-topo"):conteudo.index("eithra-doc-grade")
         ]
         for marca in (
             "Concluir demanda",
@@ -158,13 +193,66 @@ class DetalheDaDemandaTests(TestCase):
 
     # -- Separação visual -----------------------------------------------------
 
-    def test_o_css_separa_as_secoes_por_um_fio(self):
-        """A leitura contínua separa uma seção da outra por cards com borda discreta."""
+    def test_o_css_do_documento_separa_as_secoes_por_um_fio(self):
+        """A leitura contínua se apoia nas classes eithra-doc-*, sem cards."""
         css = Path(settings.BASE_DIR, "static", "css", "eithra.css").read_text(
             encoding="utf-8"
         )
-        self.assertIn(".eithra-cartao", css)
-        self.assertIn("border: 1px solid var(--eithra-divisor", css)
+        self.assertIn(".eithra-doc-secao", css)
+        self.assertIn(".eithra-doc-titulo", css)
+        self.assertIn(".eithra-doc-dados", css)
+
+    # -- Estado encerrado -----------------------------------------------------
+
+    def test_demanda_concluida_nao_mostra_concluir(self):
+        """Encerrada, o topo não oferece concluir de novo nem contar novidade."""
+        alterar_status(
+            demanda=self.demanda,
+            usuario=self.gestao,
+            novo_status=StatusDemanda.CONCLUIDA,
+        )
+        conteudo = self._abrir().content.decode()
+        cabecalho = conteudo[
+            conteudo.index("eithra-doc-topo"):conteudo.index("eithra-doc-grade")
+        ]
+        self.assertNotIn("Concluir demanda", cabecalho)
+        self.assertNotIn("bx-check-circle", cabecalho)
+        self.assertNotIn("Contar novidade", cabecalho)
+
+    # -- Frase-resumo ---------------------------------------------------------
+
+    def test_frase_de_aberta_sem_novidade(self):
+        """Aberta e sem novidade, a frase diz desde quando ninguém registrou."""
+        conteudo = self._abrir().content.decode()
+        self.assertIn("Ninguém registrou novidade desde", conteudo)
+
+    def test_frase_de_concluida_com_observacao(self):
+        """Concluída, a frase conta quando, por quem e o que foi feito."""
+        resposta = self.client.post(
+            reverse("demandas:concluir", args=[self.demanda.pk]),
+            {"texto": "Bomba trocada e testada."},
+        )
+        self.assertEqual(resposta.status_code, 302)
+        conteudo = self._abrir().content.decode()
+        self.assertIn("Concluída em", conteudo)
+        self.assertIn("Bomba trocada e testada.", conteudo)
+
+    def test_feito_em_n_de_m_com_varios_lugares(self):
+        """"Feito em N de M" continua aparecendo na demanda de vários lugares."""
+        outra = criar_local(self.condominio, "Portaria")
+        demanda = criar_demanda(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="Pintar dois lugares",
+            alvos=[self.local, outra],
+        )
+        alterar_status_alvo(
+            alvo=demanda.alvos.get(local=self.local),
+            usuario=self.gestao,
+            novo_status=StatusAlvo.FEITO,
+        )
+        conteudo = self._abrir(demanda=demanda).content.decode()
+        self.assertIn("Feito em 1 de 2", conteudo)
 
 
 class ProjetoNaDemandaTests(TestCase):

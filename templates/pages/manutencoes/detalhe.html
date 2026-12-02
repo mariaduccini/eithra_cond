@@ -9,78 +9,12 @@
 {% block title %}{{ manutencao.titulo }} · Manutenções · Eithra{% endblock %}
 
 {% block content %}
-  {# Cabeçalho: identidade, chips de contexto e ações operacionais. #}
-  <div class="eithra-detalhe-topo">
-    <div class="d-flex align-items-start gap-3">
-      <span class="eithra-detalhe-icone" aria-hidden="true"><i class="bx bx-wrench"></i></span>
-      <div class="eithra-detalhe-identidade">
-        <a href="{% url 'manutencoes:listagem' %}" class="eithra-detalhe-voltar">
-          <i class="bx bx-chevron-left" aria-hidden="true"></i> Manutenções
-        </a>
-        <h1 class="eithra-detalhe-titulo">{{ manutencao.titulo }}</h1>
-        {% if manutencao.referencia %}<span class="eithra-detalhe-codigo">Cód. {{ manutencao.referencia }}</span>{% endif %}
-        <div class="eithra-chips">
-          <span class="eithra-chip eithra-chip--{% if manutencao.status_tom == 'success' %}sucesso{% elif manutencao.status_tom == 'warning' or manutencao.status_tom == 'danger' %}alerta{% elif manutencao.status_tom == 'info' %}teal{% else %}neutro{% endif %}">
-            <i class="bx bx-circle" aria-hidden="true"></i>{{ manutencao.status }}
-          </span>
-          <span class="eithra-chip eithra-chip--{% if manutencao.prioridade_tom == 'warning' or manutencao.prioridade_tom == 'danger' %}alerta{% elif manutencao.prioridade_tom == 'info' %}teal{% else %}neutro{% endif %}">
-            <i class="bx bx-flag" aria-hidden="true"></i>Prioridade: {{ manutencao.prioridade }}
-          </span>
-          <span class="eithra-chip eithra-chip--lilas"><i class="bx bx-cog" aria-hidden="true"></i>Tipo: {{ manutencao.tipo }}</span>
-          {% if manutencao.local %}
-            <span class="eithra-chip eithra-chip--neutro"><i class="bx bx-map-pin" aria-hidden="true"></i>{{ manutencao.local }}</span>
-          {% endif %}
-        </div>
-      </div>
-    </div>
+  {% url 'manutencoes:listagem' as url_manutencoes %}
+  {% comment %}O topo do documento: voltar, título, chips do contexto e as
+  ações do dia a dia como ícones sem borda. O que é raro vive no menu ⋮.{% endcomment %}
+  {% include "components/_detalhe_topo.html" with topo_voltar_url=url_manutencoes topo_voltar_rotulo="Manutenções" topo_titulo=manutencao.titulo topo_referencia=manutencao.referencia topo_chips=topo_chips topo_acoes=topo_acoes topo_menu=topo_menu %}
 
-    <div class="eithra-detalhe-acoes">
-      {% if pode_conferir %}
-        <button type="button" class="btn eithra-btn-primario" data-bs-toggle="modal" data-bs-target="#conferir-execucao">
-          <i class="bx bx-check-shield me-1" aria-hidden="true"></i> Conferir execução
-        </button>
-      {% elif pode_registrar_execucao %}
-        <button type="button" class="btn eithra-btn-primario" data-bs-toggle="modal" data-bs-target="#registrar-execucao">
-          <i class="bx bx-play-circle me-1" aria-hidden="true"></i>
-          {% if manutencao.conferencia_reprovada %}Registrar nova execução{% else %}Registrar execução{% endif %}
-        </button>
-      {% endif %}
-
-      {% if pode_anexar_evidencia %}
-        <button type="button" class="btn eithra-btn-secundario" data-bs-toggle="modal" data-bs-target="#anexar-evidencia">
-          <i class="bx bx-paperclip me-1" aria-hidden="true"></i>Adicionar evidência
-        </button>
-      {% endif %}
-
-      {% if pode_anexar_evidencia or pode_concluir or pode_contar_novidade or pode_reabrir or pode_editar or pode_cancelar or pode_gerar_comunicado %}
-        <div class="dropdown">
-          <button class="btn eithra-btn-secundario dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-            Mais ações
-          </button>
-          <ul class="dropdown-menu dropdown-menu-end">
-            {% if pode_concluir %}
-              <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#concluir-manutencao"><i class="bx bx-check-circle me-2" aria-hidden="true"></i>Concluir</button></li>
-            {% endif %}
-            {% if pode_contar_novidade %}
-              <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#contar-novidade"><i class="bx bx-message-rounded-dots me-2" aria-hidden="true"></i>Contar novidade</button></li>
-            {% endif %}
-            {% if pode_reabrir %}
-              <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#reabrir-manutencao"><i class="bx bx-revision me-2" aria-hidden="true"></i>Reabrir</button></li>
-            {% endif %}
-            {% if pode_editar %}
-              <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#editar-manutencao"><i class="bx bx-pencil me-2" aria-hidden="true"></i>Editar manutenção</button></li>
-            {% endif %}
-            {% if pode_cancelar and manutencao.status_valor != 'cancelada' %}
-              <li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#cancelar-manutencao">Cancelar manutenção</button></li>
-            {% endif %}
-            {% if pode_gerar_comunicado %}
-              <li><a href="{% url 'comunicacao:criar' %}?manutencao={{ manutencao.pk }}" class="dropdown-item"><i class="bx bx-megaphone me-2" aria-hidden="true"></i>Comunicação</a></li>
-            {% endif %}
-          </ul>
-        </div>
-      {% endif %}
-    </div>
-  </div>
+  {% include "components/_frase_resumo.html" with frase=frase %}
 
   {% comment %}Atenção genérica: atraso, vencimento hoje, etc. O caso "sem
   responsável" tem banner próprio logo abaixo, então não se repete aqui.{% endcomment %}
@@ -121,270 +55,139 @@
     </div>
   {% endif %}
 
-  {# Primeira linha: resumo, execução e histórico. #}
-  <div class="row g-4 mb-4">
-    <div class="col-12 col-lg-5">
-      <section class="eithra-cartao h-100">
-        <div class="eithra-cartao-cabecalho">
-          <i class="bx bx-file" aria-hidden="true"></i>
-          <h2 class="eithra-cartao-titulo">Resumo da manutenção</h2>
-        </div>
-        <div class="eithra-cartao-corpo">
-          {% if manutencao.problema %}
-            <p class="mb-3">{{ manutencao.problema|linebreaksbr }}</p>
+  {# O corpo é uma página só: os dados em fios, a linha do tempo ao lado.
+     Sem cards — o que separa um bloco do outro é o fio entre eles. #}
+  <div class="eithra-doc-grade">
+    <div class="eithra-doc-coluna">
+      {% if manutencao.problema %}
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Problema" %}
+          <p class="mb-0">{{ manutencao.problema|linebreaksbr }}</p>
+        </section>
+      {% endif %}
+
+      <section class="eithra-doc-secao">
+        {% include "components/_secao.html" with titulo="Dados" %}
+        {% include "components/_dados.html" with itens=dados %}
+        {% if manutencao.demanda_origem %}
+          <p class="small text-body-secondary mt-3 mb-0">
+            Veio da demanda
+            <a href="{% url 'demandas:detalhe' manutencao.demanda_origem_pk %}" class="fw-medium text-decoration-none">«{{ manutencao.demanda_origem }}»</a>
+          </p>
+        {% endif %}
+      </section>
+
+      <section class="eithra-doc-secao">
+        {% include "components/_secao.html" with titulo="Execução" %}
+        {% if manutencao.tem_execucao %}
+          <p class="mb-1"><span class="text-body-secondary">Executado em</span> {{ manutencao.execucao }}</p>
+          {% if manutencao.servico %}
+            <p class="mb-0">{{ manutencao.servico|linebreaksbr }}</p>
           {% endif %}
-          <div class="eithra-info-grid">
-            {% if manutencao.fornecedor %}
-              <div class="eithra-info-item">
-                <span class="eithra-info-rotulo"><i class="bx bx-buildings" aria-hidden="true"></i>Fornecedor</span>
-                <div class="eithra-info-valor">{{ manutencao.fornecedor }}</div>
-              </div>
-            {% endif %}
-            <div class="eithra-info-item">
-              <span class="eithra-info-rotulo"><i class="bx bx-user" aria-hidden="true"></i>Responsável</span>
-              <div class="eithra-info-valor">{{ manutencao.responsavel }}</div>
-            </div>
-            <div class="eithra-info-item">
-              <span class="eithra-info-rotulo"><i class="bx bx-calendar" aria-hidden="true"></i>Previsão</span>
-              <div class="eithra-info-valor">
-                {{ manutencao.previsao }}
-                {% if manutencao.previsao_situacao %}
-                  <span class="eithra-chip eithra-chip--{% if manutencao.previsao_tom == 'warning' or manutencao.previsao_tom == 'danger' %}alerta{% elif manutencao.previsao_tom == 'success' %}sucesso{% else %}neutro{% endif %} mt-1">{{ manutencao.previsao_situacao }}</span>
-                {% endif %}
-              </div>
-            </div>
-            {% if manutencao.local %}
-              <div class="eithra-info-item">
-                <span class="eithra-info-rotulo"><i class="bx bx-map-pin" aria-hidden="true"></i>Local</span>
-                <div class="eithra-info-valor">{{ manutencao.local }}</div>
-              </div>
-            {% endif %}
-            {% if manutencao.equipamento %}
-              <div class="eithra-info-item">
-                <span class="eithra-info-rotulo"><i class="bx bx-cog" aria-hidden="true"></i>Equipamento</span>
-                <div class="eithra-info-valor">{{ manutencao.equipamento }}</div>
-              </div>
+        {% else %}
+          <p class="text-body-secondary mb-0">O serviço ainda não foi registrado como executado.</p>
+        {% endif %}
+
+        {% if manutencao.conferencia_reprovada %}
+          <div class="alert alert-danger mt-3 mb-0" role="alert">
+            <div class="fw-medium">Correção necessária</div>
+            <div class="small">A conferência apontou o que precisa ser refeito.</div>
+            {% if manutencao.nao_conformes %}
+              <ul class="mb-0 mt-2 small">
+                {% for item in manutencao.nao_conformes %}
+                  <li>{{ item }}</li>
+                {% endfor %}
+              </ul>
             {% endif %}
           </div>
-          {% if manutencao.demanda_origem %}
-            <div class="small text-body-secondary mt-3">
-              Veio da demanda
-              <a href="{% url 'demandas:detalhe' manutencao.demanda_origem_pk %}" class="fw-medium text-decoration-none">«{{ manutencao.demanda_origem }}»</a>
-            </div>
-          {% endif %}
-        </div>
+        {% endif %}
+
+        {% if manutencao.conferencia_aprovada %}
+          <div class="alert alert-success mt-3 mb-0 small" role="alert">
+            Conferência aprovada — falta concluir a manutenção.
+          </div>
+        {% endif %}
       </section>
-    </div>
 
-    <div class="col-12 col-lg-4">
-      <section class="eithra-cartao h-100">
-        <div class="eithra-cartao-cabecalho">
-          <i class="bx bx-play-circle" aria-hidden="true"></i>
-          <h2 class="eithra-cartao-titulo">Execução</h2>
-          {% if manutencao.tem_execucao and manutencao.exige_conferencia %}
-            <span class="badge bg-label-{{ manutencao.conferencia_tom }} ms-auto">{{ manutencao.conferencia }}</span>
-          {% endif %}
-        </div>
-        <div class="eithra-cartao-corpo">
-          {% if manutencao.tem_execucao %}
-            <div class="text-body-secondary small">Executado em</div>
-            <div class="fw-medium mb-3">{{ manutencao.execucao }}</div>
-            {% if manutencao.servico %}
-              <div class="text-body-secondary small mb-1">O que foi executado</div>
-              <p class="mb-0">{{ manutencao.servico|linebreaksbr }}</p>
-            {% endif %}
-          {% else %}
-            <p class="text-body-secondary mb-3">
-              O serviço ainda não foi registrado como executado.
-            </p>
-            {% if pode_registrar_execucao %}
-              <button type="button" class="btn eithra-btn-primario" data-bs-toggle="modal" data-bs-target="#registrar-execucao">
-                <i class="bx bx-play-circle me-1" aria-hidden="true"></i>Registrar execução
-              </button>
-            {% endif %}
-          {% endif %}
-
-          {% if manutencao.conferencia_reprovada %}
-            <div class="alert alert-danger mt-3 mb-0" role="alert">
-              <div class="fw-medium">Correção necessária</div>
-              <div class="small">A conferência apontou o que precisa ser refeito.</div>
-              {% if manutencao.nao_conformes %}
-                <ul class="mb-0 mt-2 small">
-                  {% for item in manutencao.nao_conformes %}
-                    <li>{{ item }}</li>
-                  {% endfor %}
-                </ul>
-              {% endif %}
-            </div>
-          {% endif %}
-
-          {% if manutencao.conferencia_aprovada %}
-            <div class="alert alert-success mt-3 mb-0 small" role="alert">
-              Conferência aprovada — falta concluir a manutenção.
-            </div>
-          {% endif %}
-        </div>
-      </section>
-    </div>
-
-    <div class="col-12 col-lg-3">
-      <section class="eithra-cartao h-100">
-        <div class="eithra-cartao-cabecalho">
-          <i class="bx bx-history" aria-hidden="true"></i>
-          <h2 class="eithra-cartao-titulo">Histórico</h2>
-        </div>
-        <div class="eithra-cartao-corpo">
-          {% if historico %}
-            <ul class="eithra-timeline">
-              {% for evento in historico %}
-                <li class="eithra-timeline-item">
-                  <span class="eithra-timeline-marcador eithra-timeline-marcador--{% if forloop.first %}sucesso{% else %}neutro{% endif %}" aria-hidden="true"></span>
-                  <div class="eithra-timeline-corpo">
-                    <div class="eithra-timeline-topo">
-                      <h3 class="eithra-timeline-titulo">{{ evento.tipo }}</h3>
-                      <span class="eithra-timeline-momento">{{ evento.momento }}</span>
-                    </div>
-                    {% if evento.descricao %}
-                      <p class="eithra-timeline-descricao">{{ evento.descricao }}</p>
+      {# Conferência: só aparece quando a manutenção exige. #}
+      {% if manutencao.exige_conferencia %}
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Conferência" %}
+          {% if manutencao.tem_criterios %}
+            <ul class="eithra-doc-lista">
+              {% for criterio in manutencao.criterios %}
+                <li class="eithra-doc-lista-item">
+                  <div>
+                    <div class="eithra-doc-lista-titulo">{{ criterio.descricao }}</div>
+                    {% if criterio.obrigatorio %}
+                      <span class="badge bg-label-secondary mt-1">Obrigatório</span>
                     {% endif %}
-                    {% if evento.quem %}
-                      <p class="eithra-timeline-autor">{{ evento.quem }}</p>
+                    {% if criterio.respondido and criterio.observacao %}
+                      <div class="eithra-doc-lista-nota mt-1">{{ criterio.observacao }}</div>
                     {% endif %}
                   </div>
+                  <span class="badge bg-label-{{ criterio.resultado_tom }} flex-shrink-0">{{ criterio.resultado_rotulo }}</span>
                 </li>
               {% endfor %}
             </ul>
           {% else %}
-            <p class="text-body-secondary mb-0"><i class="bx bx-history me-1" aria-hidden="true"></i>O que acontecer com esta manutenção aparece aqui.</p>
+            <p class="text-body-secondary mb-0">Esta ocorrência não tem itens de conferência registrados.</p>
           {% endif %}
-        </div>
-      </section>
-    </div>
-  </div>
-
-  {# Segunda linha: evidências e custos. #}
-  <div class="row g-4 mb-4">
-    <div class="col-12 col-lg-7">
-      <section class="eithra-cartao h-100">
-        <div class="eithra-cartao-cabecalho">
-          <i class="bx bx-image" aria-hidden="true"></i>
-          <h2 class="eithra-cartao-titulo">Evidências</h2>
-        </div>
-        <div class="eithra-cartao-corpo">
-          {% if manutencao.evidencias %}
-            <div class="eithra-evidencias-grid">
-              {% for evidencia in manutencao.evidencias %}
-                <a href="{{ evidencia.url }}" class="eithra-evidencia-card" target="_blank" rel="noopener" title="{{ evidencia.nome }}">
-                  {% if evidencia.tipo == 'imagem' %}
-                    <img src="{{ evidencia.url }}" alt="{{ evidencia.nome }}" loading="lazy">
-                  {% else %}
-                    <div class="d-flex flex-column align-items-center justify-content-center h-100 text-center p-2">
-                      <i class="bx bx-file text-body-secondary" style="font-size: 2rem;"></i>
-                      <span class="small text-body-secondary text-truncate w-100">{{ evidencia.nome }}</span>
-                    </div>
-                  {% endif %}
-                </a>
-              {% endfor %}
-            </div>
-          {% else %}
-            <div class="eithra-evidencia-card eithra-evidencia-card--vazio">
-              <i class="bx bx-paperclip" aria-hidden="true"></i>
-              <span class="small">Sem evidências ainda</span>
-            </div>
+          {% if not manutencao.tem_execucao %}
+            <p class="text-body-secondary mt-2 mb-0">Aguardando registro da execução.</p>
           {% endif %}
-        </div>
-      </section>
-    </div>
+        </section>
+      {% endif %}
 
-    <div class="col-12 col-lg-5">
-      <section class="eithra-cartao h-100">
-        <div class="eithra-cartao-cabecalho">
-          <i class="bx bx-wallet" aria-hidden="true"></i>
-          <h2 class="eithra-cartao-titulo">Custos</h2>
-        </div>
-        <div class="eithra-cartao-corpo">
-          <dl class="eithra-vg-info mb-0">
-            <div class="eithra-vg-par">
-              <dt>Custo previsto</dt>
-              <dd>{{ manutencao.custo_previsto }}</dd>
-            </div>
-            <div class="eithra-vg-par">
-              <dt>Custo real</dt>
-              <dd>{{ manutencao.custo_real }}</dd>
-            </div>
-            {% if manutencao.inicio %}
-              <div class="eithra-vg-par">
-                <dt>Iniciada em</dt>
-                <dd>{{ manutencao.inicio }}</dd>
-              </div>
-            {% endif %}
-            {% if manutencao.conclusao %}
-              <div class="eithra-vg-par">
-                <dt>Concluída em</dt>
-                <dd>{{ manutencao.conclusao }}</dd>
-              </div>
-            {% endif %}
-          </dl>
-          {% if manutencao.criada_por %}
-            <p class="small text-body-secondary mt-3 mb-0">Registrada por {{ manutencao.criada_por }} em {{ manutencao.criada_em }}</p>
-          {% endif %}
-        </div>
-      </section>
-    </div>
-  </div>
-
-  {# Conferência: só aparece quando a manutenção exige. #}
-  {% if manutencao.exige_conferencia %}
-    <section class="eithra-cartao mb-4">
-      <div class="eithra-cartao-cabecalho">
-        <i class="bx bx-check-shield" aria-hidden="true"></i>
-        <h2 class="eithra-cartao-titulo">Conferência</h2>
-        <span class="badge bg-label-{{ manutencao.conferencia_tom }} ms-auto">{{ manutencao.conferencia }}</span>
-      </div>
-      <div class="eithra-cartao-corpo eithra-cartao-corpo--sem-padding">
-        {% if manutencao.tem_criterios %}
-          <ul class="list-unstyled mb-0">
-            {% for criterio in manutencao.criterios %}
-              <li class="d-flex align-items-start justify-content-between gap-3 px-4 py-3{% if not forloop.last %} border-bottom{% endif %}">
-                <div>
-                  <div>{{ criterio.descricao }}</div>
-                  {% if criterio.obrigatorio %}
-                    <span class="badge bg-label-secondary mt-1">Obrigatório</span>
-                  {% endif %}
-                  {% if criterio.respondido and criterio.observacao %}
-                    <div class="text-body-secondary small mt-1">{{ criterio.observacao }}</div>
-                  {% endif %}
-                </div>
-                <span class="badge bg-label-{{ criterio.resultado_tom }} flex-shrink-0">{{ criterio.resultado_rotulo }}</span>
-              </li>
+      <section class="eithra-doc-secao">
+        {% include "components/_secao.html" with titulo="Evidências" %}
+        {% if manutencao.evidencias %}
+          <div class="eithra-evidencias-grid">
+            {% for evidencia in manutencao.evidencias %}
+              <a href="{{ evidencia.url }}" class="eithra-evidencia-card" target="_blank" rel="noopener" title="{{ evidencia.nome }}">
+                {% if evidencia.tipo == 'imagem' %}
+                  <img src="{{ evidencia.url }}" alt="{{ evidencia.nome }}" loading="lazy">
+                {% else %}
+                  <div class="d-flex flex-column align-items-center justify-content-center h-100 text-center p-2">
+                    <i class="bx bx-file text-body-secondary" style="font-size: 2rem;"></i>
+                    <span class="small text-body-secondary text-truncate w-100">{{ evidencia.nome }}</span>
+                  </div>
+                {% endif %}
+              </a>
             {% endfor %}
-          </ul>
+          </div>
         {% else %}
-          <p class="text-body-secondary px-4 py-3 mb-0">Esta ocorrência não tem itens de conferência registrados.</p>
+          <p class="text-body-secondary mb-0">Sem fotos ainda.</p>
         {% endif %}
-        {% if not manutencao.tem_execucao %}
-          <p class="text-body-secondary px-4 pb-3 mb-0">
-            Aguardando registro da execução.
-          </p>
-        {% endif %}
-      </div>
-    </section>
-  {% endif %}
+      </section>
 
-  {% if pode_administrar and manutencao.criada_por %}
-    <div class="d-flex justify-content-end mb-4">
-      <form method="post" action="{% url 'manutencoes:alternar_ativo' manutencao.pk %}">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-text-secondary btn-sm">
-          {% if manutencao.ativo %}
-            <i class="bx bx-block me-1" aria-hidden="true"></i> Retirar da operação
-          {% else %}
-            <i class="bx bx-check-circle me-1" aria-hidden="true"></i> Devolver à operação
-          {% endif %}
-        </button>
-      </form>
+      {% if pode_administrar and manutencao.criada_por %}
+        <section class="eithra-doc-secao d-flex justify-content-end">
+          <form method="post" action="{% url 'manutencoes:alternar_ativo' manutencao.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-text-secondary btn-sm">
+              {% if manutencao.ativo %}
+                <i class="bx bx-block me-1" aria-hidden="true"></i> Retirar da operação
+              {% else %}
+                <i class="bx bx-check-circle me-1" aria-hidden="true"></i> Devolver à operação
+              {% endif %}
+            </button>
+          </form>
+        </section>
+      {% endif %}
     </div>
-  {% endif %}
+
+    <div class="eithra-doc-coluna">
+      <section class="eithra-doc-secao">
+        {% include "components/_secao.html" with titulo="Histórico" %}
+        {% if historico %}
+          {% include "components/_linha_do_tempo.html" with eventos=historico %}
+        {% else %}
+          <p class="text-body-secondary mb-0">O que acontecer com esta manutenção aparece aqui.</p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
 
   {% if pode_registrar_execucao %}
     <div

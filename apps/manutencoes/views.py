@@ -1398,9 +1398,32 @@ def _render_detalhe(
     ):
         modal = None
 
+    detalhe = _manutencao_para_detalhe(manutencao)
+    historico = _historico_para_tela(manutencao)
+    pode_gerar_comunicado = pode_criar_comunicacao(request.user, manutencao.condominio)
+    topo = _topo_da_manutencao(
+        manutencao=detalhe,
+        pode_conferir=pode_conferir_agora,
+        pode_registrar_execucao=pode_executar_agora,
+        pode_anexar_evidencia=pode_anexar_agora,
+        pode_concluir=pode_concluir_agora,
+        pode_contar_novidade=pode_contar_novidade,
+        pode_reabrir=pode_reabrir,
+        pode_editar=pode_editar,
+        pode_cancelar=pode_cancelar_agora,
+        pode_gerar_comunicado=pode_gerar_comunicado,
+    )
+
     contexto = {
-        "manutencao": _manutencao_para_detalhe(manutencao),
-        "historico": _historico_para_tela(manutencao),
+        "manutencao": detalhe,
+        "historico": historico,
+        # O topo e a frase de estado: o que a página diz antes de qualquer
+        # detalhe — chips do contexto, ações como ícones e a manchete do agora.
+        "topo_chips": topo["chips"],
+        "topo_acoes": topo["acoes"],
+        "topo_menu": topo["menu"],
+        "frase": _frase_da_manutencao(detalhe, historico),
+        "dados": _dados_da_manutencao(detalhe),
         "pode_editar": pode_editar,
         "pode_alterar_status": bool(acoes),
         "pode_concluir": pode_concluir_agora,
@@ -2081,6 +2104,220 @@ def _atencao_para_tela(manutencao):
         "mensagem": atencao.mensagem,
         "acao": atencao.acao_sugerida,
     }
+
+
+TOM_DO_CHIP = {
+    "success": "sucesso",
+    "warning": "alerta",
+    "danger": "alerta",
+    "info": "teal",
+    "primary": "teal",
+}
+
+
+def _chip_tom(tom):
+    """O tom do badge traduzido para a cor do chip da tela."""
+    return TOM_DO_CHIP.get(tom, "neutro")
+
+
+def _topo_da_manutencao(
+    *,
+    manutencao,
+    pode_conferir,
+    pode_registrar_execucao,
+    pode_anexar_evidencia,
+    pode_concluir,
+    pode_contar_novidade,
+    pode_reabrir,
+    pode_editar,
+    pode_cancelar,
+    pode_gerar_comunicado,
+):
+    """O topo do detalhe: chips do contexto e as ações como ícones.
+
+    O dia a dia fica à vista — conferir, registrar execução, concluir, contar
+    novidade, anexar evidência. O que é raro vive no menu ⋮. Encerrada, a
+    manutenção só oferece reabrir, e só a quem o domínio autoriza.
+    """
+    chips = [
+        {
+            "icone": "bx-circle",
+            "texto": manutencao["status"],
+            "tom": _chip_tom(manutencao["status_tom"]),
+        },
+        {
+            "icone": "bx-flag",
+            "texto": f"Prioridade: {manutencao['prioridade']}",
+            "tom": _chip_tom(manutencao["prioridade_tom"]),
+        },
+        {
+            "icone": "bx-cog",
+            "texto": f"Tipo: {manutencao['tipo']}",
+            "tom": "lilas",
+        },
+    ]
+    if manutencao["local"]:
+        chips.append(
+            {"icone": "bx-map-pin", "texto": manutencao["local"], "tom": "neutro"}
+        )
+
+    acoes = []
+    if pode_conferir:
+        acoes.append(
+            {
+                "tipo": "modal",
+                "icone": "bx-check-shield",
+                "rotulo": "Conferir execução",
+                "alvo": "#conferir-execucao",
+            }
+        )
+    elif pode_registrar_execucao:
+        acoes.append(
+            {
+                "tipo": "modal",
+                "icone": "bx-play-circle",
+                "rotulo": (
+                    "Registrar nova execução"
+                    if manutencao["conferencia_reprovada"]
+                    else "Registrar execução"
+                ),
+                "alvo": "#registrar-execucao",
+            }
+        )
+    if pode_concluir:
+        acoes.append(
+            {
+                "tipo": "modal",
+                "icone": "bx-check-circle",
+                "rotulo": "Concluir",
+                "alvo": "#concluir-manutencao",
+            }
+        )
+    if pode_contar_novidade:
+        acoes.append(
+            {
+                "tipo": "modal",
+                "icone": "bx-message-rounded-dots",
+                "rotulo": "Contar novidade",
+                "alvo": "#contar-novidade",
+            }
+        )
+    if pode_anexar_evidencia:
+        acoes.append(
+            {
+                "tipo": "modal",
+                "icone": "bx-paperclip",
+                "rotulo": "Adicionar evidência",
+                "alvo": "#anexar-evidencia",
+            }
+        )
+
+    menu = []
+    if manutencao["encerrada"]:
+        if pode_reabrir:
+            menu.append(
+                {
+                    "tipo": "modal",
+                    "icone": "bx-revision",
+                    "rotulo": "Reabrir",
+                    "alvo": "#reabrir-manutencao",
+                }
+            )
+    else:
+        if pode_editar:
+            menu.append(
+                {
+                    "tipo": "modal",
+                    "icone": "bx-pencil",
+                    "rotulo": "Editar manutenção",
+                    "alvo": "#editar-manutencao",
+                }
+            )
+        if pode_gerar_comunicado:
+            menu.append(
+                {
+                    "tipo": "link",
+                    "icone": "bx-megaphone",
+                    "rotulo": "Gerar comunicado",
+                    "url": f"{reverse('comunicacao:criar')}?manutencao={manutencao['pk']}",
+                }
+            )
+        if pode_cancelar and manutencao["status_valor"] != StatusManutencao.CANCELADA:
+            menu.append(
+                {
+                    "tipo": "modal",
+                    "icone": "bx-x-circle",
+                    "rotulo": "Cancelar manutenção",
+                    "alvo": "#cancelar-manutencao",
+                    "perigo": True,
+                }
+            )
+    return {"chips": chips, "acoes": acoes, "menu": menu}
+
+
+def _dados_da_manutencao(manutencao):
+    """Os dados do documento, uma vez cada, com o que falta marcado.
+
+    A ordem é a de quem lê a ocorrência: quem responde, em quê, com quem,
+    quando está previsto e quanto custa. O local não entra aqui: ele já é um
+    chip no topo, e cada dado aparece uma vez só na tela. O que não foi definido
+    continua na lista — mostrar "definir" é dizer que o dado existe e ainda não
+    foi preenchido.
+    """
+    return [
+        {
+            "rotulo": "Responsável",
+            "valor": manutencao["responsavel"],
+            "vazio": manutencao["responsavel"] in ("", "Sem responsável"),
+        },
+        {
+            "rotulo": "Equipamento",
+            "valor": manutencao["equipamento"],
+            "vazio": not manutencao["equipamento"],
+        },
+        {
+            "rotulo": "Fornecedor",
+            "valor": manutencao["fornecedor"],
+            "vazio": not manutencao["fornecedor"],
+        },
+        {
+            "rotulo": "Previsão",
+            "valor": manutencao["previsao"],
+            "vazio": not manutencao["previsao"],
+        },
+        {
+            "rotulo": "Custo previsto",
+            "valor": manutencao["custo_previsto"],
+            "vazio": not manutencao["custo_previsto"],
+        },
+        {
+            "rotulo": "Custo real",
+            "valor": manutencao["custo_real"],
+            "vazio": not manutencao["custo_real"],
+        },
+    ]
+
+
+def _frase_da_manutencao(manutencao, historico) -> str:
+    """A frase que resume o estado atual, no idioma de quem acompanha."""
+    if manutencao["status_valor"] == StatusManutencao.CONCLUIDA:
+        frase = f"Concluída em {manutencao['conclusao']}."
+        servico = (manutencao["servico"] or "").strip()
+        if servico:
+            frase = f"{frase[:-1]}: {servico}"
+        return frase
+    if manutencao["status_valor"] == StatusManutencao.CANCELADA:
+        return "Cancelada — o serviço não chegou a acontecer."
+    # A novidade é o último fato que não seja o próprio registro de criação: o
+    # que mudou desde que a manutenção nasceu. Sem nenhum, resta dizer desde
+    # quando ninguém contou nada.
+    novidades = [
+        evento for evento in historico if evento["tipo"] != "Manutenção criada"
+    ]
+    if novidades:
+        ultima = novidades[-1]
+        return f"Última novidade: {ultima['descricao'] or ultima['tipo']}."
+    return f"Ninguém registrou novidade desde {manutencao['criada_em']}."
 
 
 def _manutencao_para_detalhe(manutencao) -> dict:

@@ -4,243 +4,36 @@
 {% block title %}{{ demanda.titulo }} · Demandas · Eithra{% endblock %}
 
 {% block content %}
-  {# Cabeçalho: identidade forte, chips discretos e ações do dia a dia à vista. #}
-  <div class="eithra-detalhe-topo">
-    <div class="d-flex align-items-start gap-3">
-      <span class="eithra-detalhe-icone" aria-hidden="true"><i class="bx bx-file"></i></span>
-      <div class="eithra-detalhe-identidade">
-        <a href="{% url 'demandas:listagem' %}" class="eithra-detalhe-voltar">
-          <i class="bx bx-chevron-left" aria-hidden="true"></i> Demandas
-        </a>
-        <h1 class="eithra-detalhe-titulo"{% if demanda.assunto_curto != demanda.titulo %} title="{{ demanda.titulo }}"{% endif %}>{{ demanda.assunto_curto }}</h1>
-        {% if demanda.referencia %}<span class="eithra-detalhe-codigo">Cód. {{ demanda.referencia }}</span>{% endif %}
-        <div class="eithra-chips">
-          <span class="eithra-chip eithra-chip--{% if demanda.status_tom == 'success' %}sucesso{% elif demanda.status_tom == 'warning' or demanda.status_tom == 'danger' %}alerta{% elif demanda.status_tom == 'info' %}teal{% else %}neutro{% endif %}">
-            <i class="bx bx-circle" aria-hidden="true"></i>{{ demanda.status }}
-          </span>
-          <span class="eithra-chip eithra-chip--{% if demanda.prioridade_tom == 'warning' or demanda.prioridade_tom == 'danger' %}alerta{% elif demanda.prioridade_tom == 'info' %}teal{% else %}neutro{% endif %}">
-            <i class="bx bx-flag" aria-hidden="true"></i>Prioridade: {{ demanda.prioridade }}
-          </span>
-          <span class="eithra-chip eithra-chip--{% if demanda.prazo_tom == 'warning' or demanda.prazo_tom == 'danger' %}alerta{% elif demanda.prazo_tom == 'success' %}sucesso{% else %}neutro{% endif %}">
-            <i class="bx bx-calendar" aria-hidden="true"></i>{{ demanda.prazo }}
-          </span>
-          {% if demanda.local_detalhe %}
-            <span class="eithra-chip eithra-chip--neutro"><i class="bx bx-map-pin" aria-hidden="true"></i>{{ demanda.local_detalhe }}</span>
+  {% comment %}Cabeçalho estilo documento: identidade, chips do contexto e as
+  ações do dia a dia como ícones sem borda à direita. O menu ⋮ guarda só o que é
+  raro.{% endcomment %}
+  {% url 'demandas:listagem' as voltar_url %}
+  {% include "components/_detalhe_topo.html" with topo_voltar_url=voltar_url topo_voltar_rotulo="Demandas" topo_titulo=demanda.assunto_curto topo_referencia=demanda.referencia topo_chips=topo_chips topo_acoes=topo_acoes topo_menu=topo_menu %}
+
+  {% comment %}Uma frase do estado atual, antes do corpo: o que se sabe de mais
+  recente sobre a demanda.{% endcomment %}
+  {% include "components/_frase_resumo.html" with frase=frase %}
+
+  {# Corpo em duas colunas: os dados em fios; a linha do tempo à direita. #}
+  <div class="eithra-doc-grade">
+    <div class="eithra-doc-coluna">
+
+      {% if demanda.descricao %}
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Resumo da demanda" %}
+          {% if demanda.veio_por_email %}
+            {% comment %}O registro que veio por e-mail é procedência, não
+            texto: vira um ícone com a natureza na dica.{% endcomment %}
+            <p class="mb-0"><i class="bx bx-envelope me-1" aria-hidden="true" title="Veio por e-mail{% if demanda.email_natureza %} · {{ demanda.email_natureza }}{% endif %}"></i>Recebido por e-mail{% if demanda.email_natureza %} — {{ demanda.email_natureza }}{% endif %}.</p>
+          {% else %}
+            <p class="mb-0">{{ demanda.descricao|linebreaksbr }}</p>
           {% endif %}
-          {% if demanda.equipamento %}
-            <span class="eithra-chip eithra-chip--neutro"><i class="bx bx-cog" aria-hidden="true"></i>{{ demanda.equipamento }}</span>
-          {% endif %}
-          {% if demanda.projeto %}
-            <a class="eithra-chip eithra-chip--neutro" href="{{ demanda.projeto.url }}">
-              <i class="bx bx-briefcase-alt-2" aria-hidden="true"></i>Projeto: {{ demanda.projeto.nome }}
-            </a>
-          {% endif %}
-        </div>
-      </div>
-    </div>
+        </section>
+      {% endif %}
 
-    <div class="eithra-detalhe-acoes">
-      {% if proximo_passo %}
-        <a href="{{ proximo_passo.url }}" class="btn eithra-btn-primario"{% if proximo_passo.detalhe %} title="{{ proximo_passo.detalhe }}"{% endif %}>
-          <i class="bx {{ proximo_passo.icon }} me-1" aria-hidden="true"></i>{{ proximo_passo.label }}
-        </a>
-      {% endif %}
-      {% comment %}As ações do topo são as mesmas da linha da lista, com os mesmos
-      ícones: concluir e contar novidade como ícones sem borda, e o menu de três
-      pontos só com o que é raro. Contar novidade abre o Registrar atualização,
-      que já aceita evidência — por isso "Adicionar evidência" não tem entrada
-      própria aqui.{% endcomment %}
-      {% if pode_concluir %}
-        <button
-          type="button"
-          class="eithra-acao-icone"
-          data-bs-toggle="modal"
-          data-bs-target="#concluir-demanda"
-          title="Concluir demanda"
-          aria-label="Concluir demanda">
-          <i class="bx bx-check-circle" aria-hidden="true"></i>
-        </button>
-      {% endif %}
-      {% if pode_atualizar %}
-        <a
-          class="eithra-acao-icone"
-          href="{% url 'demandas:detalhe' demanda.pk %}?abrir=atualizar&aba=visao_geral"
-          title="Contar novidade"
-          aria-label="Contar novidade">
-          <i class="bx bx-message-rounded-dots" aria-hidden="true"></i>
-        </a>
-      {% endif %}
-      {% if aviso_ao_morador %}
-        <a
-          class="eithra-acao-icone"
-          href="{{ aviso_ao_morador.url }}"
-          target="_blank"
-          rel="noopener"
-          title="{{ aviso_ao_morador.tooltip }}"
-          aria-label="{{ aviso_ao_morador.tooltip }}">
-          <i class="bx bxl-whatsapp" aria-hidden="true"></i>
-        </a>
-      {% endif %}
-      {% if previa_do_morador %}
-        {% comment %}O ícone que abre a demanda como o morador a vê. Quando o
-        acompanhamento já existe, é um link direto para a página pública; quando
-        ainda não existe, o clique é um POST que o cria e leva à página.{% endcomment %}
-        {% if previa_do_morador.post %}
-          <form method="post" action="{{ previa_do_morador.url }}" target="_blank" rel="noopener" class="d-inline-flex">
-            {% csrf_token %}
-            <button
-              type="submit"
-              class="eithra-acao-icone"
-              title="Ver como o morador vê"
-              aria-label="Ver como o morador vê">
-              <i class="bx bx-show" aria-hidden="true"></i>
-            </button>
-          </form>
-        {% else %}
-          <a
-            class="eithra-acao-icone"
-            href="{{ previa_do_morador.url }}"
-            target="_blank"
-            rel="noopener"
-            title="Ver como o morador vê"
-            aria-label="Ver como o morador vê">
-            <i class="bx bx-show" aria-hidden="true"></i>
-          </a>
-        {% endif %}
-      {% endif %}
-      {% comment %}Os mesmos atalhos da barra do celular, ao lado do título no
-      computador. "Atualizar" não se repete aqui porque é o mesmo "Contar
-      novidade" acima.{% endcomment %}
-      {% if acoes_rapidas.itens %}
-        <div class="eithra-detalhe-acoes-rapidas d-none d-md-inline-flex">
-          {% for item in acoes_rapidas.itens %}
-            {% if item.chave != 'atualizar' %}
-              {% if item.tipo == 'link' %}
-                <a class="eithra-acao-icone" href="{{ item.url }}" title="{{ item.rotulo }}" aria-label="{{ item.rotulo }}">
-                  <i class="bx {{ item.icone }}" aria-hidden="true"></i>
-                </a>
-              {% else %}
-                <button
-                  type="button"
-                  class="eithra-acao-icone"
-                  data-bs-toggle="modal"
-                  data-bs-target="{{ item.modal }}"
-                  title="{{ item.rotulo }}"
-                  aria-label="{{ item.rotulo }}">
-                  <i class="bx {{ item.icone }}" aria-hidden="true"></i>
-                </button>
-              {% endif %}
-            {% endif %}
-          {% endfor %}
-        </div>
-      {% endif %}
-      {% if mais_acoes %}
-        <div class="dropdown">
-          <button class="btn btn-icon btn-text-secondary rounded-pill" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Mais ações">
-            <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
-          </button>
-          <ul class="dropdown-menu dropdown-menu-end">
-            {% for acao in mais_acoes %}
-              <li><a class="dropdown-item" href="{{ acao.url }}"><i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}</a></li>
-            {% endfor %}
-          </ul>
-        </div>
-      {% endif %}
-    </div>
-  </div>
-
-  {# Corpo em duas colunas: narrativa à esquerda, linha do tempo à direita. #}
-  <div class="eithra-detalhe-grade">
-    <div class="eithra-detalhe-coluna">
-
-      <section class="eithra-cartao">
-        <div class="eithra-cartao-cabecalho">
-          <i class="bx bx-file" aria-hidden="true"></i>
-          <h2 class="eithra-cartao-titulo">Resumo da demanda</h2>
-        </div>
-        <div class="eithra-cartao-corpo">
-          <p class="mb-0">{{ demanda.descricao|linebreaksbr }}</p>
-        </div>
-      </section>
-
-      <section class="eithra-cartao">
-        <div class="eithra-cartao-cabecalho">
-          <i class="bx bx-info-circle" aria-hidden="true"></i>
-          <h2 class="eithra-cartao-titulo">Informações principais</h2>
-        </div>
-        <div class="eithra-cartao-corpo">
-          <div class="eithra-info-grid">
-            {% if not demanda.e_administrativa %}
-              <div class="eithra-info-item">
-                <span class="eithra-info-rotulo"><i class="bx bx-map-pin" aria-hidden="true"></i>Local</span>
-                <div class="eithra-info-valor">{{ demanda.local }}</div>
-              </div>
-            {% endif %}
-            {% if demanda.e_administrativa %}
-              <div class="eithra-info-item">
-                <span class="eithra-info-rotulo"><i class="bx bx-layer" aria-hidden="true"></i>Área</span>
-                <div class="eithra-info-valor">{{ demanda.area_demanda }}</div>
-              </div>
-              {% if demanda.assunto_administrativo %}
-                <div class="eithra-info-item">
-                  <span class="eithra-info-rotulo"><i class="bx bx-briefcase" aria-hidden="true"></i>Assunto</span>
-                  <div class="eithra-info-valor">{{ demanda.assunto_administrativo }}</div>
-                </div>
-              {% endif %}
-            {% endif %}
-            <div class="eithra-info-item">
-              <span class="eithra-info-rotulo"><i class="bx bx-user" aria-hidden="true"></i>Responsável</span>
-              <div class="eithra-info-valor">{{ demanda.responsavel }}</div>
-            </div>
-            <div class="eithra-info-item">
-              <span class="eithra-info-rotulo"><i class="bx bx-calendar" aria-hidden="true"></i>Data de registro</span>
-              <div class="eithra-info-valor">{{ demanda.criada_em }}</div>
-            </div>
-            <div class="eithra-info-item">
-              <span class="eithra-info-rotulo"><i class="bx bx-hourglass" aria-hidden="true"></i>Prazo</span>
-              <div class="eithra-info-valor">{{ demanda.prazo }}</div>
-            </div>
-            <div class="eithra-info-item">
-              <span class="eithra-info-rotulo"><i class="bx bx-flag" aria-hidden="true"></i>Prioridade</span>
-              <div class="eithra-info-valor">
-                <span class="eithra-chip eithra-chip--{% if demanda.prioridade_tom == 'warning' or demanda.prioridade_tom == 'danger' %}alerta{% else %}neutro{% endif %}">{{ demanda.prioridade }}</span>
-              </div>
-            </div>
-            {% if demanda.area %}
-              <div class="eithra-info-item">
-                <span class="eithra-info-rotulo"><i class="bx bx-layer" aria-hidden="true"></i>Área</span>
-                <div class="eithra-info-valor">
-                  {{ demanda.area }}
-                  {% if demanda.area_motivo %}<div class="small text-body-secondary mt-1">{{ demanda.area_motivo }}</div>{% endif %}
-                </div>
-              </div>
-            {% endif %}
-            {% if demanda.equipamento %}
-              <div class="eithra-info-item">
-                <span class="eithra-info-rotulo"><i class="bx bx-cog" aria-hidden="true"></i>Equipamento</span>
-                <div class="eithra-info-valor">{{ demanda.equipamento }}</div>
-              </div>
-            {% endif %}
-            {% if demanda.tipo_problema %}
-              <div class="eithra-info-item">
-                <span class="eithra-info-rotulo"><i class="bx bx-tag" aria-hidden="true"></i>Tipo</span>
-                <div class="eithra-info-valor">{{ demanda.tipo_problema }}</div>
-              </div>
-            {% endif %}
-            {% if demanda.impacto %}
-              <div class="eithra-info-item">
-                <span class="eithra-info-rotulo"><i class="bx bx-trending-up" aria-hidden="true"></i>Impacto</span>
-                <div class="eithra-info-valor">{{ demanda.impacto }}</div>
-              </div>
-            {% endif %}
-            {% if demanda.risco %}
-              <div class="eithra-info-item">
-                <span class="eithra-info-rotulo"><i class="bx bx-shield-quarter" aria-hidden="true"></i>Risco</span>
-                <div class="eithra-info-valor">{{ demanda.risco }}</div>
-              </div>
-            {% endif %}
-          </div>
-        </div>
+      <section class="eithra-doc-secao">
+        {% include "components/_secao.html" with titulo="Informações principais" %}
+        {% include "components/_dados.html" with itens=dados %}
       </section>
 
       {% comment %}Os lugares da demanda que alcança mais de um. Cada lugar anda
@@ -248,251 +41,201 @@
       toque é o suficiente. A demanda de um lugar só não tem esta lista — o local
       dela já responde por si.{% endcomment %}
       {% if alvos|length > 1 %}
-        <section class="eithra-cartao">
-          <div class="eithra-cartao-cabecalho">
-            <i class="bx bx-list-check" aria-hidden="true"></i>
-            <h2 class="eithra-cartao-titulo">Lugares</h2>
-          </div>
-          <div class="eithra-cartao-corpo">
-            <p class="eithra-alvos-progresso text-body-secondary small mb-2">Feito em {{ alvos_feitos }} de {{ alvos_total }}</p>
-            <ul class="eithra-alvos list-unstyled mb-0">
-              {% for alvo in alvos %}
-                <li class="eithra-alvo{% if not alvo.pendente %} is-resolvido{% endif %}">
-                  <span class="eithra-alvo-nome">{{ alvo.rotulo }}</span>
-                  <span class="eithra-chip eithra-chip--{{ alvo.tom }}">{{ alvo.status_label }}</span>
-                  {% if pode_alterar_alvo %}
-                    <form method="post" action="{% url 'demandas:mudar_status_alvo' pk=demanda.pk alvo_id=alvo.id %}">
-                      {% csrf_token %}
-                      <button
-                        type="submit"
-                        class="eithra-alvo-botao"
-                        aria-label="Mudar situação de {{ alvo.rotulo }} — agora {{ alvo.status_label }}"
-                        title="Mudar situação de {{ alvo.rotulo }} — agora {{ alvo.status_label }}">
-                        <i class="bx {{ alvo.icone }}" aria-hidden="true"></i>
-                      </button>
-                    </form>
-                  {% endif %}
-                </li>
-              {% endfor %}
-            </ul>
-            {% if oferecer_concluir_alvos %}
-              {% comment %}Todos os lugares resolvidos: a demanda pode encerrar —
-              mas só quando alguém decide. O botão abre a janela de conclusão de
-              sempre; nada é encerrado sozinho.{% endcomment %}
-              <div class="eithra-alvos-concluir mt-3" data-eithra-alvos-concluir>
-                <button
-                  type="button"
-                  class="btn btn-primary"
-                  data-bs-toggle="modal"
-                  data-bs-target="#concluir-demanda">
-                  <i class="bx bx-check-circle me-1" aria-hidden="true"></i>Concluir demanda
-                </button>
-              </div>
-            {% endif %}
-          </div>
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Lugares" %}
+          <p class="eithra-alvos-progresso text-body-secondary small mb-2">Feito em {{ alvos_feitos }} de {{ alvos_total }}</p>
+          <ul class="eithra-alvos list-unstyled mb-0">
+            {% for alvo in alvos %}
+              <li class="eithra-alvo{% if not alvo.pendente %} is-resolvido{% endif %}">
+                <span class="eithra-alvo-nome">{{ alvo.rotulo }}</span>
+                <span class="eithra-chip eithra-chip--{{ alvo.tom }}">{{ alvo.status_label }}</span>
+                {% if pode_alterar_alvo %}
+                  <form method="post" action="{% url 'demandas:mudar_status_alvo' pk=demanda.pk alvo_id=alvo.id %}">
+                    {% csrf_token %}
+                    <button
+                      type="submit"
+                      class="eithra-alvo-botao"
+                      aria-label="Mudar situação de {{ alvo.rotulo }} — agora {{ alvo.status_label }}"
+                      title="Mudar situação de {{ alvo.rotulo }} — agora {{ alvo.status_label }}">
+                      <i class="bx {{ alvo.icone }}" aria-hidden="true"></i>
+                    </button>
+                  </form>
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+          {% if oferecer_concluir_alvos %}
+            {% comment %}Todos os lugares resolvidos: a demanda pode encerrar —
+            mas só quando alguém decide. O botão abre a janela de conclusão de
+            sempre; nada é encerrado sozinho.{% endcomment %}
+            <div class="eithra-alvos-concluir mt-3" data-eithra-alvos-concluir>
+              <button
+                type="button"
+                class="btn btn-primary"
+                data-bs-toggle="modal"
+                data-bs-target="#concluir-demanda">
+                <i class="bx bx-check-circle me-1" aria-hidden="true"></i>Concluir demanda
+              </button>
+            </div>
+          {% endif %}
         </section>
       {% endif %}
 
       {% comment %}O próximo passo é o que move a demanda: quando existe, ele ganha
-      destaque. O acompanhamento também entra aqui, porque ambos respondem "por
-      quem a demanda espera agora".{% endcomment %}
+      uma seção própria.{% endcomment %}
       {% if proximo_passo %}
-        <div class="eithra-proximo-passo">
-          <span class="eithra-proximo-passo-icone" aria-hidden="true"><i class="bx bx-target-lock"></i></span>
-          <div class="eithra-proximo-passo-texto">
-            <p class="eithra-proximo-passo-titulo">Próximo passo</p>
-            <p class="eithra-proximo-passo-valor">{{ proximo_passo.label }}{% if proximo_passo.detalhe %} — {{ proximo_passo.detalhe }}{% endif %}</p>
-          </div>
-        </div>
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Próximo passo" %}
+          <p class="mb-0">{{ proximo_passo.label }}{% if proximo_passo.detalhe %} — {{ proximo_passo.detalhe }}{% endif %}</p>
+        </section>
       {% endif %}
 
       {% if demanda.acompanhamento or demanda.ultima_movimentacao or demanda.retorno.estado != "sem_espera" %}
-        <section class="eithra-cartao">
-          <div class="eithra-cartao-cabecalho">
-            <i class="bx bx-user-check" aria-hidden="true"></i>
-            <h2 class="eithra-cartao-titulo">Acompanhamento</h2>
-          </div>
-          <div class="eithra-cartao-corpo">
-            {% if demanda.acompanhamento %}
-              <dl class="eithra-vg-info mb-0">
-                {% for linha in demanda.acompanhamento %}
-                  <div class="eithra-vg-par">
-                    <dt>{{ linha.rotulo }}</dt>
-                    <dd>
-                      {% if linha.tom %}<span class="text-{{ linha.tom }}-emphasis">{{ linha.valor }}</span>{% else %}{{ linha.valor }}{% endif %}
-                      {% if linha.nota %} <span class="text-body-secondary" aria-hidden="true">·</span> <span class="text-{{ linha.tom }}-emphasis">{{ linha.nota }}</span>{% endif %}
-                    </dd>
-                  </div>
-                {% endfor %}
-              </dl>
-            {% else %}
-              <p class="text-body-secondary mb-0">Nenhum acompanhamento definido.</p>
-            {% endif %}
-            {% if demanda.ultima_movimentacao %}
-              <p class="small text-body-secondary mt-3 mb-0">Última movimentação: {{ demanda.ultima_movimentacao }}</p>
-            {% endif %}
-            {% if demanda.retorno.estado == "pendente" %}
-              <p class="small mt-2 mb-0">Retorno à parte interessada: <span class="text-warning-emphasis">Pendente</span> — aguardando {{ demanda.retorno.quem }}</p>
-            {% elif demanda.retorno.estado == "enviado" %}
-              <p class="small mt-2 mb-0">Retorno à parte interessada: <span class="text-success-emphasis">Enviado</span>{% if demanda.retorno.retorno %} — {{ demanda.retorno.retorno.quando }}, por {{ demanda.retorno.retorno.quem }}{% endif %}</p>
-            {% endif %}
-          </div>
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Acompanhamento" %}
+          {% if demanda.acompanhamento %}
+            <dl class="eithra-vg-info mb-0">
+              {% for linha in demanda.acompanhamento %}
+                <div class="eithra-vg-par">
+                  <dt>{{ linha.rotulo }}</dt>
+                  <dd>
+                    {% if linha.tom %}<span class="text-{{ linha.tom }}-emphasis">{{ linha.valor }}</span>{% else %}{{ linha.valor }}{% endif %}
+                    {% if linha.nota %} <span class="text-body-secondary" aria-hidden="true">·</span> <span class="text-{{ linha.tom }}-emphasis">{{ linha.nota }}</span>{% endif %}
+                  </dd>
+                </div>
+              {% endfor %}
+            </dl>
+          {% else %}
+            <p class="text-body-secondary mb-0">Nenhum acompanhamento definido.</p>
+          {% endif %}
+          {% if demanda.ultima_movimentacao %}
+            <p class="small text-body-secondary mt-3 mb-0">Última movimentação: {{ demanda.ultima_movimentacao }}</p>
+          {% endif %}
+          {% if demanda.retorno.estado == "pendente" %}
+            <p class="small mt-2 mb-0">Retorno à parte interessada: <span class="text-warning-emphasis">Pendente</span> — aguardando {{ demanda.retorno.quem }}</p>
+          {% elif demanda.retorno.estado == "enviado" %}
+            <p class="small mt-2 mb-0">Retorno à parte interessada: <span class="text-success-emphasis">Enviado</span>{% if demanda.retorno.retorno %} — {{ demanda.retorno.retorno.quando }}, por {{ demanda.retorno.retorno.quem }}{% endif %}</p>
+          {% endif %}
         </section>
       {% endif %}
 
       {% comment %}O que a Governança já sabe sobre este lugar e este equipamento.
       Só aparece quando existe algo a dizer.{% endcomment %}
       {% if contexto_governanca.pode_consultar %}{% if contexto_governanca.contratos or contexto_governanca.garantias %}
-        <section class="eithra-cartao">
-          <div class="eithra-cartao-cabecalho">
-            <i class="bx bx-file-blank" aria-hidden="true"></i>
-            <h2 class="eithra-cartao-titulo">Contratos e garantias</h2>
-          </div>
-          <div class="eithra-cartao-corpo eithra-cartao-corpo--sem-padding">
-            <ul class="list-unstyled mb-0">
-              {% for contrato in contexto_governanca.contratos %}
-                <li class="d-flex align-items-center justify-content-between gap-3 px-4 py-3{% if not forloop.last %} border-bottom{% endif %}">
-                  <div class="min-w-0">
-                    <div class="fw-medium">{{ contrato.objeto }}</div>
-                    <div class="small text-body-secondary">{% if contrato.fornecedor %}{{ contrato.fornecedor }} · {% endif %}Contrato{% if contrato.fim %} até {{ contrato.fim|date:"d/m/Y" }}{% endif %}</div>
-                    <div class="small text-body-secondary mt-1">
-                      {% if contrato.sla_dias %}
-                        SLA: {{ contrato.sla_dias }} dia{{ contrato.sla_dias|pluralize }}{% if contrato.prazo_contratual %} · Prazo contratual: {{ contrato.prazo_contratual|date:"d/m/Y" }}{% endif %}
-                      {% else %}
-                        Sem SLA registrado — não gera prazo
-                      {% endif %}
-                    </div>
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Contratos e garantias" %}
+          <ul class="list-unstyled mb-0">
+            {% for contrato in contexto_governanca.contratos %}
+              <li class="d-flex align-items-center justify-content-between gap-3 py-2{% if not forloop.last %} border-bottom{% endif %}">
+                <div class="min-w-0">
+                  <div class="fw-medium">{{ contrato.objeto }}</div>
+                  <div class="small text-body-secondary">{% if contrato.fornecedor %}{{ contrato.fornecedor }} · {% endif %}Contrato{% if contrato.fim %} até {{ contrato.fim|date:"d/m/Y" }}{% endif %}</div>
+                  <div class="small text-body-secondary mt-1">
+                    {% if contrato.sla_dias %}
+                      SLA: {{ contrato.sla_dias }} dia{{ contrato.sla_dias|pluralize }}{% if contrato.prazo_contratual %} · Prazo contratual: {{ contrato.prazo_contratual|date:"d/m/Y" }}{% endif %}
+                    {% else %}
+                      Sem SLA registrado — não gera prazo
+                    {% endif %}
                   </div>
-                  <span class="badge bg-label-{{ contrato.tom }} flex-shrink-0">{{ contrato.situacao }}</span>
-                </li>
-              {% endfor %}
-              {% for garantia in contexto_governanca.garantias %}
-                <li class="d-flex align-items-center justify-content-between gap-3 px-4 py-3{% if not forloop.last %} border-bottom{% endif %}">
-                  <div class="min-w-0">
-                    <div class="fw-medium">{{ garantia.descricao }}</div>
-                    <div class="small text-body-secondary">{% if garantia.fornecedor %}{{ garantia.fornecedor }} · {% endif %}Garantia{% if garantia.fim %} até {{ garantia.fim|date:"d/m/Y" }}{% endif %}</div>
-                  </div>
-                  <span class="badge bg-label-{{ garantia.tom }} flex-shrink-0">{{ garantia.situacao }}</span>
-                </li>
-              {% endfor %}
-            </ul>
-          </div>
+                </div>
+                <span class="badge bg-label-{{ contrato.tom }} flex-shrink-0">{{ contrato.situacao }}</span>
+              </li>
+            {% endfor %}
+            {% for garantia in contexto_governanca.garantias %}
+              <li class="d-flex align-items-center justify-content-between gap-3 py-2{% if not forloop.last %} border-bottom{% endif %}">
+                <div class="min-w-0">
+                  <div class="fw-medium">{{ garantia.descricao }}</div>
+                  <div class="small text-body-secondary">{% if garantia.fornecedor %}{{ garantia.fornecedor }} · {% endif %}Garantia{% if garantia.fim %} até {{ garantia.fim|date:"d/m/Y" }}{% endif %}</div>
+                </div>
+                <span class="badge bg-label-{{ garantia.tom }} flex-shrink-0">{{ garantia.situacao }}</span>
+              </li>
+            {% endfor %}
+          </ul>
         </section>
       {% endif %}{% endif %}
 
       {% if relacionadas %}
-        <section class="eithra-cartao">
-          <div class="eithra-cartao-cabecalho">
-            <i class="bx bx-link-alt" aria-hidden="true"></i>
-            <h2 class="eithra-cartao-titulo">Relacionadas</h2>
-          </div>
-          <div class="eithra-cartao-corpo eithra-cartao-corpo--sem-padding">
-            <ul class="list-unstyled mb-0">
-              {% for item in relacionadas %}
-                <li class="d-flex align-items-center justify-content-between gap-3 px-4 py-3{% if not forloop.last %} border-bottom{% endif %}">
-                  <div class="min-w-0">
-                    <div class="fw-medium text-truncate">{{ item.titulo }}</div>
-                    <div class="small text-body-secondary">{{ item.tipo }} · {{ item.status }}</div>
-                  </div>
-                  <a class="btn btn-sm eithra-btn-secundario flex-shrink-0" href="{{ item.url }}">Abrir</a>
-                </li>
-              {% endfor %}
-            </ul>
-          </div>
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Relacionadas" %}
+          <ul class="list-unstyled mb-0">
+            {% for item in relacionadas %}
+              <li class="d-flex align-items-center justify-content-between gap-3 py-2{% if not forloop.last %} border-bottom{% endif %}">
+                <div class="min-w-0">
+                  <div class="fw-medium text-truncate">{{ item.titulo }}</div>
+                  <div class="small text-body-secondary">{{ item.tipo }} · {{ item.status }}</div>
+                </div>
+                <a class="btn btn-sm eithra-btn-secundario flex-shrink-0" href="{{ item.url }}">Abrir</a>
+              </li>
+            {% endfor %}
+          </ul>
         </section>
       {% endif %}
 
-    </div>
-
-    <div class="eithra-detalhe-coluna">
-
-      <section class="eithra-cartao">
-        <div class="eithra-cartao-cabecalho">
-          <i class="bx bx-history" aria-hidden="true"></i>
-          <h2 class="eithra-cartao-titulo">Histórico</h2>
-        </div>
-        <div class="eithra-cartao-corpo">
-          {% if historico %}
-            <ul class="eithra-timeline">
-              {% for evento in historico %}
-                <li class="eithra-timeline-item">
-                  <span class="eithra-timeline-marcador eithra-timeline-marcador--{% if forloop.first %}sucesso{% else %}neutro{% endif %}" aria-hidden="true"></span>
-                  <div class="eithra-timeline-corpo">
-                    <div class="eithra-timeline-topo">
-                      <h3 class="eithra-timeline-titulo">{{ evento.tipo }}</h3>
-                      <span class="eithra-timeline-momento">{{ evento.momento }}</span>
-                    </div>
-                    {% if evento.descricao %}
-                      <p class="eithra-timeline-descricao">{{ evento.descricao }}</p>
-                    {% endif %}
-                    {% if evento.quem %}
-                      <p class="eithra-timeline-autor">{{ evento.quem }}</p>
-                    {% endif %}
-                    {% if evento.mudancas %}
-                      <ul class="list-unstyled small text-body-secondary mb-0 mt-1">
-                        {% for mudanca in evento.mudancas %}
-                          <li>{{ mudanca.rotulo }}: {{ mudanca.antes }} <span aria-hidden="true">→</span> {{ mudanca.depois }}</li>
-                        {% endfor %}
-                      </ul>
-                    {% endif %}
-                    {% if evento.evidencias %}
-                      <div class="eithra-evidencias mt-2">
-                        {% for evidencia in evento.evidencias %}
-                          {% if evidencia.eh_video %}
-                            <button
-                              type="button"
-                              class="eithra-thumb eithra-thumb-video"
-                              data-bs-toggle="modal"
-                              data-bs-target="#ver-evidencia"
-                              data-evidencia-url="{% url 'demandas:evidencia_arquivo' demanda.pk evidencia.pk %}"
-                              data-evidencia-video="1"
-                              data-evidencia-tipo="{{ evidencia.tipo }}"
-                              data-evidencia-nome="{{ evidencia.nome }}"
-                              title="{{ evidencia.nome|default:'Vídeo' }} — assistir">
-                              <i class="bx bx-play" aria-hidden="true"></i>
-                              <span class="visually-hidden">Assistir ao vídeo anexado</span>
-                            </button>
-                          {% elif evidencia.eh_documento %}
-                            <a
-                              class="eithra-doc"
-                              href="{% url 'demandas:evidencia_arquivo' demanda.pk evidencia.pk %}"
-                              target="_blank"
-                              rel="noopener"
-                              title="Abrir {{ evidencia.nome|default:'documento' }}">
-                              <i class="bx bx-file" aria-hidden="true"></i>
-                              <span class="eithra-doc-nome">{{ evidencia.nome|default:'Documento' }}</span>
-                              {% if evidencia.tamanho %}<span class="eithra-doc-tamanho">{{ evidencia.tamanho }}</span>{% endif %}
-                            </a>
-                          {% else %}
-                            <button
-                              type="button"
-                              class="eithra-thumb"
-                              data-bs-toggle="modal"
-                              data-bs-target="#ver-evidencia"
-                              data-evidencia-url="{% url 'demandas:evidencia_arquivo' demanda.pk evidencia.pk %}"
-                              data-evidencia-video="0"
-                              data-evidencia-tipo="{{ evidencia.tipo }}"
-                              data-evidencia-nome="{{ evidencia.nome }}"
-                              title="{{ evidencia.nome|default:'Foto' }}">
-                              <img
-                                src="{% url 'demandas:evidencia_arquivo' demanda.pk evidencia.pk %}"
-                                alt="{{ evidencia.nome|default:'Foto anexada à demanda' }}"
-                                loading="lazy">
-                            </button>
-                          {% endif %}
-                        {% endfor %}
-                      </div>
-                    {% endif %}
-                  </div>
-                </li>
-              {% endfor %}
-            </ul>
-          {% else %}
-            <p class="text-body-secondary mb-0"><i class="bx bx-history me-1" aria-hidden="true"></i>O que acontecer com esta demanda aparece aqui.</p>
-          {% endif %}
-        </div>
+      <section class="eithra-doc-secao">
+        {% include "components/_secao.html" with titulo="Evidências" %}
+        {% if evidencias %}
+          <div class="eithra-evidencias-grid">
+            {% for evidencia in evidencias %}
+              {% if evidencia.eh_video %}
+                <button
+                  type="button"
+                  class="eithra-thumb eithra-thumb-video"
+                  data-bs-toggle="modal"
+                  data-bs-target="#ver-evidencia"
+                  data-evidencia-url="{% url 'demandas:evidencia_arquivo' demanda.pk evidencia.pk %}"
+                  data-evidencia-video="1"
+                  data-evidencia-tipo="{{ evidencia.tipo }}"
+                  data-evidencia-nome="{{ evidencia.nome }}"
+                  title="{{ evidencia.nome|default:'Vídeo' }} — assistir">
+                  <i class="bx bx-play" aria-hidden="true"></i>
+                  <span class="visually-hidden">Assistir ao vídeo anexado</span>
+                </button>
+              {% elif evidencia.eh_documento %}
+                <a
+                  class="eithra-doc"
+                  href="{% url 'demandas:evidencia_arquivo' demanda.pk evidencia.pk %}"
+                  target="_blank"
+                  rel="noopener"
+                  title="Abrir {{ evidencia.nome|default:'documento' }}">
+                  <i class="bx bx-file" aria-hidden="true"></i>
+                  <span class="eithra-doc-nome">{{ evidencia.nome|default:'Documento' }}</span>
+                  {% if evidencia.tamanho %}<span class="eithra-doc-tamanho">{{ evidencia.tamanho }}</span>{% endif %}
+                </a>
+              {% else %}
+                <button
+                  type="button"
+                  class="eithra-thumb"
+                  data-bs-toggle="modal"
+                  data-bs-target="#ver-evidencia"
+                  data-evidencia-url="{% url 'demandas:evidencia_arquivo' demanda.pk evidencia.pk %}"
+                  data-evidencia-video="0"
+                  data-evidencia-tipo="{{ evidencia.tipo }}"
+                  data-evidencia-nome="{{ evidencia.nome }}"
+                  title="{{ evidencia.nome|default:'Foto' }}">
+                  <img
+                    src="{% url 'demandas:evidencia_arquivo' demanda.pk evidencia.pk %}"
+                    alt="{{ evidencia.nome|default:'Foto anexada à demanda' }}"
+                    loading="lazy">
+                </button>
+              {% endif %}
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-body-secondary mb-0">Sem fotos ainda.</p>
+        {% endif %}
       </section>
 
+    </div>
+
+    <div class="eithra-doc-coluna">
+      <section class="eithra-doc-secao">
+        {% include "components/_secao.html" with titulo="Histórico" %}
+        {% if historico %}
+          {% include "components/_linha_do_tempo.html" with eventos=historico evidencia_url_rota="demandas:evidencia_arquivo" evidencia_url_objeto=demanda.pk %}
+        {% else %}
+          <p class="text-body-secondary mb-0"><i class="bx bx-history me-1" aria-hidden="true"></i>O que acontecer com esta demanda aparece aqui.</p>
+        {% endif %}
+      </section>
     </div>
   </div>
 

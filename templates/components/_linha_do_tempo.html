@@ -1,0 +1,90 @@
+{% comment %}
+A linha do tempo do detalhe: um fato por linha, na ordem recebida.
+
+Uso:
+  {% include "components/_linha_do_tempo.html" with eventos=historico evidencia_url_rota="demandas:evidencia_arquivo" evidencia_url_objeto=demanda.pk %}
+
+Cada evento traz:
+  tipo       — o que aconteceu ("Atualização", "Conclusão").
+  momento    — quando, por extenso ("hoje, 14h32").
+  descricao  — a frase do fato, quando houver.
+  quem       — quem registrou.
+  mudancas   — lista de {rotulo, antes, depois}, para as trocas de campo.
+  evidencias — as provas presas a este fato. Cada uma traz eh_video,
+               eh_documento, tipo, nome e tamanho. A foto fica onde o relato
+               ficou, nunca numa galeria à parte. O endereço do arquivo é
+               montado da rota (evidencia_url_rota) com o objeto (o pai, cujo
+               pk é evidencia_url_objeto) e o pk da própria evidência — a view
+               da rota é quem confere a autorização na hora de abrir.
+{% endcomment %}
+<ul class="eithra-doc-tempo">
+  {% for evento in eventos %}
+    <li class="eithra-doc-tempo-item">
+      <span class="eithra-doc-tempo-marcador" aria-hidden="true"></span>
+      <div class="eithra-doc-tempo-corpo">
+        <div class="eithra-doc-tempo-topo">
+          <span class="eithra-doc-tempo-titulo">{{ evento.tipo }}</span>
+          <span class="eithra-doc-tempo-momento">{{ evento.momento }}</span>
+        </div>
+        {% if evento.descricao %}<p class="eithra-doc-tempo-descricao">{{ evento.descricao }}</p>{% endif %}
+        {% if evento.mudancas %}
+          <ul class="eithra-doc-tempo-mudancas">
+            {% for mudanca in evento.mudancas %}
+              <li>{{ mudanca.rotulo }}: {{ mudanca.antes }} <span aria-hidden="true">→</span> {{ mudanca.depois }}</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+        {% if evento.quem %}<p class="eithra-doc-tempo-autor">{{ evento.quem }}</p>{% endif %}
+        {% if evento.evidencias %}
+          <div class="eithra-evidencias mt-2">
+            {% for evidencia in evento.evidencias %}
+              {% url evidencia_url_rota evidencia_url_objeto evidencia.pk as evidencia_url %}
+              {% if evidencia.eh_video %}
+                <button
+                  type="button"
+                  class="eithra-thumb eithra-thumb-video"
+                  data-bs-toggle="modal"
+                  data-bs-target="#ver-evidencia"
+                  data-evidencia-url="{{ evidencia_url }}"
+                  data-evidencia-video="1"
+                  data-evidencia-tipo="{{ evidencia.tipo }}"
+                  data-evidencia-nome="{{ evidencia.nome }}"
+                  title="{{ evidencia.nome|default:'Vídeo' }} — assistir">
+                  <i class="bx bx-play" aria-hidden="true"></i>
+                  <span class="visually-hidden">Assistir ao vídeo anexado</span>
+                </button>
+              {% elif evidencia.eh_documento %}
+                <a
+                  class="eithra-doc"
+                  href="{{ evidencia_url }}"
+                  target="_blank"
+                  rel="noopener"
+                  title="Abrir {{ evidencia.nome|default:'documento' }}">
+                  <i class="bx bx-file" aria-hidden="true"></i>
+                  <span class="eithra-doc-nome">{{ evidencia.nome|default:'Documento' }}</span>
+                  {% if evidencia.tamanho %}<span class="eithra-doc-tamanho">{{ evidencia.tamanho }}</span>{% endif %}
+                </a>
+              {% else %}
+                <button
+                  type="button"
+                  class="eithra-thumb"
+                  data-bs-toggle="modal"
+                  data-bs-target="#ver-evidencia"
+                  data-evidencia-url="{{ evidencia_url }}"
+                  data-evidencia-video="0"
+                  data-evidencia-tipo="{{ evidencia.tipo }}"
+                  data-evidencia-nome="{{ evidencia.nome }}"
+                  title="{{ evidencia.nome|default:'Foto' }}">
+                  <img
+                    src="{{ evidencia_url }}"
+                    alt="{{ evidencia.nome|default:'Foto anexada' }}"
+                    loading="lazy">
+                </button>
+              {% endif %}
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    </li>
+  {% endfor %}
+</ul>

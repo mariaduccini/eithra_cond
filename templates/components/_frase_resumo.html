@@ -1,0 +1,10 @@
+{% comment %}
+Uma frase que resume o estado atual, logo abaixo do título — a manchete de
+quem bate o olho e quer saber "e agora?".
+
+Uso:
+  {% include "components/_frase_resumo.html" with frase=resumo %}
+A frase já vem montada pela view, no idioma de quem lê. Sem frase, nada é
+renderizado.
+{% endcomment %}
+{% if frase %}<p class="eithra-doc-frase">{{ frase }}</p>{% endif %}

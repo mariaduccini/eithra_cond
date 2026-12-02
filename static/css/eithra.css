@@ -5962,6 +5962,259 @@ a:not(.btn):not(.menu-link):hover {
   border-inline-start: 3px solid var(--eithra-vermelho, #b76868);
 }
 
+/* Detalhe estilo documento — sem cards, só fios ------------------------- */
+/* A leitura é uma página só: rótulos pequenos, dados em linhas finas e a
+   linha do tempo ao lado. Nada de caixa com moldura, borda de cartão ou
+   sombra. O que separa um bloco do outro é o fio entre eles. */
+.eithra-doc-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  margin-block-end: 1.25rem;
+}
+
+.eithra-doc-identidade {
+  min-inline-size: 0;
+}
+
+.eithra-doc-voltar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-block-end: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--eithra-texto-secundario, #6c7b80);
+}
+
+.eithra-doc-voltar:hover,
+.eithra-doc-voltar:focus {
+  color: var(--eithra-teal, #176f73);
+}
+
+.eithra-doc-titulo {
+  margin: 0;
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--eithra-grafite, #2f4146);
+}
+
+.eithra-doc-codigo {
+  display: block;
+  margin-block-start: 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--eithra-texto-secundario, #6c7b80);
+}
+
+.eithra-doc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.875rem;
+}
+
+.eithra-doc-chips .eithra-chip {
+  text-decoration: none;
+}
+
+.eithra-doc-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.eithra-doc-frase {
+  margin: 0 0 1.25rem;
+  font-size: 0.9375rem;
+  color: var(--eithra-grafite, #2f4146);
+}
+
+/* Corpo: uma coluna até 992px; acima, a linha do tempo à direita. */
+.eithra-doc-grade {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem 2.5rem;
+  align-items: start;
+}
+
+@media (min-width: 992px) {
+  .eithra-doc-grade {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+  }
+}
+
+.eithra-doc-coluna {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.eithra-doc-secao {
+  padding-block: 1.25rem;
+  border-block-start: 1px solid var(--eithra-divisor, #e5ebeb);
+}
+
+.eithra-doc-secao:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.eithra-doc-secao-titulo {
+  margin: 0 0 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--eithra-texto-secundario, #6c7b80);
+}
+
+/* Dados: rótulo → valor em linhas finas. */
+.eithra-doc-dados {
+  margin: 0;
+}
+
+.eithra-doc-dado {
+  display: flex;
+  gap: 1rem;
+  padding-block: 0.5rem;
+  border-block-start: 1px solid var(--eithra-divisor, #e5ebeb);
+}
+
+.eithra-doc-dado:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.eithra-doc-dado-rotulo {
+  flex: 0 0 auto;
+  min-inline-size: 9rem;
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--eithra-texto-secundario, #6c7b80);
+}
+
+.eithra-doc-dado-valor {
+  margin: 0;
+  min-inline-size: 0;
+  font-size: 0.875rem;
+  color: var(--eithra-grafite, #2f4146);
+}
+
+.eithra-doc-vazio {
+  color: #b3b7c0;
+}
+
+/* Linha do tempo: um fato por linha, com o fio entre os fatos. */
+.eithra-doc-tempo {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.eithra-doc-tempo-item {
+  position: relative;
+  padding-inline-start: 1.25rem;
+  padding-block: 0.75rem;
+  border-block-start: 1px solid var(--eithra-divisor, #e5ebeb);
+}
+
+.eithra-doc-tempo-item:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.eithra-doc-tempo-marcador {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 1rem;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background-color: var(--eithra-teal, #176f73);
+}
+
+.eithra-doc-tempo-item:first-child .eithra-doc-tempo-marcador {
+  inset-block-start: 0.25rem;
+}
+
+.eithra-doc-tempo-topo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.eithra-doc-tempo-titulo {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--eithra-grafite, #2f4146);
+}
+
+.eithra-doc-tempo-momento {
+  flex-shrink: 0;
+  font-size: 0.8125rem;
+  color: var(--eithra-texto-secundario, #6c7b80);
+}
+
+.eithra-doc-tempo-descricao {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--eithra-grafite, #2f4146);
+}
+
+.eithra-doc-tempo-mudancas {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  font-size: 0.8125rem;
+  color: var(--eithra-texto-secundario, #6c7b80);
+}
+
+.eithra-doc-tempo-autor {
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--eithra-texto-secundario, #6c7b80);
+}
+
+/* Lista de fatos ligados, na mesma gramática do documento. */
+.eithra-doc-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.eithra-doc-lista-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.625rem;
+  border-block-start: 1px solid var(--eithra-divisor, #e5ebeb);
+}
+
+.eithra-doc-lista-item:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.eithra-doc-lista-titulo {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--eithra-grafite, #2f4146);
+}
+
+.eithra-doc-lista-nota {
+  font-size: 0.8125rem;
+  color: var(--eithra-texto-secundario, #6c7b80);
+}
+
 .eithra-meu-dia-icone {
   flex: none;
   inline-size: 2.5rem;

@@ -1,0 +1,14 @@
+{% comment %}
+Título de seção do detalhe estilo documento: um rótulo pequeno, sem caixa e
+sem moldura, separado do bloco anterior pelo fio da própria seção.
+
+Uso:
+  <section class="eithra-doc-secao">
+    {% include "components/_secao.html" with titulo="Dados" %}
+    ...conteúdo...
+  </section>
+
+Seção vazia não existe na página: quem inclui só a chama quando há o que
+mostrar. Nada aqui inventa conteúdo.
+{% endcomment %}
+<h2 class="eithra-doc-secao-titulo">{{ titulo }}</h2>

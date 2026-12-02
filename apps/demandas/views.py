@@ -1832,10 +1832,41 @@ def _render_detalhe(
     provas = [item for evento in historico for item in evento["evidencias"]]
     alvos = _alvos_para_tela(demanda)
     alvos_pendentes = sum(1 for item in alvos if item["pendente"])
+    demanda_ctx = _demanda_para_detalhe(demanda)
+    # As ações e os atalhos que o topo desenha como ícones. São calculados uma
+    # vez, e o mesmo resultado alimenta o cabeçalho e a barra do celular.
+    proximo_passo = _proximo_passo(demanda, request.user, manutencao)
+    mais_acoes = _mais_acoes_da_demanda(demanda, request.user, permitidos, manutencao)
+    acoes_rapidas = _acoes_rapidas(
+        request, demanda, permitidos, tem_evidencias=bool(provas)
+    )
+    aviso_ao_morador = _aviso_ao_morador(request, demanda, pode_editar)
+    previa_do_morador = _previa_do_morador(request, demanda, pode_editar)
+    topo = _topo_da_demanda(
+        demanda_ctx,
+        proximo_passo=proximo_passo,
+        pode_concluir=pode_concluir,
+        pode_atualizar=bool(permitidos or pode_observar),
+        aviso_ao_morador=aviso_ao_morador,
+        previa_do_morador=previa_do_morador,
+        acoes_rapidas=acoes_rapidas,
+        mais_acoes=mais_acoes,
+    )
+    # A linha do tempo mostra os fatos, não as provas: a foto vive na seção
+    # Evidências, e não presa ao evento que a trouxe. A frase-resumo é lida do
+    # histórico completo, antes de a prova sair dele.
+    frase = _frase_da_demanda(demanda_ctx, historico)
+    historico = [dict(evento, evidencias=[]) for evento in historico]
     contexto = {
-        "demanda": _demanda_para_detalhe(demanda),
+        "demanda": demanda_ctx,
         "aba": aba_atual,
         "historico": historico,
+        "topo_chips": topo["chips"],
+        "topo_acoes": topo["acoes"],
+        "topo_menu": topo["menu"],
+        "frase": frase,
+        "dados": _dados_da_demanda(demanda_ctx),
+        "evidencias": provas,
         # O acompanhamento dos lugares, quando a demanda alcança mais de um: cada
         # lugar com o próprio estado, e o ícone que o faz andar de um toque.
         "alvos": alvos,
@@ -1885,23 +1916,19 @@ def _render_detalhe(
         # O caminho direto para o morador que pediu: um ícone de WhatsApp que
         # abre a conversa com a mensagem já escrita. Só existe quando há a quem
         # escrever e quem escreve pode editar a demanda.
-        "aviso_ao_morador": _aviso_ao_morador(request, demanda, pode_editar),
+        "aviso_ao_morador": aviso_ao_morador,
         # O caminho para a gestão ver a demanda como o morador a vê. Só existe
         # para quem pode editar a demanda.
-        "previa_do_morador": _previa_do_morador(request, demanda, pode_editar),
+        "previa_do_morador": previa_do_morador,
         # A ação principal é contextual: acompanhar a manutenção em curso quando
         # ela existe; sem manutenção, o que sustenta o próximo passo é a própria
         # demanda — o próximo passo combinado ou registrar o que aconteceu.
-        "proximo_passo": _proximo_passo(demanda, request.user, manutencao),
-        "mais_acoes": _mais_acoes_da_demanda(
-            demanda, request.user, permitidos, manutencao
-        ),
+        "proximo_passo": proximo_passo,
+        "mais_acoes": mais_acoes,
         # Os atalhos do dia a dia: a barra do celular e os ícones ao lado do
         # título, os mesmos nos dois lugares, cada um só quando a pessoa pode
         # fazê-lo.
-        "acoes_rapidas": _acoes_rapidas(
-            request, demanda, permitidos, tem_evidencias=bool(provas)
-        ),
+        "acoes_rapidas": acoes_rapidas,
         # As sugestões do momento — regras, não IA —, que aparecem acima da
         # barra quando a demanda pede um empurrão.
         "sugestoes_do_momento": _sugestoes_do_momento(
@@ -3380,6 +3407,255 @@ def _alvos_para_tela(demanda):
             }
         )
     return alvos
+
+
+# O tom do badge traduzido para a cor do chip da tela.
+TOM_DO_CHIP = {
+    "success": "sucesso",
+    "warning": "alerta",
+    "danger": "alerta",
+    "info": "teal",
+    "primary": "teal",
+}
+
+
+def _chip_tom(tom):
+    """O tom do badge traduzido para a cor do chip da tela."""
+    return TOM_DO_CHIP.get(tom, "neutro")
+
+
+def _topo_da_demanda(
+    demanda,
+    *,
+    proximo_passo,
+    pode_concluir,
+    pode_atualizar,
+    aviso_ao_morador,
+    previa_do_morador,
+    acoes_rapidas,
+    mais_acoes,
+):
+    """O topo do detalhe: chips do contexto e as ações como ícones.
+
+    O dia a dia fica à vista — acompanhar, concluir, contar novidade, falar com
+    o morador e ver como ele vê. O que é raro vive no menu ⋮. Encerrada, a
+    demanda mostra só o ⋮ e o olho de pré-visualização: sem concluir de novo e
+    sem os atalhos de quem ainda está na operação.
+    """
+    chips = [
+        {
+            "icone": "bx-circle",
+            "texto": demanda["status"],
+            "tom": _chip_tom(demanda["status_tom"]),
+        },
+        {
+            "icone": "bx-flag",
+            "texto": f"Prioridade: {demanda['prioridade']}",
+            "tom": _chip_tom(demanda["prioridade_tom"]),
+        },
+        {
+            "icone": "bx-calendar",
+            "texto": demanda["prazo"],
+            "tom": _chip_tom(demanda["prazo_tom"]),
+        },
+    ]
+    if demanda["local_detalhe"]:
+        chips.append(
+            {"icone": "bx-map-pin", "texto": demanda["local_detalhe"], "tom": "neutro"}
+        )
+    if demanda["equipamento"]:
+        chips.append(
+            {"icone": "bx-cog", "texto": demanda["equipamento"], "tom": "neutro"}
+        )
+    if demanda["projeto"]:
+        chips.append(
+            {
+                "icone": "bx-briefcase-alt-2",
+                "texto": f"Projeto: {demanda['projeto']['nome']}",
+                "tom": "neutro",
+                "url": demanda["projeto"]["url"],
+            }
+        )
+
+    acoes = []
+    if not demanda["encerrada"]:
+        if proximo_passo:
+            acoes.append(
+                {
+                    "tipo": "link",
+                    "icone": proximo_passo["icon"],
+                    "rotulo": proximo_passo["label"],
+                    "url": proximo_passo["url"],
+                }
+            )
+        if pode_concluir:
+            acoes.append(
+                {
+                    "tipo": "modal",
+                    "icone": "bx-check-circle",
+                    "rotulo": "Concluir demanda",
+                    "alvo": "#concluir-demanda",
+                }
+            )
+        if pode_atualizar:
+            acoes.append(
+                {
+                    "tipo": "link",
+                    "icone": "bx-message-rounded-dots",
+                    "rotulo": "Contar novidade",
+                    "url": (
+                        f"{reverse('demandas:detalhe', args=[demanda['pk']])}"
+                        "?abrir=atualizar&aba=visao_geral"
+                    ),
+                }
+            )
+        for item in acoes_rapidas["itens"]:
+            if item["chave"] == "atualizar":
+                continue
+            if item["tipo"] == "link":
+                acoes.append(
+                    {
+                        "tipo": "link",
+                        "icone": item["icone"],
+                        "rotulo": item["rotulo"],
+                        "url": item["url"],
+                    }
+                )
+            else:
+                acoes.append(
+                    {
+                        "tipo": "modal",
+                        "icone": item["icone"],
+                        "rotulo": item["rotulo"],
+                        "alvo": item["modal"],
+                    }
+                )
+    # O aviso ao morador acompanha a demanda em qualquer estado: aberta, convida
+    # a acompanhar; concluída, pede a avaliação. É a única ação fora do dia a dia
+    # que continua à vista depois que a demanda encerra.
+    if aviso_ao_morador:
+        acoes.append(
+            {
+                "tipo": "link",
+                "icone": "bxl-whatsapp",
+                "rotulo": aviso_ao_morador["tooltip"],
+                "url": aviso_ao_morador["url"],
+                "alvo_blank": True,
+            }
+        )
+    if previa_do_morador:
+        acoes.append(
+            {
+                "tipo": "post" if previa_do_morador["post"] else "link",
+                "icone": "bx-show",
+                "rotulo": "Ver como o morador vê",
+                "url": previa_do_morador["url"],
+                "alvo_blank": not previa_do_morador["post"],
+            }
+        )
+
+    menu = [
+        {
+            "tipo": "link",
+            "icone": acao["icon"],
+            "rotulo": acao["label"],
+            "url": acao["url"],
+        }
+        for acao in mais_acoes
+    ]
+    return {"chips": chips, "acoes": acoes, "menu": menu}
+
+
+def _dados_da_demanda(demanda):
+    """Os dados do documento, uma vez cada.
+
+    O local, o prazo, a prioridade e o equipamento já são chips no topo: aqui
+    ficam só os dados que não se repetem — quem responde, quando entrou, de onde
+    veio e o que qualifica o problema.
+    """
+    itens = [
+        {
+            "rotulo": "Responsável",
+            "valor": demanda["responsavel"],
+            "vazio": demanda["responsavel"] in ("", "Ninguém"),
+        },
+        {
+            "rotulo": "Registrada em",
+            "valor": demanda["criada_em"],
+            "vazio": not demanda["criada_em"],
+        },
+        {
+            "rotulo": "Origem",
+            "valor": demanda["origem"],
+            "vazio": not demanda["origem"],
+        },
+    ]
+    if demanda["e_administrativa"]:
+        itens.append(
+            {
+                "rotulo": "Área",
+                "valor": demanda["area_demanda"],
+                "vazio": not demanda["area_demanda"],
+            }
+        )
+        if demanda["assunto_administrativo"]:
+            itens.append(
+                {
+                    "rotulo": "Assunto",
+                    "valor": demanda["assunto_administrativo"],
+                    "vazio": False,
+                }
+            )
+    elif demanda["area"]:
+        itens.append({"rotulo": "Área", "valor": demanda["area"], "vazio": False})
+    if demanda["tipo_problema"]:
+        itens.append(
+            {"rotulo": "Tipo", "valor": demanda["tipo_problema"], "vazio": False}
+        )
+    if demanda["impacto"]:
+        itens.append({"rotulo": "Impacto", "valor": demanda["impacto"], "vazio": False})
+    if demanda["risco"]:
+        itens.append({"rotulo": "Risco", "valor": demanda["risco"], "vazio": False})
+    return itens
+
+
+def _frase_da_demanda(demanda, historico) -> str:
+    """A frase que resume o estado atual, no idioma de quem acompanha."""
+    if demanda["encerrada"]:
+        rotulo = TipoEventoDemanda.CONCLUIDA.label
+        indice = next(
+            (
+                posicao
+                for posicao, item in enumerate(historico)
+                if item["tipo"] == rotulo
+            ),
+            None,
+        )
+        if indice is None:
+            return ""
+        evento = historico[indice]
+        # O relato do que foi feito vive na observação que a conclusão registra
+        # logo depois do próprio evento de conclusão; no histórico — do mais
+        # recente para o mais antigo —, ela aparece imediatamente antes dele.
+        observacao = ""
+        if indice > 0 and historico[indice - 1]["tipo"] == (
+            TipoEventoDemanda.OBSERVACAO.label
+        ):
+            observacao = historico[indice - 1]["descricao"]
+        frase = f"Concluída em {evento['momento']}"
+        if evento["quem"]:
+            frase = f"{frase} por {evento['quem']}"
+        if observacao:
+            frase = f"{frase}: {observacao}"
+        return f"{frase}."
+    # O histórico vem do mais recente para o mais antigo; a novidade é o
+    # primeiro fato que não seja o próprio registro de criação.
+    novidades = [
+        item for item in historico if item["tipo"] != TipoEventoDemanda.CRIADA.label
+    ]
+    if novidades:
+        return f"Última novidade: {novidades[0]['descricao'] or novidades[0]['tipo']}."
+    return f"Ninguém registrou novidade desde {demanda['criada_em']}."
 
 
 def _demanda_para_detalhe(demanda):

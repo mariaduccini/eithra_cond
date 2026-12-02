@@ -1,0 +1,105 @@
+{% comment %}
+Topo do detalhe estilo documento: à esquerda, voltar, título, código e os
+chips do contexto; à direita, as ações como ícones sem borda e o menu ⋮ do
+que é raro. Sem caixa e sem sombra — o topo se separa do corpo por um fio.
+
+Uso:
+  {% include "components/_detalhe_topo.html" with topo_voltar_url=url topo_voltar_rotulo="Manutenções" topo_titulo=t topo_chips=chips topo_acoes=acoes topo_menu=menu %}
+
+Variáveis:
+  topo_voltar_url, topo_voltar_rotulo — o caminho de volta.
+  topo_titulo — o título do item.
+  topo_referencia — o código curto, quando houver.
+  topo_chips — lista de {icone, texto, tom, url}. tom é uma das cores do chip
+               (teal, lilas, sucesso, alerta, neutro); url transforma o chip
+               num link.
+  topo_acoes — os ícones do dia a dia: lista de {tipo, icone, rotulo, url,
+               alvo, perigo}. tipo: "link" (padrão), "modal" ou "post".
+  topo_menu — o que é raro, no menu ⋮: lista de {tipo, icone, rotulo, url,
+               alvo, perigo}. tipo: "link" (padrão) ou "modal".
+
+Os ícones têm 44px de toque, tooltip e aria-label; nada depende só da cor.
+{% endcomment %}
+<header class="eithra-doc-topo">
+  <div class="eithra-doc-identidade">
+    <a href="{{ topo_voltar_url }}" class="eithra-doc-voltar">
+      <i class="bx bx-chevron-left" aria-hidden="true"></i> {{ topo_voltar_rotulo }}
+    </a>
+    <h1 class="eithra-doc-titulo">{{ topo_titulo }}</h1>
+    {% if topo_referencia %}<span class="eithra-doc-codigo">Cód. {{ topo_referencia }}</span>{% endif %}
+    {% if topo_chips %}
+      <div class="eithra-doc-chips">
+        {% for chip in topo_chips %}
+          {% if chip.url %}
+            <a class="eithra-chip eithra-chip--{{ chip.tom|default:'neutro' }}" href="{{ chip.url }}">
+              {% if chip.icone %}<i class="bx {{ chip.icone }}" aria-hidden="true"></i>{% endif %}{{ chip.texto }}
+            </a>
+          {% else %}
+            <span class="eithra-chip eithra-chip--{{ chip.tom|default:'neutro' }}">
+              {% if chip.icone %}<i class="bx {{ chip.icone }}" aria-hidden="true"></i>{% endif %}{{ chip.texto }}
+            </span>
+          {% endif %}
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="eithra-doc-acoes">
+    {% for acao in topo_acoes %}
+      {% if acao.tipo == 'modal' %}
+        <button
+          type="button"
+          class="eithra-acao-icone{% if acao.perigo %} text-danger{% endif %}"
+          data-bs-toggle="modal"
+          data-bs-target="{{ acao.alvo }}"
+          title="{{ acao.rotulo }}"
+          aria-label="{{ acao.rotulo }}">
+          <i class="bx {{ acao.icone }}" aria-hidden="true"></i>
+        </button>
+      {% elif acao.tipo == 'post' %}
+        <form method="post" action="{{ acao.url }}" class="d-inline-flex">
+          {% csrf_token %}
+          <button
+            type="submit"
+            class="eithra-acao-icone{% if acao.perigo %} text-danger{% endif %}"
+            title="{{ acao.rotulo }}"
+            aria-label="{{ acao.rotulo }}">
+            <i class="bx {{ acao.icone }}" aria-hidden="true"></i>
+          </button>
+        </form>
+      {% else %}
+        <a
+          class="eithra-acao-icone{% if acao.perigo %} text-danger{% endif %}"
+          href="{{ acao.url }}"
+          {% if acao.alvo_blank %}target="_blank" rel="noopener"{% endif %}
+          title="{{ acao.rotulo }}"
+          aria-label="{{ acao.rotulo }}">
+          <i class="bx {{ acao.icone }}" aria-hidden="true"></i>
+        </a>
+      {% endif %}
+    {% endfor %}
+
+    {% if topo_menu %}
+      <div class="dropdown">
+        <button class="eithra-acao-icone" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Mais ações" title="Mais ações">
+          <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end">
+          {% for item in topo_menu %}
+            <li>
+              {% if item.tipo == 'modal' %}
+                <button type="button" class="dropdown-item{% if item.perigo %} text-danger{% endif %}" data-bs-toggle="modal" data-bs-target="{{ item.alvo }}">
+                  {% if item.icone %}<i class="bx {{ item.icone }} me-2" aria-hidden="true"></i>{% endif %}{{ item.rotulo }}
+                </button>
+              {% else %}
+                <a class="dropdown-item{% if item.perigo %} text-danger{% endif %}" href="{{ item.url }}">
+                  {% if item.icone %}<i class="bx {{ item.icone }} me-2" aria-hidden="true"></i>{% endif %}{{ item.rotulo }}
+                </a>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+  </div>
+</header>

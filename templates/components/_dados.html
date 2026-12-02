@@ -1,0 +1,25 @@
+{% comment %}
+Dados do detalhe em linhas finas: cada par rótulo → valor numa linha, presa à
+anterior por um fio discreto. Sem caixa, sem grade, sem sombra.
+
+Uso:
+  {% include "components/_dados.html" with itens=dados %}
+
+`itens` é uma lista de dicionários com:
+  rotulo  — o nome do dado ("Local", "Prazo").
+  valor   — o que mostrar. Pode vir com HTML simples (chips, links).
+  vazio   — verdadeiro quando não há valor: mostra "definir" em cinza claro,
+            em vez de esconder a linha. Assim o que falta fica visível.
+
+Cada dado aparece uma vez só: quem monta a lista cuida de não repetir.
+{% endcomment %}
+<dl class="eithra-doc-dados">
+  {% for item in itens %}
+    <div class="eithra-doc-dado">
+      <dt class="eithra-doc-dado-rotulo">{{ item.rotulo }}</dt>
+      <dd class="eithra-doc-dado-valor{% if item.vazio %} eithra-doc-vazio{% endif %}">
+        {% if item.vazio %}definir{% else %}{{ item.valor }}{% endif %}
+      </dd>
+    </div>
+  {% endfor %}
+</dl>
