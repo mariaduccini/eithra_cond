@@ -29,6 +29,7 @@ from django.db.models import Q
 
 from apps.balancos.categorias import eh_movimentacao_interna
 from apps.balancos.contratos import de_dicionario_validado
+from apps.balancos.correcoes import despesas_efetivas
 from apps.balancos.models import BalancoMensal
 from apps.balancos.normalizadores import chave_de_comparacao
 from apps.comunidade.models import Unidade
@@ -57,11 +58,20 @@ PRAZO_PADRAO = 12
 # "LAUDOS" em qualquer posição. "MÃO-DE-OBRA TERCEIRIZADA" não casa: é pessoal,
 # não obra.
 PREFIXOS_EXTRAORDINARIOS = ("avcb", "imobilizado", "servicos emergenciais")
-TERMOS_EXTRAORDINARIOS = ("obra reparo", "laudos")
+TERMOS_EXTRAORDINARIOS = (
+    "obra reparo",
+    "laudos",
+    # Subgrupos que a leitura do condomínio trata como obra: consertar e comprar
+    # equipamento não é custo do dia a dia.
+    "reparos e consertos",
+    "aquisicao de equipamento",
+)
 
 # A receita que acaba: sustentar o dia a dia com ela seria contar com um dinheiro
-# que já tem data para sair.
-TERMO_TAXA_EXTRA = "taxa extra"
+# que já tem data para sair. Vale o nome ("taxa extra", "cota extra") e o grupo
+# do resumo — a leitura de receitas marca o grupo EXTRAORDINÁRIA.
+TERMOS_TAXA_EXTRA = ("taxa extra", "cota extra")
+GRUPO_TAXA_EXTRA = "extraordinaria"
 
 # Situações que ainda pedem dinheiro. Concluído já foi pago; cancelado não vai
 # acontecer. Em andamento entra só pelo que falta contratar.
@@ -199,6 +209,9 @@ class _Mes:
     despesa: Decimal
     taxa_extra: Decimal
     extraordinaria: Decimal
+    # A taxa extra veio da variação do saldo do grupo, e não de linhas de
+    # receita: a tela avisa que o número é estimado.
+    taxa_extra_estimada: bool = False
 
 
 @dataclass(frozen=True)
@@ -213,6 +226,7 @@ class BaseFinanceira:
     despesa_recorrente_media: Decimal = ZERO
     taxa_extra_media: Decimal = ZERO
     taxa_extra_recente: Decimal = ZERO
+    taxa_extra_estimada: bool = False
     receita_recorrente: Decimal = ZERO
     resultado_recorrente: Decimal = ZERO
     resultado_recente: Decimal = ZERO
@@ -221,18 +235,39 @@ class BaseFinanceira:
     caixa_utilizavel: Decimal = ZERO
 
 
+def _descricao(item) -> str:
+    """A descrição da linha, venha do contrato cru ou da linha efetiva."""
+    return item.get("descricao_original") or item.get("descricao") or ""
+
+
+def _grupo(item) -> str:
+    """O agrupamento da linha, venha do contrato cru ou da linha efetiva."""
+    return item.get("categoria_original") or item.get("grupo") or ""
+
+
+def _valor(item) -> Decimal:
+    return _decimal(item.get("valor"))
+
+
 def _linha_interna(item) -> bool:
     """Diz se a linha é dinheiro que só mudou de conta dentro do prédio."""
     return bool(item.get("interna")) or eh_movimentacao_interna(
-        item.get("descricao_original"),
+        _descricao(item),
         item.get("descricao_normalizada"),
-        item.get("categoria_original"),
+        _grupo(item),
     )
 
 
-def _eh_extraordinaria(*textos) -> bool:
-    """Diz se a linha é obra ou serviço extraordinário — projeto, não custo."""
-    for texto in textos:
+def _eh_extraordinaria(item) -> bool:
+    """Diz se a linha é obra ou serviço extraordinário — projeto, não custo.
+
+    Vale a natureza efetiva ("extraordinária") e, quando ela não decidiu, o nome
+    do agrupamento e da descrição: AVCB, imobilizado, laudo, reparos e consertos,
+    aquisição de equipamento. "Mão-de-obra terceirizada" não casa.
+    """
+    if (item.get("natureza") or "") == "extraordinaria":
+        return True
+    for texto in (_grupo(item), _descricao(item), item.get("descricao_normalizada")):
         alvo = chave_de_comparacao(texto or "")
         if not alvo:
             continue
@@ -243,9 +278,33 @@ def _eh_extraordinaria(*textos) -> bool:
     return False
 
 
-def _eh_taxa_extra(*textos) -> bool:
-    """Diz se a receita é da taxa extra, que tem prazo para acabar."""
-    return any(TERMO_TAXA_EXTRA in chave_de_comparacao(texto or "") for texto in textos)
+def _eh_taxa_extra(item) -> bool:
+    """Diz se a receita é da taxa extra, que tem prazo para acabar.
+
+    Vale o nome ("taxa extra", "cota extra") e o grupo do resumo: a leitura de
+    receitas marca sob EXTRAORDINÁRIA tudo o que não é a cota ordinária nem o
+    fundo de reserva.
+    """
+    alvo = chave_de_comparacao(_descricao(item))
+    if any(termo in alvo for termo in TERMOS_TAXA_EXTRA):
+        return True
+    return chave_de_comparacao(_grupo(item)) == GRUPO_TAXA_EXTRA
+
+
+def _taxa_extra_do_saldo(leitura) -> Decimal:
+    """A taxa extra estimada pela variação do saldo do grupo EXTRAORDINÁRIA.
+
+    Sem demonstrativo de receitas, o resumo financeiro traz, por grupo, o saldo
+    anterior e o atual. A diferença positiva do grupo EXTRAORDINÁRIA é o que
+    entrou a mais — a melhor leitura da taxa extra quando não há linha de
+    receita. Negativa não é taxa extra: é saída, e vale zero.
+    """
+    for saldo in leitura.get("saldos") or []:
+        if chave_de_comparacao(saldo.get("identificacao")) == GRUPO_TAXA_EXTRA:
+            anterior = _decimal(saldo.get("saldo_anterior"))
+            final = _decimal(saldo.get("saldo_final"))
+            return max(ZERO, final - anterior)
+    return ZERO
 
 
 def _tem_receita_e_despesa(validado) -> bool:
@@ -290,39 +349,40 @@ def _balancos_do_condominio(condominio):
 
 
 def _metricas_do_mes(validado) -> _Mes:
-    """Separa, em um mês, o recorrente da taxa extra e das obras."""
+    """Separa, em um mês, o recorrente da taxa extra e das obras.
+
+    As despesas valem como a leitura as mostra hoje — com as correções da gestão
+    por cima e sem o que foi marcado como "não é despesa". Sem isso, uma obra
+    recategorizada ou uma linha descartada voltaria a pesar na média. Sem linha
+    de receita, a taxa extra sai da variação do saldo do grupo EXTRAORDINÁRIA.
+    """
     leitura = validado.leitura or {}
     receitas = leitura.get("receitas") or []
-    despesas = leitura.get("despesas") or []
+    despesas = despesas_efetivas(leitura)
 
     receita_total = _decimal(validado.receitas_total)
     despesa_total = _decimal(validado.despesas_total)
 
-    interna_receita = sum(
-        (_decimal(r.get("valor")) for r in receitas if _linha_interna(r)), ZERO
-    )
-    interna_despesa = sum(
-        (_decimal(d.get("valor")) for d in despesas if _linha_interna(d)), ZERO
-    )
-    taxa_extra = sum(
-        (
-            _decimal(r.get("valor"))
-            for r in receitas
-            if not _linha_interna(r)
-            and _eh_taxa_extra(r.get("descricao_original"), r.get("descricao_normalizada"))
-        ),
-        ZERO,
-    )
+    interna_receita = sum((_valor(r) for r in receitas if _linha_interna(r)), ZERO)
+    interna_despesa = sum((_valor(d) for d in despesas if _linha_interna(d)), ZERO)
+    estimada = False
+    if receitas:
+        taxa_extra = sum(
+            (
+                _valor(r)
+                for r in receitas
+                if not _linha_interna(r) and _eh_taxa_extra(r)
+            ),
+            ZERO,
+        )
+    else:
+        taxa_extra = _taxa_extra_do_saldo(leitura)
+        estimada = taxa_extra > ZERO
     extraordinaria = sum(
         (
-            _decimal(d.get("valor"))
+            _valor(d)
             for d in despesas
-            if not _linha_interna(d)
-            and _eh_extraordinaria(
-                d.get("categoria_original"),
-                d.get("descricao_original"),
-                d.get("descricao_normalizada"),
-            )
+            if not _linha_interna(d) and _eh_extraordinaria(d)
         ),
         ZERO,
     )
@@ -332,6 +392,7 @@ def _metricas_do_mes(validado) -> _Mes:
         despesa=despesa_total - interna_despesa,
         taxa_extra=taxa_extra,
         extraordinaria=extraordinaria,
+        taxa_extra_estimada=estimada,
     )
 
 
@@ -394,6 +455,7 @@ def base_financeira(condominio) -> BaseFinanceira:
         despesa_recorrente_media=despesa_recorrente,
         taxa_extra_media=taxa_extra_media,
         taxa_extra_recente=_taxa_extra_recente(meses, taxa_extra_media),
+        taxa_extra_estimada=any(m.taxa_extra_estimada for m in meses),
         receita_recorrente=receita_recorrente,
         resultado_recorrente=receita_recorrente - despesa_recorrente,
         resultado_recente=_resultado_recorrente_de(meses[:MESES_RECENTES]),

@@ -64,6 +64,15 @@ def lancamento(valor, descricao, categoria=None) -> dict:
     return item
 
 
+def saldo(identificacao, anterior, final) -> dict:
+    """Um saldo por grupo do resumo financeiro, como o contrato o guarda."""
+    return {
+        "identificacao": identificacao,
+        "saldo_anterior": _txt(anterior),
+        "saldo_final": _txt(final),
+    }
+
+
 def dados_do_balanco(
     competencia,
     *,
@@ -73,6 +82,7 @@ def dados_do_balanco(
     saldo_final=None,
     receitas=(),
     despesas=(),
+    saldos=(),
 ) -> dict:
     """O contrato validado de um mês, como o da leitura confirmada à mão."""
     dados = {
@@ -87,7 +97,7 @@ def dados_do_balanco(
             "competencia": competencia.isoformat(),
             "receitas_total": _txt(receita),
             "despesas_total": _txt(despesa),
-            "saldos": [],
+            "saldos": list(saldos),
             "categorias": [],
             "grupos": [],
             "provenance": {},
@@ -112,6 +122,7 @@ def criar_balanco(
     versao=1,
     receitas=(),
     despesas=(),
+    saldos=(),
 ):
     """Grava um balanço já confirmado, com o contrato validado completo."""
     return BalancoMensal.objects.create(
@@ -128,6 +139,7 @@ def criar_balanco(
             saldo_final=saldo_final,
             receitas=receitas,
             despesas=despesas,
+            saldos=saldos,
         ),
     )
 

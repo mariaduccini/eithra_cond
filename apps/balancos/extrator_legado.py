@@ -343,7 +343,7 @@ def ler_balanco_legado_do_texto(
     return (
         replace(
             base,
-            resumo=_resumo(despesas, grupos, inconsistencias),
+            resumo=_resumo(despesas, receitas, grupos, inconsistencias),
             confianca=_confianca(varredura.competencia, despesas, inconsistencias),
         ),
         inconsistencias,
@@ -405,7 +405,7 @@ def montar_balanco_da_conferencia(
     inconsistencias = validar_balanco(base)
     return replace(
         base,
-        resumo=_resumo(despesas_extraidas, (), inconsistencias),
+        resumo=_resumo(despesas_extraidas, receitas_extraidas, (), inconsistencias),
         confianca=_confianca(competencia, despesas_extraidas, inconsistencias),
     )
 

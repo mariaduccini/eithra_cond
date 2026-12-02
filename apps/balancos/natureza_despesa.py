@@ -55,9 +55,16 @@ TERMOS_RECORRENTE_FIXA = (
     "salarios",
     "encargos",
     "prestacao",
+    # Prestação de serviço contratada — pessoal e administração. É compromisso
+    # mensal assumido, e não gasto pontual.
+    "terceirizacao",
+    "controladoria",
+    "administracao",
+    "gestao operacional",
 )
 
-# Evidência de que o valor segue o consumo, e não um contrato.
+# Evidência de que o valor segue o consumo, e não um contrato. Tributo é
+# recorrente e varia com a base de cálculo — retenção, INSS, imposto retido.
 TERMOS_RECORRENTE_VARIAVEL = (
     "consumo",
     "consumos",
@@ -65,6 +72,16 @@ TERMOS_RECORRENTE_VARIAVEL = (
     "medicao",
     "fatura",
     "faturas",
+    "retencao",
+    "retencoes",
+    "inss",
+    "imposto",
+    "impostos",
+    "tributo",
+    "tributos",
+    "pis",
+    "cofins",
+    "csll",
 )
 
 # Evidência de que a despesa não se repete como rotina.

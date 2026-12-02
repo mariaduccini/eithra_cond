@@ -664,6 +664,30 @@ class NaturezaReaisTests(TestCase):
 
         self.assertEqual(natureza, NaturezaDespesa.EXTRAORDINARIA)
 
+    def test_servicos_contratados_sao_recorrentes_fixas(self):
+        # Pessoal e administração contratados: compromisso mensal, nunca
+        # extraordinária.
+        for descricao in (
+            "Terceirização de Mão de Obra",
+            "Taxa de Controladoria",
+            "Serviço de Administração",
+            "Prestação de Serviço - Condo Group",
+            "Gestão Operacional",
+        ):
+            with self.subTest(descricao=descricao):
+                natureza, _ = natureza_e_motivo(
+                    descricao, categoria_eithra=CategoriaEithra.PESSOAL
+                )
+                self.assertEqual(natureza, NaturezaDespesa.RECORRENTE_FIXA)
+
+    def test_tributos_retencao_sao_recorrentes_variaveis(self):
+        for descricao in ("Retenção PIS/COFINS", "INSS", "Imposto retido"):
+            with self.subTest(descricao=descricao):
+                natureza, _ = natureza_e_motivo(
+                    descricao, categoria_eithra=CategoriaEithra.TRIBUTOS_TAXAS
+                )
+                self.assertEqual(natureza, NaturezaDespesa.RECORRENTE_VARIAVEL)
+
 
 class RetencoesTests(TestCase):
     """A retenção de nota é tributo, liga-se à nota e vira pergunta, não despesa."""

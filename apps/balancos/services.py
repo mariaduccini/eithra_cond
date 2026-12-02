@@ -612,12 +612,16 @@ def _montar_balanco(
     layout: str,
     usuario,
     agora,
+    versao: int = 1,
+    substitui=None,
 ) -> BalancoMensal:
     """Constrói e grava o ``BalancoMensal`` a partir de uma leitura já conferida.
 
     É o único construtor do agregado: tanto a confirmação de uma importação
     quanto o lançamento conferido passam por aqui, para não existirem duas
-    versões da mesma validação.
+    versões da mesma validação. ``versao`` e ``substitui`` só são diferentes do
+    padrão quando o mês ganha uma versão nova que corrige a anterior — a versão
+    em vigor continua sendo uma só.
     """
     lido = de_dicionario(dados_lidos)
     detalhamento = medir_detalhamento(lido)
@@ -642,7 +646,8 @@ def _montar_balanco(
     balanco = BalancoMensal(
         condominio=condominio,
         competencia=competencia,
-        versao=1,
+        versao=versao,
+        substitui=substitui,
         status=StatusBalanco.VALIDADO,
         status_processamento=ProcessamentoBalanco.CONCLUIDO,
         layout_detectado=layout,
@@ -657,6 +662,59 @@ def _montar_balanco(
     )
     _gravar(balanco)
     return balanco
+
+
+def publicar_nova_versao(
+    *,
+    balanco,
+    dados_lidos: dict,
+    inconsistencias: list,
+    usuario,
+    documento=None,
+    agora=None,
+) -> BalancoMensal:
+    """Grava uma versão nova de um mês já confirmado, substituindo a anterior.
+
+    A reler muda a leitura; a gestão, não. Por isso a versão confirmada nunca é
+    alterada no lugar: a anterior fica guardada, marcada como substituída, e o
+    mês passa a valer pela versão nova. O documento de origem é reaproveitado —
+    o arquivo é o mesmo, o que mudou foi o que se leu dele.
+    """
+    with transaction.atomic():
+        anterior = BalancoMensal.objects.select_for_update().get(pk=balanco.pk)
+        anterior.status = StatusBalanco.SUBSTITUIDO
+        anterior.save(update_fields=["status", "atualizado_em"])
+
+        novo = _montar_balanco(
+            condominio=anterior.condominio,
+            competencia=anterior.competencia,
+            dados_lidos=dados_lidos,
+            inconsistencias=list(inconsistencias),
+            layout=anterior.layout_detectado,
+            usuario=usuario,
+            agora=agora or timezone.now(),
+            versao=(anterior.versao or 1) + 1,
+            substitui=anterior,
+        )
+        if documento is not None:
+            # O arquivo é o mesmo da versão anterior; muda só o vínculo, para o
+            # mês novo continuar com a sua própria referência ao PDF.
+            _gravar(
+                DocumentoBalanco(
+                    balanco=novo,
+                    nome_original=documento.nome_original,
+                    storage_provider=documento.storage_provider,
+                    storage_bucket=documento.storage_bucket,
+                    storage_key=documento.storage_key,
+                    mime_type=documento.mime_type,
+                    tamanho_bytes=documento.tamanho_bytes,
+                    sha256=documento.sha256,
+                    enviado_por=documento.enviado_por,
+                    enviado_em=documento.enviado_em,
+                )
+            )
+
+    return novo
 
 
 def publicar_balanco_da_conferencia(

@@ -609,7 +609,9 @@ def recalcular_agregados(leitura: dict, *, inconsistencias=()) -> None:
 
     categorias = _agregar_categorias(despesas)
     grupos = _agregar_grupos(despesas, declarados)
-    resumo = _resumo(despesas, grupos, list(inconsistencias))
+    resumo = _resumo(
+        despesas, leitura.get("receitas") or [], grupos, list(inconsistencias)
+    )
 
     serializado = para_dicionario(
         BalancoExtraidoV1(categorias=categorias, grupos=grupos, resumo=resumo)

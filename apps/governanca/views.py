@@ -1347,6 +1347,8 @@ def _frases_das_contas(condominio, base) -> list:
         termina = getattr(condominio, "taxa_extra_termina_em", None)
         if termina:
             frase += f" e termina em {termina.strftime('%d/%m/%Y')}"
+        if base.taxa_extra_estimada:
+            frase += " (estimado pelo saldo do grupo)"
         frases.append(frase + ".")
     if base.resultado_recorrente >= 0:
         frases.append(

@@ -32,6 +32,7 @@ from apps.balancos.detector import ErroDeDeteccaoDeLayout
 from apps.balancos.extrator_atual import (
     METODO_RESUMO,
     ErroDeExtracao,
+    _varrer,
     extrair_balanco_atual,
     ler_balanco_atual,
 )
@@ -930,6 +931,82 @@ class FormaDaLinhaTests(TestCase):
         self.assertEqual(balanco.receitas_total, "45000.00")
         self.assertEqual(balanco.despesas_total, "1000.00")
         self.assertEqual(inconsistencias, ())
+
+
+def _linhas_das_paginas(*blocos: str) -> list[tuple[int, int, str]]:
+    """As linhas como ``_linhas_do_pdf`` as entrega: página, coluna e texto.
+
+    Cada bloco é uma página. A coluna é a indentação que o PDF preserva — aqui,
+    os espaços à esquerda da linha —, e o texto sai normalizado, como na leitura.
+    """
+    linhas = []
+    for pagina, bloco in enumerate(blocos, start=1):
+        for bruta in bloco.splitlines():
+            limpa = " ".join(bruta.split())
+            if limpa:
+                linhas.append((pagina, len(bruta) - len(bruta.lstrip()), limpa))
+    return linhas
+
+
+class GrupoDaSessaoTests(TestCase):
+    """Cada linha fica com o grupo impresso imediatamente acima dela.
+
+    A régua é a do documento: o título do grupo sai sem valor, a linha seguinte
+    herda o título; o título que não tem linha nenhuma abaixo não deixa nada; e
+    na virada de página o grupo em vigor continua até aparecer outro título.
+    """
+
+    def _grupos(self, *blocos: str) -> list[str | None]:
+        varredura = _varrer(_linhas_das_paginas(*blocos))
+        return [despesa.categoria_original for despesa in varredura.despesas]
+
+    def test_linha_herda_o_grupo_impresso_acima(self):
+        grupos = self._grupos(
+            "\n".join(
+                [
+                    "Despesas Detalhadas",
+                    "Manutencao",
+                    "Troca de bomba do recalque 2.500,00",
+                    "Reparo de portao 500,00",
+                ]
+            )
+        )
+        self.assertEqual(grupos, ["Manutencao", "Manutencao"])
+
+    def test_grupo_continua_na_virada_de_pagina(self):
+        grupos = self._grupos(
+            "\n".join(
+                [
+                    "Despesas Detalhadas",
+                    "Manutencao",
+                    "Troca de bomba do recalque 2.500,00",
+                ]
+            ),
+            "\n".join(
+                [
+                    "Despesas Detalhadas",
+                    "Reparo de portao 500,00",
+                ]
+            ),
+        )
+        # A segunda página repete o cabeçalho do bloco, mas não o agrupamento:
+        # a linha nova continua sob "Manutencao".
+        self.assertEqual(grupos, ["Manutencao", "Manutencao"])
+
+    def test_titulo_sem_linhas_nao_herda_para_ninguem(self):
+        grupos = self._grupos(
+            "\n".join(
+                [
+                    "Despesas Detalhadas",
+                    "Elevadores",
+                    "Pintura",
+                    "Troca de cabos de tracao 4.600,00",
+                ]
+            )
+        )
+        # "Elevadores" não pegou linha nenhuma: a única despesa ficou com o
+        # título que veio logo antes dela.
+        self.assertEqual(grupos, ["Pintura"])
 
 
 class TabelaDeColunasTests(TestCase):

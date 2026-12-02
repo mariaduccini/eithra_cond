@@ -63,6 +63,7 @@ from apps.balancos.contratos import (
     Inconsistencia,
     Periodo,
     Procedencia,
+    ReceitaExtraida,
     ResumoExtraido,
     SaldoExtraido,
     Severidade,
@@ -212,6 +213,17 @@ _PAPEL_DA_SECAO: dict[str, str] = {
 # caso a procedência diz de onde o valor veio — sem isso, resumo e detalhe
 # ficariam indistinguíveis depois de gravados.
 METODO_RESUMO = "resumo do documento, sem demonstrativo detalhado"
+
+# De onde veio cada receita. A leitura detalhada lê uma conta por linha; quando o
+# documento não a traz, as receitas saem dos créditos do resumo financeiro, por
+# grupo de saldo — e a origem deixa claro qual foi o caminho.
+ORIGEM_RECEITAS = "Demonstrativo de receitas"
+ORIGEM_RESUMO = "resumo financeiro"
+
+# Coluna em que o demonstrativo de receitas escreve o grupo e seus fechamentos
+# ("ORDINÁRIA", "TOTAL ORDINARIA", "TOTAL GERAL RECEITAS"): a mais à esquerda,
+# encostada na margem. O total por conta vem alinhado à direita, muito depois.
+COLUNA_DO_GRUPO_DE_RECEITA = 1
 
 
 def _papel_da_secao(secao: str | None) -> str:
@@ -462,6 +474,7 @@ def ler_balanco_atual(
         competencia = _primeiro_dia(periodo.inicio)
 
     varredura = _varrer(linhas)
+    _completar_receitas_pelo_resumo(varredura)
     inconsistencias = tuple([*inconsistencias, *varredura.inconsistencias])
 
     grupos = _agregar_grupos(varredura.despesas, varredura.subtotais_grupos)
@@ -470,6 +483,7 @@ def ler_balanco_atual(
     base = BalancoExtraidoV1(
         competencia=competencia,
         periodo=periodo,
+        receitas=tuple(varredura.receitas),
         receitas_total=varredura.receitas_total,
         despesas_total=varredura.despesas_total,
         soma_despesas_extraida=decimal_para_texto(soma_despesas),
@@ -483,7 +497,7 @@ def ler_balanco_atual(
         resumo=ResumoExtraido(),
         provenance={
             "metodo": "camada textual do PDF",
-            "paginas_lidas": len({pagina for pagina, _ in linhas}),
+            "paginas_lidas": len({pagina for pagina, _, _ in linhas}),
             "total_paginas": total_paginas,
             "secoes_encontradas": list(varredura.secoes),
         },
@@ -497,7 +511,9 @@ def ler_balanco_atual(
 
     return replace(
         base,
-        resumo=_resumo(varredura.despesas, grupos, inconsistencias),
+        resumo=_resumo(
+            varredura.despesas, varredura.receitas, grupos, inconsistencias
+        ),
         confianca=_confianca(competencia, varredura.despesas, inconsistencias),
     ), inconsistencias
 
@@ -518,8 +534,8 @@ def _obter_conteudo(importacao, provider) -> bytes:
     return conteudo
 
 
-def _linhas_do_pdf(conteudo: bytes) -> tuple[list[tuple[int, str]], int]:
-    """Devolve as linhas com texto, cada uma com a página de origem.
+def _linhas_do_pdf(conteudo: bytes) -> tuple[list[tuple[int, int, str]], int]:
+    """Devolve as linhas com texto, cada uma com a página e a coluna de origem.
 
     Lê apenas a abertura do documento: é onde ficam o demonstrativo, as
     receitas, as despesas e o resumo. Um balanço com muitos comprovantes anexos
@@ -528,6 +544,12 @@ def _linhas_do_pdf(conteudo: bytes) -> tuple[list[tuple[int, str]], int]:
     A leitura preserva o layout da página. O demonstrativo é uma tabela em
     colunas, e sem isso a ordem das células se perde: a data, a descrição e o
     valor chegam embaralhados, e um valor pode acabar colado no texto do lado.
+
+    Junto com o texto vai a **coluna** — quantos espaços a linha tem antes da
+    primeira letra. É o que diz se a linha é o rótulo do agrupamento ou uma
+    conta dentro dele: no demonstrativo o grupo sai na mesma coluna do
+    lançamento e o título da conta vem recuado à direita. Sem a coluna, os dois
+    ficariam indistinguíveis depois de normalizar os espaços.
     """
     try:
         leitor = PdfReader(io.BytesIO(conteudo))
@@ -546,15 +568,115 @@ def _linhas_do_pdf(conteudo: bytes) -> tuple[list[tuple[int, str]], int]:
     if total_paginas <= 0:
         raise ErroDeExtracao("O PDF não possui páginas legíveis.")
 
-    linhas: list[tuple[int, str]] = []
+    linhas: list[tuple[int, int, str]] = []
     for indice in range(min(_paginas_para_leitura(), total_paginas)):
         texto = leitor.pages[indice].extract_text(extraction_mode="layout") or ""
         for bruta in texto.splitlines():
             limpa = normalizar_espacos(bruta)
             if limpa:
-                linhas.append((indice + 1, limpa))
+                linhas.append((indice + 1, _coluna_da_linha(bruta), limpa))
 
     return linhas, total_paginas
+
+
+def _coluna_da_linha(bruta: str) -> int:
+    """A coluna em que a linha começa: quantos espaços há antes do texto.
+
+    É a indentação que o próprio PDF preserva. Ela é descartada do texto (a
+    linha é normalizada), mas guardá-la à parte é o que mantém a hierarquia do
+    demonstrativo: agrupamento numa coluna, conta e quebra da descrição noutra.
+    """
+    return len(bruta) - len(bruta.lstrip())
+
+
+def _coluna_de_detalhe(linhas: list[tuple[int, int, str]]) -> int | None:
+    """A coluna em que o documento escreve o lançamento e o rótulo do grupo.
+
+    É a coluna mais comum entre as linhas que trazem valor. No demonstrativo o
+    lançamento e o rótulo do agrupamento saem na mesma coluna, e o título da
+    conta — ou a quebra da descrição — vem recuado à direita. Guardar qual é
+    essa coluna é o que permite separar agrupamento de título de conta; quando
+    o documento não recua nada, todas as linhas ficam na mesma coluna e a régua
+    aceita o que não é distinguível, que é o comportamento correto.
+    """
+    contagem: dict[int, int] = {}
+    for _, coluna, linha in linhas:
+        if _valores_da_linha(linha):
+            contagem[coluna] = contagem.get(coluna, 0) + 1
+    if not contagem:
+        return None
+    return max(contagem, key=contagem.get)
+
+
+def _na_coluna_do_grupo(coluna: int, coluna_de_detalhe: int | None) -> bool:
+    """Diz se a linha sai na coluna do agrupamento, e não recuada como conta.
+
+    O agrupamento aparece na coluna do lançamento — a mesma em que a linha de
+    despesa começa. A moldura do relatório ("Condomínio: ...") sai à esquerda,
+    fora da tabela, e o título da conta e a quebra da descrição vêm recuados à
+    direita; nenhum dos dois é agrupamento. Uma margem de uma coluna absorve o
+    deslocamento de meio caractere que o próprio PDF às vezes imprime. Quando o
+    documento não recua nada, todas as linhas ficam na mesma coluna e a régua
+    aceita o que não é distinguível.
+    """
+    if coluna_de_detalhe is None:
+        return True
+    return abs(coluna - coluna_de_detalhe) <= 1
+
+
+def _documento_recua(coluna_de_detalhe: int | None) -> bool:
+    """Diz se o documento indenta as linhas, dando coluna ao lançamento.
+
+    Sem recuo, todo o texto sai na mesma coluna e a coluna deixa de separar
+    agrupamento de moldura. Nesse caso a leitura não arrisca: o que se repete
+    página a página é tratado como moldura, e só o rótulo que aparece uma vez
+    vale como agrupamento.
+    """
+    return coluna_de_detalhe is not None and coluna_de_detalhe > 0
+
+
+def _e_rotulo_de_grupo(
+    secao: str | None, chave: str, coluna: int, coluna_de_detalhe: int | None
+) -> bool:
+    """Diz se a linha é o agrupamento corrente do bloco atual.
+
+    Vale a linha curta, sem valor, na coluna do agrupamento. Cabeçalho de colunas
+    ("data histórico valor total") não é agrupamento, ainda que seja curto.
+
+    O demonstrativo de despesas escreve o agrupamento na coluna do lançamento, e
+    é essa a régua. O de receitas escreve o grupo na margem, à esquerda das
+    contas, e ali vale a coluna do grupo.
+    """
+    if secao == "receitas":
+        return _e_rotulo_de_grupo_de_receita(chave, coluna)
+    if secao not in ("despesas", "resumo"):
+        return False
+    if _e_cabecalho_de_colunas(chave):
+        return False
+    return _na_coluna_do_grupo(coluna, coluna_de_detalhe) and _parece_rotulo_de_grupo(
+        chave
+    )
+
+
+def _e_rotulo_de_grupo_de_receita(chave: str, coluna: int) -> bool:
+    """Diz se a linha é um grupo de receita — ORDINÁRIA, FUNDO DE RESERVA.
+
+    O grupo sai na margem esquerda, antes das contas que agrupa. A moldura do
+    relatório sai na mesma coluna, mas traz dois-pontos ou número ("Condomínio:
+    0894 ..."), o que um grupo nunca traz; o texto curto e sem número é o que
+    resta.
+    """
+    if coluna > COLUNA_DO_GRUPO_DE_RECEITA:
+        return False
+    if ":" in chave or any(caractere.isdigit() for caractere in chave):
+        return False
+    if "resumo" in chave.split() or _anuncia_saldo(chave):
+        # "Resumo Financeiro Bancário" e o título do bloco de saldos saem na
+        # mesma margem, mas não agrupam conta nenhuma.
+        return False
+    if _e_cabecalho_de_colunas(chave):
+        return False
+    return _parece_rotulo_de_grupo(chave)
 
 
 def _paginas_para_leitura() -> int:
@@ -569,7 +691,7 @@ def _paginas_para_leitura() -> int:
 
 
 def _competencia(
-    linhas: list[tuple[int, str]],
+    linhas: list[tuple[int, int, str]],
 ) -> tuple[str | None, tuple[Inconsistencia, ...]]:
     """Descobre a competência, sem escolher em silêncio quando há conflito.
 
@@ -582,7 +704,7 @@ def _competencia(
     rotuladas: list[date] = []
     soltas: list[date] = []
 
-    for _, linha in linhas:
+    for _, _, linha in linhas:
         achada = texto_para_competencia(linha)
         if achada is None:
             continue
@@ -613,9 +735,9 @@ def _competencia(
     return None, ()
 
 
-def _periodo(linhas: list[tuple[int, str]]) -> Periodo:
+def _periodo(linhas: list[tuple[int, int, str]]) -> Periodo:
     """Intervalo declarado pelo documento, quando ele escreve um."""
-    for _, linha in linhas:
+    for _, _, linha in linhas:
         if "periodo" not in chave_de_comparacao(linha):
             continue
         datas = _datas_completas(linha)
@@ -653,6 +775,14 @@ class _Varredura:
     # não trouxer o demonstrativo detalhado; havendo os dois, elas são apenas
     # âncora de conferência do que o detalhe já disse.
     despesas_de_resumo: list[DespesaExtraida] = field(default_factory=list)
+    # Receitas lidas por conta na seção de receitas. A descrição é o título da
+    # conta, nunca o recebimento por unidade: reproduzir o detalhe por morador
+    # não serve à gestão e traria dado de residente para dentro do sistema.
+    receitas: list[ReceitaExtraida] = field(default_factory=list)
+    # Créditos do resumo financeiro por grupo de saldo (ORDINÁRIA, FUNDO DE
+    # RESERVA, EXTRAORDINÁRIA, ESPAÇOS). Servem de leitura de receita quando o
+    # documento não traz a seção de receitas por linha.
+    creditos_do_resumo: dict[str, str] = field(default_factory=dict)
     saldos: list[SaldoExtraido] = field(default_factory=list)
     saldo_anterior: str | None = None
     saldo_final: str | None = None
@@ -669,11 +799,18 @@ class _Varredura:
     inconsistencias: list[Inconsistencia] = field(default_factory=list)
 
 
-def _varrer(linhas: list[tuple[int, str]]) -> _Varredura:
-    """Percorre as linhas, seguindo os blocos até os lançamentos."""
+def _varrer(linhas: list[tuple[int, int, str]]) -> _Varredura:
+    """Percorre as linhas, seguindo os blocos até os lançamentos.
+
+    Cada linha carrega a coluna de origem. É por ela que o agrupamento se
+    separa do título da conta: o agrupamento sai na coluna do lançamento — ou à
+    esquerda dele —, e o título da conta vem recuado à direita. Sem a coluna,
+    dois textos curtos e sem valor ficariam indistinguíveis.
+    """
     varredura = _Varredura()
     repetidas = _linhas_repetidas(linhas)
     moldura = _moldura_do_relatorio(linhas)
+    coluna_de_detalhe = _coluna_de_detalhe(linhas)
     secao: str | None = None
     grupo: str | None = None
     # Uma continuação só vale para a linha imediatamente posterior a um
@@ -694,7 +831,7 @@ def _varrer(linhas: list[tuple[int, str]]) -> _Varredura:
     despesas_ao_abrir_a_secao = 0
     ignorar_lancamentos = False
 
-    for pagina, linha in linhas:
+    for pagina, coluna, linha in linhas:
         linha = _sem_moldura_no_fim(linha, moldura)
         chave = chave_de_comparacao(linha)
         if not chave:
@@ -715,23 +852,23 @@ def _varrer(linhas: list[tuple[int, str]]) -> _Varredura:
                 # repetição do mesmo demonstrativo, e não um segundo rol de
                 # despesas. Um marcador que reaparece no topo da página seguinte
                 # — o gerador repete "Demonstrativo de Despesas" a cada página —
-                # não troca de bloco: é o cabeçalho do próprio demonstrativo, e a
-                # leitura continua de onde estava.
-                if (
-                    secao in SECOES_DE_LANCAMENTO
-                    and nome != secao
-                    and len(varredura.despesas) > despesas_ao_abrir_a_secao
-                ):
-                    blocos_de_lancamento_lidos.add(secao)
-                secao = nome
-                despesas_ao_abrir_a_secao = len(varredura.despesas)
+                # é o MESMO bloco: a seção não muda, o agrupamento corrente
+                # continua valendo e a leitura segue de onde estava.
+                if nome != secao:
+                    if (
+                        secao in SECOES_DE_LANCAMENTO
+                        and len(varredura.despesas) > despesas_ao_abrir_a_secao
+                    ):
+                        blocos_de_lancamento_lidos.add(secao)
+                    secao = nome
+                    despesas_ao_abrir_a_secao = len(varredura.despesas)
+                    grupo = None
+                    em_bloco_de_saldo = False
+                    colunas_de_movimento = False
                 ignorar_lancamentos = (
                     nome in SECOES_DE_LANCAMENTO
                     and nome in blocos_de_lancamento_lidos
                 )
-                grupo = None
-                em_bloco_de_saldo = False
-                colunas_de_movimento = False
                 if nome not in varredura.secoes:
                     varredura.secoes.append(nome)
                 continue
@@ -749,9 +886,18 @@ def _varrer(linhas: list[tuple[int, str]]) -> _Varredura:
                 )
                 grupo = None
                 continue
-            # O que se repete página a página é moldura do relatório — cabeçalho,
-            # rodapé, nome das colunas —, nunca dado do mês nem agrupamento.
+            # O que se repete página a página costuma ser moldura do relatório —
+            # cabeçalho, rodapé, nome das colunas. Mas o agrupamento também pode
+            # reaparecer: o demonstrativo se repete no documento e reimprime o
+            # cabeçalho do grupo. Só o documento que recua as linhas deixa isso
+            # claro — a coluna mostra que o rótulo não é moldura. Num documento
+            # sem recuo, tudo sai na mesma coluna e presumir agrupamento seria
+            # inventar: o que se repete fica como moldura.
             if chave in repetidas or _e_cabecalho_de_colunas(chave):
+                if _documento_recua(coluna_de_detalhe) and _e_rotulo_de_grupo(
+                    secao, chave, coluna, coluna_de_detalhe
+                ):
+                    grupo = linha
                 continue
             if em_bloco_de_saldo:
                 # Texto solto fora da tabela de saldos: o bloco acabou antes
@@ -765,7 +911,11 @@ def _varrer(linhas: list[tuple[int, str]]) -> _Varredura:
             ):
                 depois_de_lancamento = True
                 continue
-            if secao in ("despesas", "resumo") and _parece_rotulo_de_grupo(chave):
+            if _e_rotulo_de_grupo(secao, chave, coluna, coluna_de_detalhe):
+                # Agrupamento: texto curto, sem valor, na coluna do lançamento.
+                # O título da conta vem recuado à direita e por isso não troca o
+                # grupo corrente. O rótulo vale até aparecer outro — inclusive
+                # virando a página, quando continua o mesmo agrupamento.
                 grupo = linha
             continue
 
@@ -787,6 +937,16 @@ def _varrer(linhas: list[tuple[int, str]]) -> _Varredura:
                 valores,
                 colunas_de_movimento,
                 procedencia,
+            )
+            continue
+
+        if secao == "receitas" and _RE_TEM_TOTAL.search(chave_desc):
+            # O demonstrativo de receitas fecha cada conta com "TOTAL <conta>
+            # <valor>" e cada grupo com "TOTAL <grupo>". Só essas linhas rendem
+            # receita; o recebimento individual — data, unidade, recibo — segue o
+            # caminho comum e não vira lançamento.
+            _ler_receita(
+                varredura, chave_desc, descricao, token, grupo, coluna, procedencia
             )
             continue
 
@@ -863,7 +1023,7 @@ def _varrer(linhas: list[tuple[int, str]]) -> _Varredura:
 
         if secao == "receitas":
             # Recebimento individual não faz parte do MVP: o total de receitas
-            # vem do resumo do documento.
+            # vem das linhas "TOTAL <conta>" ou, sem elas, do resumo financeiro.
             continue
 
         despesa = _criar_despesa(descricao, chave_desc, valor, grupo, procedencia)
@@ -975,6 +1135,93 @@ def _registrar_subtotal_grupo(varredura: _Varredura, grupo: str, token: str) -> 
     varredura.subtotais_grupos[grupo] = decimal_para_texto(valor)
 
 
+def _ler_receita(
+    varredura: _Varredura,
+    chave_desc: str,
+    descricao: str,
+    token: str,
+    grupo: str | None,
+    coluna: int,
+    procedencia: Procedencia,
+) -> None:
+    """Lê uma linha da seção de receitas: uma conta por linha.
+
+    Vale o total que o demonstrativo declara para a conta — "TOTAL Cota
+    Condominial 51.381,87". O grupo de receita (ORDINÁRIA, FUNDO DE RESERVA,
+    EXTRAORDINÁRIA) vem da margem e fica como categoria original. Os
+    recebimentos individuais — data, unidade, recibo — não são lidos: reproduzir
+    o detalhe por morador não serve à gestão e traria dado de residente para
+    dentro do sistema. Os fechamentos de grupo e do mês saem na coluna do grupo
+    e não são conta.
+    """
+    if not chave_desc.startswith("total "):
+        return
+    if coluna <= COLUNA_DO_GRUPO_DE_RECEITA:
+        # Fechamento do grupo ou do mês. Só o total do mês alimenta o declarado;
+        # "TOTAL ORDINARIA" fecha o grupo e não é conta.
+        if "receita" in chave_desc:
+            _registrar_total(varredura, chave_desc, token)
+        return
+    valor = texto_para_decimal(token)
+    if valor is None:
+        return
+    conta = _conta_da_receita(descricao)
+    if not conta:
+        return
+    varredura.receitas.append(
+        ReceitaExtraida(
+            descricao_original=conta,
+            descricao_normalizada=chave_de_comparacao(conta),
+            valor=decimal_para_texto(valor),
+            origem=ORIGEM_RECEITAS,
+            categoria_original=grupo,
+            interna=eh_movimentacao_interna(conta),
+            confianca=Confianca.ALTA,
+            procedencia=procedencia,
+        )
+    )
+
+
+def _conta_da_receita(descricao: str) -> str:
+    """O nome da conta, sem o rótulo "TOTAL" que o demonstrativo põe na frente."""
+    palavras = descricao.split()
+    if palavras and chave_de_comparacao(palavras[0]) == "total":
+        palavras = palavras[1:]
+    return normalizar_espacos(" ".join(palavras))
+
+
+def _completar_receitas_pelo_resumo(varredura: _Varredura) -> None:
+    """Sem demonstrativo de receitas, lê os créditos por grupo do resumo.
+
+    O resumo financeiro abre cada grupo — ORDINÁRIA, FUNDO DE RESERVA,
+    EXTRAORDINÁRIA — em abertura, créditos, débitos e saldo atual. Sem as contas
+    detalhadas, os créditos são o que o documento diz ter entrado: uma linha por
+    grupo, com a origem do resumo, para não se confundir com a leitura do
+    demonstrativo. A linha de total não é grupo e fica de fora.
+    """
+    if varredura.receitas:
+        return
+    for grupo, credito in varredura.creditos_do_resumo.items():
+        if "total" in chave_de_comparacao(grupo):
+            continue
+        valor = texto_para_decimal(credito)
+        if valor is None or valor == 0:
+            continue
+        varredura.receitas.append(
+            ReceitaExtraida(
+                descricao_original=grupo,
+                descricao_normalizada=chave_de_comparacao(grupo),
+                valor=decimal_para_texto(valor),
+                origem=ORIGEM_RESUMO,
+                categoria_original=grupo,
+                confianca=Confianca.MEDIA,
+                procedencia=Procedencia(
+                    secao="resumo", trecho=grupo, metodo="camada textual do PDF"
+                ),
+            )
+        )
+
+
 def _registrar_saldo(
     varredura: _Varredura,
     chave_desc: str,
@@ -1069,6 +1316,15 @@ def _registrar_saldo_do_bloco(
         # Movimento sem estrutura declarada, ou linha de poucos valores: o que
         # seria saldo e o que seria acumulado não se distingue. Não se infere.
         return
+
+    # A tabela declara abertura, créditos, débitos e saldo atual. Os créditos do
+    # grupo — ORDINÁRIA, FUNDO DE RESERVA, EXTRAORDINÁRIA — são a leitura de
+    # receita quando o documento não traz o demonstrativo por conta.
+    credito = texto_para_decimal(valores[1])
+    if credito is not None:
+        varredura.creditos_do_resumo[descricao or "Resumo"] = decimal_para_texto(
+            credito
+        )
 
     abertura = texto_para_decimal(valores[0])
     fechamento = texto_para_decimal(valores[-1])
@@ -1214,14 +1470,14 @@ def _parece_dinheiro(token: str) -> bool:
     return any(sinal in token for sinal in (",", ".", "R$", "-", "(", ")"))
 
 
-def _linhas_repetidas(linhas: list[tuple[int, str]]) -> frozenset[str]:
+def _linhas_repetidas(linhas: list[tuple[int, int, str]]) -> frozenset[str]:
     """As linhas que aparecem em mais de uma página.
 
     Cabeçalho, rodapé e navegação se repetem página a página; um lançamento não.
     É o que separa a moldura do relatório do que ele diz sobre o mês.
     """
     paginas_por_chave: dict[str, set[int]] = {}
-    for pagina, linha in linhas:
+    for pagina, _, linha in linhas:
         chave = chave_de_comparacao(linha)
         if chave:
             paginas_por_chave.setdefault(chave, set()).add(pagina)
@@ -1230,7 +1486,7 @@ def _linhas_repetidas(linhas: list[tuple[int, str]]) -> frozenset[str]:
     )
 
 
-def _moldura_do_relatorio(linhas: list[tuple[int, str]]) -> frozenset[str]:
+def _moldura_do_relatorio(linhas: list[tuple[int, int, str]]) -> frozenset[str]:
     """Os rótulos de navegação que o gerador do relatório repete página a página.
 
     A camada textual do PDF junta numa mesma linha o que está na mesma faixa
@@ -1244,11 +1500,11 @@ def _moldura_do_relatorio(linhas: list[tuple[int, str]]) -> frozenset[str]:
     A régua vem do próprio documento, e não de uma lista de nomes: um rótulo
     que se repete em metade ou mais das páginas é moldura daquele relatório.
     """
-    paginas = {pagina for pagina, _ in linhas}
+    paginas = {pagina for pagina, _, _ in linhas}
     if len(paginas) < PAGINAS_MINIMAS_PARA_MOLDURA:
         return frozenset()
     paginas_por_chave: dict[str, set[int]] = {}
-    for pagina, linha in linhas:
+    for pagina, _, linha in linhas:
         chave = chave_de_comparacao(linha)
         if chave and " " not in chave:
             paginas_por_chave.setdefault(chave, set()).add(pagina)
@@ -1608,7 +1864,7 @@ def _moeda(valor: Decimal) -> str:
     return f"R$ {texto}"
 
 
-def _resumo(despesas, grupos, inconsistencias) -> ResumoExtraido:
+def _resumo(despesas, receitas, grupos, inconsistencias) -> ResumoExtraido:
     """Agregados que a tela mostra, derivados do que foi lido.
 
     Contagens e somas saem dos lançamentos — nada é estimado. As principais
@@ -1648,6 +1904,7 @@ def _resumo(despesas, grupos, inconsistencias) -> ResumoExtraido:
         extraordinaria_total=decimal_para_texto(por_natureza["extraordinaria"]),
         nao_determinada_total=decimal_para_texto(por_natureza["nao_determinada"]),
         despesas_identificadas=len(despesas),
+        receitas_identificadas=len(receitas),
         grupos_conferidos=sum(
             1 for grupo in grupos if grupo.status == StatusConferencia.CONFERE
         ),

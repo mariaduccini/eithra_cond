@@ -33,6 +33,13 @@ def _zero() -> Decimal:
     return Decimal("0.00")
 
 
+# A taxa extra pode vir escrita no nome da conta ou marcada, na leitura, sob o
+# grupo EXTRAORDINÁRIA — que é o que não é a cota ordinária nem o fundo de
+# reserva. Os dois nomes valem, e o grupo vale sozinho.
+TERMOS_TAXA_EXTRA = ("taxa extra", "cota extra")
+GRUPO_TAXA_EXTRA = "extraordinaria"
+
+
 def _primeiro_do_mes(competencia: date) -> date:
     """A competência como o balanço a guarda: sempre no primeiro dia."""
     return competencia.replace(day=1)
@@ -69,10 +76,54 @@ def _balancos_em_vigor(condominio):
     )
 
 
+def _leitura_do_balanco(balanco) -> dict:
+    """A leitura que o balanço confirmado guardou, já como dicionário."""
+    validado = de_dicionario_validado(balanco.dados_validados)
+    return validado.leitura or {}
+
+
 def _receitas_do_balanco(balanco) -> list[dict]:
     """As receitas que o balanço confirmado declarou."""
-    validado = de_dicionario_validado(balanco.dados_validados)
-    return list((validado.leitura or {}).get("receitas") or [])
+    return list(_leitura_do_balanco(balanco).get("receitas") or [])
+
+
+def _item_e_taxa_extra(chave: str) -> bool:
+    """Diz se a chave do item é da taxa extra, que tem prazo para acabar."""
+    return any(termo in chave for termo in TERMOS_TAXA_EXTRA)
+
+
+def _receita_e_taxa_extra(receita: dict) -> bool:
+    """Diz se a linha de receita é da taxa extra.
+
+    Vale o nome da conta ("taxa extra", "cota extra") e o grupo do resumo: a
+    leitura marca sob EXTRAORDINÁRIA tudo o que não é a cota ordinária nem o
+    fundo de reserva.
+    """
+    descricao = (
+        receita.get("descricao_normalizada")
+        or receita.get("descricao_original")
+        or ""
+    )
+    alvo = chave_de_comparacao(descricao)
+    if any(termo in alvo for termo in TERMOS_TAXA_EXTRA):
+        return True
+    return chave_de_comparacao(receita.get("categoria_original") or "") == GRUPO_TAXA_EXTRA
+
+
+def _taxa_extra_do_saldo(balanco) -> Decimal:
+    """A taxa extra estimada pela variação do saldo do grupo EXTRAORDINÁRIA.
+
+    Sem demonstrativo de receitas, o resumo financeiro traz, por grupo, o saldo
+    anterior e o atual. A diferença positiva do grupo EXTRAORDINÁRIA é o que
+    entrou a mais — a melhor leitura da taxa extra quando não há linha de
+    receita. Negativa não é taxa extra: é saída, e vale zero.
+    """
+    for saldo in _leitura_do_balanco(balanco).get("saldos") or []:
+        if chave_de_comparacao(saldo.get("identificacao")) == GRUPO_TAXA_EXTRA:
+            anterior = texto_para_decimal(saldo.get("saldo_anterior")) or _zero()
+            final = texto_para_decimal(saldo.get("saldo_final")) or _zero()
+            return max(_zero(), final - anterior)
+    return _zero()
 
 
 def arrecadado_do_item(item) -> dict:
@@ -90,24 +141,32 @@ def arrecadado_do_item(item) -> dict:
     if not chave or not janela:
         return {"total": total, "ultimo_mes": None, "linhas": []}
 
+    taxa_extra = _item_e_taxa_extra(chave)
     competencias = set(janela)
     for balanco in _balancos_em_vigor(item.ata.condominio):
         competencia = _primeiro_do_mes(balanco.competencia)
         if competencia not in competencias:
             continue
         ultimo = competencia if ultimo is None else max(ultimo, competencia)
+        achou = False
         for receita in _receitas_do_balanco(balanco):
             descricao = (
                 receita.get("descricao_normalizada")
                 or receita.get("descricao_original")
                 or ""
             )
-            if chave not in chave_de_comparacao(descricao):
+            if taxa_extra:
+                # A taxa extra não se reconhece pelo nome que a gestão escreveu:
+                # vale o grupo EXTRAORDINÁRIA do resumo e o próprio nome da conta.
+                if not _receita_e_taxa_extra(receita):
+                    continue
+            elif chave not in chave_de_comparacao(descricao):
                 continue
             valor = texto_para_decimal(receita.get("valor"))
             if valor is None:
                 continue
             total += valor
+            achou = True
             linhas.append(
                 {
                     "competencia": competencia,
@@ -115,6 +174,20 @@ def arrecadado_do_item(item) -> dict:
                     "valor": valor,
                 }
             )
+        if taxa_extra and not achou:
+            # Sem linha de receita, a taxa extra do mês é o que o saldo do grupo
+            # EXTRAORDINÁRIA cresceu. A linha fica marcada como estimada.
+            estimado = _taxa_extra_do_saldo(balanco)
+            if estimado > 0:
+                total += estimado
+                linhas.append(
+                    {
+                        "competencia": competencia,
+                        "descricao": "Taxa extra (estimado pelo saldo do grupo)",
+                        "valor": estimado,
+                        "estimado": True,
+                    }
+                )
 
     return {"total": total, "ultimo_mes": ultimo, "linhas": linhas}
 

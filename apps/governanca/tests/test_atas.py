@@ -30,7 +30,7 @@ from apps.governanca.constants import (
 )
 from apps.governanca.models import Ata, ItemAta
 
-from .test_assembleia import criar_balanco, lancamento
+from .test_assembleia import criar_balanco, lancamento, saldo
 
 
 def criar_ata(condominio, autor, **campos) -> Ata:
@@ -159,6 +159,41 @@ class DinheiroTests(TestCase):
         # Só a linha que casa com a chave entra; o fundo de reserva fica de fora.
         self.assertEqual(dados["total"], Decimal("500.00"))
         self.assertEqual(dados["ultimo_mes"], date(2026, 6, 1))
+
+    def test_arrecadado_de_taxa_extra_cai_no_saldo_do_grupo(self):
+        # Sem demonstrativo de receitas, a taxa extra do mês é o que o saldo do
+        # grupo EXTRAORDINÁRIA cresceu.
+        criar_balanco(
+            self.condominio,
+            self.gestao,
+            date(2026, 6, 1),
+            receita=500,
+            despesa=100,
+            saldos=[
+                saldo("ORDINARIA", 1000, 1200),
+                saldo("EXTRAORDINÁRIA", 3000, 3500),
+            ],
+        )
+        item = self._financeira()
+        dados = atas.arrecadado_do_item(item)
+        self.assertEqual(dados["total"], Decimal("500.00"))
+        self.assertTrue(dados["linhas"][0].get("estimado"))
+
+    def test_arrecadado_de_taxa_extra_usa_a_receita_quando_existe(self):
+        # Havendo linha de receita do grupo EXTRAORDINÁRIA, o saldo não é usado.
+        criar_balanco(
+            self.condominio,
+            self.gestao,
+            date(2026, 6, 1),
+            receita=500,
+            despesa=100,
+            receitas=[lancamento(500, "Cota extra fachada")],
+            saldos=[saldo("EXTRAORDINÁRIA", 3000, 3500)],
+        )
+        item = self._financeira()
+        dados = atas.arrecadado_do_item(item)
+        self.assertEqual(dados["total"], Decimal("500.00"))
+        self.assertFalse(dados["linhas"][0].get("estimado"))
 
     def test_arrecadado_ignora_mes_fora_da_janela(self):
         criar_balanco(
