@@ -35,6 +35,12 @@
       </div>
     </div>
 
+    {% comment %}
+      O recado do toque que registra e avisa, guardado para sobreviver à
+      recarga do painel: o JS grava antes de recarregar e mostra depois.
+    {% endcomment %}
+    <div class="alert" role="status" data-eithra-portaria-recado hidden></div>
+
     {% if aba == "historico" %}
       <div class="eithra-portaria-superficie">
         <div class="eithra-portaria-cabecalho-secao">
@@ -84,6 +90,9 @@
                     {% if acesso.autorizador_humano %} · {{ acesso.autorizador_humano }}{% endif %}
                     {% if acesso.meio_humano %} · {{ acesso.meio_humano }}{% endif %}
                   </div>
+                  {% if acesso.saida_avisada %}
+                    <div class="eithra-linha-contexto eithra-portaria-legenda">Saída avisada às {{ acesso.saida_avisada }}</div>
+                  {% endif %}
                 </div>
               </li>
             {% endfor %}
@@ -329,7 +338,26 @@
                     <form method="post" action="{{ item.acao_url }}">
                       {% csrf_token %}
                       <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
-                      <button type="submit" class="btn btn-sm btn-success">{{ item.acao_label }}</button>
+                      {% if item.aviso_servico %}
+                        {% comment %}
+                          Serviço agendado: um toque registra a chegada e abre,
+                          de uma vez, a conversa de quem pediu o serviço. O
+                          ícone só vira "avisar" quando há destinatário; sem
+                          ninguém com WhatsApp autorizado, ele só registra.
+                        {% endcomment %}
+                        <button
+                          type="submit"
+                          class="eithra-acao-icone"
+                          data-eithra-aviso-servico
+                          data-url="{{ item.acao_url }}"
+                          data-destinatario="{{ item.destinatario }}"
+                          title="{% if item.destinatario %}Chegou e avisar {{ item.destinatario }}{% else %}Chegou{% endif %}"
+                          aria-label="{% if item.destinatario %}Chegou e avisar {{ item.destinatario }} pelo WhatsApp{% else %}Registrar chegada{% endif %}">
+                          <i class="bx bx-log-in-circle" aria-hidden="true"></i>
+                        </button>
+                      {% else %}
+                        <button type="submit" class="btn btn-sm btn-success">{{ item.acao_label }}</button>
+                      {% endif %}
                     </form>
                   {% else %}
                     <a href="{{ item.acao_url }}" class="btn btn-sm btn-label-secondary">{{ item.acao_label }}</a>
@@ -389,14 +417,33 @@
                   <span class="eithra-portaria-avisado" data-eithra-avisado {% if not item.avisado_em %}hidden{% endif %}>Avisado às {{ item.avisado_em }}</span>
                 {% elif item.sem_whatsapp %}
                   <span class="eithra-portaria-legenda">Sem WhatsApp autorizado nesta unidade</span>
+                {% elif item.aviso_servico %}
+                  <span class="eithra-portaria-avisado" data-eithra-avisado {% if not item.avisado_em %}hidden{% endif %}>Avisado às {{ item.avisado_em }}</span>
                 {% endif %}
                 <div class="eithra-linha-acao">
                   <form method="post" action="{{ item.acao_url }}">
                     {% csrf_token %}
                     <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
-                    <button type="submit" class="btn btn-sm btn-outline-{{ item.tom }}">
-                      <i class="bx bx-log-out" aria-hidden="true"></i>Saiu
-                    </button>
+                    {% if item.aviso_servico %}
+                      {% comment %}
+                        Saída do serviço agendado: o mesmo toque que registra a
+                        saída abre, pronta, a conversa com quem pediu o serviço.
+                      {% endcomment %}
+                      <button
+                        type="submit"
+                        class="eithra-acao-icone"
+                        data-eithra-aviso-servico
+                        data-url="{{ item.acao_url }}"
+                        data-destinatario="{{ item.destinatario }}"
+                        title="{% if item.destinatario %}Saiu e avisar {{ item.destinatario }}{% else %}Saiu{% endif %}"
+                        aria-label="{% if item.destinatario %}Saiu e avisar {{ item.destinatario }} pelo WhatsApp{% else %}Registrar saída{% endif %}">
+                        <i class="bx bx-log-out-circle" aria-hidden="true"></i>
+                      </button>
+                    {% else %}
+                      <button type="submit" class="btn btn-sm btn-outline-{{ item.tom }}">
+                        <i class="bx bx-log-out" aria-hidden="true"></i>Saiu
+                      </button>
+                    {% endif %}
                   </form>
                 </div>
               </li>
@@ -425,7 +472,7 @@
     aria-labelledby="novo-esperado-titulo"
     aria-hidden="{% if modal_aberto == 'novo-esperado' or modal_aberto == 'esperado' %}false{% else %}true{% endif %}">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable eithra-portaria-modal">
-      <form class="modal-content" method="post" action="{% url 'portaria:criar_esperado' %}" novalidate data-eithra-wizard="esperado">
+      <form class="modal-content" method="post" action="{% url 'portaria:criar_esperado' %}" novalidate data-eithra-wizard="esperado" data-eithra-destinatario-url="{% url 'portaria:destinatario_do_esperado' %}">
         {% csrf_token %}
         <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
         {{ formulario_esperado.unidade }}
@@ -634,6 +681,13 @@
             <div class="{% if not formulario_esperado.autorizador_nome.value %}d-none {% endif %}" data-eithra-revelado="autorizador-nome">
               {% include "pages/cadastros/_campo.html" with campo=formulario_esperado.autorizador_nome %}
             </div>
+
+            {% comment %}
+              Quem vai ser avisado na chegada e na saída, calculado ao vivo pelo
+              mesmo critério do registro: quem autorizou, senão a unidade, senão
+              a síndica. Sem campo novo — é só o que a portaria vai fazer.
+            {% endcomment %}
+            <p class="eithra-portaria-legenda eithra-portaria-aviso-destinatario mb-0 mt-3" data-eithra-aviso-destinatario hidden aria-live="polite"></p>
 
             {% comment %}
               O conteúdo livre entra pelos mecanismos que a Portaria já usa —
@@ -2421,6 +2475,131 @@
         botaoAutomatico.click();
       }
     }
+
+    // O recado do toque que registra e avisa sobrevive à recarga do painel por
+    // um instante na sessão: o toque grava, a página recarrega, e o aviso
+    // reaparece — senão o porteiro recarregaria a tela sem saber o que houve.
+    function guardarRecado(texto, tom) {
+      try {
+        sessionStorage.setItem(
+          "eithra-portaria-recado",
+          JSON.stringify({ texto: texto, tom: tom })
+        );
+      } catch (erro) {}
+    }
+
+    var recadoGuardado = null;
+    try {
+      recadoGuardado = sessionStorage.getItem("eithra-portaria-recado");
+      sessionStorage.removeItem("eithra-portaria-recado");
+    } catch (erro) {}
+    if (recadoGuardado) {
+      try {
+        var recadoLido = JSON.parse(recadoGuardado);
+        var alvoDoRecado = document.querySelector("[data-eithra-portaria-recado]");
+        if (alvoDoRecado && recadoLido && recadoLido.texto) {
+          alvoDoRecado.textContent = recadoLido.texto;
+          alvoDoRecado.classList.add("alert-" + (recadoLido.tom || "info"));
+          alvoDoRecado.hidden = false;
+        }
+      } catch (erro) {}
+    }
+
+    // Chegada e saída de um serviço agendado, num toque só: registra e abre a
+    // conversa de quem pediu o serviço. A janela nasce no gesto do toque (senão
+    // o navegador a bloqueia) e só navega depois do registro. Sem link, a janela
+    // fecha e o painel diz — com o recado — que ninguém tem WhatsApp autorizado.
+    document.querySelectorAll("[data-eithra-aviso-servico]").forEach(function (botao) {
+      botao.addEventListener("click", function (evento) {
+        evento.preventDefault();
+        var token = document.querySelector("input[name='csrfmiddlewaretoken']");
+        var janela = window.open("about:blank", "_blank");
+        var pedido = token
+          ? fetch(botao.dataset.url, {
+              method: "POST",
+              headers: {
+                "X-CSRFToken": token.value,
+                "Accept": "application/json"
+              },
+              credentials: "same-origin"
+            })
+          : Promise.resolve(null);
+        pedido
+          .then(function (resposta) { return resposta ? resposta.json() : null; })
+          .then(function (lido) {
+            if (!lido) {
+              if (janela && !janela.closed) { janela.close(); }
+              return;
+            }
+            if (!lido.ok) {
+              if (janela && !janela.closed) { janela.close(); }
+              guardarRecado(lido.erro || "Não foi possível registrar o acesso.", "danger");
+              window.location.reload();
+              return;
+            }
+            if (lido.link) {
+              if (janela && !janela.closed) {
+                janela.location.href = lido.link;
+              } else {
+                window.open(lido.link, "_blank");
+              }
+              window.location.reload();
+              return;
+            }
+            if (janela && !janela.closed) { janela.close(); }
+            var recado = lido.recado ? lido.recado + " " : "";
+            guardarRecado(recado + "Sem WhatsApp autorizado para avisar.", "info");
+            window.location.reload();
+          })
+          .catch(function () {
+            if (janela && !janela.closed) { janela.close(); }
+          });
+      });
+    });
+
+    // Ao agendar, a tela diz, sem campo novo, quem será avisado na chegada e na
+    // saída. A resposta vem do mesmo critério do registro, e é recalculada a
+    // cada escolha de destino ou de quem autorizou.
+    document.querySelectorAll('[data-eithra-wizard="esperado"]').forEach(function (formulario) {
+      var alvo = formulario.querySelector("[data-eithra-aviso-destinatario]");
+      var url = formulario.dataset.eithraDestinatarioUrl;
+      if (!alvo || !url) {
+        return;
+      }
+      var pedido = null;
+      function atualizarDestinatario() {
+        var condominio = formulario.querySelector("[name='condominio']");
+        var unidade = formulario.querySelector("[name='unidade']");
+        var local = formulario.querySelector("[name='local']");
+        var pessoa = formulario.querySelector("[name='autorizador_pessoa']");
+        var parametros = new URLSearchParams();
+        if (condominio && condominio.value) { parametros.set("condominio", condominio.value); }
+        if (unidade && unidade.value) { parametros.set("unidade", unidade.value); }
+        if (local && local.value) { parametros.set("local", local.value); }
+        if (pessoa && pessoa.value) { parametros.set("autorizador_pessoa", pessoa.value); }
+        if (pedido) { pedido.abort(); }
+        pedido = new AbortController();
+        fetch(url + "?" + parametros.toString(), { signal: pedido.signal })
+          .then(function (resposta) { return resposta.ok ? resposta.json() : null; })
+          .then(function (lido) {
+            if (!lido || !lido.texto) { return; }
+            alvo.textContent = lido.texto;
+            alvo.hidden = false;
+          })
+          .catch(function () {});
+      }
+      formulario.addEventListener("click", function () {
+        window.setTimeout(atualizarDestinatario, 0);
+      });
+      formulario.addEventListener("change", function () {
+        window.setTimeout(atualizarDestinatario, 0);
+      });
+      document.querySelectorAll('[data-bs-target="#novo-esperado"]').forEach(function (botao) {
+        botao.addEventListener("click", function () {
+          window.setTimeout(atualizarDestinatario, 0);
+        });
+      });
+    });
   </script>
   <script src="{% static 'js/eithra-ditar.js' %}"></script>
 {% endblock %}

@@ -98,12 +98,14 @@ class EventoAcessoPortaria(models.TextChoices):
     """O que aconteceu com um acesso depois de registrado.
 
     Vocabulário do histórico do acesso — linha acrescentada, nunca reescrita.
-    Hoje o único evento é o aviso de encomenda por WhatsApp: a portaria
-    registra que abriu a conversa com o morador, para que o fato não dependa
-    da memória de quem estava no turno.
+    Os avisos registram que a portaria abriu uma conversa no WhatsApp, para que
+    o fato não dependa da memória de quem estava no turno: o de encomenda, e os
+    de chegada e saída de um serviço agendado.
     """
 
     AVISO_WHATSAPP = "aviso_whatsapp", "Aviso por WhatsApp"
+    AVISO_ENTRADA = "aviso_entrada", "Aviso de chegada por WhatsApp"
+    AVISO_SAIDA = "aviso_saida", "Aviso de saída por WhatsApp"
 
 
 class IntencaoPortaria(models.TextChoices):

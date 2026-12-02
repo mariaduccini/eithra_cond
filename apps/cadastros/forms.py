@@ -141,6 +141,7 @@ class CondominioForm(forms.ModelForm):
             "cep",
             "telefone_administrativo",
             "email_administrativo",
+            "whatsapp_sindica",
             "quantidade_unidades",
             "observacao_administrativa",
             "cor_principal",
@@ -165,6 +166,9 @@ class CondominioForm(forms.ModelForm):
                 attrs={**TEXTO, "placeholder": "(00) 00000-0000", "autocomplete": "off"}
             ),
             "email_administrativo": forms.EmailInput(attrs={**TEXTO, "autocomplete": "off"}),
+            "whatsapp_sindica": forms.TextInput(
+                attrs={**TEXTO, "placeholder": "(00) 00000-0000", "autocomplete": "off"}
+            ),
             "quantidade_unidades": forms.NumberInput(
                 attrs={**TEXTO, "min": 0, "step": 1, "inputmode": "numeric"}
             ),

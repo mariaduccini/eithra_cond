@@ -291,3 +291,20 @@ def registrar_aviso_whatsapp(
         evento=EventoAcessoPortaria.AVISO_WHATSAPP,
         descricao=f"Aviso por WhatsApp aberto para {quem} por {usuario}",
     )
+
+
+def registrar_aviso_de_servico(
+    *, acesso: AcessoPortaria, usuario, nome: str, papel: str, evento: str
+) -> HistoricoAcessoPortaria:
+    """Anota que a portaria abriu o aviso de chegada ou de saída do serviço.
+
+    O sistema não envia nada: quem toca abre a conversa no próprio celular. O
+    que fica registrado é o fato de a portaria ter avisado quem pediu o serviço
+    — e quem avisou —, para que a pergunta "avisaram o morador?" tenha resposta.
+    """
+    return HistoricoAcessoPortaria.objects.create(
+        acesso=acesso,
+        usuario=usuario,
+        evento=evento,
+        descricao=f"Aviso aberto para {nome} ({papel}) por {usuario}",
+    )

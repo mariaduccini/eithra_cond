@@ -64,6 +64,16 @@ class Condominio(models.Model):
     email_administrativo = models.EmailField(
         "e-mail administrativo", blank=True, default=""
     )
+    whatsapp_sindica = models.CharField(
+        "WhatsApp da síndica (avisos da portaria)",
+        max_length=20,
+        blank=True,
+        default="",
+        help_text=(
+            "Guardado só com os dígitos. Usado nos avisos de chegada e saída "
+            "de um serviço agendado."
+        ),
+    )
     quantidade_unidades = models.PositiveIntegerField(
         "quantidade de unidades",
         null=True,
@@ -120,6 +130,7 @@ class Condominio(models.Model):
         self.cep = somente_digitos(self.cep)
         self.uf = (self.uf or "").strip().upper()
         self.telefone_administrativo = somente_digitos(self.telefone_administrativo)
+        self.whatsapp_sindica = somente_digitos(self.whatsapp_sindica)
         self.email_administrativo = (self.email_administrativo or "").strip().lower()
         self.cor_principal = cores_do_condominio.cor_normalizada(self.cor_principal)
         for campo in ("logradouro", "numero", "complemento", "bairro", "cidade"):

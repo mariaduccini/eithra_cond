@@ -556,9 +556,9 @@ class HistoricoAcessoPortaria(models.Model):
     """O que aconteceu com um acesso depois de registrado — e quem registrou.
 
     Linha acrescentada, nunca reescrita: a aplicação não atualiza nem apaga o
-    que já foi anotado. Guarda o aviso de encomenda aberto por WhatsApp, para
-    que "o morador foi avisado?" tenha resposta sem depender da memória de quem
-    estava no turno.
+    que já foi anotado. Guarda os avisos abertos por WhatsApp — o de encomenda
+    e os de chegada e saída de um serviço agendado —, para que "o morador foi
+    avisado?" tenha resposta sem depender da memória de quem estava no turno.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

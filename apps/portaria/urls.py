@@ -13,6 +13,11 @@ urlpatterns = [
     path("busca/", views.buscar_portaria, name="buscar_portaria"),
     path("esperados/registrar/", views.criar_esperado, name="criar_esperado"),
     path(
+        "esperados/destinatario/",
+        views.destinatario_do_esperado,
+        name="destinatario_do_esperado",
+    ),
+    path(
         "chegadas/nao-prevista/",
         views.criar_chegada_nao_prevista,
         name="criar_chegada_nao_prevista",

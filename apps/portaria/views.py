@@ -7,6 +7,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -29,6 +30,7 @@ from apps.core.paginacao import paginar_do_pedido
 from apps.estoque.permissoes import pode_ver_estoque
 
 from . import etiqueta, interpretacao, numero_falado
+from . import avisos
 from .constants import (
     HORA_DE_ABERTURA,
     HORA_DE_FECHAMENTO,
@@ -56,12 +58,21 @@ from .permissoes import condominios_para_ver, pode_operar_portaria
 from .services import (
     ErroDePortaria,
     empresas_conhecidas,
+    registrar_aviso_de_servico,
     registrar_aviso_whatsapp,
     registrar_chegada,
     registrar_chegada_com_resultado,
     registrar_esperado,
     registrar_saida,
     verificar_autorizacao,
+)
+
+# O que faz a linha do acesso dizer "Avisado às HH:MM": o aviso de encomenda e o
+# de chegada de um serviço agendado — os dois abertos na entrada. O de saída é
+# contado à parte, porque a linha já saiu de "Aqui agora".
+EVENTOS_DE_AVISO_ABERTO = (
+    EventoAcessoPortaria.AVISO_WHATSAPP,
+    EventoAcessoPortaria.AVISO_ENTRADA,
 )
 
 
@@ -331,37 +342,118 @@ def verificar(request, pk):
 @login_required
 @require_POST
 def chegou(request, pk):
+    """Registra a chegada e, no serviço agendado, devolve o aviso pronto.
+
+    Sem pedido de JSON, a tela continua como sempre foi: registra e recarrega
+    com o recado. Com ``Accept: application/json``, a portaria num toque recebe
+    o recado e o link do WhatsApp de quem pediu o serviço, sem sair do painel.
+    """
     condominio = _condominio_para_operar(request)
     autorizacao = _obter_ou_404(
         AutorizacaoPortaria.objects.select_related(
-            "condominio", "pessoa", "unidade", "local", "veiculo"
+            "condominio", "pessoa", "unidade", "local", "veiculo", "autorizador_pessoa"
         ).filter(condominio=condominio),
         pk,
     )
+    quer_json = _pede_json(request)
     try:
-        acesso = registrar_chegada(autorizacao=autorizacao, usuario=request.user)
-        messages.success(request, _recado_de_entrada(acesso))
+        with transaction.atomic():
+            acesso = registrar_chegada(autorizacao=autorizacao, usuario=request.user)
+            destinatario = _destinatario_do_servico_da_autorizacao(autorizacao)
+            link = ""
+            if destinatario is not None:
+                link = avisos.link_de_entrada(acesso, destinatario)
+                registrar_aviso_de_servico(
+                    acesso=acesso,
+                    usuario=request.user,
+                    nome=destinatario["nome"],
+                    papel=destinatario["papel"],
+                    evento=EventoAcessoPortaria.AVISO_ENTRADA,
+                )
     except ErroDePortaria as erro:
+        if quer_json:
+            return JsonResponse({"ok": False, "erro": str(erro)}, status=400)
         messages.error(request, str(erro))
+        return redirect(_destino("portaria:painel", condominio))
+    recado = _recado_de_entrada(acesso)
+    if quer_json:
+        return JsonResponse(
+            {
+                "ok": True,
+                "recado": recado,
+                "link": link,
+                "destinatario": destinatario["nome"] if destinatario else "",
+            }
+        )
+    messages.success(request, recado)
     return redirect(_destino("portaria:painel", condominio))
 
 
 @login_required
 @require_POST
 def saiu(request, pk):
+    """Registra a saída e, no serviço agendado, devolve o aviso pronto."""
     condominio = _condominio_para_operar(request)
     acesso = _obter_ou_404(
-        AcessoPortaria.objects.select_related("condominio", "pessoa").filter(
-            condominio=condominio
-        ),
+        AcessoPortaria.objects.select_related(
+            "condominio", "pessoa", "unidade", "local", "veiculo", "autorizacao"
+        ).filter(condominio=condominio),
         pk,
     )
+    quer_json = _pede_json(request)
     try:
-        acesso = registrar_saida(acesso=acesso, usuario=request.user)
-        messages.success(request, _recado_de_saida(acesso))
+        with transaction.atomic():
+            acesso = registrar_saida(acesso=acesso, usuario=request.user)
+            destinatario = _destinatario_do_servico_do_acesso(acesso)
+            link = ""
+            if destinatario is not None:
+                link = avisos.link_de_saida(acesso, destinatario)
+                registrar_aviso_de_servico(
+                    acesso=acesso,
+                    usuario=request.user,
+                    nome=destinatario["nome"],
+                    papel=destinatario["papel"],
+                    evento=EventoAcessoPortaria.AVISO_SAIDA,
+                )
     except ErroDePortaria as erro:
+        if quer_json:
+            return JsonResponse({"ok": False, "erro": str(erro)}, status=400)
         messages.error(request, str(erro))
+        return redirect(_destino("portaria:painel", condominio))
+    recado = _recado_de_saida(acesso)
+    if quer_json:
+        return JsonResponse(
+            {
+                "ok": True,
+                "recado": recado,
+                "link": link,
+                "destinatario": destinatario["nome"] if destinatario else "",
+            }
+        )
+    messages.success(request, recado)
     return redirect(_destino("portaria:painel", condominio))
+
+
+@login_required
+def destinatario_do_esperado(request):
+    """Diz, ao agendar, quem será avisado na chegada e na saída do serviço.
+
+    A tela do esperado não inventa o destinatário: ela pergunta, pelo mesmo
+    critério do registro, e mostra a resposta. Sem ninguém com WhatsApp
+    autorizado, a portaria sabe que só vai registrar.
+    """
+    condominio = _condominio_para_operar(request)
+    destinatario = avisos.destinatario_servico(
+        condominio=condominio,
+        unidade=_objeto_do_condominio(Unidade, condominio, request.GET.get("unidade")),
+        local=_objeto_do_condominio(
+            LocalOperacional, condominio, request.GET.get("local")
+        ),
+        autorizador_pessoa=_objeto_do_condominio(
+            Pessoa, condominio, request.GET.get("autorizador_pessoa")
+        ),
+    )
+    return JsonResponse({"texto": avisos.descricao_do_destinatario(destinatario)})
 
 
 @login_required
@@ -1349,6 +1441,15 @@ def _linha_de_autorizacao(autorizacao, agora):
     contexto = autorizacao.destino_para_exibir
     if autorizacao.autorizador_para_exibir:
         contexto = f"{contexto} · {autorizacao.autorizador_para_exibir}"
+    # No serviço agendado, o toque da linha não é só "Chegou": ele registra a
+    # entrada e devolve o aviso pronto para quem pediu o serviço.
+    aviso_servico = (
+        autorizacao.status == StatusAutorizacaoPortaria.AUTORIZADO
+        and autorizacao.tipo_acesso in avisos.TIPOS_DE_SERVICO
+    )
+    destinatario = (
+        avisos.destinatario_da_autorizacao(autorizacao) if aviso_servico else None
+    )
     return {
         "kind": "autorizacao",
         "pk": autorizacao.pk,
@@ -1369,6 +1470,8 @@ def _linha_de_autorizacao(autorizacao, agora):
         if autorizacao.status == StatusAutorizacaoPortaria.AUTORIZADO
         else f"{reverse('portaria:painel')}?condominio={autorizacao.condominio_id}&abrir=verificar&item={autorizacao.pk}",
         "acao_post": autorizacao.status == StatusAutorizacaoPortaria.AUTORIZADO,
+        "aviso_servico": aviso_servico,
+        "destinatario": destinatario["primeiro_nome"] if destinatario else "",
     }
 
 
@@ -1391,6 +1494,39 @@ def _moradores_a_avisar(acesso):
         for pessoa in acesso.unidade.pessoas_atuais()
         if pessoa.ativa and pessoa.aceita_avisos_whatsapp and pessoa.whatsapp
     ]
+
+
+def _pede_json(request) -> bool:
+    """Diz se quem chamou espera JSON, e não o redirecionamento de sempre."""
+    return "application/json" in (request.headers.get("Accept") or "")
+
+
+def _destinatario_do_servico_da_autorizacao(autorizacao):
+    """Quem avisar quando o serviço agendado chega — se for um serviço."""
+    if autorizacao.tipo_acesso not in avisos.TIPOS_DE_SERVICO:
+        return None
+    return avisos.destinatario_da_autorizacao(autorizacao)
+
+
+def _e_servico_agendado(acesso) -> bool:
+    """O acesso é um serviço do item 1 que veio de uma autorização."""
+    return (
+        acesso.tipo_acesso in avisos.TIPOS_DE_SERVICO and bool(acesso.autorizacao_id)
+    )
+
+
+def _destinatario_do_servico_do_acesso(acesso):
+    """Quem avisar quando o serviço sai — se veio de uma autorização."""
+    if not _e_servico_agendado(acesso):
+        return None
+    return avisos.destinatario_da_autorizacao(acesso.autorizacao)
+
+
+def _objeto_do_condominio(modelo, condominio, valor):
+    """Um registro deste condomínio pelo identificador, ou None."""
+    if not _eh_uuid(valor):
+        return None
+    return modelo.objects.filter(pk=valor, condominio=condominio).first()
 
 
 def _mensagem_do_aviso(acesso, pessoa) -> str:
@@ -1449,13 +1585,13 @@ def _aviso_a_abrir(request):
     return {"acesso": acesso, "pessoa": pessoa}
 
 
-def _avisos_registrados(acessos) -> dict:
+def _avisos_registrados(acessos, eventos=EVENTOS_DE_AVISO_ABERTO) -> dict:
     """Quando cada acesso teve o aviso aberto, para a linha dizer "avisado às"."""
     ids = [acesso.pk for acesso in acessos]
     if not ids:
         return {}
     eventos = HistoricoAcessoPortaria.objects.filter(
-        acesso_id__in=ids, evento=EventoAcessoPortaria.AVISO_WHATSAPP
+        acesso_id__in=ids, evento__in=eventos
     ).order_by("data_hora")
     ultimos = {}
     for evento in eventos:
@@ -1466,7 +1602,9 @@ def _avisos_registrados(acessos) -> dict:
 
 
 def _linha_de_acesso(acesso, avisado_em=""):
-    avisos, sem_whatsapp = _avisos_da_entrega(acesso)
+    avisos_da_linha, sem_whatsapp = _avisos_da_entrega(acesso)
+    aviso_servico = _e_servico_agendado(acesso)
+    destinatario = _destinatario_do_servico_do_acesso(acesso) if aviso_servico else None
     return {
         "kind": "acesso",
         "pk": acesso.pk,
@@ -1486,9 +1624,13 @@ def _linha_de_acesso(acesso, avisado_em=""):
         "turno_anterior": getattr(acesso, "do_turno_anterior", False),
         # A entrega oferece o aviso por WhatsApp ao morador que o autorizou; sem
         # ninguém elegível, a linha diz isso em vez de esconder o fato.
-        "avisos": avisos,
+        "avisos": avisos_da_linha,
         "sem_whatsapp": sem_whatsapp,
         "avisado_em": avisado_em,
+        # O serviço agendado tem o toque de saída que também avisa quem pediu:
+        # o nome de quem recebe vem da autorização que abriu este acesso.
+        "aviso_servico": aviso_servico,
+        "destinatario": destinatario["primeiro_nome"] if destinatario else "",
         "acao_label": "Saiu",
         "acao_url": reverse("portaria:saiu", args=[acesso.pk]),
         "acao_post": True,
@@ -1541,12 +1683,16 @@ def _historico(request, condominio):
 
     pagina = paginar_do_pedido(registros.order_by("-entrada_em"), request.GET)
     agora = timezone.localtime()
+    saidas_avisadas = _avisos_registrados(
+        pagina, eventos=(EventoAcessoPortaria.AVISO_SAIDA,)
+    )
     for acesso in pagina:
         acesso.iniciais = _iniciais(acesso.nome_para_exibir)
         acesso.entrada_humana = _quando(acesso.entrada_em, agora, "entrou")
         acesso.saida_humana = _quando(acesso.saida_em, agora, "saiu")
         acesso.autorizador_humano = ""
         acesso.meio_humano = ""
+        acesso.saida_avisada = saidas_avisadas.get(acesso.pk, "")
         if acesso.autorizacao_id:
             acesso.autorizador_humano = acesso.autorizacao.autorizador_para_exibir
             acesso.meio_humano = acesso.autorizacao.get_meio_autorizacao_display()
