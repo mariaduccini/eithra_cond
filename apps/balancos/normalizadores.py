@@ -49,8 +49,15 @@ MESES = {
 
 # Um valor em dinheiro do jeito que aparece em documento brasileiro. Usado para
 # reconhecer o trecho; a conversão em si é feita por ``texto_para_decimal``.
+#
+# O hífen final que fecha um negativo contábil vem colado ao número
+# ("1.234,56-"). Um hífen depois de um espaço é separador de frase, não sinal de
+# valor: é assim que o demonstrativo escreve o número de uma nota logo antes do
+# fornecedor — "NF.: 37 - GS Facilities S/A - Retenção INSS 3.796,25". Sem esta
+# distinção, o número da nota ("37") seria lido como o valor do lançamento e a
+# retenção entraria na soma com o sinal e o montante errados.
 PADRAO_VALOR = (
-    r"\(?\s*-?\s*(?:R\$\s*)?\d{1,3}(?:\.\d{3})*(?:,\d{2})?\s*\)?-?"
+    r"\(?\s*-?\s*(?:R\$\s*)?\d{1,3}(?:\.\d{3})*(?:,\d{2})?(?:\s*\))?-?"
 )
 _RE_VALOR = re.compile(rf"^{PADRAO_VALOR}$")
 

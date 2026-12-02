@@ -624,6 +624,22 @@ def _na_coluna_do_grupo(coluna: int, coluna_de_detalhe: int | None) -> bool:
     return abs(coluna - coluna_de_detalhe) <= 1
 
 
+def _recuada_a_direita_do_lancamento(
+    coluna: int, coluna_de_detalhe: int | None
+) -> bool:
+    """Diz se a linha está recuada à direita da coluna do lançamento.
+
+    O demonstrativo recua à direita o título da conta e a quebra da descrição; um
+    título de bloco — de saldo, por exemplo — sai na coluna do lançamento ou à
+    esquerda dela. A coluna é o que impede que o nome de uma subconta que por
+    acaso cita "saldo" ("Ajuste de Saldo") abra um bloco e engula os lançamentos
+    que vêm abaixo. Sem recuo, não há como distinguir, e a régua não arrisca.
+    """
+    if not _documento_recua(coluna_de_detalhe):
+        return False
+    return coluna > coluna_de_detalhe + 1
+
+
 def _documento_recua(coluna_de_detalhe: int | None) -> bool:
     """Diz se o documento indenta as linhas, dando coluna ao lançamento.
 
@@ -875,10 +891,11 @@ def _varrer(linhas: list[tuple[int, int, str]]) -> _Varredura:
             # Um título que anuncia saldos abre o bloco: daqui para baixo, o que
             # tem valor é conta, fundo ou movimento. Movimentação de conta não é
             # despesa do condomínio, e contá-la como despesa inflaria o mês.
-            if _anuncia_saldo(chave) and _papel_da_secao(secao) in (
-                PAPEL_DETALHE,
-                PAPEL_RESUMO,
-                PAPEL_SALDO,
+            if (
+                _anuncia_saldo(chave)
+                and not _recuada_a_direita_do_lancamento(coluna, coluna_de_detalhe)
+                and _papel_da_secao(secao)
+                in (PAPEL_DETALHE, PAPEL_RESUMO, PAPEL_SALDO)
             ):
                 em_bloco_de_saldo = True
                 colunas_de_movimento = colunas_de_movimento or _declara_movimentacao(
@@ -960,7 +977,13 @@ def _varrer(linhas: list[tuple[int, int, str]]) -> _Varredura:
                 _registrar_subtotal_grupo(varredura, grupo, token)
             continue
 
-        if "saldo" in chave_desc:
+        # Linha datada não é saldo: é lançamento do mês. O demonstrativo escreve
+        # ajustes na própria conta de despesa com a data do movimento — "01/05/2026
+        # Ajuste de Saldo -11.902,47" —, e o valor do ajuste compõe o subtotal do
+        # agrupamento que o declara. Tomá-lo por saldo deixaria o grupo acima do
+        # total que ele mesmo imprime. A data é a marca estrutural que separa os
+        # dois: saldo não tem data, lançamento tem.
+        if "saldo" in chave_desc and not _datas_completas(descricao):
             _registrar_saldo(varredura, chave_desc, token, descricao, procedencia)
             continue
 

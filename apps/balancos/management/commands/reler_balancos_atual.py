@@ -124,6 +124,7 @@ class Command(BaseCommand):
         novo = para_dicionario(lido)
         self.stdout.write(cabecalho)
         self._mostrar_receitas(anterior, novo)
+        self._mostrar_despesas(anterior, novo)
         self._mostrar_grupos(anterior, novo)
         grupo, natureza = _linhas_mudadas(novo, anterior)
         self.stdout.write(
@@ -163,6 +164,23 @@ class Command(BaseCommand):
             f"| depois {depois_n} linha(s) somando {depois_s} × total {depois_t}"
         )
 
+    def _mostrar_despesas(self, anterior: dict, novo: dict) -> None:
+        antes_n, antes_s, antes_t = _despesas(anterior)
+        depois_n, depois_s, depois_t = _despesas(novo)
+        self.stdout.write(
+            f"  despesas: antes {antes_n} linha(s) somando {antes_s} × total {antes_t} "
+            f"| depois {depois_n} linha(s) somando {depois_s} × total {depois_t}"
+        )
+        # A diferença acima de R$ 1,00 entre a soma lida e o total declarado é a
+        # parte do mês que a leitura ainda não explicou. Aparece como atenção,
+        # não como falha: o total continua sendo o que o documento afirma.
+        if depois_t not in (None, "—"):
+            divergencia = (texto_para_decimal(depois_t) or Decimal("0.00")) - depois_s
+            if abs(divergencia) > LIMITE_DA_DIVERGENCIA:
+                self.stdout.write(
+                    f"    atenção: soma lida e total declarado diferem em {divergencia}"
+                )
+
     def _mostrar_grupos(self, anterior: dict, novo: dict) -> None:
         antes = _grupos(anterior)
         depois = _grupos(novo)
@@ -199,6 +217,22 @@ def _receitas(leitura: dict) -> tuple[int, Decimal, str]:
     )
     total = leitura.get("receitas_total") or "—"
     return len(receitas), soma, total
+
+
+def _despesas(leitura: dict) -> tuple[int, Decimal, str]:
+    """Quantas linhas de despesa, quanto somam e o total declarado.
+
+    É a conta que a gestão confere à mão: o que a leitura identificou lançamento
+    a lançamento contra o que o documento declara como total do mês. As duas
+    coisas não precisam coincidir sempre — o que sobra é a parte do mês que a
+    leitura ainda não explicou.
+    """
+    despesas = leitura.get("despesas") or []
+    soma = sum(
+        (texto_para_decimal(d.get("valor")) or Decimal("0.00")) for d in despesas
+    )
+    total = leitura.get("despesas_total") or "—"
+    return len(despesas), soma, total
 
 
 def _grupos(leitura: dict) -> dict[str, Decimal]:
