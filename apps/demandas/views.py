@@ -20,7 +20,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.core.detalhe import dias_parado, faltam_dos_dados, frase_de_parada
+from apps.core.detalhe import (
+    destaque_da_linha,
+    dias_parado,
+    faltam_dos_dados,
+    frase_de_parada,
+)
 from django.utils.formats import number_format
 from django.views.decorators.http import require_POST
 
@@ -3347,6 +3352,13 @@ def _demanda_para_tela(demanda, usuario=None):
         "status_tom": TOM_POR_STATUS.get(demanda.status, "secondary"),
         "status_chip": CHIP_POR_STATUS.get(demanda.status, "neutro"),
         "encerrada": demanda.esta_encerrada,
+        # A borda colorida da linha: o sinal mais forte entre situação e
+        # prioridade, para a grade mostrar de longe o que pede ação.
+        "destaque": destaque_da_linha(
+            tom_situacao,
+            TOM_POR_PRIORIDADE.get(demanda.prioridade, "secondary"),
+            encerrada=demanda.esta_encerrada,
+        ),
         "local": demanda.local_para_exibir or "Sem local",
         # O acompanhamento não ocupa coluna própria na lista: o que muda uma
         # decisão de quem olha a grade cabe em um sinal discreto ao lado da

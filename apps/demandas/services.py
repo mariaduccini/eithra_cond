@@ -148,6 +148,7 @@ def criar_demanda(
     *,
     condominio,
     criado_por,
+    criado_em=None,
     titulo: str,
     descricao: str = "",
     origem: str = OrigemDemanda.MANUAL,
@@ -211,6 +212,7 @@ def criar_demanda(
         classificacao_sugerida=classificacao_sugerida,
         visivel_para_morador=visivel_para_morador,
         criado_por=criado_por,
+        criado_em=criado_em or timezone.now(),
     )
     _registrar(demanda, criado_por, TipoEventoDemanda.CRIADA, "Demanda criada")
     if alvos is not None:
@@ -645,7 +647,11 @@ def alterar_status_alvo(*, alvo: AlvoDemanda, usuario, novo_status: str | None =
 
 @transaction.atomic
 def alterar_status(
-    *, demanda: Demanda, usuario, novo_status: str
+    *,
+    demanda: Demanda,
+    usuario,
+    novo_status: str,
+    momento_conclusao=None,
 ) -> HistoricoDemanda | None:
     """Move a demanda para outra situação, ajustando as datas que a acompanham.
 
@@ -666,7 +672,7 @@ def alterar_status(
     campos = ["status", "atualizado_em"]
 
     if novo_status == StatusDemanda.CONCLUIDA:
-        demanda.concluido_em = timezone.now()
+        demanda.concluido_em = momento_conclusao or timezone.now()
         demanda.cancelado_em = None
         campos += ["concluido_em", "cancelado_em"]
         tipo_evento = TipoEventoDemanda.CONCLUIDA

@@ -147,7 +147,7 @@
           </thead>
           <tbody>
             {% for demanda in demandas %}
-              <tr data-href="{% url 'demandas:detalhe' demanda.pk %}">
+              <tr class="{% if demanda.destaque %}eithra-linha-destaque eithra-linha-destaque--{{ demanda.destaque }}{% endif %}{% if demanda.encerrada %} eithra-linha-encerrada{% endif %}" data-href="{% url 'demandas:detalhe' demanda.pk %}">
                 {% if pode_concluir_alguma %}
                   <td class="eithra-col-selecao">
                     {% if demanda.pode_concluir %}
@@ -189,7 +189,7 @@
                   {% endif %}
                 </td>
                 <td class="eithra-col-local small"><div class="eithra-duas-linhas" title="{{ demanda.local }}">{{ demanda.local }}</div></td>
-                <td class="eithra-col-prioridade"><span class="badge bg-label-{{ demanda.prioridade_tom }}">{{ demanda.prioridade }}</span></td>
+                <td class="eithra-col-prioridade">{% if demanda.prioridade_em_destaque %}<span class="badge bg-label-{{ demanda.prioridade_tom }}">{{ demanda.prioridade }}</span>{% endif %}</td>
                 <td class="eithra-col-responsavel small d-none d-xl-table-cell"><div class="eithra-duas-linhas" title="{{ demanda.responsavel }}">{{ demanda.responsavel }}</div></td>
                 <td class="eithra-col-situacao">
                   <span class="badge bg-label-{{ demanda.situacao_tom }}">{{ demanda.situacao_rotulo }}</span>
@@ -260,7 +260,7 @@
       cartão; a linha inteira continua sendo o caminho para o detalhe.{% endcomment %}
       <div class="list-group list-group-flush d-lg-none">
         {% for demanda in demandas %}
-          <div class="list-group-item eithra-demanda-cartao" data-href="{% url 'demandas:detalhe' demanda.pk %}">
+          <div class="list-group-item eithra-demanda-cartao{% if demanda.destaque %} eithra-cartao-destaque--{{ demanda.destaque }}{% endif %}" data-href="{% url 'demandas:detalhe' demanda.pk %}">
             <div class="d-flex align-items-start gap-2">
               {% if pode_concluir_alguma and demanda.pode_concluir %}
                 <input

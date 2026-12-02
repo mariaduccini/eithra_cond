@@ -33,3 +33,19 @@ def frase_de_parada(dias) -> str:
     if dias is None or dias < DIAS_PARA_PARADA:
         return ""
     return f"Parada há {dias} dias: ninguém registrou novidade."
+
+
+def destaque_da_linha(*tons, encerrada=False) -> str:
+    """O tom mais forte entre os sinais de uma linha de lista.
+
+    A lista pinta a borda da linha com um único tom: vermelho quando algum
+    sinal está em perigo (atrasado, urgente), âmbar quando algum pede atenção
+    (vence hoje, prioridade alta, parado). Linha encerrada não chama o olho.
+    """
+    if encerrada:
+        return ""
+    if "danger" in tons:
+        return "danger"
+    if "warning" in tons:
+        return "warning"
+    return ""

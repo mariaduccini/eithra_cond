@@ -121,7 +121,8 @@ class DetalheDaDemandaTests(TestCase):
         # sozinho não distinguiria o chip do dado.
         self.assertEqual(corpo.count("bx-map-pin"), 1)
         self.assertEqual(conteudo.count("Sem prazo"), 1)
-        self.assertEqual(conteudo.count("Prioridade:"), 1)
+        # Prioridade comum não vira chip; quando foge do normal, aparece uma vez.
+        self.assertLessEqual(corpo.count("Prioridade"), 1)
 
     def test_secao_vazia_nao_renderiza_titulo(self):
         """Sem descrição não existe a seção "Resumo da demanda" na página."""

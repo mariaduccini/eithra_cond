@@ -248,7 +248,7 @@ class Demanda(models.Model):
         verbose_name="Criada por",
         help_text="Quem registrou a demanda. Preservado para rastreabilidade.",
     )
-    criado_em = models.DateTimeField("Criada em", auto_now_add=True)
+    criado_em = models.DateTimeField("Criada em", default=timezone.now)
     atualizado_em = models.DateTimeField("Atualizada em", auto_now=True)
     prazo = models.DateField(
         "Prazo",

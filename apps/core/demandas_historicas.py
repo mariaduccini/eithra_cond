@@ -704,10 +704,26 @@ def _registrar_demanda(plano: PlanoDaOcorrencia, *, condominio, usuario) -> Resu
     from apps.demandas.services import alterar_status, criar_demanda
 
     grupo = plano.grupo
+    mensagem_abertura = grupo.mensagem_de_ocorrencia
+    momento_abertura = (
+        mensagem_abertura.momento
+        if mensagem_abertura is not None
+        else None
+    )
+    momento_conclusao = next(
+        (
+            leitura.momento
+            for leitura in grupo.leituras
+            if leitura.conclusao and leitura.momento is not None
+        ),
+        None,
+    )
+
     with transaction.atomic():
         demanda = criar_demanda(
             condominio=condominio,
             criado_por=usuario,
+            criado_em=momento_abertura,
             titulo=plano.titulo,
             descricao=plano.descricao,
             origem=OrigemDemanda.EMAIL,
@@ -717,7 +733,10 @@ def _registrar_demanda(plano: PlanoDaOcorrencia, *, condominio, usuario) -> Resu
         _vincular(grupo, demanda, usuario=usuario)
         if plano.concluida:
             alterar_status(
-                demanda=demanda, usuario=usuario, novo_status=StatusDemanda.CONCLUIDA
+                demanda=demanda,
+                usuario=usuario,
+                novo_status=StatusDemanda.CONCLUIDA,
+                momento_conclusao=momento_conclusao,
             )
         _encerrar(grupo)
 
