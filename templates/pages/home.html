@@ -432,6 +432,39 @@
           </section>
         {% endif %}
 
+        {% if inspetor %}
+          <section class="eithra-home-secao">
+            <div class="eithra-home-secao-topo">
+              <div class="eithra-home-secao-texto">
+                <h2 class="eithra-home-secao-titulo">Inspetor</h2>
+                <p class="eithra-home-secao-legenda">
+                  {% if inspetor.total_urgentes %}
+                    {{ inspetor.total_urgentes }} urgente{{ inspetor.total_urgentes|pluralize }} na conferência do prédio.
+                  {% else %}
+                    A conferência do prédio, pelas regras.
+                  {% endif %}
+                </p>
+              </div>
+              <a class="eithra-home-secao-ver" href="{% url 'inspecao:painel' %}">
+                Ver tudo <i class="bx bx-right-arrow-alt" aria-hidden="true"></i>
+              </a>
+            </div>
+
+            {% if inspetor.itens %}
+              <ul class="eithra-lista eithra-home-lista">
+                {% for achado in inspetor.itens %}
+                  <li class="eithra-linha">
+                    <a class="eithra-linha-corpo text-decoration-none" href="{% url 'inspecao:painel' %}">
+                      <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ achado.titulo }}</span>
+                      <span class="eithra-linha-contexto d-block">{{ achado.motivo }}</span>
+                    </a>
+                  </li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          </section>
+        {% endif %}
+
         {% if pendencias %}
           <section class="eithra-home-secao">
             <div class="eithra-home-secao-topo">

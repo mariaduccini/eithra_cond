@@ -78,6 +78,8 @@ from apps.governanca.constants import PeriodicidadeCobranca
 from apps.governanca.models import ContratoFornecedor
 from apps.governanca.permissoes import condominios_para_gerenciar
 from apps.governanca.vencimentos import vencimentos_proximos
+from apps.inspecao.permissoes import condominios_para_gerenciar as condominios_do_inspetor
+from apps.inspecao.servicos import resumo_para_home as resumo_do_inspetor
 from apps.manutencoes.atencao import (
     ResumoDeAtencoes,
     TipoAtencao,
@@ -224,6 +226,18 @@ def home(request):
         vencimentos_de_hoje = proximos_vencimentos[:LIMITE_DE_VENCIMENTOS_NA_HOME]
         tem_mais_vencimentos = len(proximos_vencimentos) > LIMITE_DE_VENCIMENTOS_NA_HOME
 
+    # O Inspetor na Home: quantos achados urgentes e os primeiros da lista, para
+    # quem responde pelo condomínio. A leitura é do próprio app de inspeção —
+    # aqui só se corta o topo. A supervisão não recebe o bloco.
+    inspetor = None
+    condominios_da_inspecao = list(
+        condominios_do_inspetor(request.user).order_by("nome")
+    )
+    if condominios_da_inspecao:
+        inspetor = resumo_do_inspetor(
+            _condominio_da_home(request, condominios_da_inspecao)
+        )
+
     # O que "precisa de você": o que já venceu ou vence hoje. Reúne, sem repetir
     # regra, o que cada módulo já responde — vencimentos próximos da governança,
     # demandas com prazo (ou próxima ação) até hoje e atividades programadas
@@ -315,6 +329,7 @@ def home(request):
             "tem_mais_excecoes": len(excecoes) > LIMITE_DE_EXCECOES_NA_HOME,
             "vencimentos_de_hoje": vencimentos_de_hoje,
             "tem_mais_vencimentos": tem_mais_vencimentos,
+            "inspetor": inspetor,
             "precisa_de_voce": precisa_de_voce[:LIMITE_DO_PRECISA_NA_HOME],
             "precisa_de_voce_restante": precisa_de_voce[LIMITE_DO_PRECISA_NA_HOME:],
             "precisa_de_voce_excedente": max(

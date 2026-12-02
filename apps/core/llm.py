@@ -49,14 +49,18 @@ def disponivel() -> bool:
     )
 
 
-def _endereco() -> str:
-    """O endereço da chamada de conversa, a partir da base configurada.
+def _endereco(base: str | None = None) -> str:
+    """O endereço da chamada de conversa, a partir da base informada.
 
     O endereço é o mesmo formato usado pela API de chat da OpenAI, o que
     mantém a escolha de provedor fora do código: trocar de serviço é trocar
-    a variável de ambiente.
+    a variável de ambiente. Sem base informada, vale a da leitura semântica
+    configurada; quem precisa de outro serviço — o Ollama local do Inspetor,
+    por exemplo — passa o endereço dele.
     """
-    base = getattr(settings, "EITHRA_LLM_BASE_URL", "").strip() or ""
+    if base is None:
+        base = getattr(settings, "EITHRA_LLM_BASE_URL", "")
+    base = (base or "").strip()
     return f"{base.rstrip('/')}/chat/completions"
 
 
@@ -77,9 +81,68 @@ def pedir_json(*, sistema: str, pedido: str) -> dict | None:
     if not disponivel():
         return None
 
+    return _pedir(
+        sistema=sistema,
+        pedido=pedido,
+        base_url=getattr(settings, "EITHRA_LLM_BASE_URL", ""),
+        modelo=settings.EITHRA_LLM_MODEL,
+        api_key=settings.EITHRA_LLM_API_KEY,
+        timeout=getattr(settings, "EITHRA_LLM_TIMEOUT", 6.0),
+    )
+
+
+def pedir_json_para(
+    *,
+    sistema: str,
+    pedido: str,
+    base_url: str,
+    modelo: str,
+    api_key: str = "",
+    timeout: float | None = None,
+) -> dict | None:
+    """Pede JSON a um serviço informado, sem depender da leitura semântica.
+
+    É o mesmo transporte de ``pedir_json`` — a mesma montagem, o mesmo cuidado
+    de não vazar segredo em log, a mesma tolerância a falha —, mas apontando
+    para um endereço e um modelo escolhidos por quem chama. Existe para o que
+    roda à parte, como o resumo do Inspetor no Ollama local.
+
+    Sem modelo não há o que pedir, e a resposta é ``None`` — como na leitura
+    semântica, isso não é erro, é o estado de um recurso ainda não ligado.
+    """
+    if not str(modelo or "").strip():
+        return None
+
+    return _pedir(
+        sistema=sistema,
+        pedido=pedido,
+        base_url=base_url,
+        modelo=modelo,
+        api_key=api_key,
+        timeout=timeout,
+    )
+
+
+def _pedir(
+    *,
+    sistema: str,
+    pedido: str,
+    base_url: str,
+    modelo: str,
+    api_key: str,
+    timeout: float | None,
+) -> dict | None:
+    """Uma leitura, com uma segunda tentativa só quando o tempo esgotou."""
     for tentativa in range(1, TENTATIVAS + 1):
         try:
-            return _uma_leitura(sistema=sistema, pedido=pedido)
+            return _uma_leitura(
+                sistema=sistema,
+                pedido=pedido,
+                base_url=base_url,
+                modelo=modelo,
+                api_key=api_key,
+                timeout=timeout,
+            )
         except TimeoutError as falha:
             logger.warning(
                 "Leitura semântica demorou demais (tentativa %s de %s, %s).",
@@ -91,15 +154,30 @@ def pedir_json(*, sistema: str, pedido: str) -> dict | None:
     return None
 
 
-def _uma_leitura(*, sistema: str, pedido: str) -> dict | None:
+def _uma_leitura(
+    *,
+    sistema: str,
+    pedido: str,
+    base_url: str | None = None,
+    modelo: str | None = None,
+    api_key: str | None = None,
+    timeout: float | None = None,
+) -> dict | None:
     """Uma tentativa: monta o pedido, conversa com o serviço, devolve o objeto.
 
     Devolve ``None`` quando a falha não melhora por insistência. O tempo
     esgotado é a exceção: sobe intacto, porque repetir é decisão de quem
     chamou — e esta camada não decide duas vezes.
     """
+    if modelo is None:
+        modelo = settings.EITHRA_LLM_MODEL
+    if api_key is None:
+        api_key = settings.EITHRA_LLM_API_KEY
+    if timeout is None:
+        timeout = getattr(settings, "EITHRA_LLM_TIMEOUT", 6.0)
+
     corpo = {
-        "model": settings.EITHRA_LLM_MODEL,
+        "model": modelo,
         # O ``temperature`` não vai no pedido de propósito: alguns modelos
         # recusam o parâmetro — e um valor fixo recusaria a leitura inteira por
         # causa de um detalhe que não é do domínio. Sem o campo, a resposta sai
@@ -111,20 +189,18 @@ def _uma_leitura(*, sistema: str, pedido: str) -> dict | None:
         ],
     }
     requisicao = urllib.request.Request(
-        _endereco(),
+        _endereco(base_url),
         data=json.dumps(corpo).encode("utf-8"),
         headers={
             # A credencial sai daqui e não é registrada em nenhum lugar.
-            "Authorization": f"Bearer {settings.EITHRA_LLM_API_KEY}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         },
         method="POST",
     )
 
     try:
-        with urllib.request.urlopen(
-            requisicao, timeout=getattr(settings, "EITHRA_LLM_TIMEOUT", 6.0)
-        ) as resposta:
+        with urllib.request.urlopen(requisicao, timeout=timeout) as resposta:
             carga = json.loads(resposta.read().decode("utf-8"))
     except urllib.error.HTTPError as falha:
         # O corpo da resposta de erro pode conter o que foi enviado; fica fora.

@@ -82,6 +82,7 @@ LOCAL_APPS = [
     "apps.rotinas",
     "apps.estoque",
     "apps.governanca",
+    "apps.inspecao",
     "apps.comunidade",
     "apps.portaria",
     "apps.vision",
@@ -457,6 +458,29 @@ EITHRA_LLM_MODEL = env("EITHRA_LLM_MODEL", default="").strip()
 # Curto de propósito: a leitura semântica é uma ajuda, e o registro da demanda
 # não pode ficar esperando por ela.
 EITHRA_LLM_TIMEOUT = env.float("EITHRA_LLM_TIMEOUT", default=6.0)
+
+# ---------------------------------------------------------------------------
+# Inspetor do prédio: resumo pela IA local (opcional)
+# ---------------------------------------------------------------------------
+# O Inspetor confere o prédio por regras — isso é determinístico e não depende
+# de ninguém. A IA local (Ollama, na própria máquina) entra só para escrever o
+# resumo em linguagem simples e as perguntas para a síndica: ela nunca decide
+# nada. Esta configuração é própria do Inspetor e é reaproveitada pelos próximos
+# recursos que também rodam no Ollama local (balancete da noite, leitura de foto).
+#
+# O modelo é pequeno de propósito: a máquina não tem placa de vídeo NVIDIA, e um
+# modelo grande aqui demoraria mais do que ajuda. O tempo limite é longo porque
+# gerar texto na CPU leva bem mais que uma leitura curta.
+#
+# SEM o Ollama respondendo, nada quebra: a inspeção continua válida com os
+# achados das regras, e o resumo simplesmente fica para a próxima rodada.
+EITHRA_INSPETOR_BASE_URL = env(
+    "EITHRA_INSPETOR_BASE_URL", default="http://localhost:11434/v1"
+).strip()
+EITHRA_INSPETOR_MODEL = env("EITHRA_INSPETOR_MODEL", default="gemma3:4b").strip()
+EITHRA_INSPETOR_API_KEY = env("EITHRA_INSPETOR_API_KEY", default="ollama").strip()
+# 10 minutos: escrever um resumo na CPU não é instantâneo, e a rodada é da noite.
+EITHRA_INSPETOR_TIMEOUT = env.float("EITHRA_INSPETOR_TIMEOUT", default=600.0)
 
 # ---------------------------------------------------------------------------
 # Áudio: fala em texto (opcional)

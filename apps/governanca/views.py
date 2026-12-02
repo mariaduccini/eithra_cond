@@ -606,6 +606,12 @@ def _render_documentos(
     atual = base["condominio_atual"]
     pode_operar_aqui = pode_operar(request.user, atual)
 
+    # O Inspetor manda abrir o cadastro já com o tipo do achado escolhido
+    # (?abrir=criar&tipo=...); a tela comum continua abrindo sem nada.
+    if modal is None and request.GET.get("abrir") == "criar":
+        modal = "criar"
+    tipo_inicial = _tipo_do_novo_documento(request, atual)
+
     if item_edicao is None and pode_operar_aqui:
         item_edicao = _item_pedido(
             request, DocumentoOperacional, base["condominios"], abrir="editar"
@@ -635,7 +641,11 @@ def _render_documentos(
         "pode_operar": pode_operar_aqui,
         "documentos": [_documento_para_tela(item) for item in pagina_documentos],
         "pagina_documentos": pagina_documentos,
-        "formulario_documento": formulario_criacao or DocumentoForm(condominio=atual),
+        "formulario_documento": formulario_criacao
+        or DocumentoForm(
+            condominio=atual,
+            initial={"tipo_documento": tipo_inicial} if tipo_inicial else None,
+        ),
         "formulario_edicao": formulario_edicao
         or (DocumentoForm(instance=item_edicao, condominio=atual) if item_edicao else None),
         "item_edicao": item_edicao,
@@ -1207,6 +1217,20 @@ def _item_pedido(request, modelo, condominios, *, abrir: str):
 def _item_em_edicao(request, modelo, condominios):
     """O registro que o modal de edição deve abrir, quando a tela pede um."""
     return _item_pedido(request, modelo, condominios, abrir="editar")
+
+
+def _tipo_do_novo_documento(request, condominio):
+    """O tipo que o cadastro já deve vir escolhido, quando o Inspetor pede.
+
+    A tela do Inspetor manda `?abrir=criar&tipo=<pk>`; qualquer coisa fora
+    disso — sem tipo, chave torta ou tipo de outro condomínio — vira nada, e a
+    tela comum abre como sempre abriu."""
+    if request.GET.get("abrir") != "criar":
+        return None
+    pk = request.GET.get("tipo")
+    if not pk or not _eh_uuid(pk):
+        return None
+    return TipoDocumento.objects.do_condominio(condominio).filter(pk=pk).first()
 
 
 def _obter_ou_404(queryset, pk):

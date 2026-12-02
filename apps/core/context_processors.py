@@ -30,6 +30,7 @@ from apps.estoque.permissoes import (
     pode_ver_estoque_em_algum,
 )
 from apps.governanca.permissoes import pode_ver_governanca_em_algum
+from apps.inspecao.permissoes import pode_ver_inspecao_em_algum
 from apps.manutencoes.permissoes import pode_ver_alguma_manutencao
 from apps.portaria.permissoes import condominios_para_ver, pode_ver_portaria_em_algum
 from apps.rotinas.permissoes import pode_ver_alguma_rotina
@@ -235,6 +236,22 @@ NAVIGATION = [
         # terá uma experiência própria de balanços publicados, em outra fase —
         # esta rota não é dele e não deve ser oferecida a ele.
         "visivel_para": pode_importar_em_algum_condominio,
+    },
+    {
+        # A conferência do prédio pelas fichas: o que está vencido, sem
+        # documento, sem preventiva ou parado. É leitura de gestão — quem
+        # responde pelo condomínio e quem supervisiona. O menu não autoriza: a
+        # view é que decide.
+        "label": "Gestão",
+        "icon": "bx-slider-alt",
+        "visivel_para": pode_ver_inspecao_em_algum,
+        "filhos": [
+            {
+                "label": "Inspetor do prédio",
+                "view_name": "inspecao:painel",
+                "icon": "bx-search-alt",
+            },
+        ],
     },
 ]
 

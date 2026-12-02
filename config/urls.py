@@ -37,6 +37,7 @@ urlpatterns = [
     path("cadastros/", include("apps.cadastros.urls")),
     path("governanca/", include("apps.governanca.urls")),
     path("projetos/", include("apps.governanca.urls_projetos")),
+    path("inspecao/", include("apps.inspecao.urls")),
     path("comunidade/", include("apps.comunidade.urls")),
     path("portaria/", include("apps.portaria.urls")),
     path("vision/", include("apps.vision.urls")),
