@@ -4,8 +4,12 @@
 
    É aqui que o mês passa a valer: a gestão confere — ou digita — os totais e as
    linhas, vê as duas conferências automáticas e publica. Um balancete antigo
-   chega com o que a leitura propôs, tudo editável; um mês sem PDF abre vazio. As
-   conferências avisam quando algo não fecha, mas nunca trancam a porta. #}
+   chega com o que a leitura propôs; um mês sem PDF abre vazio. As conferências
+   avisam quando algo não fecha, mas nunca trancam a porta.
+
+   As linhas nascem só de leitura: com 40 ou 60 lançamentos, um campo aberto por
+   linha viraria a tela inteira num formulário. Cada linha traz a descrição e o
+   valor como texto, e o lápis abre a edição no lugar — uma de cada vez. #}
 
 {% block title %}Conferência do balanço · Balanços · Eithra{% endblock %}
 
@@ -163,127 +167,161 @@
 
     {% comment %}
       As linhas são opcionais: quem só sabe os totais publica assim mesmo. Quando
-      existem, elas são conferidas contra os totais na segunda checagem.
+      existem, aparecem como leitura — a edição de cada uma abre no próprio
+      lugar, pelo lápis. Só há o que mostrar quando há linhas: etapa sem linha
+      não rende cabeçalho vazio.
     {% endcomment %}
     <div class="card mb-4">
-      <div class="card-header">
-        <h2 class="h6 mb-1">Receitas</h2>
-        <p class="text-body-secondary small mb-0">
-          As linhas que o documento trouxe — ou o que a gestão digitou. Podem ficar em branco.
-        </p>
-      </div>
-      <div class="card-body">
-        <div class="row g-2 text-body-secondary small mb-2">
-          <div class="col-8">Descrição</div>
-          <div class="col-3">Valor</div>
-          <div class="col-1"></div>
+      <div class="card-header d-flex flex-wrap align-items-start justify-content-between gap-2">
+        <div>
+          <h2 class="h6 mb-1">Receitas</h2>
+          <p class="text-body-secondary small mb-0">
+            As linhas que o documento trouxe — ou o que a gestão digitou. Podem ficar em branco.
+          </p>
         </div>
-
-        <div id="linhas-de-receitas" class="d-flex flex-column gap-2">
-          {% for linha in receitas %}
-            <div class="row g-2 align-items-center eithra-linha">
-              <div class="col-8">
-                <input
-                  type="text"
-                  class="form-control"
-                  name="receita_descricao"
-                  value="{{ linha.descricao }}"
-                  autocomplete="off"
-                  aria-label="Descrição da receita">
-              </div>
-              <div class="col-3">
-                <input
-                  type="text"
-                  class="form-control"
-                  name="receita_valor"
-                  value="{{ linha.valor }}"
-                  inputmode="decimal"
-                  autocomplete="off"
-                  placeholder="0,00"
-                  aria-label="Valor da receita">
-              </div>
-              <div class="col-1 text-end">
-                <button
-                  type="button"
-                  class="btn btn-icon btn-text-danger rounded-pill"
-                  data-eithra-remover-linha
-                  title="Remover linha"
-                  aria-label="Remover linha">
-                  <i class="bx bx-x" aria-hidden="true"></i>
-                </button>
-              </div>
-            </div>
-          {% endfor %}
-        </div>
-
         <button
           type="button"
-          class="btn btn-sm btn-label-secondary mt-3"
+          class="eithra-acao-icone"
           data-eithra-adicionar-linha="linhas-de-receitas"
-          data-eithra-modelo="modelo-linha-receita">
-          <i class="bx bx-plus me-1" aria-hidden="true"></i> Adicionar receita
+          data-eithra-modelo="modelo-linha-receita"
+          title="Adicionar receita"
+          aria-label="Adicionar receita">
+          <i class="bx bx-plus" aria-hidden="true"></i>
         </button>
+      </div>
+
+      <div class="list-group list-group-flush" id="linhas-de-receitas">
+        {% for linha in receitas %}
+          <div
+            class="list-group-item eithra-linha"
+            data-eithra-linha
+            data-eithra-original-descricao="{{ linha.descricao }}"
+            data-eithra-original-valor="{{ linha.valor }}">
+            <div class="eithra-linha-ver d-flex align-items-center gap-2">
+              <span class="flex-grow-1 eithra-linha-descricao">{{ linha.descricao|default:"—" }}</span>
+              <span class="text-nowrap fw-medium eithra-linha-valor">{{ linha.valor|default:"—" }}</span>
+              <button
+                type="button"
+                class="eithra-acao-icone"
+                data-eithra-editar-linha
+                title="Corrigir linha"
+                aria-label="Corrigir linha">
+                <i class="bx bx-pencil" aria-hidden="true"></i>
+              </button>
+            </div>
+            <div class="eithra-linha-form d-none">
+              <div class="row g-2 align-items-center">
+                <div class="col-8">
+                  <input
+                    type="text"
+                    class="form-control"
+                    name="receita_descricao"
+                    value="{{ linha.descricao }}"
+                    autocomplete="off"
+                    aria-label="Descrição da receita">
+                </div>
+                <div class="col-3">
+                  <input
+                    type="text"
+                    class="form-control"
+                    name="receita_valor"
+                    value="{{ linha.valor }}"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    placeholder="0,00"
+                    aria-label="Valor da receita">
+                </div>
+                <div class="col-1 text-end">
+                  <button
+                    type="button"
+                    class="btn btn-icon btn-text-danger rounded-pill"
+                    data-eithra-remover-linha
+                    title="Remover linha"
+                    aria-label="Remover linha">
+                    <i class="bx bx-x" aria-hidden="true"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
       </div>
     </div>
 
     <div class="card mb-4">
-      <div class="card-header">
-        <h2 class="h6 mb-1">Despesas</h2>
-        <p class="text-body-secondary small mb-0">
-          As linhas que o documento trouxe — ou o que a gestão digitou. Podem ficar em branco.
-        </p>
-      </div>
-      <div class="card-body">
-        <div class="row g-2 text-body-secondary small mb-2">
-          <div class="col-8">Descrição</div>
-          <div class="col-3">Valor</div>
-          <div class="col-1"></div>
+      <div class="card-header d-flex flex-wrap align-items-start justify-content-between gap-2">
+        <div>
+          <h2 class="h6 mb-1">Despesas</h2>
+          <p class="text-body-secondary small mb-0">
+            As linhas que o documento trouxe — ou o que a gestão digitou. Podem ficar em branco.
+          </p>
         </div>
-
-        <div id="linhas-de-despesas" class="d-flex flex-column gap-2">
-          {% for linha in despesas %}
-            <div class="row g-2 align-items-center eithra-linha">
-              <div class="col-8">
-                <input
-                  type="text"
-                  class="form-control"
-                  name="despesa_descricao"
-                  value="{{ linha.descricao }}"
-                  autocomplete="off"
-                  aria-label="Descrição da despesa">
-              </div>
-              <div class="col-3">
-                <input
-                  type="text"
-                  class="form-control"
-                  name="despesa_valor"
-                  value="{{ linha.valor }}"
-                  inputmode="decimal"
-                  autocomplete="off"
-                  placeholder="0,00"
-                  aria-label="Valor da despesa">
-              </div>
-              <div class="col-1 text-end">
-                <button
-                  type="button"
-                  class="btn btn-icon btn-text-danger rounded-pill"
-                  data-eithra-remover-linha
-                  title="Remover linha"
-                  aria-label="Remover linha">
-                  <i class="bx bx-x" aria-hidden="true"></i>
-                </button>
-              </div>
-            </div>
-          {% endfor %}
-        </div>
-
         <button
           type="button"
-          class="btn btn-sm btn-label-secondary mt-3"
+          class="eithra-acao-icone"
           data-eithra-adicionar-linha="linhas-de-despesas"
-          data-eithra-modelo="modelo-linha-despesa">
-          <i class="bx bx-plus me-1" aria-hidden="true"></i> Adicionar despesa
+          data-eithra-modelo="modelo-linha-despesa"
+          title="Adicionar despesa"
+          aria-label="Adicionar despesa">
+          <i class="bx bx-plus" aria-hidden="true"></i>
         </button>
+      </div>
+
+      <div class="list-group list-group-flush" id="linhas-de-despesas">
+        {% for linha in despesas %}
+          <div
+            class="list-group-item eithra-linha"
+            data-eithra-linha
+            data-eithra-original-descricao="{{ linha.descricao }}"
+            data-eithra-original-valor="{{ linha.valor }}">
+            <div class="eithra-linha-ver d-flex align-items-center gap-2">
+              <span class="flex-grow-1 eithra-linha-descricao">{{ linha.descricao|default:"—" }}</span>
+              <span class="text-nowrap fw-medium eithra-linha-valor">{{ linha.valor|default:"—" }}</span>
+              <button
+                type="button"
+                class="eithra-acao-icone"
+                data-eithra-editar-linha
+                title="Corrigir linha"
+                aria-label="Corrigir linha">
+                <i class="bx bx-pencil" aria-hidden="true"></i>
+              </button>
+            </div>
+            <div class="eithra-linha-form d-none">
+              <div class="row g-2 align-items-center">
+                <div class="col-8">
+                  <input
+                    type="text"
+                    class="form-control"
+                    name="despesa_descricao"
+                    value="{{ linha.descricao }}"
+                    autocomplete="off"
+                    aria-label="Descrição da despesa">
+                </div>
+                <div class="col-3">
+                  <input
+                    type="text"
+                    class="form-control"
+                    name="despesa_valor"
+                    value="{{ linha.valor }}"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    placeholder="0,00"
+                    aria-label="Valor da despesa">
+                </div>
+                <div class="col-1 text-end">
+                  <button
+                    type="button"
+                    class="btn btn-icon btn-text-danger rounded-pill"
+                    data-eithra-remover-linha
+                    title="Remover linha"
+                    aria-label="Remover linha">
+                    <i class="bx bx-x" aria-hidden="true"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
       </div>
     </div>
 
@@ -307,38 +345,47 @@
   </form>
 
   {% comment %}
-    Modelos das linhas: o botão "Adicionar" clona o modelo certo para dentro da
-    lista. Os campos repetem o mesmo nome de propósito — o servidor pareia
-    descrição e valor pela ordem em que chegam.
+    Modelos das linhas novas: o ícone "Adicionar" clona o modelo certo para dentro
+    da lista. A linha nova nasce em edição — ainda não há o que ler nela. Os
+    campos repetem o mesmo nome de propósito — o servidor pareia descrição e
+    valor pela ordem em que chegam.
   {% endcomment %}
   <template id="modelo-linha-receita">
-    <div class="row g-2 align-items-center eithra-linha">
-      <div class="col-8">
-        <input type="text" class="form-control" name="receita_descricao" autocomplete="off" placeholder="Descrição" aria-label="Descrição da receita">
-      </div>
-      <div class="col-3">
-        <input type="text" class="form-control" name="receita_valor" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Valor da receita">
-      </div>
-      <div class="col-1 text-end">
-        <button type="button" class="btn btn-icon btn-text-danger rounded-pill" data-eithra-remover-linha title="Remover linha" aria-label="Remover linha">
-          <i class="bx bx-x" aria-hidden="true"></i>
-        </button>
+    <div class="list-group-item eithra-linha" data-eithra-linha>
+      <div class="eithra-linha-form">
+        <div class="row g-2 align-items-center">
+          <div class="col-8">
+            <input type="text" class="form-control" name="receita_descricao" autocomplete="off" placeholder="Descrição" aria-label="Descrição da receita">
+          </div>
+          <div class="col-3">
+            <input type="text" class="form-control" name="receita_valor" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Valor da receita">
+          </div>
+          <div class="col-1 text-end">
+            <button type="button" class="btn btn-icon btn-text-danger rounded-pill" data-eithra-remover-linha title="Remover linha" aria-label="Remover linha">
+              <i class="bx bx-x" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </template>
 
   <template id="modelo-linha-despesa">
-    <div class="row g-2 align-items-center eithra-linha">
-      <div class="col-8">
-        <input type="text" class="form-control" name="despesa_descricao" autocomplete="off" placeholder="Descrição" aria-label="Descrição da despesa">
-      </div>
-      <div class="col-3">
-        <input type="text" class="form-control" name="despesa_valor" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Valor da despesa">
-      </div>
-      <div class="col-1 text-end">
-        <button type="button" class="btn btn-icon btn-text-danger rounded-pill" data-eithra-remover-linha title="Remover linha" aria-label="Remover linha">
-          <i class="bx bx-x" aria-hidden="true"></i>
-        </button>
+    <div class="list-group-item eithra-linha" data-eithra-linha>
+      <div class="eithra-linha-form">
+        <div class="row g-2 align-items-center">
+          <div class="col-8">
+            <input type="text" class="form-control" name="despesa_descricao" autocomplete="off" placeholder="Descrição" aria-label="Descrição da despesa">
+          </div>
+          <div class="col-3">
+            <input type="text" class="form-control" name="despesa_valor" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Valor da despesa">
+          </div>
+          <div class="col-1 text-end">
+            <button type="button" class="btn btn-icon btn-text-danger rounded-pill" data-eithra-remover-linha title="Remover linha" aria-label="Remover linha">
+              <i class="bx bx-x" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </template>
@@ -347,10 +394,112 @@
 {% block scripts %}
   {{ block.super }}
   <script>
-    // As linhas de receitas e despesas são opcionais e de quantidade livre: o
-    // botão acrescenta um par descrição/valor, e o X tira a linha. O servidor
-    // pareia os dois campos que chegam na mesma ordem.
+    // As linhas são leitura por padrão: quem conferir só olha. O lápis abre a
+    // edição no lugar — uma linha de cada vez. Enter confirma a linha, Esc
+    // cancela; o X tira a linha. Os campos seguem no formulário mesmo quando
+    // escondidos, então o servidor recebe tudo como sempre recebeu.
     document.addEventListener("DOMContentLoaded", function () {
+      function formulario(linha) {
+        return linha.querySelector(".eithra-linha-form");
+      }
+
+      function leitura(linha) {
+        return linha.querySelector(".eithra-linha-ver");
+      }
+
+      function campo(linha, nome) {
+        return linha.querySelector('input[name$="_' + nome + '"]');
+      }
+
+      function emEdicao(linha) {
+        var caixa = formulario(linha);
+        return caixa ? !caixa.classList.contains("d-none") : false;
+      }
+
+      function jaTemLeitura(linha) {
+        return leitura(linha) !== null;
+      }
+
+      function espelharNaLeitura(linha) {
+        var alvo = leitura(linha);
+        if (!alvo) {
+          return;
+        }
+        var descricao = campo(linha, "descricao");
+        var valor = campo(linha, "valor");
+        var texto = alvo.querySelector(".eithra-linha-descricao");
+        var numero = alvo.querySelector(".eithra-linha-valor");
+        var nome = descricao ? descricao.value.trim() : "";
+        var quantia = valor ? valor.value.trim() : "";
+        if (texto) {
+          texto.textContent = nome || "—";
+        }
+        if (numero) {
+          numero.textContent = quantia || "—";
+        }
+      }
+
+      function montarLeitura() {
+        var alvo = document.createElement("div");
+        alvo.className = "eithra-linha-ver d-flex align-items-center gap-2";
+        alvo.innerHTML =
+          '<span class="flex-grow-1 eithra-linha-descricao"></span>' +
+          '<span class="text-nowrap fw-medium eithra-linha-valor"></span>' +
+          '<button type="button" class="eithra-acao-icone" data-eithra-editar-linha title="Corrigir linha" aria-label="Corrigir linha">' +
+          '<i class="bx bx-pencil" aria-hidden="true"></i></button>';
+        return alvo;
+      }
+
+      function mostrarLeitura(linha) {
+        formulario(linha).classList.add("d-none");
+        var alvo = leitura(linha);
+        if (alvo) {
+          alvo.classList.remove("d-none");
+        }
+      }
+
+      function confirmar(linha) {
+        if (!jaTemLeitura(linha)) {
+          linha.insertBefore(montarLeitura(), formulario(linha));
+        }
+        linha.dataset.eithraOriginalDescricao = campo(linha, "descricao").value;
+        linha.dataset.eithraOriginalValor = campo(linha, "valor").value;
+        espelharNaLeitura(linha);
+        mostrarLeitura(linha);
+      }
+
+      function cancelar(linha) {
+        if (!jaTemLeitura(linha)) {
+          linha.remove();
+          return;
+        }
+        campo(linha, "descricao").value = linha.dataset.eithraOriginalDescricao || "";
+        campo(linha, "valor").value = linha.dataset.eithraOriginalValor || "";
+        espelharNaLeitura(linha);
+        mostrarLeitura(linha);
+      }
+
+      function fecharOutras(exceto) {
+        document.querySelectorAll(".eithra-linha").forEach(function (outra) {
+          if (outra !== exceto && emEdicao(outra)) {
+            confirmar(outra);
+          }
+        });
+      }
+
+      function abrirEdicao(linha) {
+        fecharOutras(linha);
+        formulario(linha).classList.remove("d-none");
+        var alvo = leitura(linha);
+        if (alvo) {
+          alvo.classList.add("d-none");
+        }
+        var primeiro = formulario(linha).querySelector("input");
+        if (primeiro) {
+          primeiro.focus();
+        }
+      }
+
       document.querySelectorAll("[data-eithra-adicionar-linha]").forEach(function (botao) {
         botao.addEventListener("click", function () {
           var lista = document.getElementById(botao.dataset.eithraAdicionarLinha);
@@ -358,18 +507,40 @@
           if (!lista || !modelo) {
             return;
           }
-          lista.appendChild(modelo.content.cloneNode(true));
+          fecharOutras(null);
+          var nova = modelo.content.firstElementChild.cloneNode(true);
+          lista.appendChild(nova);
+          var primeiro = nova.querySelector("input");
+          if (primeiro) {
+            primeiro.focus();
+          }
         });
       });
 
-      document.addEventListener("click", function (event) {
-        var remover = event.target.closest("[data-eithra-remover-linha]");
-        if (!remover) {
+      document.addEventListener("click", function (evento) {
+        var editar = evento.target.closest("[data-eithra-editar-linha]");
+        if (editar) {
+          abrirEdicao(editar.closest(".eithra-linha"));
           return;
         }
-        var linha = remover.closest(".eithra-linha");
-        if (linha) {
-          linha.remove();
+        var remover = evento.target.closest("[data-eithra-remover-linha]");
+        if (remover) {
+          remover.closest(".eithra-linha").remove();
+        }
+      });
+
+      document.addEventListener("keydown", function (evento) {
+        var caixa = evento.target.closest(".eithra-linha-form");
+        if (!caixa) {
+          return;
+        }
+        var linha = caixa.closest(".eithra-linha");
+        if (evento.key === "Enter") {
+          evento.preventDefault();
+          confirmar(linha);
+        } else if (evento.key === "Escape") {
+          evento.preventDefault();
+          cancelar(linha);
         }
       });
     });
