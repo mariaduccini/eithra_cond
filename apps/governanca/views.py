@@ -23,9 +23,11 @@ from decimal import Decimal, InvalidOperation
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.formats import number_format
 from django.views.decorators.http import require_POST
 
@@ -37,26 +39,40 @@ from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
 from apps.demandas.models import Demanda
 
-from . import arquivos, assembleia, services
+from . import arquivos, assembleia, atas, services
 from .constants import (
+    TOM_POR_SITUACAO_ITEM,
     ClasseProjeto,
+    FonteDaAprovacao,
+    OrigemDoPrazo,
+    RateioItemAta,
+    SituacaoItemAta,
     SituacaoVigencia,
     StatusProjeto,
+    TipoAta,
+    TipoItemAta,
     TipoItemProjeto,
+    VotacaoItemAta,
 )
 from .forms import (
+    AtaForm,
     ContratoForm,
     DocumentoForm,
     GarantiaForm,
+    ItemAtaForm,
     ProjetoForm,
     ProjetoItemForm,
     TipoContratoForm,
     TipoDocumentoForm,
 )
 from .models import (
+    Ata,
     ContratoFornecedor,
     DocumentoOperacional,
     Garantia,
+    HistoricoItemAta,
+    ItemAta,
+    PagamentoItemAta,
     Projeto,
     ProjetoDemanda,
     ProjetoItem,
@@ -66,6 +82,7 @@ from .models import (
 from .permissoes import (
     condominios_para_operar,
     condominios_para_ver,
+    pode_editar_atas,
     pode_gerenciar_tipos,
     pode_operar,
     pode_ver_governanca,
@@ -1247,8 +1264,48 @@ def _render_assembleia(request, visiveis, atual):
         "frase_do_degrau_2": _frase_do_degrau_2(degraus_para_tela),
         "linhas_do_rateio": linhas_do_rateio,
         "tem_boleto_de_hoje": any(linha["boleto_hoje"] for linha in linhas_do_rateio),
+        "decisoes_em_aberto": _decisoes_em_aberto(atual),
     }
     return render(request, "pages/governanca/assembleia.html", contexto)
+
+
+def _decisoes_em_aberto(condominio) -> list[dict]:
+    """O que uma ata já decidiu e continua pendente, para a assembleia.
+
+    A assembleia só precisa do essencial — o que foi decidido, de que reunião
+    veio e como está agora. Nomes de pessoas e trechos ficam de fora de
+    propósito: a tela é mostrada em voz alta para todo mundo.
+    """
+    itens = (
+        ItemAta.objects.filter(
+            ata__condominio=condominio,
+            situacao__in=(SituacaoItemAta.ABERTO, SituacaoItemAta.AGUARDANDO),
+        )
+        .select_related("ata")
+        .order_by("prazo", "numero")
+    )
+    linhas = []
+    for item in itens:
+        dinheiro = None
+        if item.eh_financeira:
+            dados = atas.dinheiro_do_item(item)
+            dinheiro = {
+                "aprovado": (
+                    _moeda(dados["aprovado"]) if dados["aprovado"] is not None else ""
+                ),
+                "pago": _moeda(dados["pago"]),
+            }
+        linhas.append(
+            {
+                "pk": item.pk,
+                "resumo": item.resumo,
+                "ata": f"{item.ata.get_tipo_display()} de {item.ata.data:%d/%m/%Y}",
+                "situacao_texto": item.get_situacao_display(),
+                "tom": TOM_POR_SITUACAO_ITEM.get(item.situacao, "secondary"),
+                "dinheiro": dinheiro,
+            }
+        )
+    return linhas
 
 
 def _prazo_do_pedido(request) -> int:
@@ -1940,3 +1997,586 @@ def _tipos_para_tela(tipos) -> list[dict]:
         }
         for tipo in tipos
     ]
+
+
+# -- Atas -----------------------------------------------------------------------
+
+
+# As abas do acompanhamento, na ordem em que se lê. Cada uma é uma pergunta: o
+# que ainda está em aberto, o que passou do prazo, o que espera terceiro, o que
+# já foi feito, as regras que continuam valendo e as atas citadas que ninguém
+# achou. São seis, e cabem nos botões.
+ABAS_DAS_DECISOES = (
+    ("aberto", "Em aberto"),
+    ("vencidos", "Vencidos"),
+    ("aguardando", "Aguardando retorno"),
+    ("concluidos", "Concluídos"),
+    ("regras", "Regras vigentes"),
+    ("citadas", "Citadas não localizadas"),
+)
+
+
+@login_required
+def tela_atas(request):
+    """A lista das atas do condomínio, da mais recente para a mais antiga."""
+    return _render_atas(request)
+
+
+@login_required
+@require_POST
+def criar_ata(request):
+    """Registra uma ata nova. Só quem responde pelo condomínio escreve."""
+    atual = _condominio_para_editar_atas(request)
+    formulario = AtaForm(request.POST, condominio=atual)
+    if not formulario.is_valid():
+        return _render_atas(request, formulario_ata=formulario, modal="criar", status=400)
+    try:
+        nova = services.criar_ata(
+            condominio=atual,
+            criado_por=request.user,
+            dados=_campos_do_modelo(Ata, formulario.cleaned_data),
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return _render_atas(request, formulario_ata=formulario, modal="criar", status=400)
+    messages.success(request, "Ata registrada.")
+    return redirect(_destino_da_ata(nova))
+
+
+@login_required
+def conferir_ata(request, pk):
+    """A ata aberta para conferência: o PDF de um lado, os itens do outro."""
+    return _render_conferir_ata(request, pk)
+
+
+@login_required
+@require_POST
+def marcar_ata_conferida(request, pk):
+    """Marca a ata como relida, quando alguém já registrou os itens dela."""
+    ata = _ata_para_editar(request, pk)
+    services.marcar_ata_conferida(ata=ata)
+    messages.success(request, "Ata marcada como conferida.")
+    return redirect(_destino_da_ata(ata))
+
+
+@login_required
+@require_POST
+def adicionar_item(request, pk):
+    """Acrescenta um item à ata, com a ordem calculada pelo domínio."""
+    ata = _ata_para_editar(request, pk)
+    formulario = ItemAtaForm(request.POST, condominio=ata.condominio, ata=ata)
+    if not formulario.is_valid():
+        return _render_conferir_ata(request, pk, formulario_item=formulario, status=400)
+    try:
+        services.adicionar_item(
+            ata=ata,
+            dados=_campos_do_modelo(ItemAta, formulario.cleaned_data),
+            usuario=request.user,
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return _render_conferir_ata(request, pk, formulario_item=formulario, status=400)
+    messages.success(request, "Item registrado.")
+    return redirect(_destino_da_ata(ata))
+
+
+@login_required
+def decisoes(request):
+    """As decisões registradas nas atas, para acompanhar o que ficou em aberto."""
+    visiveis = _condominios_para_ver(request)
+    atual = _condominio_atual(request, visiveis)
+    return _render_decisoes(request, visiveis, atual)
+
+
+@login_required
+@require_POST
+def concluir_item(request, pk):
+    """Dá por concluído um item em acompanhamento."""
+    item = _item_de_ata_para_editar(request, pk)
+    services.mudar_situacao_item(
+        item=item, situacao=SituacaoItemAta.CONCLUIDO, usuario=request.user
+    )
+    messages.success(request, "Item concluído.")
+    return redirect(_destino_das_decisoes(item.ata))
+
+
+@login_required
+@require_POST
+def aguardar_item(request, pk):
+    """Põe o item à espera de um retorno de terceiro."""
+    item = _item_de_ata_para_editar(request, pk)
+    services.mudar_situacao_item(
+        item=item, situacao=SituacaoItemAta.AGUARDANDO, usuario=request.user
+    )
+    messages.success(request, "Item aguardando retorno.")
+    return redirect(_destino_das_decisoes(item.ata))
+
+
+@login_required
+@require_POST
+def contar_novidade(request, pk):
+    """Acrescenta ao histórico do item o que a gestão ficou sabendo."""
+    item = _item_de_ata_para_editar(request, pk)
+    texto = (request.POST.get("texto") or "").strip()
+    documento = None
+    escolhido = request.POST.get("arquivo")
+    if escolhido and _eh_uuid(escolhido):
+        documento = _obter_ou_404(
+            DocumentoOperacional.objects.filter(condominio=item.ata.condominio), escolhido
+        )
+    try:
+        services.contar_novidade(
+            item=item, usuario=request.user, texto=texto, arquivo=documento
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    return redirect(_destino_das_decisoes(item.ata))
+
+
+@login_required
+@require_POST
+def criar_demanda_do_item(request, pk):
+    """Cria uma demanda administrativa a partir do item e liga as duas pontas."""
+    item = _item_de_ata_para_editar(request, pk)
+    try:
+        services.criar_demanda_do_item(item=item, criado_por=request.user)
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    messages.success(request, "Demanda criada a partir do item.")
+    return redirect(_destino_das_decisoes(item.ata))
+
+
+@login_required
+@require_POST
+def ligar_item_a_projeto(request, pk):
+    """Liga o item a um projeto do mesmo condomínio."""
+    item = _item_de_ata_para_editar(request, pk)
+    projeto = None
+    escolhido = request.POST.get("projeto")
+    if escolhido and _eh_uuid(escolhido):
+        projeto = _obter_ou_404(
+            Projeto.objects.filter(condominio=item.ata.condominio), escolhido
+        )
+    try:
+        services.ligar_item_a_projeto(
+            item=item, projeto=projeto, usuario=request.user
+        )
+        messages.success(request, "Item ligado ao projeto.")
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    return redirect(_destino_das_decisoes(item.ata))
+
+
+@login_required
+@require_POST
+def ligar_pagamentos(request, pk):
+    """Liga ao item as linhas de despesa do balanço escolhidas na tela."""
+    item = _item_de_ata_para_editar(request, pk)
+    selecionados = request.POST.getlist("linhas")
+    try:
+        criados = services.ligar_pagamentos(
+            item=item, selecionados=selecionados, usuario=request.user
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(
+            request,
+            f"{len(criados)} pagamento(s) ligado(s)." if criados else "Nada a ligar.",
+        )
+    return redirect(f"{_destino_das_decisoes(item.ata)}&item={item.pk}")
+
+
+# -- Atas: montagem da tela -----------------------------------------------------
+
+
+def _render_atas(request, *, formulario_ata=None, modal=None, status=200):
+    """A lista de atas com os contadores do topo e os filtros em botões."""
+    base = _base_da_pagina(request)
+    atual = base["condominio_atual"]
+    editavel = pode_editar_atas(request.user, atual)
+
+    tipo = (request.GET.get("tipo") or "").strip()
+    if tipo not in dict(TipoAta.choices):
+        tipo = ""
+    ano = (request.GET.get("ano") or "").strip()
+
+    consulta = Ata.objects.filter(condominio=atual)
+    if tipo:
+        consulta = consulta.filter(tipo=tipo)
+    if ano.isdigit():
+        consulta = consulta.filter(data__year=int(ano))
+
+    anos = sorted(
+        {
+            dia.year
+            for dia in Ata.objects.filter(condominio=atual).values_list("data", flat=True)
+        },
+        reverse=True,
+    )
+
+    contexto = {
+        **base,
+        "pode_editar": editavel,
+        "contadores": atas.contadores(atual),
+        "atas": [_ata_para_tela(ata) for ata in consulta],
+        "tipos_ata": TipoAta.choices,
+        "filtro_tipo": tipo,
+        "filtro_ano": ano,
+        "anos": anos,
+        "formulario_ata": formulario_ata or AtaForm(condominio=atual),
+        "modal_aberto": modal,
+    }
+    return render(request, "pages/governanca/atas.html", contexto, status=status)
+
+
+def _render_conferir_ata(request, pk, *, formulario_item=None, status=200):
+    """A ata em conferência: cabeçalho, PDF e a lista de itens."""
+    visiveis = _condominios_para_ver(request)
+    ata = _obter_ou_404(Ata.objects.filter(condominio__in=visiveis), pk)
+    editavel = pode_editar_atas(request.user, ata.condominio)
+    itens = list(ata.itens.select_related("responsavel", "projeto", "demanda"))
+
+    por_pauta: dict[int, list] = {}
+    for item in itens:
+        if item.pauta_numero:
+            por_pauta.setdefault(item.pauta_numero, []).append(item)
+
+    linhas_da_pauta = [
+        {
+            "numero": numero,
+            "texto": texto,
+            "itens": [_item_de_ata_para_tela(item) for item in por_pauta.get(numero, [])],
+        }
+        for numero, texto in enumerate(ata.linhas_da_pauta, start=1)
+    ]
+
+    contexto = {
+        "condominios": visiveis,
+        "condominio_atual": ata.condominio,
+        "logo_do_condominio": logo.endereco(ata.condominio),
+        "mostrar_seletor": visiveis.count() > 1,
+        "pode_editar": editavel,
+        "ata": _ata_para_tela(ata),
+        "pdf_acesso": _acesso_do_pdf_da_ata(ata),
+        "linhas_da_pauta": linhas_da_pauta,
+        "itens": [_item_de_ata_para_tela(item) for item in itens],
+        "formulario_item": formulario_item or ItemAtaForm(
+            condominio=ata.condominio, ata=ata
+        ),
+        "tipos_item": TipoItemAta.choices,
+        "pautas": list(enumerate(ata.linhas_da_pauta, start=1)),
+        "votacoes": VotacaoItemAta.choices,
+        "fontes": FonteDaAprovacao.choices,
+        "rateios": RateioItemAta.choices,
+        "origens_prazo": OrigemDoPrazo.choices,
+        "documentos_disponiveis": DocumentoOperacional.objects.do_condominio(
+            ata.condominio
+        ).filter(ativo=True),
+        "erro_item": bool(formulario_item and formulario_item.errors),
+    }
+    return render(request, "pages/governanca/ata.html", contexto, status=status)
+
+
+def _render_decisoes(request, visiveis, atual):
+    """O acompanhamento: as abas com contador e a lista de itens."""
+    termo = (request.GET.get("q") or "").strip()
+    aba = (request.GET.get("aba") or "aberto").strip()
+    if aba not in dict(ABAS_DAS_DECISOES):
+        aba = "aberto"
+
+    itens = _itens_da_aba(atual, aba, termo)
+    busca_pagamento = (request.GET.get("pagamento") or "").strip()
+    item_focado = (request.GET.get("item") or "").strip()
+
+    para_tela = []
+    for item in itens:
+        dados = _item_de_ata_para_tela(item)
+        dados["dinheiro"] = _dinheiro_para_tela(item) if item.eh_financeira else None
+        para_tela.append(dados)
+
+    contexto = {
+        "condominios": visiveis,
+        "condominio_atual": atual,
+        "logo_do_condominio": logo.endereco(atual),
+        "mostrar_seletor": visiveis.count() > 1,
+        "pode_editar": pode_editar_atas(request.user, atual),
+        "abas": [
+            {"chave": chave, "rotulo": rotulo, "total": _total_da_aba(atual, chave, termo)}
+            for chave, rotulo in ABAS_DAS_DECISOES
+        ],
+        "aba": aba,
+        "termo": termo,
+        "itens": para_tela,
+        "projetos": Projeto.objects.do_condominio(atual).ativos(),
+        "documentos_disponiveis": DocumentoOperacional.objects.do_condominio(atual).filter(
+            ativo=True
+        ),
+        "busca_pagamento": busca_pagamento,
+        "despesas_para_ligar": _despesas_para_ligar(
+            atas.despesas_para_ligar(atual, termo=busca_pagamento)
+        ),
+        "item_focado": item_focado,
+    }
+    return render(request, "pages/governanca/decisoes.html", contexto)
+
+
+def _despesas_para_ligar(linhas) -> list[dict]:
+    """As linhas de despesa prontas para a lista de marcação."""
+    return [
+        {
+            "chave": f"{linha['balanco_id']}|{linha['linha_id']}",
+            "descricao": linha["descricao"],
+            "fornecedor": linha["fornecedor"],
+            "valor": _moeda(linha["valor"]),
+            "competencia": linha["competencia"].strftime("%m/%Y"),
+            "ligada_a": linha["ligada_a"],
+            "ligada_a_pk": linha["ligada_a_pk"],
+        }
+        for linha in linhas
+    ]
+
+
+def _itens_da_aba(condominio, aba: str, termo: str = ""):
+    """Os itens que a aba mostra, já filtrados pela busca em texto."""
+    consulta = ItemAta.objects.filter(ata__condominio=condominio)
+    if termo:
+        consulta = consulta.filter(
+            Q(resumo__icontains=termo)
+            | Q(trecho__icontains=termo)
+            | Q(chave_receita__icontains=termo)
+            | Q(ata_citada_texto__icontains=termo)
+        )
+    if aba == "aberto":
+        consulta = consulta.filter(situacao=SituacaoItemAta.ABERTO)
+    elif aba == "vencidos":
+        consulta = consulta.filter(
+            situacao=SituacaoItemAta.ABERTO, prazo__lt=timezone.localdate()
+        )
+    elif aba == "aguardando":
+        consulta = consulta.filter(situacao=SituacaoItemAta.AGUARDANDO)
+    elif aba == "concluidos":
+        consulta = consulta.filter(situacao=SituacaoItemAta.CONCLUIDO)
+    elif aba == "regras":
+        consulta = consulta.filter(tipo=TipoItemAta.REGRA).exclude(
+            situacao=SituacaoItemAta.SUBSTITUIDO
+        )
+    elif aba == "citadas":
+        consulta = consulta.filter(tipo=TipoItemAta.REFERENCIA, ata_citada__isnull=True)
+    return consulta.select_related("ata", "responsavel", "projeto", "demanda").order_by(
+        "prazo", "numero"
+    )
+
+
+def _total_da_aba(condominio, aba: str, termo: str = "") -> int:
+    """Quantos itens a aba mostraria agora — o número que vai no botão."""
+    return _itens_da_aba(condominio, aba, termo).count()
+
+
+def _acesso_do_pdf_da_ata(ata) -> str:
+    """O acesso curto ao PDF da ata, ou nada quando não há como abri-lo agora."""
+    if ata.documento_id is None:
+        return ""
+    arquivo = ata.documento.arquivos.filter(ativo=True).first()
+    if arquivo is None:
+        return ""
+    return arquivos.resumo_do_arquivo(arquivo).get("acesso", "")
+
+
+# -- Atas: tradução para a tela -------------------------------------------------
+
+
+def _ata_para_tela(ata) -> dict:
+    """A ata como a lista e o cabeçalho a leem."""
+    itens = list(ata.itens.all())
+    em_aberto = sum(1 for item in itens if item.em_acompanhamento)
+    return {
+        "pk": ata.pk,
+        "data": ata.data.strftime("%d/%m/%Y"),
+        "ano": ata.data.year,
+        "tipo": ata.tipo,
+        "tipo_texto": ata.get_tipo_display(),
+        "assunto": ata.assunto,
+        "pauta": ata.linhas_da_pauta,
+        "presentes": ata.presentes,
+        "registrada": ata.registrada,
+        "registro_cartorio": ata.registro_cartorio,
+        "observacao": ata.observacao,
+        "situacao": ata.situacao,
+        "situacao_texto": ata.get_situacao_display(),
+        "conferida": ata.conferida,
+        "total_itens": len(itens),
+        "itens_em_aberto": em_aberto,
+        "tem_documento": ata.documento_id is not None,
+    }
+
+
+def _item_de_ata_para_tela(item) -> dict:
+    """O item da ata como a conferência e o acompanhamento o leem.
+
+    Campo vazio aparece como vazio — a tela mostra "não informado", nunca um
+    valor suposto.
+    """
+    return {
+        "pk": item.pk,
+        "numero": item.numero,
+        "tipo": item.tipo,
+        "tipo_texto": item.get_tipo_display(),
+        "resumo": item.resumo,
+        "trecho": item.trecho,
+        "pagina": item.pagina,
+        "pauta_numero": item.pauta_numero,
+        "votacao": item.get_votacao_display(),
+        "responsavel_ata": item.responsavel_ata,
+        "responsavel_nome": _nome_do_usuario(item.responsavel),
+        "prazo": item.prazo.strftime("%d/%m/%Y") if item.prazo else "",
+        "prazo_origem": item.get_prazo_origem_display(),
+        "situacao": item.situacao,
+        "situacao_texto": item.get_situacao_display(),
+        "tom": TOM_POR_SITUACAO_ITEM.get(item.situacao, "secondary"),
+        "vencido": item.vencido(),
+        "em_acompanhamento": item.em_acompanhamento,
+        "ata": {"pk": item.ata.pk, "tipo": item.ata.get_tipo_display(), "data": item.ata.data.strftime("%d/%m/%Y")},
+        "substitui": _resumo_de(item.substitui),
+        "substituido_por": _resumo_de(item.substituido_por.first()),
+        "ata_citada": (
+            {
+                "pk": item.ata_citada.pk,
+                "texto": f"{item.ata_citada.get_tipo_display()} de {item.ata_citada.data:%d/%m/%Y}",
+            }
+            if item.ata_citada_id
+            else None
+        ),
+        "ata_citada_texto": item.ata_citada_texto,
+        "projeto": _resumo_de(item.projeto),
+        "demanda": (
+            {"pk": item.demanda.pk, "titulo": item.demanda.titulo}
+            if item.demanda_id
+            else None
+        ),
+        "historico": [
+            {
+                "data_hora": timezone.localtime(linha.data_hora).strftime("%d/%m/%Y %H:%M"),
+                "usuario": _nome_do_usuario(linha.usuario),
+                "texto": linha.texto,
+                "arquivo": linha.arquivo.titulo if linha.arquivo_id else "",
+            }
+            for linha in item.historico.all()
+        ],
+        "financeira": item.eh_financeira,
+        "valor_aprovado": _moeda(item.valor_aprovado) if item.valor_aprovado is not None else "",
+        "parcelas": item.parcelas,
+        "fonte": item.get_fonte_display() if item.fonte else "",
+        "chave_receita": item.chave_receita,
+        "rateio": item.get_rateio_display() if item.rateio else "",
+        "primeira_competencia": (
+            item.primeira_competencia.strftime("%m/%Y") if item.primeira_competencia else ""
+        ),
+    }
+
+
+def _dinheiro_para_tela(item) -> dict:
+    """O quadro de dinheiro de uma aprovação, pronto para a tela."""
+    dados = atas.dinheiro_do_item(item)
+    return {
+        "aprovado": _moeda(dados["aprovado"]) if dados["aprovado"] is not None else "",
+        "arrecadado": _moeda(dados["arrecadado"]),
+        "arrecadado_ultimo_mes": (
+            dados["arrecadado_ultimo_mes"].strftime("%m/%Y")
+            if dados["arrecadado_ultimo_mes"]
+            else ""
+        ),
+        "pago": _moeda(dados["pago"]),
+        "falta_arrecadar": _moeda(dados["falta_arrecadar"]),
+        "tem_falta_arrecadar": dados["falta_arrecadar"] > 0,
+        "pago_alem": _moeda(dados["pago_alem"]),
+        "pagou_alem": dados["pago_alem"] > 0,
+        "ainda_nao_usado": _moeda(dados["ainda_nao_usado"]),
+        "arrecadado_nao_gasto": _moeda(dados["arrecadado_nao_gasto"]),
+        "linhas_arrecadadas": [
+            {
+                "competencia": linha["competencia"].strftime("%m/%Y"),
+                "descricao": linha["descricao"],
+                "valor": _moeda(linha["valor"]),
+            }
+            for linha in dados["linhas_arrecadadas"]
+        ],
+        "pagamentos": [
+            {
+                "pk": pagamento.pk,
+                "descricao": pagamento.descricao,
+                "valor": _moeda(pagamento.valor),
+                "competencia": pagamento.competencia.strftime("%m/%Y"),
+            }
+            for pagamento in item.pagamentos.all()
+        ],
+    }
+
+
+def _resumo_de(objeto) -> dict | None:
+    """O resumo de outro registro, quando ele existe."""
+    if objeto is None:
+        return None
+    return {"pk": objeto.pk, "nome": str(objeto)}
+
+
+def _nome_do_usuario(usuario) -> str:
+    """O nome pelo qual a pessoa é reconhecida na tela, ou vazio."""
+    if usuario is None:
+        return ""
+    return (
+        getattr(usuario, "full_name", "")
+        or getattr(usuario, "short_name", "")
+        or getattr(usuario, "email", "")
+    )
+
+
+# -- Atas: resolução e autorização ----------------------------------------------
+
+
+def _condominio_para_editar_atas(request):
+    """O condomínio em que esta pessoa mantém atas agora, ou a recusa devida.
+
+    Quem não enxerga a governança recebe 404 — não descobre que a tela existe.
+    Quem enxerga e não responde pelo condomínio (a supervisão) recebe 403: a
+    ata é legitima para essa pessoa, mexer nela não é.
+    """
+    visualizaveis = _condominios_para_ver(request)
+    atual = _condominio_atual(request, visualizaveis)
+    if not pode_editar_atas(request.user, atual):
+        raise PermissionDenied("Esta pessoa não mantém as atas deste condomínio.")
+    return atual
+
+
+def _ata_para_editar(request, pk):
+    """A ata que esta pessoa mantém agora, dentro dos condomínios que ela vê."""
+    visiveis = _condominios_para_ver(request)
+    ata = _obter_ou_404(Ata.objects.filter(condominio__in=visiveis), pk)
+    if not pode_editar_atas(request.user, ata.condominio):
+        raise PermissionDenied("Esta pessoa não mantém as atas deste condomínio.")
+    return ata
+
+
+def _item_de_ata_para_editar(request, pk):
+    """O item de ata que esta pessoa mantém agora."""
+    visiveis = _condominios_para_ver(request)
+    item = _obter_ou_404(
+        ItemAta.objects.filter(ata__condominio__in=visiveis).select_related("ata"),
+        pk,
+    )
+    if not pode_editar_atas(request.user, item.ata.condominio):
+        raise PermissionDenied("Esta pessoa não mantém as decisões deste condomínio.")
+    return item
+
+
+def _destino_da_ata(ata) -> str:
+    """Volta para a ata em conferência, preservando o condomínio em vista."""
+    return (
+        f"{reverse('governanca:conferir_ata', args=[ata.pk])}"
+        f"?condominio={ata.condominio_id}"
+    )
+
+
+def _destino_das_decisoes(ata) -> str:
+    """Volta para o acompanhamento, no condomínio da ata."""
+    return _destino("governanca:decisoes", ata.condominio)

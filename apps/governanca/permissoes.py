@@ -136,3 +136,28 @@ def pode_ver_documento(usuario, documento) -> bool:
 def pode_operar_documento(usuario, documento) -> bool:
     """Diz se a pessoa pode criar e corrigir documentos deste condomínio."""
     return pode_operar(usuario, _get_condominio(documento))
+
+
+# -- Atas -----------------------------------------------------------------------
+#
+# A ata é o registro do que a assembleia decidiu, e mexer nela — registrar a
+# ata, conferir os itens, acompanhar as decisões — é responsabilidade de quem
+# responde pelo condomínio. A supervisão lê tudo, mas não escreve: a ata é prova
+# do que foi deliberado, e quem a altera precisa responder por ela.
+
+
+def pode_ver_atas(usuario, condominio) -> bool:
+    """Diz se a pessoa pode consultar as atas deste condomínio agora."""
+    return pode_ver_governanca(usuario, condominio)
+
+
+def pode_editar_atas(usuario, condominio) -> bool:
+    """Diz se a pessoa pode registrar atas, conferir itens e acompanhar decisões.
+
+    É a responsabilidade de quem responde pelo condomínio — administradora e
+    síndica. Sem certeza, a resposta é negar.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+
+    return condominios_para_gerenciar(usuario).filter(pk=condominio.pk).exists()

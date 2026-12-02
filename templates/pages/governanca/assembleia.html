@@ -120,9 +120,34 @@
       {% endif %}
     </section>
 
-    {# 4. Quanto a taxa precisa subir #}
+    {# 4. O que já foi decidido e ainda falta #}
+    <section class="eithra-assembleia-secao" data-eithra-secao aria-label="O que já foi decidido e ainda falta">
+      <h2 class="eithra-assembleia-titulo">4. O que já foi decidido e ainda falta</h2>
+      {% if decisoes_em_aberto %}
+        <ul class="eithra-assembleia-lista list-unstyled mb-0">
+          {% for decisao in decisoes_em_aberto %}
+            <li class="eithra-assembleia-item">
+              <div class="eithra-assembleia-item-texto">
+                <span class="eithra-assembleia-item-nome">{{ decisao.resumo }}</span>
+                <div class="eithra-assembleia-item-meta">{{ decisao.ata }}</div>
+                {% if decisao.dinheiro %}
+                  <div class="eithra-assembleia-item-meta">
+                    Aprovado {{ decisao.dinheiro.aprovado|default:"—" }} · já pago {{ decisao.dinheiro.pago }}
+                  </div>
+                {% endif %}
+              </div>
+              <span class="badge bg-label-{{ decisao.tom }}">{{ decisao.situacao_texto }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="eithra-assembleia-vazio mb-0">Nada decidido em ata está pendente.</p>
+      {% endif %}
+    </section>
+
+    {# 5. Quanto a taxa precisa subir #}
     <section class="eithra-assembleia-secao" data-eithra-secao aria-label="Quanto a taxa precisa subir">
-      <h2 class="eithra-assembleia-titulo">4. Quanto a taxa precisa subir</h2>
+      <h2 class="eithra-assembleia-titulo">5. Quanto a taxa precisa subir</h2>
 
       {% if aviso_de_fracoes %}
         <div class="alert alert-warning" role="alert">{{ aviso_de_fracoes }}</div>

@@ -1,0 +1,201 @@
+{% extends "layouts/app.html" %}
+
+{# As atas do condomínio, com o que cada uma decidiu já conferido à mão. A lista
+   é curta de propósito: uma linha por reunião, os números do que ficou pendente
+   no topo, e o caminho para o acompanhamento das decisões ao lado. #}
+
+{% block title %}Atas · Eithra{% endblock %}
+
+{% block content %}
+  <header class="eithra-pagina-topo">
+    <div class="eithra-pagina-topo-texto">
+      <span class="eithra-eyebrow">Governança</span>
+      <h1 class="eithra-pagina-titulo">Atas</h1>
+      <p class="eithra-pagina-sub">O que ficou decidido em cada reunião e o que ainda falta fazer.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+      <a class="btn btn-label-secondary" href="{% url 'governanca:decisoes' %}?condominio={{ condominio_atual.pk }}">
+        <i class="bx bx-list-check me-1" aria-hidden="true"></i> Decisões
+      </a>
+      {% if pode_editar %}
+        <button
+          type="button"
+          class="btn btn-primary"
+          data-bs-toggle="modal"
+          data-bs-target="#nova-ata">
+          <i class="bx bx-plus-circle me-1" aria-hidden="true"></i> Adicionar ata
+        </button>
+      {% endif %}
+    </div>
+  </header>
+
+  <div class="eithra-atas-numeros mb-3">
+    <span>Atas conferidas <strong>{{ contadores.conferidas }}</strong> de {{ contadores.total }}</span>
+    <span>Decisões em aberto <strong>{{ contadores.em_aberto }}</strong></span>
+    <span>Vencidas <strong>{{ contadores.vencidas }}</strong></span>
+    <span class="{% if contadores.citadas_nao_localizadas %}text-warning{% else %}text-body-secondary{% endif %}">
+      Atas citadas e não localizadas <strong>{{ contadores.citadas_nao_localizadas }}</strong>
+    </span>
+  </div>
+
+  <div class="eithra-chips-filtro mb-2" role="group" aria-label="Filtrar por tipo de reunião">
+    <a
+      class="eithra-chip-filtro{% if not filtro_tipo %} is-ativo{% endif %}"
+      href="{% querystring tipo=None ano=None condominio=condominio_atual.pk %}">
+      Todas
+    </a>
+    {% for chave, rotulo in tipos_ata %}
+      {% if chave != "reuniao" %}
+        <a
+          class="eithra-chip-filtro{% if filtro_tipo == chave %} is-ativo{% endif %}"
+          href="{% querystring tipo=chave ano=None condominio=condominio_atual.pk %}">
+          {% if chave == "conselho" %}Conselho{% else %}{{ rotulo }}{% endif %}
+        </a>
+      {% endif %}
+    {% endfor %}
+  </div>
+
+  {% if anos %}
+    <div class="eithra-chips-filtro mb-3" role="group" aria-label="Filtrar por ano">
+      <a
+        class="eithra-chip-filtro{% if not filtro_ano %} is-ativo{% endif %}"
+        href="{% querystring ano=None condominio=condominio_atual.pk %}">
+        Todos os anos
+      </a>
+      {% for ano in anos %}
+        <a
+          class="eithra-chip-filtro{% if filtro_ano == ano|stringformat:'s' %} is-ativo{% endif %}"
+          href="{% querystring ano=ano condominio=condominio_atual.pk %}">
+          {{ ano }}
+        </a>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <div class="card eithra-operational-table-shell">
+    {% if atas %}
+      <div class="table-responsive d-none d-lg-block">
+        <table class="table align-middle mb-0">
+          <caption class="visually-hidden">Atas deste condomínio</caption>
+          <thead>
+            <tr>
+              <th scope="col">Data</th>
+              <th scope="col">Tipo</th>
+              <th scope="col">Assunto</th>
+              <th scope="col">Itens</th>
+              <th scope="col">Situação</th>
+              <th scope="col" class="text-end">Abrir</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ata in atas %}
+              <tr>
+                <td>{{ ata.data }}</td>
+                <td>{{ ata.tipo_texto }}</td>
+                <td><span class="fw-medium">{{ ata.assunto }}</span></td>
+                <td>{{ ata.total_itens }} itens · {{ ata.itens_em_aberto }} em aberto</td>
+                <td>
+                  {% if ata.conferida %}
+                    <span class="badge bg-label-success">Conferida</span>
+                  {% else %}
+                    <span class="badge bg-label-warning">Em conferência</span>
+                  {% endif %}
+                </td>
+                <td class="text-end">
+                  <a
+                    class="eithra-acao-icone"
+                    href="{% url 'governanca:conferir_ata' ata.pk %}?condominio={{ condominio_atual.pk }}"
+                    title="Abrir ata"
+                    aria-label="Abrir ata de {{ ata.data }}">
+                    <i class="bx bx-chevron-right" aria-hidden="true"></i>
+                  </a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="list-group list-group-flush d-lg-none">
+        {% for ata in atas %}
+          <a
+            class="list-group-item list-group-item-action"
+            href="{% url 'governanca:conferir_ata' ata.pk %}?condominio={{ condominio_atual.pk }}">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <span class="fw-medium">{{ ata.assunto }}</span>
+              {% if ata.conferida %}
+                <span class="badge bg-label-success flex-shrink-0">Conferida</span>
+              {% else %}
+                <span class="badge bg-label-warning flex-shrink-0">Em conferência</span>
+              {% endif %}
+            </div>
+            <div class="text-body-secondary small mt-1">{{ ata.tipo_texto }} · {{ ata.data }}</div>
+            <div class="text-body-secondary small mt-1">{{ ata.total_itens }} itens · {{ ata.itens_em_aberto }} em aberto</div>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      {% include "components/state.html" with state_icon="bx-book-content" state_title="Nenhuma ata registrada" state_message="Registre a ata de uma reunião e depois confira os itens que ela decidiu, olhando o PDF." %}
+    {% endif %}
+  </div>
+
+  {% if pode_editar %}
+    <div
+      class="modal fade{% if modal_aberto == 'criar' %} show{% endif %}"
+      id="nova-ata"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="nova-ata-titulo"
+      aria-hidden="{% if modal_aberto == 'criar' %}false{% else %}true{% endif %}"
+      {% if modal_aberto == 'criar' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" method="post" action="{% url 'governanca:criar_ata' %}" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+          <div class="modal-header">
+            <h5 class="modal-title" id="nova-ata-titulo">Adicionar ata</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_ata.tipo classe="mb-4" %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_ata.data classe="mb-4" %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_ata.assunto classe="mb-4" %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_ata.documento classe="mb-4" %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_ata.registrada %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_ata.registro_cartorio %}
+
+            <a
+              class="small text-decoration-none d-inline-block mt-2"
+              data-bs-toggle="collapse"
+              href="#mais-detalhes-ata"
+              role="button"
+              aria-expanded="false"
+              aria-controls="mais-detalhes-ata">
+              Mais detalhes
+            </a>
+            <div class="collapse mt-3" id="mais-detalhes-ata">
+              {% include "pages/cadastros/_campo.html" with campo=formulario_ata.pauta classe="mb-4" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_ata.presentes classe="mb-4" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_ata.observacao %}
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Registrar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <style>
+    .eithra-atas-numeros {
+      display: flex; flex-wrap: wrap; gap: 0.5rem 1.75rem;
+      color: var(--bs-body-color); font-size: 0.9rem;
+    }
+  </style>
+{% endblock %}

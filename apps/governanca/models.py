@@ -27,6 +27,7 @@ contabilidade.
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
+import re
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -35,6 +36,7 @@ from django.db.models import F, Q
 from django.db.models.functions import Lower
 from django.utils import timezone
 
+from apps.balancos.models import BalancoMensal
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.condominios.models import Condominio
 from apps.core.storage import FORMATO_SHA256, erros_de_referencia_de_storage
@@ -44,13 +46,22 @@ from apps.manutencoes.models import Manutencao
 from apps.rotinas.models import RotinaRecorrente
 
 from .constants import (
+    TIPOS_QUE_NASCEM_CONCLUIDOS,
     TOM_POR_SITUACAO,
     ClasseProjeto,
+    FonteDaAprovacao,
     FonteDoValor,
+    OrigemDoPrazo,
     PeriodicidadeCobranca,
+    RateioItemAta,
+    SituacaoAta,
+    SituacaoItemAta,
     SituacaoVigencia,
     StatusProjeto,
+    TipoAta,
+    TipoItemAta,
     TipoItemProjeto,
+    VotacaoItemAta,
 )
 
 
@@ -67,6 +78,17 @@ def _texto_longo(valor: str | None) -> str:
 def _hoje(dia: date | None = None) -> date:
     """A data de referência: a informada, ou a de hoje."""
     return dia or timezone.localdate()
+
+
+# O CPF nunca é guardado: um número de onze dígitos que identifique uma pessoa
+# não tem por que ficar num campo de texto livre da ata. A máscara vale para
+# qualquer formato — com ou sem pontos e traço.
+CPF = re.compile(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}")
+
+
+def _sem_cpf(valor: str | None) -> str:
+    """Troca qualquer CPF por ``***`` antes de guardar o texto."""
+    return CPF.sub("***", valor or "")
 
 
 def _recusa_outro_condominio(
@@ -2239,3 +2261,479 @@ class ProjetoDemanda(models.Model):
         )
         if erros:
             raise ValidationError(erros)
+
+
+# -- Atas -----------------------------------------------------------------------
+#
+# A ata guarda o que a assembleia decidiu. Nada é interpretado por máquina
+# nesta fase: a gestão lê o PDF e registra os itens à mão, com página e trecho.
+# O que os modelos abaixo acrescentam é a memória do que ficou decidido e a
+# ligação disso com o dinheiro — a demanda, o projeto e o balanço.
+
+
+class Ata(models.Model):
+    """O registro de uma reunião do condomínio.
+
+    A ata se prende ao PDF que a sustenta — um documento operacional, que já
+    tem guarda e acesso temporário próprios — e se abre em itens. A situação diz
+    apenas se alguém já releu a ata e registrou o que ela decidiu.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="atas",
+        verbose_name="Condomínio",
+    )
+    tipo = models.CharField(
+        "Tipo",
+        max_length=20,
+        choices=TipoAta.choices,
+        default=TipoAta.AGO,
+    )
+    data = models.DateField("Data da reunião")
+    assunto = models.CharField(
+        "Assunto",
+        max_length=200,
+        help_text="O que a reunião tratou, em uma linha.",
+    )
+    pauta = models.TextField(
+        "Pauta",
+        blank=True,
+        default="",
+        help_text="Um item da pauta por linha, copiado do edital.",
+    )
+    presentes = models.PositiveIntegerField(
+        "Presentes ou representados",
+        null=True,
+        blank=True,
+        help_text="Quantas pessoas estiveram presentes ou representadas.",
+    )
+    registrada = models.BooleanField(
+        "Registrada em cartório",
+        default=False,
+    )
+    registro_cartorio = models.CharField(
+        "Número do registro",
+        max_length=80,
+        blank=True,
+        default="",
+    )
+    documento = models.ForeignKey(
+        DocumentoOperacional,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="atas",
+        verbose_name="Documento",
+        help_text="O PDF da ata, no armazenamento dos documentos.",
+    )
+    situacao = models.CharField(
+        "Situação",
+        max_length=20,
+        choices=SituacaoAta.choices,
+        default=SituacaoAta.RASCUNHO,
+    )
+    observacao = models.TextField(
+        "Observação",
+        blank=True,
+        default="",
+        help_text="O que se sabe sobre a ata e não cabe nos outros campos.",
+    )
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="atas_criadas",
+        verbose_name="Cadastrada por",
+    )
+    criado_em = models.DateTimeField("Criada em", auto_now_add=True)
+    atualizado_em = models.DateTimeField("Atualizada em", auto_now=True)
+
+    class Meta:
+        verbose_name = "Ata"
+        verbose_name_plural = "Atas"
+        ordering = ["-data", "-criado_em"]
+        indexes = [
+            models.Index(fields=["condominio", "data"], name="ata_cond_data_idx"),
+            models.Index(fields=["condominio", "situacao"], name="ata_cond_situacao_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_tipo_display()} de {self.data:%d/%m/%Y} — {self.assunto}"
+
+    @property
+    def linhas_da_pauta(self) -> list[str]:
+        """A pauta como a tela a lê: uma linha por item, sem linhas vazias."""
+        return [linha.strip() for linha in (self.pauta or "").splitlines() if linha.strip()]
+
+    @property
+    def conferida(self) -> bool:
+        """Diz se a ata já foi relida pela gestão."""
+        return self.situacao == SituacaoAta.CONFERIDA
+
+    def save(self, *args, **kwargs):
+        """Guarda a ata com os textos já normalizados."""
+        self.assunto = _texto(self.assunto)
+        self.pauta = _texto_longo(self.pauta)
+        self.registro_cartorio = _texto(self.registro_cartorio)
+        self.observacao = _texto_longo(self.observacao)
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        """Exige o que dá sentido à ata."""
+        erros = {}
+        if not _texto(self.assunto):
+            erros["assunto"] = "Diga o assunto da reunião."
+        if self.registrada and not _texto(self.registro_cartorio):
+            erros["registro_cartorio"] = "Informe o número do registro."
+        if erros:
+            raise ValidationError(erros)
+
+
+class ItemAta(models.Model):
+    """Uma coisa que a ata decidiu, registrou ou apenas discutiu.
+
+    O item é lido da ata pela pessoa, com página e trecho. O tipo diz o que
+    fazer com ele: uma decisão pede acompanhamento, uma regra vale sem prazo,
+    uma aprovação financeira cruza com o balanço. Nada aqui é adivinhado — o
+    campo que a ata não informou fica vazio.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ata = models.ForeignKey(
+        Ata,
+        on_delete=models.CASCADE,
+        related_name="itens",
+        verbose_name="Ata",
+    )
+    numero = models.PositiveIntegerField("Ordem na ata", default=1)
+    tipo = models.CharField("Tipo", max_length=20, choices=TipoItemAta.choices)
+    resumo = models.CharField(
+        "Resumo",
+        max_length=300,
+        help_text="O que a ata decidiu, em uma frase.",
+    )
+    trecho = models.TextField(
+        "Trecho",
+        blank=True,
+        default="",
+        help_text="Uma citação curta da ata, como ela está escrita.",
+    )
+    pagina = models.PositiveSmallIntegerField(
+        "Página",
+        null=True,
+        blank=True,
+        help_text="Em que página da ata este item está.",
+    )
+    pauta_numero = models.PositiveSmallIntegerField(
+        "Item da pauta",
+        null=True,
+        blank=True,
+        help_text="A que linha da pauta este item responde.",
+    )
+    votacao = models.CharField(
+        "Votação",
+        max_length=20,
+        choices=VotacaoItemAta.choices,
+        default=VotacaoItemAta.NAO_INFORMADO,
+    )
+    responsavel_ata = models.CharField(
+        "Responsável na ata",
+        max_length=120,
+        blank=True,
+        default="",
+        help_text="Como a ata nomeia quem ficou responsável.",
+    )
+    responsavel = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="itens_de_ata",
+        verbose_name="Responsável",
+        help_text="Quem a gestão definiu para acompanhar.",
+    )
+    prazo = models.DateField(
+        "Prazo",
+        null=True,
+        blank=True,
+        help_text="Até quando isto deve acontecer.",
+    )
+    prazo_origem = models.CharField(
+        "Origem do prazo",
+        max_length=10,
+        choices=OrigemDoPrazo.choices,
+        default=OrigemDoPrazo.GESTAO,
+    )
+    situacao = models.CharField(
+        "Situação",
+        max_length=20,
+        choices=SituacaoItemAta.choices,
+        default=SituacaoItemAta.ABERTO,
+    )
+    substitui = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="substituido_por",
+        verbose_name="Substitui",
+        help_text="A decisão anterior que este item altera.",
+    )
+    ata_citada = models.ForeignKey(
+        Ata,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="citada_por",
+        verbose_name="Ata citada",
+        help_text="A ata que este item cita, quando ela está no sistema.",
+    )
+    ata_citada_texto = models.CharField(
+        "Ata citada (texto)",
+        max_length=200,
+        blank=True,
+        default="",
+        help_text="Como o item cita a outra ata, quando ela não foi localizada.",
+    )
+    projeto = models.ForeignKey(
+        Projeto,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="itens_de_ata",
+        verbose_name="Projeto",
+    )
+    demanda = models.ForeignKey(
+        Demanda,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="itens_de_ata",
+        verbose_name="Demanda",
+    )
+
+    # Campos que só valem para uma aprovação financeira.
+    valor_aprovado = models.DecimalField(
+        "Valor aprovado",
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    fonte = models.CharField(
+        "Fonte",
+        max_length=20,
+        choices=FonteDaAprovacao.choices,
+        blank=True,
+        default="",
+    )
+    parcelas = models.PositiveSmallIntegerField(
+        "Parcelas",
+        null=True,
+        blank=True,
+        help_text="Em quantas parcelas o valor entra.",
+    )
+    primeira_competencia = models.DateField(
+        "Primeira competência",
+        null=True,
+        blank=True,
+        help_text="Primeiro dia do mês da primeira parcela.",
+    )
+    rateio = models.CharField(
+        "Rateio",
+        max_length=20,
+        choices=RateioItemAta.choices,
+        blank=True,
+        default="",
+    )
+    chave_receita = models.CharField(
+        "Chave da receita",
+        max_length=60,
+        blank=True,
+        default="",
+        help_text="Texto que identifica a receita no balancete, ex.: TAXA EXTRA.",
+    )
+
+    class Meta:
+        verbose_name = "Item da ata"
+        verbose_name_plural = "Itens da ata"
+        ordering = ["numero", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["ata", "numero"], name="item_ata_numero_unico"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["situacao", "prazo"], name="item_ata_situacao_idx"),
+            models.Index(fields=["tipo"], name="item_ata_tipo_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return self.resumo
+
+    @property
+    def eh_financeira(self) -> bool:
+        """Diz se este item é uma aprovação de dinheiro."""
+        return self.tipo == TipoItemAta.FINANCEIRA
+
+    @property
+    def em_acompanhamento(self) -> bool:
+        """Diz se este item ainda pede acompanhamento."""
+        return self.situacao in (
+            SituacaoItemAta.ABERTO,
+            SituacaoItemAta.AGUARDANDO,
+        )
+
+    def vencido(self, referencia: date | None = None) -> bool:
+        """Diz se o item está em aberto e com o prazo já passado."""
+        if not self.em_acompanhamento or self.prazo is None:
+            return False
+        return self.prazo < _hoje(referencia)
+
+    def save(self, *args, **kwargs):
+        """Guarda o item com os textos normalizados e as regras de nascimento.
+
+        Três decisões acontecem aqui: o CPF nunca chega ao banco; a regra e o
+        assunto discutido nascem concluídos, porque não pedem ação; e, quando o
+        item diz que substitui outro, o anterior passa a substituído — a decisão
+        velha sai de circulação sem ser apagada.
+        """
+        self.resumo = _texto(_sem_cpf(self.resumo))
+        self.trecho = _texto_longo(_sem_cpf(self.trecho))
+        self.responsavel_ata = _texto(_sem_cpf(self.responsavel_ata))
+        if self._state.adding and self.tipo in TIPOS_QUE_NASCEM_CONCLUIDOS:
+            self.situacao = SituacaoItemAta.CONCLUIDO
+        super().save(*args, **kwargs)
+        if self.substitui_id:
+            ItemAta.objects.filter(pk=self.substitui_id).exclude(
+                situacao=SituacaoItemAta.SUBSTITUIDO
+            ).update(situacao=SituacaoItemAta.SUBSTITUIDO)
+
+    def clean(self):
+        """Recusa um item incoerente antes que ele chegue ao banco.
+
+        Tudo o que o item aponta — a ata citada, o projeto, a demanda, a decisão
+        anterior — tem de ser do mesmo condomínio da ata. A fronteira do
+        condomínio vale para toda relação.
+        """
+        erros = {}
+        if not _texto(self.resumo):
+            erros["resumo"] = "Resuma o que a ata decidiu."
+        if self.tipo == TipoItemAta.REFERENCIA and not (
+            self.ata_citada_id or _texto(self.ata_citada_texto)
+        ):
+            erros["ata_citada_texto"] = "Diga qual ata é citada."
+        condominio_id = self.ata.condominio_id if self.ata_id else None
+        _recusa_outro_condominio(
+            erros, "ata_citada", self.ata_citada, condominio_id,
+            "A ata citada não é deste condomínio.",
+        )
+        _recusa_outro_condominio(
+            erros, "projeto", self.projeto, condominio_id,
+            "O projeto escolhido não é deste condomínio.",
+        )
+        _recusa_outro_condominio(
+            erros, "demanda", self.demanda, condominio_id,
+            "A demanda escolhida não é deste condomínio.",
+        )
+        if self.substitui_id and self.substitui_id == self.pk:
+            erros["substitui"] = "Um item não pode substituir a si mesmo."
+        if erros:
+            raise ValidationError(erros)
+
+
+class HistoricoItemAta(models.Model):
+    """A memória de um item da ata.
+
+    Cada linha conta o que mudou, quando e por quem. Nunca é reescrita: criar o
+    item, mudar a situação, o prazo ou o vínculo acrescenta uma linha, e o que
+    já foi dito continua dito.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    item = models.ForeignKey(
+        ItemAta,
+        on_delete=models.CASCADE,
+        related_name="historico",
+        verbose_name="Item",
+    )
+    data_hora = models.DateTimeField("Data e hora", default=timezone.now, editable=False)
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="historicos_de_item_de_ata",
+        verbose_name="Registrado por",
+    )
+    texto = models.TextField(
+        "Texto",
+        blank=True,
+        default="",
+        help_text="O que aconteceu, em uma frase.",
+    )
+    arquivo = models.ForeignKey(
+        DocumentoOperacional,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="historicos_de_item_de_ata",
+        verbose_name="Arquivo",
+    )
+
+    class Meta:
+        verbose_name = "Histórico do item da ata"
+        verbose_name_plural = "Históricos dos itens da ata"
+        ordering = ["data_hora", "id"]
+
+    def __str__(self) -> str:
+        return self.texto or "Atualização"
+
+    def save(self, *args, **kwargs):
+        """Guarda o histórico com o texto já limpo de CPF."""
+        self.texto = _texto_longo(_sem_cpf(self.texto))
+        super().save(*args, **kwargs)
+
+
+class PagamentoItemAta(models.Model):
+    """Uma linha de despesa do balanço que paga um item da ata.
+
+    O vínculo é a linha do balanço, identificada pelo seu número estável — a
+    mesma linha não paga dois itens, e por isso a chave é (balanço, linha). O
+    valor e a competência são copiados da linha no momento da ligação, para que
+    o que foi ligado continue legível mesmo que o balanço seja substituído.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    item = models.ForeignKey(
+        ItemAta,
+        on_delete=models.CASCADE,
+        related_name="pagamentos",
+        verbose_name="Item da ata",
+    )
+    balanco = models.ForeignKey(
+        BalancoMensal,
+        on_delete=models.PROTECT,
+        related_name="pagamentos_de_itens_de_ata",
+        verbose_name="Balanço",
+    )
+    linha_id = models.CharField("Linha", max_length=64)
+    descricao = models.CharField("Descrição", max_length=255)
+    valor = models.DecimalField("Valor", max_digits=12, decimal_places=2)
+    competencia = models.DateField("Competência")
+
+    class Meta:
+        verbose_name = "Pagamento do item da ata"
+        verbose_name_plural = "Pagamentos dos itens da ata"
+        ordering = ["competencia", "descricao"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["balanco", "linha_id"],
+                name="pagamento_item_ata_linha_unica",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.descricao} · {self.valor}"

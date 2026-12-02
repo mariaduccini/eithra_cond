@@ -26,15 +26,18 @@ from django.db.models import Q
 
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.condominios.models import AcessoUsuarioCondominio
+from apps.demandas.models import Demanda
 from apps.estoque.models import ItemCompra
 from apps.manutencoes.models import Manutencao
 from apps.rotinas.models import RotinaRecorrente
 
 from .constants import PeriodicidadeCobranca
 from .models import (
+    Ata,
     ContratoFornecedor,
     DocumentoOperacional,
     Garantia,
+    ItemAta,
     Projeto,
     ProjetoItem,
     TipoContrato,
@@ -553,3 +556,149 @@ class ProjetoItemForm(forms.ModelForm):
                 attrs={**TEXTO, "placeholder": "Nome", "autocomplete": "off"}
             ),
         }
+
+
+# -- Atas -----------------------------------------------------------------------
+
+
+class AtaForm(forms.ModelForm):
+    """A ata registrada pela gestão, no modal curto da lista.
+
+    Só o essencial aparece primeiro: o tipo, a data e o assunto. A pauta, os
+    presentes e a observação ficam atrás de "Mais detalhes". O PDF é um
+    documento já cadastrado — a ata aponta para ele, e o arquivo continua no
+    armazenamento que os documentos usam.
+    """
+
+    class Meta:
+        model = Ata
+        fields = (
+            "tipo",
+            "data",
+            "assunto",
+            "documento",
+            "registrada",
+            "registro_cartorio",
+            "pauta",
+            "presentes",
+            "observacao",
+        )
+        widgets = {
+            # Tipo é uma escolha curta: aparece como botões, não como lista.
+            "tipo": forms.RadioSelect(attrs={"class": "btn-check"}),
+            "data": forms.DateInput(attrs=DATA),
+            "assunto": forms.TextInput(
+                attrs={
+                    **TEXTO,
+                    "autocomplete": "off",
+                    "placeholder": "Ex.: Aprovação do orçamento da fachada",
+                }
+            ),
+            "documento": forms.Select(attrs=SELECAO),
+            "registrada": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "registro_cartorio": forms.TextInput(attrs={**TEXTO, "autocomplete": "off"}),
+            "pauta": forms.Textarea(
+                attrs={**TEXTO, "rows": 6, "placeholder": "Um item da pauta por linha"}
+            ),
+            "presentes": forms.NumberInput(attrs=INTEIRO),
+            "observacao": forms.Textarea(attrs={**TEXTO, "rows": 3}),
+        }
+
+    def __init__(self, *args, condominio=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        escolhido = [self.instance.documento_id] if self.instance.pk else []
+        self.fields["documento"].queryset = _escolhiveis(
+            DocumentoOperacional, condominio, escolhido
+        )
+        self.fields["documento"].empty_label = "Sem documento anexado"
+        for campo in (
+            "documento",
+            "registro_cartorio",
+            "pauta",
+            "presentes",
+            "observacao",
+        ):
+            self.fields[campo].required = False
+
+
+class ItemAtaForm(forms.ModelForm):
+    """Um item da ata, lido do PDF e registrado à mão.
+
+    O formulário oferece todos os campos porque a tela mostra só os que o tipo
+    pede — encaminhamento tem responsável e prazo, aprovação financeira tem
+    valor e fonte, referência tem a ata citada. O que não se aplica ao tipo é
+    limpo pelo domínio antes de gravar, para que nenhum campo fique pela metade.
+    """
+
+    class Meta:
+        model = ItemAta
+        fields = (
+            "tipo",
+            "resumo",
+            "trecho",
+            "pagina",
+            "pauta_numero",
+            "votacao",
+            "responsavel_ata",
+            "responsavel",
+            "prazo",
+            "prazo_origem",
+            "substitui",
+            "ata_citada",
+            "ata_citada_texto",
+            "projeto",
+            "demanda",
+            "valor_aprovado",
+            "fonte",
+            "parcelas",
+            "primeira_competencia",
+            "rateio",
+            "chave_receita",
+        )
+        widgets = {
+            "tipo": forms.RadioSelect(attrs={"class": "btn-check"}),
+            "resumo": forms.TextInput(
+                attrs={**TEXTO, "autocomplete": "off", "placeholder": "O que a ata decidiu"}
+            ),
+            "trecho": forms.Textarea(attrs={**TEXTO, "rows": 3, "placeholder": "Citação curta"}),
+            "pagina": forms.NumberInput(attrs=INTEIRO),
+            "pauta_numero": forms.NumberInput(attrs=INTEIRO),
+            "votacao": forms.RadioSelect(attrs={"class": "btn-check"}),
+            "responsavel_ata": forms.TextInput(attrs={**TEXTO, "autocomplete": "off"}),
+            "responsavel": forms.Select(attrs=SELECAO),
+            "prazo": forms.DateInput(attrs=DATA),
+            "prazo_origem": forms.RadioSelect(attrs={"class": "btn-check"}),
+            "substitui": forms.Select(attrs=SELECAO),
+            "ata_citada": forms.Select(attrs=SELECAO),
+            "ata_citada_texto": forms.TextInput(
+                attrs={**TEXTO, "autocomplete": "off", "placeholder": "Ata citada, se não localizada"}
+            ),
+            "projeto": forms.Select(attrs=SELECAO),
+            "demanda": forms.Select(attrs=SELECAO),
+            "valor_aprovado": forms.NumberInput(attrs=DINHEIRO),
+            "fonte": forms.RadioSelect(attrs={"class": "btn-check"}),
+            "parcelas": forms.NumberInput(attrs=INTEIRO),
+            "primeira_competencia": forms.DateInput(attrs=DATA),
+            "rateio": forms.RadioSelect(attrs={"class": "btn-check"}),
+            "chave_receita": forms.TextInput(
+                attrs={**TEXTO, "autocomplete": "off", "placeholder": "Ex.: TAXA EXTRA"}
+            ),
+        }
+
+    def __init__(self, *args, condominio=None, ata=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["responsavel"].queryset = _pessoas_do_condominio(condominio)
+        self.fields["projeto"].queryset = _do_condominio(Projeto, condominio)
+        self.fields["demanda"].queryset = _do_condominio(Demanda, condominio)
+        self.fields["ata_citada"].queryset = _do_condominio(Ata, condominio)
+        anteriores = ItemAta.objects.none()
+        if condominio is not None and getattr(condominio, "pk", None):
+            anteriores = ItemAta.objects.filter(ata__condominio=condominio)
+            if self.instance.pk:
+                anteriores = anteriores.exclude(pk=self.instance.pk)
+        self.fields["substitui"].queryset = anteriores
+        self.fields["substitui"].empty_label = "Não altera decisão anterior"
+
+        for campo in self.fields:
+            if campo not in ("tipo", "resumo"):
+                self.fields[campo].required = False

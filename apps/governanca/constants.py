@@ -102,3 +102,116 @@ TOM_POR_SITUACAO = {
     SituacaoVigencia.VENCIDO: "danger",
     SituacaoVigencia.SEM_VALIDADE: "secondary",
 }
+
+
+# -- Atas -----------------------------------------------------------------------
+#
+# A ata é o registro do que a assembleia decidiu. Cada ata se abre em itens, e
+# cada item é uma decisão, uma regra, uma aprovação de dinheiro ou apenas um
+# assunto discutido. O vocabulário abaixo dá nome a esses pedaços.
+
+
+class TipoAta(models.TextChoices):
+    """Que reunião produziu esta ata."""
+
+    AGO = "ago", "AGO"
+    AGE = "age", "AGE"
+    CONSELHO = "conselho", "Reunião do conselho"
+    REUNIAO = "reuniao", "Outra reunião"
+
+
+class SituacaoAta(models.TextChoices):
+    """O quanto a ata já foi relida pela gestão.
+
+    Nasce em conferência e vira conferida quando alguém abriu o PDF e registrou
+    os itens. Não é estado do documento: é o registro de que o trabalho de
+    leitura foi feito.
+    """
+
+    RASCUNHO = "rascunho", "Em conferência"
+    CONFERIDA = "conferida", "Conferida"
+
+
+class TipoItemAta(models.TextChoices):
+    """O que um item da ata representa.
+
+    A distinção governa tudo: uma decisão pede acompanhamento, uma regra vale
+    sem prazo, uma aprovação financeira cruza com o balanço, um encaminhamento
+    tem alguém responsável.
+    """
+
+    DECISAO = "decisao", "Decisão"
+    REGRA = "regra", "Regra aprovada"
+    FINANCEIRA = "financeira", "Aprovação financeira"
+    ENCAMINHAMENTO = "encaminhamento", "Encaminhamento"
+    PEDIDO = "pedido", "Pedido de morador"
+    DISCUTIDO = "discutido", "Assunto discutido sem decisão"
+    REFERENCIA = "referencia", "Cita outra ata"
+
+
+class VotacaoItemAta(models.TextChoices):
+    """Como a ata registra a votação de um item."""
+
+    UNANIMIDADE = "unanimidade", "Unanimidade"
+    MAIORIA = "maioria", "Maioria"
+    NAO_INFORMADO = "nao_informado", "Não informado"
+
+
+class SituacaoItemAta(models.TextChoices):
+    """Onde o item está agora.
+
+    ``SUBSTITUIDO`` não é escolhido à mão: um item vira substituído quando outro
+    diz explicitamente que o altera.
+    """
+
+    ABERTO = "aberto", "Em aberto"
+    AGUARDANDO = "aguardando", "Aguardando retorno"
+    CONCLUIDO = "concluido", "Concluído"
+    SUBSTITUIDO = "substituido", "Substituído"
+    CANCELADO = "cancelado", "Cancelado"
+
+
+# As situações que ainda pedem acompanhamento: só elas entram na aba de trabalho.
+SITUACOES_EM_ACOMPANHAMENTO = (SituacaoItemAta.ABERTO, SituacaoItemAta.AGUARDANDO)
+
+
+class OrigemDoPrazo(models.TextChoices):
+    """De onde veio o prazo de um item.
+
+    Diz se o prazo estava escrito na ata ou se a gestão o definiu depois — o
+    acompanhamento mostra o selo, e quem cumpre precisa saber de quem é a data.
+    """
+
+    ATA = "ata", "Da ata"
+    GESTAO = "gestao", "Definido pela gestão"
+
+
+class FonteDaAprovacao(models.TextChoices):
+    """De onde sai o dinheiro aprovado numa deliberação financeira."""
+
+    TAXA_EXTRA = "taxa_extra", "Taxa extra"
+    FUNDO_RESERVA = "fundo_reserva", "Fundo de reserva"
+    ORDINARIO = "ordinario", "Caixa ordinário"
+    OUTRO = "outro", "Outro"
+
+
+class RateioItemAta(models.TextChoices):
+    """Como a aprovação financeira é dividida entre as unidades."""
+
+    FRACAO = "fracao", "Fração ideal"
+    IGUAL = "igual", "Igual"
+    NAO_INFORMADO = "nao_informado", "Não informado"
+
+
+# Como cada situação de item aparece na tela: o tom do selo.
+TOM_POR_SITUACAO_ITEM = {
+    SituacaoItemAta.ABERTO: "warning",
+    SituacaoItemAta.AGUARDANDO: "info",
+    SituacaoItemAta.CONCLUIDO: "success",
+    SituacaoItemAta.SUBSTITUIDO: "secondary",
+    SituacaoItemAta.CANCELADO: "secondary",
+}
+
+# As situações em que um item nasce concluído: uma regra vale desde que foi
+# aprovada e um assunto discutido não pede mais nada.
+TIPOS_QUE_NASCEM_CONCLUIDOS = (TipoItemAta.REGRA, TipoItemAta.DISCUTIDO)

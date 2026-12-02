@@ -1,0 +1,287 @@
+{% extends "layouts/app.html" %}
+
+{# A ata aberta para conferência. O PDF fica de um lado e o que a gestão já
+   registrou do outro: no computador, lado a lado; no celular, uma aba de cada
+   vez. O que a ata decidiu é lido à mão do PDF — nada aqui é adivinhado. #}
+
+{% block title %}{{ ata.tipo_texto }} de {{ ata.data }} · Eithra{% endblock %}
+
+{% block content %}
+  <header class="eithra-pagina-topo">
+    <div class="eithra-pagina-topo-texto">
+      <span class="eithra-eyebrow">Governança · Ata</span>
+      <h1 class="eithra-pagina-titulo">{{ ata.tipo_texto }} de {{ ata.data }}</h1>
+      <p class="eithra-pagina-sub">{{ ata.assunto }}</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+      <a class="btn btn-label-secondary" href="{% url 'governanca:atas' %}?condominio={{ condominio_atual.pk }}">
+        <i class="bx bx-chevron-left me-1" aria-hidden="true"></i> Atas
+      </a>
+      {% if pode_editar %}
+        <button
+          type="button"
+          class="btn btn-primary"
+          data-bs-toggle="modal"
+          data-bs-target="#novo-item">
+          <i class="bx bx-plus-circle me-1" aria-hidden="true"></i> Adicionar item
+        </button>
+      {% endif %}
+    </div>
+  </header>
+
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    {% if ata.conferida %}
+      <span class="badge bg-label-success">Conferida</span>
+    {% else %}
+      <span class="badge bg-label-warning">Em conferência</span>
+    {% endif %}
+    {% if ata.registrada %}
+      <span class="badge bg-label-info">Registrada em cartório{% if ata.registro_cartorio %} · {{ ata.registro_cartorio }}{% endif %}</span>
+    {% endif %}
+    {% if ata.presentes %}<span class="text-body-secondary small">{{ ata.presentes }} presentes</span>{% endif %}
+    <span class="text-body-secondary small">{{ ata.total_itens }} itens · {{ ata.itens_em_aberto }} em aberto</span>
+    {% if pode_editar and not ata.conferida %}
+      <form class="d-inline ms-auto" method="post" action="{% url 'governanca:marcar_ata_conferida' ata.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-sm btn-label-primary">
+          <i class="bx bx-check-double me-1" aria-hidden="true"></i> Marcar como conferida
+        </button>
+      </form>
+    {% endif %}
+  </div>
+
+  {% if linhas_da_pauta %}
+    <div class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-2">Pauta</h2>
+        <ol class="eithra-ata-pauta mb-0">
+          {% for linha in linhas_da_pauta %}
+            <li>
+              <span>{{ linha.texto }}</span>
+              {% if not linha.itens %}
+                <span class="badge bg-label-warning ms-1">Sem deliberação registrada</span>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ol>
+      </div>
+    </div>
+  {% endif %}
+
+  <div class="d-lg-none eithra-ata-abas mb-2" role="group" aria-label="Alternar entre documento e itens">
+    <button type="button" class="eithra-chip-filtro is-ativo" data-eithra-ata-aba="documento">Documento</button>
+    <button type="button" class="eithra-chip-filtro" data-eithra-ata-aba="itens">Itens</button>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-6" data-eithra-ata-painel="documento">
+      {% if pdf_acesso %}
+        <object class="eithra-ata-pdf" data="{{ pdf_acesso }}" type="application/pdf" aria-label="PDF da ata">
+          <p class="text-body-secondary">
+            Não foi possível mostrar o PDF aqui.
+            <a href="{{ pdf_acesso }}" target="_blank" rel="noopener">Abrir em outra aba</a>.
+          </p>
+        </object>
+      {% else %}
+        {% include "components/state.html" with state_icon="bx-file" state_title="Sem PDF anexado" state_message="Esta ata ainda não aponta para um documento. Anexe o PDF em Documentos e volte a apontar a ata para ele." %}
+      {% endif %}
+    </div>
+
+    <div class="col-lg-6" data-eithra-ata-painel="itens">
+      {% if itens %}
+        <ul class="list-unstyled mb-0">
+          {% for item in itens %}
+            <li class="card mb-2">
+              <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                  <span class="badge bg-label-secondary">{{ item.numero }} · {{ item.tipo_texto }}</span>
+                  <span class="badge bg-label-{{ item.tom }}">{{ item.situacao_texto }}</span>
+                </div>
+                <p class="mb-1 mt-2 fw-medium">{{ item.resumo }}</p>
+                <div class="text-body-secondary small">
+                  {% if item.pagina %}p. {{ item.pagina }}{% else %}<span class="text-body-tertiary">página não informada</span>{% endif %}
+                  · {{ item.votacao }}
+                  {% if item.pauta_numero %} · pauta {{ item.pauta_numero }}{% endif %}
+                </div>
+                {% if item.responsavel_nome or item.responsavel_ata %}
+                  <div class="text-body-secondary small">
+                    Responsável: {{ item.responsavel_nome|default:item.responsavel_ata }}
+                  </div>
+                {% else %}
+                  <div class="text-body-tertiary small">Responsável não informado</div>
+                {% endif %}
+                {% if item.prazo %}
+                  <div class="text-body-secondary small">Prazo {{ item.prazo }} · {{ item.prazo_origem }}</div>
+                {% else %}
+                  <div class="text-body-tertiary small">Sem prazo</div>
+                {% endif %}
+                {% if item.trecho %}
+                  <a
+                    class="small text-decoration-none d-inline-block mt-1"
+                    data-bs-toggle="collapse"
+                    href="#trecho-{{ item.pk }}"
+                    role="button"
+                    aria-expanded="false"
+                    aria-controls="trecho-{{ item.pk }}">
+                    Ver trecho
+                  </a>
+                  <div class="collapse" id="trecho-{{ item.pk }}">
+                    <blockquote class="blockquote small mb-0 mt-1">{{ item.trecho|linebreaksbr }}</blockquote>
+                  </div>
+                {% endif %}
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        {% include "components/state.html" with state_icon="bx-list-ul" state_title="Nenhum item registrado" state_message="Leia o PDF e registre, item por item, o que a ata decidiu." %}
+      {% endif %}
+    </div>
+  </div>
+
+  {% if pode_editar %}
+    <div
+      class="modal fade{% if erro_item %} show{% endif %}"
+      id="novo-item"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="novo-item-titulo"
+      aria-hidden="{% if erro_item %}false{% else %}true{% endif %}"
+      {% if erro_item %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form
+          class="modal-content"
+          method="post"
+          action="{% url 'governanca:adicionar_item' ata.pk %}"
+          novalidate
+          data-eithra-item-form>
+          {% csrf_token %}
+          <div class="modal-header">
+            <h5 class="modal-title" id="novo-item-titulo">Adicionar item</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_item.tipo classe="mb-4" %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_item.resumo classe="mb-4" %}
+
+            <div class="row">
+              <div class="col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_item.pagina classe="mb-4" %}</div>
+              <div class="col-sm-6">
+                <div class="mb-4">
+                  <label class="form-label" for="{{ formulario_item.pauta_numero.id_for_label }}">{{ formulario_item.pauta_numero.label }}</label>
+                  <select class="form-select" name="{{ formulario_item.pauta_numero.name }}" id="{{ formulario_item.pauta_numero.id_for_label }}">
+                    <option value="">Sem pauta</option>
+                    {% for numero, texto in pautas %}
+                      <option value="{{ numero }}" {% if formulario_item.pauta_numero.value|stringformat:'s' == numero|stringformat:'s' %}selected{% endif %}>{{ numero }}. {{ texto }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {% include "pages/cadastros/_campo.html" with campo=formulario_item.trecho classe="mb-4" %}
+
+            <div data-eithra-campo-tipos="decisao encaminhamento pedido financeira">
+              {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_item.votacao classe="mb-4" %}
+              <div class="row">
+                <div class="col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_item.responsavel classe="mb-4" %}</div>
+                <div class="col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_item.prazo classe="mb-4" %}</div>
+              </div>
+              {% include "pages/cadastros/_campo.html" with campo=formulario_item.responsavel_ata classe="mb-4" %}
+              {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_item.prazo_origem classe="mb-4" %}
+            </div>
+
+            <div data-eithra-campo-tipos="referencia">
+              {% include "pages/cadastros/_campo.html" with campo=formulario_item.ata_citada classe="mb-4" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_item.ata_citada_texto classe="mb-4" %}
+            </div>
+
+            <div data-eithra-campo-tipos="financeira">
+              <div class="row">
+                <div class="col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_item.valor_aprovado classe="mb-4" %}</div>
+                <div class="col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_item.parcelas classe="mb-4" %}</div>
+              </div>
+              {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_item.fonte classe="mb-4" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_item.primeira_competencia classe="mb-4" %}
+              {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_item.rateio classe="mb-4" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_item.chave_receita classe="mb-4" %}
+            </div>
+
+            <a
+              class="small text-decoration-none d-inline-block mt-2"
+              data-bs-toggle="collapse"
+              href="#mais-detalhes-item"
+              role="button"
+              aria-expanded="false"
+              aria-controls="mais-detalhes-item">
+              Mais detalhes
+            </a>
+            <div class="collapse mt-3" id="mais-detalhes-item">
+              {% include "pages/cadastros/_campo.html" with campo=formulario_item.substitui classe="mb-4" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_item.projeto classe="mb-4" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_item.demanda classe="mb-4" %}
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Registrar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <style>
+    .eithra-ata-pauta { padding-left: 1.25rem; }
+    .eithra-ata-pdf { width: 100%; height: 80vh; border: 1px solid var(--bs-border-color); border-radius: 0.5rem; }
+    .eithra-ata-abas { display: flex; gap: 0.5rem; }
+    @media (max-width: 991.98px) {
+      [data-eithra-ata-painel] { display: none; }
+      [data-eithra-ata-painel].is-ativo { display: block; }
+    }
+    @media (min-width: 992px) {
+      .eithra-ata-abas { display: none; }
+    }
+  </style>
+  <script>
+    (function () {
+      // No celular, uma aba mostra o documento e a outra os itens.
+      var botoes = document.querySelectorAll("[data-eithra-ata-aba]");
+      var paineis = document.querySelectorAll("[data-eithra-ata-painel]");
+      if (!botoes.length) return;
+      paineis.forEach(function (painel, indice) {
+        if (indice === 0) painel.classList.add("is-ativo");
+      });
+      botoes.forEach(function (botao) {
+        botao.addEventListener("click", function () {
+          var alvo = botao.dataset.eithraAtaAba;
+          botoes.forEach(function (outro) { outro.classList.toggle("is-ativo", outro === botao); });
+          paineis.forEach(function (painel) {
+            painel.classList.toggle("is-ativo", painel.dataset.eithraAtaPainel === alvo);
+          });
+        });
+      });
+
+      // Os campos do item aparecem conforme o tipo escolhido.
+      document.querySelectorAll("[data-eithra-item-form]").forEach(function (form) {
+        var blocos = form.querySelectorAll("[data-eithra-campo-tipos]");
+        var atualiza = function () {
+          var marcado = form.querySelector('input[name="tipo"]:checked');
+          var tipo = marcado ? marcado.value : "";
+          blocos.forEach(function (bloco) {
+            var tipos = (bloco.dataset.eithraCampoTipos || "").split(" ");
+            bloco.hidden = tipos.indexOf(tipo) === -1;
+          });
+        };
+        form.querySelectorAll('input[name="tipo"]').forEach(function (radio) {
+          radio.addEventListener("change", atualiza);
+        });
+        atualiza();
+      });
+    })();
+  </script>
+{% endblock %}

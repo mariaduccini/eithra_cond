@@ -1,0 +1,347 @@
+{% extends "layouts/app.html" %}
+
+{# O acompanhamento do que as atas decidiram. As abas são filtros com contador;
+   cada linha abre um painel com o histórico e as ações. Nada aqui é digitado
+   duas vezes: o que veio da ata aparece como veio. #}
+
+{% block title %}Decisões · Eithra{% endblock %}
+
+{% block content %}
+  <header class="eithra-pagina-topo">
+    <div class="eithra-pagina-topo-texto">
+      <span class="eithra-eyebrow">Governança</span>
+      <h1 class="eithra-pagina-titulo">Decisões</h1>
+      <p class="eithra-pagina-sub">O que as atas decidiram e o que ainda falta acontecer.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+      {% include "components/busca.html" with busca_id="busca-decisoes" busca_rotulo="Buscar decisão" busca_exemplo="Buscar decisão, trecho ou chave" %}
+      <a class="btn btn-label-secondary" href="{% url 'governanca:atas' %}?condominio={{ condominio_atual.pk }}">
+        <i class="bx bx-book-content me-1" aria-hidden="true"></i> Atas
+      </a>
+    </div>
+  </header>
+
+  <div class="eithra-chips-filtro mb-3" role="group" aria-label="Filtrar as decisões">
+    {% for nav in abas %}
+      <a
+        class="eithra-chip-filtro{% if aba == nav.chave %} is-ativo{% endif %}"
+        href="{% querystring aba=nav.chave %}"
+        {% if aba == nav.chave %}aria-current="true"{% endif %}>
+        {{ nav.rotulo }} <span class="eithra-chip-filtro-contador">{{ nav.total }}</span>
+      </a>
+    {% endfor %}
+  </div>
+
+  <div class="card eithra-operational-table-shell">
+    {% if itens %}
+      <div class="table-responsive d-none d-lg-block">
+        <table class="table align-middle mb-0">
+          <caption class="visually-hidden">Decisões registradas nas atas</caption>
+          <thead>
+            <tr>
+              <th scope="col">Tipo</th>
+              <th scope="col">Decisão</th>
+              <th scope="col">Responsável</th>
+              <th scope="col">Prazo</th>
+              <th scope="col">Ata</th>
+              <th scope="col">Vínculo</th>
+              <th scope="col" class="text-end">Abrir</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in itens %}
+              <tr>
+                <td>{{ item.tipo_texto }}</td>
+                <td><span class="fw-medium">{{ item.resumo }}</span></td>
+                <td>{{ item.responsavel_nome|default:item.responsavel_ata|default:"—" }}</td>
+                <td>
+                  {% if item.prazo %}
+                    {{ item.prazo }}
+                    <div class="text-body-secondary small">{{ item.prazo_origem }}</div>
+                  {% else %}—{% endif %}
+                </td>
+                <td>
+                  <a href="{% url 'governanca:conferir_ata' item.ata.pk %}?condominio={{ condominio_atual.pk }}">
+                    {{ item.ata.tipo }} de {{ item.ata.data }}
+                  </a>
+                </td>
+                <td>
+                  {% if item.projeto %}
+                    <i class="bx bx-link" title="Ligado ao projeto {{ item.projeto.nome }}" aria-label="Ligado a um projeto"></i>
+                  {% elif item.demanda %}
+                    <i class="bx bx-link" title="Ligado à demanda {{ item.demanda.titulo }}" aria-label="Ligado a uma demanda"></i>
+                  {% else %}—{% endif %}
+                </td>
+                <td class="text-end">
+                  <button
+                    type="button"
+                    class="eithra-acao-icone"
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#painel-{{ item.pk }}"
+                    title="Abrir item"
+                    aria-label="Abrir {{ item.resumo }}">
+                    <i class="bx bx-chevron-right" aria-hidden="true"></i>
+                  </button>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="list-group list-group-flush d-lg-none">
+        {% for item in itens %}
+          <button
+            type="button"
+            class="list-group-item list-group-item-action"
+            data-bs-toggle="offcanvas"
+            data-bs-target="#painel-{{ item.pk }}">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <span class="fw-medium">{{ item.resumo }}</span>
+              <span class="badge bg-label-{{ item.tom }} flex-shrink-0">{{ item.situacao_texto }}</span>
+            </div>
+            <div class="text-body-secondary small mt-1">{{ item.tipo_texto }} · {{ item.ata.tipo }} de {{ item.ata.data }}</div>
+            {% if item.prazo %}<div class="text-body-secondary small mt-1">Prazo {{ item.prazo }} · {{ item.prazo_origem }}</div>{% endif %}
+          </button>
+        {% endfor %}
+      </div>
+    {% else %}
+      {% include "components/state.html" with state_icon="bx-list-check" state_title="Nada nesta aba" state_message="Nenhuma decisão de ata cai aqui agora. As atas registradas aparecem na tela de Atas." %}
+    {% endif %}
+  </div>
+
+  {% for item in itens %}
+    <div
+      class="offcanvas offcanvas-end{% if item_focado == item.pk|stringformat:'s' %} show{% endif %}"
+      tabindex="-1"
+      id="painel-{{ item.pk }}"
+      aria-labelledby="painel-{{ item.pk }}-titulo"
+      {% if item_focado == item.pk|stringformat:'s' %}style="visibility: visible;"{% endif %}>
+      <div class="offcanvas-header">
+        <div>
+          <span class="badge bg-label-secondary">{{ item.tipo_texto }}</span>
+          <span class="badge bg-label-{{ item.tom }}">{{ item.situacao_texto }}</span>
+          <h5 class="offcanvas-title mt-2" id="painel-{{ item.pk }}-titulo">{{ item.resumo }}</h5>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Fechar"></button>
+      </div>
+      <div class="offcanvas-body">
+        <dl class="row mb-3 small">
+          <dt class="col-5">Ata</dt>
+          <dd class="col-7">
+            <a href="{% url 'governanca:conferir_ata' item.ata.pk %}?condominio={{ condominio_atual.pk }}">
+              {{ item.ata.tipo }} de {{ item.ata.data }}
+            </a>
+          </dd>
+          <dt class="col-5">Responsável</dt>
+          <dd class="col-7">{{ item.responsavel_nome|default:item.responsavel_ata|default:"não informado" }}</dd>
+          <dt class="col-5">Prazo</dt>
+          <dd class="col-7">{% if item.prazo %}{{ item.prazo }} — {{ item.prazo_origem }}{% else %}não informado{% endif %}</dd>
+          <dt class="col-5">Votação</dt>
+          <dd class="col-7">{{ item.votacao }}</dd>
+          <dt class="col-5">Página</dt>
+          <dd class="col-7">{% if item.pagina %}p. {{ item.pagina }}{% else %}não informada{% endif %}</dd>
+        </dl>
+
+        {% if item.trecho %}
+          <blockquote class="blockquote small">{{ item.trecho|linebreaksbr }}</blockquote>
+        {% endif %}
+
+        {% if item.substitui %}
+          <p class="small mb-1">Substitui: {{ item.substitui.nome }}</p>
+        {% endif %}
+        {% if item.substituido_por %}
+          <p class="small mb-1">Substituído por: {{ item.substituido_por.nome }}</p>
+        {% endif %}
+        {% if item.ata_citada or item.ata_citada_texto %}
+          <p class="small mb-1">
+            Cita:
+            {% if item.ata_citada %}{{ item.ata_citada.texto }}{% else %}{{ item.ata_citada_texto }}{% endif %}
+          </p>
+        {% endif %}
+        {% if item.projeto %}
+          <p class="small mb-1">Projeto: {{ item.projeto.nome }}</p>
+        {% endif %}
+        {% if item.demanda %}
+          <p class="small mb-1">Demanda: {{ item.demanda.titulo }}</p>
+        {% endif %}
+
+        {% if item.dinheiro %}
+          <hr>
+          <h6>Dinheiro</h6>
+          <div class="small">
+            <div>Aprovado: <strong>{{ item.dinheiro.aprovado|default:"—" }}</strong>{% if item.parcelas %} · {{ item.parcelas }} x{% endif %}</div>
+            <div>
+              Arrecadado: {{ item.dinheiro.arrecadado }}
+              {% if item.dinheiro.arrecadado_ultimo_mes %} (até {{ item.dinheiro.arrecadado_ultimo_mes }}){% endif %}
+            </div>
+            <div>Pago: {{ item.dinheiro.pago }}</div>
+            {% if item.dinheiro.tem_falta_arrecadar %}
+              <div class="text-body-secondary">Falta arrecadar: {{ item.dinheiro.falta_arrecadar }}</div>
+            {% endif %}
+            {% if item.dinheiro.pagou_alem %}
+              <div class="text-danger">Pago além do aprovado: {{ item.dinheiro.pago_alem }}</div>
+            {% else %}
+              <div class="text-body-secondary">Ainda não usado: {{ item.dinheiro.ainda_nao_usado }}</div>
+            {% endif %}
+            <div class="text-body-secondary">Arrecadado e não gasto: {{ item.dinheiro.arrecadado_nao_gasto }}</div>
+          </div>
+
+          {% if item.dinheiro.pagamentos %}
+            <ul class="list-unstyled small mt-2 mb-0">
+              {% for pagamento in item.dinheiro.pagamentos %}
+                <li>{{ pagamento.competencia }} · {{ pagamento.descricao }} · {{ pagamento.valor }}</li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+
+          {% if pode_editar %}
+            <a
+              class="small text-decoration-none d-inline-block mt-2"
+              data-bs-toggle="collapse"
+              href="#pagar-{{ item.pk }}"
+              role="button"
+              aria-expanded="false"
+              aria-controls="pagar-{{ item.pk }}">
+              Ligar pagamentos
+            </a>
+            <div class="collapse mt-2" id="pagar-{{ item.pk }}">
+              <form method="get" class="mb-2">
+                <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                <input type="hidden" name="aba" value="{{ aba }}">
+                <input type="hidden" name="item" value="{{ item.pk }}">
+                <input
+                  type="search"
+                  name="pagamento"
+                  class="form-control form-control-sm"
+                  value="{{ busca_pagamento }}"
+                  placeholder="Buscar por texto, fornecedor ou valor">
+              </form>
+              <form method="post" action="{% url 'governanca:ligar_pagamentos' item.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                {% for linha in despesas_para_ligar %}
+                  <div class="form-check">
+                    <input
+                      class="form-check-input"
+                      type="checkbox"
+                      name="linhas"
+                      value="{{ linha.chave }}"
+                      id="pagar-{{ item.pk }}-{{ forloop.counter }}"
+                      {% if linha.ligada_a_pk and linha.ligada_a_pk != item.pk|stringformat:'s' %}disabled{% endif %}>
+                    <label class="form-check-label small" for="pagar-{{ item.pk }}-{{ forloop.counter }}">
+                      {{ linha.descricao }} · {{ linha.valor }} · {{ linha.competencia }}
+                      {% if linha.ligada_a %} · já paga {{ linha.ligada_a }}{% endif %}
+                    </label>
+                  </div>
+                {% empty %}
+                  <p class="small text-body-secondary mb-2">Nenhuma despesa encontrada.</p>
+                {% endfor %}
+                <button type="submit" class="btn btn-sm btn-primary mt-2">Ligar selecionadas</button>
+              </form>
+            </div>
+          {% endif %}
+        {% endif %}
+
+        {% if pode_editar %}
+          <hr>
+          <div class="d-flex flex-wrap gap-2 mb-3">
+            <form method="post" action="{% url 'governanca:concluir_item' item.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-label-success">
+                <i class="bx bx-check me-1" aria-hidden="true"></i> Concluir
+              </button>
+            </form>
+            <form method="post" action="{% url 'governanca:aguardar_item' item.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-label-info">
+                <i class="bx bx-time me-1" aria-hidden="true"></i> Aguardando retorno
+              </button>
+            </form>
+            {% if not item.demanda %}
+              <form method="post" action="{% url 'governanca:criar_demanda_do_item' item.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-label-secondary">
+                  <i class="bx bx-task me-1" aria-hidden="true"></i> Criar demanda
+                </button>
+              </form>
+            {% endif %}
+          </div>
+
+          {% if projetos %}
+            <form class="mb-3" method="post" action="{% url 'governanca:ligar_item_a_projeto' item.pk %}">
+              {% csrf_token %}
+              <label class="form-label small" for="projeto-{{ item.pk }}">Ligar a um projeto</label>
+              <div class="input-group input-group-sm">
+                <select class="form-select" name="projeto" id="projeto-{{ item.pk }}">
+                  <option value="">Sem projeto</option>
+                  {% for projeto in projetos %}
+                    <option value="{{ projeto.pk }}" {% if item.projeto and item.projeto.pk == projeto.pk %}selected{% endif %}>{{ projeto.nome }}</option>
+                  {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-label-secondary">Ligar</button>
+              </div>
+            </form>
+          {% endif %}
+
+          <hr>
+          <h6>Contar novidade</h6>
+          <form method="post" action="{% url 'governanca:contar_novidade' item.pk %}">
+            {% csrf_token %}
+            <div class="mb-2">
+              <textarea class="form-control form-control-sm" name="texto" rows="2" placeholder="O que aconteceu com este item"></textarea>
+            </div>
+            <div class="mb-2">
+              <select class="form-select form-select-sm" name="arquivo">
+                <option value="">Sem arquivo</option>
+                {% for documento in documentos_disponiveis %}
+                  <option value="{{ documento.pk }}">{{ documento.titulo }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <button type="submit" class="btn btn-sm btn-primary">Registrar</button>
+          </form>
+        {% endif %}
+
+        {% if item.historico %}
+          <hr>
+          <h6>Histórico</h6>
+          <ul class="list-unstyled small mb-0">
+            {% for linha in item.historico %}
+              <li class="mb-2">
+                <div class="text-body-secondary">{{ linha.data_hora }} · {{ linha.usuario }}</div>
+                <div>{{ linha.texto }}</div>
+                {% if linha.arquivo %}<div class="text-body-secondary">Anexo: {{ linha.arquivo }}</div>{% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    </div>
+  {% endfor %}
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <style>
+    .eithra-chip-filtro-contador {
+      display: inline-block; min-width: 1.4em; margin-left: 0.25rem;
+      padding: 0 0.35em; border-radius: 0.75em;
+      background: rgba(0, 0, 0, 0.08); text-align: center; font-size: 0.85em;
+    }
+    .offcanvas { width: min(30rem, 100%); }
+  </style>
+  <script>
+    (function () {
+      // Quando um item volta focado (depois de ligar pagamentos, por exemplo),
+      // o painel dele reabre sozinho.
+      var foco = new URLSearchParams(window.location.search).get("item");
+      if (!foco) return;
+      var painel = document.getElementById("painel-" + foco);
+      if (painel && window.bootstrap && window.bootstrap.Offcanvas) {
+        window.bootstrap.Offcanvas.getOrCreateInstance(painel).show();
+      }
+    })();
+  </script>
+{% endblock %}

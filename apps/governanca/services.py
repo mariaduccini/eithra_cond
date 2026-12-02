@@ -28,6 +28,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from apps.balancos.models import BalancoMensal
 from apps.core.constants import (
     EntidadeImportacaoHistorica,
     ResultadoImportacaoHistorica,
@@ -36,8 +37,16 @@ from apps.core.models import ItemImportacaoHistorica, VinculoImportacaoHistorica
 from apps.demandas.models import Demanda
 from apps.estoque.models import ItemCompra
 
-from .constants import StatusProjeto, TipoItemProjeto
+from .constants import (
+    OrigemDoPrazo,
+    SituacaoAta,
+    SituacaoItemAta,
+    StatusProjeto,
+    TipoItemAta,
+    TipoItemProjeto,
+)
 from .models import (
+    Ata,
     ContratoEquipamento,
     ContratoFornecedor,
     ContratoLocal,
@@ -51,6 +60,9 @@ from .models import (
     GarantiaEquipamento,
     GarantiaItemCompra,
     GarantiaManutencao,
+    HistoricoItemAta,
+    ItemAta,
+    PagamentoItemAta,
     Projeto,
     ProjetoDemanda,
     ProjetoItem,
@@ -959,3 +971,233 @@ def _observacao_da_juncao(observacao: str, destino: Projeto) -> str:
     marca = f"Juntado em {destino.nome} em {hoje}."
     anterior = (observacao or "").strip()
     return f"{anterior}\n{marca}" if anterior else marca
+
+
+# -- Atas -----------------------------------------------------------------------
+#
+# A ata e os seus itens são registrados à mão, olhando o PDF. O domínio garante
+# o que não pode depender da tela: cada item recebe a sua ordem na ata, cada
+# mudança deixa uma linha no histórico (que nunca é reescrita) e a decisão
+# substituída sai de circulação sem ser apagada.
+
+# Os campos de dinheiro só existem numa aprovação financeira. Ao registrar
+# qualquer outro tipo, eles são limpos — o que não se aplica não fica pela
+# metade dizendo o que não é.
+CAMPOS_DA_APROVACAO = (
+    "valor_aprovado",
+    "fonte",
+    "parcelas",
+    "primeira_competencia",
+    "rateio",
+    "chave_receita",
+)
+
+
+@transaction.atomic
+def criar_ata(*, condominio, criado_por, dados: dict) -> Ata:
+    """Registra uma ata nova, ainda em conferência."""
+    _exigir_condominio(condominio)
+    _exigir_autor(criado_por)
+    ata = Ata(condominio=condominio, criado_por=criado_por, **dados)
+    _validar(ata)
+    ata.save()
+    return ata
+
+
+@transaction.atomic
+def editar_ata(*, ata: Ata, dados: dict) -> Ata:
+    """Corrige os dados da ata — tipo, data, assunto, pauta e o resto."""
+    return _aplicar(ata, dados)
+
+
+@transaction.atomic
+def marcar_ata_conferida(*, ata: Ata) -> Ata:
+    """Marca a ata como relida: alguém abriu o PDF e registrou os itens."""
+    ata.situacao = SituacaoAta.CONFERIDA
+    ata.save(update_fields=["situacao", "atualizado_em"])
+    return ata
+
+
+def _registrar_historico(item: ItemAta, usuario, texto: str, arquivo=None):
+    """Grava uma linha na memória do item. Uma linha por mudança, nunca reescrita."""
+    return HistoricoItemAta.objects.create(
+        item=item, usuario=usuario, texto=texto, arquivo=arquivo
+    )
+
+
+def _proximo_numero(ata: Ata) -> int:
+    """A ordem que põe o item novo no fim da ata."""
+    ultimo = (
+        ItemAta.objects.filter(ata=ata).order_by("-numero").values_list("numero", flat=True).first()
+    )
+    return (ultimo or 0) + 1
+
+
+def _limpar_campos_que_nao_se_aplicam(item: ItemAta) -> None:
+    """Zera os campos que só valem para uma aprovação financeira."""
+    if item.tipo != TipoItemAta.FINANCEIRA:
+        for campo in CAMPOS_DA_APROVACAO:
+            setattr(item, campo, None if campo in ("valor_aprovado", "parcelas", "primeira_competencia") else "")
+
+
+@transaction.atomic
+def adicionar_item(*, ata: Ata, dados: dict, usuario) -> ItemAta:
+    """Acrescenta um item à ata, com a ordem calculada e o histórico inicial.
+
+    A ordem nunca vem do navegador: o item entra no fim da ata. O histórico
+    nasce junto, contando que o item foi registrado por quem o registrou.
+    """
+    item = ItemAta(ata=ata, numero=_proximo_numero(ata), **dados)
+    _limpar_campos_que_nao_se_aplicam(item)
+    _validar(item)
+    item.save()
+    _registrar_historico(item, usuario, "Item registrado na conferência da ata.")
+    return item
+
+
+@transaction.atomic
+def editar_item(*, item: ItemAta, dados: dict, usuario) -> ItemAta:
+    """Corrige um item e registra no histórico o que mudou.
+
+    O que muda vira uma frase: situação, prazo e vínculo são acompanhamento, e
+    quem olha o item depois precisa saber o que houve e quando.
+    """
+    antes = {
+        "situacao": item.situacao,
+        "prazo": item.prazo,
+        "projeto_id": item.projeto_id,
+        "demanda_id": item.demanda_id,
+        "responsavel_id": item.responsavel_id,
+        "tipo": item.tipo,
+    }
+    for campo, valor in dados.items():
+        setattr(item, campo, valor)
+    _limpar_campos_que_nao_se_aplicam(item)
+    item.situacao = antes["situacao"]  # a situação muda pelas ações próprias
+    _validar(item)
+    item.save()
+
+    if item.tipo != antes["tipo"]:
+        _registrar_historico(item, usuario, "Tipo do item alterado.")
+    if item.prazo != antes["prazo"]:
+        _registrar_historico(item, usuario, _frase_do_prazo(item))
+    if item.projeto_id != antes["projeto_id"]:
+        _registrar_historico(item, usuario, "Item ligado a um projeto." if item.projeto_id else "Item desligado do projeto.")
+    if item.responsavel_id != antes["responsavel_id"]:
+        _registrar_historico(item, usuario, "Responsável alterado.")
+    return item
+
+
+def _frase_do_prazo(item: ItemAta) -> str:
+    """Como a mudança de prazo é contada no histórico."""
+    if item.prazo is None:
+        return "Prazo retirado."
+    selo = "da ata" if item.prazo_origem == OrigemDoPrazo.ATA else "definido pela gestão"
+    return f"Prazo de {item.prazo:%d/%m/%Y} ({selo})."
+
+
+@transaction.atomic
+def mudar_situacao_item(*, item: ItemAta, situacao: str, usuario, texto: str = "") -> ItemAta:
+    """Move o item para uma nova situação e conta isso no histórico."""
+    if situacao not in SituacaoItemAta.values:
+        raise ErroDeGovernanca("Situação desconhecida para o item.")
+    item.situacao = situacao
+    item.save(update_fields=["situacao"])
+    _registrar_historico(
+        item, usuario, texto or f"Situação: {item.get_situacao_display()}."
+    )
+    return item
+
+
+@transaction.atomic
+def contar_novidade(*, item: ItemAta, usuario, texto: str, arquivo=None) -> HistoricoItemAta:
+    """Acrescenta ao histórico o que a gestão ficou sabendo sobre o item."""
+    if not (texto or "").strip() and arquivo is None:
+        raise ErroDeGovernanca("Escreva a novidade ou anexe um arquivo.")
+    return _registrar_historico(item, usuario, texto, arquivo)
+
+
+@transaction.atomic
+def ligar_item_a_projeto(*, item: ItemAta, projeto: Projeto, usuario) -> ItemAta:
+    """Liga o item a um projeto do mesmo condomínio."""
+    if projeto is not None and projeto.condominio_id != item.ata.condominio_id:
+        raise ErroDeGovernanca("O projeto escolhido não é deste condomínio.")
+    item.projeto = projeto
+    item.save(update_fields=["projeto"])
+    _registrar_historico(item, usuario, f"Ligado ao projeto {projeto.nome}.")
+    return item
+
+
+@transaction.atomic
+def criar_demanda_do_item(*, item: ItemAta, criado_por) -> Demanda:
+    """Cria uma demanda administrativa a partir do item e liga os dois.
+
+    O item é o que a ata decidiu; a demanda é o que passa a acontecer na
+    operação. A demanda nasce administrativa — é assunto de gestão, não do
+    morador — e o item guarda o vínculo, para que o acompanhamento encontre as
+    duas pontas.
+    """
+    from apps.demandas.constants import AreaDemanda
+    from apps.demandas.services import criar_demanda
+
+    _exigir_autor(criado_por)
+    demanda = criar_demanda(
+        condominio=item.ata.condominio,
+        criado_por=criado_por,
+        titulo=item.resumo,
+        descricao=(
+            f"Aberta a partir da {item.ata.get_tipo_display()} de "
+            f"{item.ata.data:%d/%m/%Y}."
+        ),
+        area=AreaDemanda.ADMINISTRATIVA,
+    )
+    item.demanda = demanda
+    item.save(update_fields=["demanda"])
+    _registrar_historico(item, criado_por, "Demanda criada a partir deste item.")
+    return demanda
+
+
+@transaction.atomic
+def ligar_pagamentos(*, item: ItemAta, selecionados, usuario) -> list:
+    """Liga ao item as linhas de despesa escolhidas, uma a uma.
+
+    Cada linha de balanço paga um item só: a que já paga outro é recusada, e não
+    existe ligar em silêncio. O que a tela mandou são identificadores; os dados
+    da linha são relidos do balanço, nunca aceitos do navegador.
+    """
+    from . import atas
+
+    condominio = item.ata.condominio
+    disponiveis = {
+        f"{linha['balanco_id']}|{linha['linha_id']}": linha
+        for linha in atas.despesas_para_ligar(condominio)
+    }
+    criados = []
+    for chave in selecionados:
+        linha = disponiveis.get(chave)
+        if linha is None:
+            continue
+        if linha["ligada_a_pk"] and linha["ligada_a_pk"] != str(item.pk):
+            raise ErroDeGovernanca(
+                f"A linha \"{linha['descricao']}\" já paga {linha['ligada_a']}."
+            )
+        if linha["ligada_a_pk"] == str(item.pk):
+            continue
+        balanco = BalancoMensal.objects.filter(pk=linha["balanco_id"]).first()
+        if balanco is None:
+            continue
+        criados.append(
+            PagamentoItemAta.objects.create(
+                item=item,
+                balanco=balanco,
+                linha_id=linha["linha_id"],
+                descricao=linha["descricao"][:255],
+                valor=linha["valor"],
+                competencia=linha["competencia"],
+            )
+        )
+    if criados:
+        _registrar_historico(
+            item, usuario, f"{len(criados)} pagamento(s) ligado(s) do balanço."
+        )
+    return criados

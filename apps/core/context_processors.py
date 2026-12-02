@@ -200,6 +200,20 @@ NAVIGATION = [
                 "visivel_para": pode_ver_governanca_em_algum,
             },
             {
+                # O registro do que a assembleia decidiu, com os itens
+                # conferidos e o acompanhamento das pendências. O ícone é o da
+                # ata; o acompanhamento fica dentro dela, na aba de decisões.
+                "label": "Atas",
+                "view_name": "governanca:atas",
+                "icon": "bx-book-content",
+                "visivel_para": pode_ver_governanca_em_algum,
+                "active_view_names": {
+                    "governanca:atas",
+                    "governanca:conferir_ata",
+                    "governanca:decisoes",
+                },
+            },
+            {
                 # A tela que a síndica mostra na reunião: as contas, o plano e
                 # quanto a taxa precisa subir. É leitura de gestão — quem
                 # responde pelo condomínio e quem supervisiona. O menu não
