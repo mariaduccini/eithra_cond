@@ -2,9 +2,10 @@
 
 {# O projeto como um documento, e não uma pilha de cartões: o topo diz os
    totais e o quanto já foi entregue; cada etapa é uma seção com o seu subtotal,
-   e as entregas são linhas que se corrigem no lugar onde são lidas. O progresso
-   não é guardado — é o que as entregas dizem agora. Etapas e entregas nascem e
-   são renomeadas na própria linha: sem modal para o que é só um nome. #}
+   e as entregas são linhas de leitura. Nada de campo aberto: valores, entrega
+   nova, etapa nova e demanda saem de um ícone e abrem no lugar, um de cada vez.
+   Zero e vazio não aparecem. Projeto concluído ou cancelado é só leitura; para
+   mexer, "Reabrir" no menu. #}
 
 {% block title %}{{ projeto.nome }} · Eithra{% endblock %}
 
@@ -16,11 +17,13 @@
       </a>
       <h1 class="h4 mb-1 mt-1">{{ projeto.nome }}</h1>
       {% if projeto.identificacao %}<p class="text-body-secondary mb-1">{{ projeto.identificacao }}</p>{% endif %}
-      <p class="text-body-secondary mb-0">
-        Previsto {{ projeto.previsto_total|default:"—" }}
-        <span aria-hidden="true">·</span> Contratado {{ projeto.contratado_total|default:"—" }}
-        <span aria-hidden="true">·</span> Concluídas {{ projeto.entregas_concluidas }} de {{ projeto.total_de_entregas }}
-      </p>
+      {% if projeto.previsto_texto or projeto.contratado_texto or projeto.total_de_entregas %}
+        <p class="text-body-secondary mb-0">
+          {% if projeto.previsto_texto %}Previsto {{ projeto.previsto_texto }}{% endif %}
+          {% if projeto.contratado_texto %}{% if projeto.previsto_texto %}<span aria-hidden="true">·</span>{% endif %} Contratado {{ projeto.contratado_texto }}{% endif %}
+          {% if projeto.total_de_entregas %}{% if projeto.previsto_texto or projeto.contratado_texto %}<span aria-hidden="true">·</span>{% endif %} Concluídas {{ projeto.entregas_concluidas }} de {{ projeto.total_de_entregas }}{% endif %}
+        </p>
+      {% endif %}
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2">
       <span class="badge bg-label-{{ projeto.status_tom }}">{{ projeto.status }}</span>
@@ -37,34 +40,50 @@
             <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
           </button>
           <ul class="dropdown-menu dropdown-menu-end">
-            <li>
-              <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#editar-projeto">
-                <i class="bx bx-edit me-1" aria-hidden="true"></i>Editar detalhes
-              </button>
-            </li>
-            <li>
-              <form method="post" action="{% url 'projetos:concluir' projeto.pk %}">
-                {% csrf_token %}
-                <button type="submit" class="dropdown-item">
-                  <i class="bx bx-check-circle me-1" aria-hidden="true"></i>Concluir
-                </button>
-              </form>
-            </li>
-            <li>
-              <form method="post" action="{% url 'projetos:cancelar' projeto.pk %}">
-                {% csrf_token %}
-                <button type="submit" class="dropdown-item">
-                  <i class="bx bx-x-circle me-1" aria-hidden="true"></i>Cancelar
-                </button>
-              </form>
-            </li>
-            {% if projetos_para_juntar %}
-              <li><hr class="dropdown-divider"></li>
+            {% if projeto.so_leitura %}
               <li>
-                <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#juntar-projeto">
-                  <i class="bx bx-git-merge me-1" aria-hidden="true"></i>Juntar com outro projeto
+                <form method="post" action="{% url 'projetos:reabrir' projeto.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="dropdown-item">
+                    <i class="bx bx-revision me-1" aria-hidden="true"></i>Reabrir para editar
+                  </button>
+                </form>
+              </li>
+            {% else %}
+              <li>
+                <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#editar-projeto">
+                  <i class="bx bx-edit me-1" aria-hidden="true"></i>Editar detalhes
                 </button>
               </li>
+              <li>
+                <button type="button" class="dropdown-item" data-eithra-abrir="nova-etapa">
+                  <i class="bx bx-list-plus me-1" aria-hidden="true"></i>Adicionar etapa
+                </button>
+              </li>
+              <li>
+                <form method="post" action="{% url 'projetos:concluir' projeto.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="dropdown-item">
+                    <i class="bx bx-check-circle me-1" aria-hidden="true"></i>Concluir
+                  </button>
+                </form>
+              </li>
+              <li>
+                <form method="post" action="{% url 'projetos:cancelar' projeto.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="dropdown-item">
+                    <i class="bx bx-x-circle me-1" aria-hidden="true"></i>Cancelar
+                  </button>
+                </form>
+              </li>
+              {% if projetos_para_juntar %}
+                <li><hr class="dropdown-divider"></li>
+                <li>
+                  <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#juntar-projeto">
+                    <i class="bx bx-git-merge me-1" aria-hidden="true"></i>Juntar com outro projeto
+                  </button>
+                </li>
+              {% endif %}
             {% endif %}
           </ul>
         </div>
@@ -81,7 +100,7 @@
       <header class="eithra-projeto-etapa-topo">
         <div>
           <h2 class="h6 mb-0">
-            {% if pode_operar %}
+            {% if pode_operar and not projeto.so_leitura %}
               <span class="eithra-projeto-nome" data-eithra-nome>
                 <button type="button" class="eithra-projeto-nome-botao" data-eithra-editar-nome title="Renomear etapa">{{ etapa.nome }}</button>
                 <form class="eithra-projeto-nome-form" method="post" action="{% url 'projetos:renomear_item' projeto.pk etapa.pk %}" hidden>
@@ -91,46 +110,62 @@
               </span>
             {% else %}{{ etapa.nome }}{% endif %}
           </h2>
-          <div class="text-body-secondary small">
-            Previsto {{ etapa.previsto_subtotal }}
-            <span aria-hidden="true">·</span> Contratado {{ etapa.contratado_subtotal }}
-            <span aria-hidden="true">·</span> Concluídas {{ etapa.concluidas }} de {{ etapa.total }}
-          </div>
+          {% if etapa.previsto_texto or etapa.contratado_texto or etapa.total %}
+            <div class="text-body-secondary small">
+              {% if etapa.previsto_texto %}Previsto {{ etapa.previsto_texto }}{% endif %}
+              {% if etapa.contratado_texto %}{% if etapa.previsto_texto %}<span aria-hidden="true">·</span>{% endif %} Contratado {{ etapa.contratado_texto }}{% endif %}
+              {% if etapa.total %}{% if etapa.previsto_texto or etapa.contratado_texto %}<span aria-hidden="true">·</span>{% endif %} Concluídas {{ etapa.concluidas }} de {{ etapa.total }}{% endif %}
+            </div>
+          {% endif %}
         </div>
-        <form class="d-flex align-items-center gap-2 ms-auto" method="post" action="{{ etapa.url_demanda }}">
-          {% csrf_token %}
-          <label class="visually-hidden" for="assunto-etapa-{{ etapa.pk }}">Assunto da demanda a abrir nesta etapa</label>
-          <input
-            type="text"
-            name="titulo"
-            id="assunto-etapa-{{ etapa.pk }}"
-            class="form-control form-control-sm eithra-projeto-assunto"
-            placeholder="Assunto (opcional)">
-          <button type="submit" class="btn btn-sm btn-label-secondary text-nowrap">
-            <i class="bx bx-plus me-1" aria-hidden="true"></i>Abrir demanda nesta etapa
-          </button>
-        </form>
+        {% if pode_operar and not projeto.so_leitura %}
+          <div class="d-flex align-items-center gap-1 ms-auto">
+            <button
+              type="button"
+              class="eithra-acao-icone"
+              data-eithra-abrir="nova-entrega-{{ etapa.pk }}"
+              title="Adicionar entrega"
+              aria-label="Adicionar entrega em {{ etapa.nome }}">
+              <i class="bx bx-plus" aria-hidden="true"></i>
+            </button>
+            <form method="post" action="{{ etapa.url_demanda }}">
+              {% csrf_token %}
+              <button
+                type="submit"
+                class="eithra-acao-icone"
+                title="Abrir demanda nesta etapa"
+                aria-label="Abrir demanda em {{ etapa.nome }}">
+                <i class="bx bx-message-square-add" aria-hidden="true"></i>
+              </button>
+            </form>
+          </div>
+        {% endif %}
       </header>
 
       {% for entrega in etapa.entregas %}
         <div class="eithra-projeto-linha">
-          {% comment %}O toque que faz a entrega andar: sem borda, com o ícone
-          dizendo em que ponto ela está. A aparência muda a cada toque, na ordem
-          aguardando → em estudo → em andamento → concluído.{% endcomment %}
-          <form method="post" action="{{ entrega.url_avancar }}">
-            {% csrf_token %}
-            <button
-              type="submit"
-              class="eithra-acao-icone text-{{ entrega.tom }}"
-              title="{{ entrega.status }} — toque para avançar"
-              aria-label="Avançar a situação de {{ entrega.nome }} (agora: {{ entrega.status }})">
-              <i class="bx {{ entrega.icone }}" aria-hidden="true"></i>
-            </button>
-          </form>
+          {% if pode_operar and not projeto.so_leitura %}
+            {% comment %}O toque que faz a entrega andar: aguardando → em estudo →
+            em andamento → concluído.{% endcomment %}
+            <form method="post" action="{{ entrega.url_avancar }}">
+              {% csrf_token %}
+              <button
+                type="submit"
+                class="eithra-acao-icone text-{{ entrega.tom }}"
+                title="{{ entrega.status }} — toque para avançar"
+                aria-label="Avançar a situação de {{ entrega.nome }} (agora: {{ entrega.status }})">
+                <i class="bx {{ entrega.icone }}" aria-hidden="true"></i>
+              </button>
+            </form>
+          {% else %}
+            <span class="eithra-acao-icone text-{{ entrega.tom }}" title="{{ entrega.status }}" aria-hidden="true">
+              <i class="bx {{ entrega.icone }}"></i>
+            </span>
+          {% endif %}
 
           <div class="eithra-projeto-identidade">
             <div class="fw-medium">
-              {% if pode_operar %}
+              {% if pode_operar and not projeto.so_leitura %}
                 <span class="eithra-projeto-nome" data-eithra-nome>
                   <button type="button" class="eithra-projeto-nome-botao" data-eithra-editar-nome title="Renomear entrega">{{ entrega.nome }}</button>
                   <form class="eithra-projeto-nome-form" method="post" action="{% url 'projetos:renomear_item' projeto.pk entrega.pk %}" hidden>
@@ -140,31 +175,53 @@
                 </span>
               {% else %}{{ entrega.nome }}{% endif %}
             </div>
-            <div class="text-body-secondary small">{{ entrega.status }}</div>
+            <div class="text-body-secondary small">
+              {{ entrega.status }}{% if entrega.previsto_texto %} <span aria-hidden="true">·</span> Previsto {{ entrega.previsto_texto }}{% endif %}{% if entrega.contratado_texto %} <span aria-hidden="true">·</span> Contratado {{ entrega.contratado_texto }}{% endif %}{% if entrega.fornecedor_nome %} <span aria-hidden="true">·</span> {{ entrega.fornecedor_nome }}{% endif %}
+            </div>
           </div>
 
-          {% comment %}Valor previsto, valor contratado e fornecedor editáveis na
-          própria linha, salvando ao sair do campo.{% endcomment %}
-          <form class="eithra-projeto-valores" method="post" action="{{ entrega.url_valores }}" data-eithra-salva-ao-mudar>
+          {% if pode_operar and not projeto.so_leitura %}
+            <button
+              type="button"
+              class="eithra-acao-icone"
+              data-eithra-abrir="valores-{{ entrega.pk }}"
+              title="Valores e fornecedor"
+              aria-label="Editar valores e fornecedor de {{ entrega.nome }}">
+              <i class="bx bx-dollar-circle" aria-hidden="true"></i>
+            </button>
+            <div class="dropdown">
+              <button
+                type="button"
+                class="eithra-acao-icone"
+                data-bs-toggle="dropdown"
+                aria-expanded="false"
+                title="Mais ações"
+                aria-label="Mais ações para {{ entrega.nome }}">
+                <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+              </button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li>
+                  <form method="post" action="{{ entrega.url_cancelar }}">
+                    {% csrf_token %}
+                    <button type="submit" class="dropdown-item">
+                      <i class="bx bx-x-circle me-1" aria-hidden="true"></i>Cancelar entrega
+                    </button>
+                  </form>
+                </li>
+              </ul>
+            </div>
+          {% endif %}
+        </div>
+        {% if pode_operar and not projeto.so_leitura %}
+          {% comment %}Valores e fornecedor só aparecem quando pedidos pelo ícone.
+          Enter salva; Esc fecha.{% endcomment %}
+          <form class="eithra-projeto-linha eithra-projeto-valores" id="valores-{{ entrega.pk }}" method="post" action="{{ entrega.url_valores }}" data-eithra-painel hidden>
             {% csrf_token %}
+            <span class="eithra-acao-icone text-body-secondary" aria-hidden="true"><i class="bx bx-dollar-circle"></i></span>
             <label class="visually-hidden" for="previsto-{{ entrega.pk }}">Valor previsto de {{ entrega.nome }}</label>
-            <input
-              type="text"
-              inputmode="decimal"
-              name="valor_previsto"
-              id="previsto-{{ entrega.pk }}"
-              value="{{ entrega.valor_previsto }}"
-              class="form-control form-control-sm eithra-projeto-campo"
-              placeholder="Previsto">
+            <input type="text" inputmode="decimal" name="valor_previsto" id="previsto-{{ entrega.pk }}" value="{{ entrega.valor_previsto }}" class="form-control form-control-sm eithra-projeto-campo" placeholder="Previsto">
             <label class="visually-hidden" for="contratado-{{ entrega.pk }}">Valor contratado de {{ entrega.nome }}</label>
-            <input
-              type="text"
-              inputmode="decimal"
-              name="valor_contratado"
-              id="contratado-{{ entrega.pk }}"
-              value="{{ entrega.valor_contratado }}"
-              class="form-control form-control-sm eithra-projeto-campo"
-              placeholder="Contratado">
+            <input type="text" inputmode="decimal" name="valor_contratado" id="contratado-{{ entrega.pk }}" value="{{ entrega.valor_contratado }}" class="form-control form-control-sm eithra-projeto-campo" placeholder="Contratado">
             <label class="visually-hidden" for="fornecedor-{{ entrega.pk }}">Fornecedor de {{ entrega.nome }}</label>
             <select name="fornecedor" id="fornecedor-{{ entrega.pk }}" class="form-select form-select-sm eithra-projeto-fornecedor">
               <option value="">Sem fornecedor</option>
@@ -172,44 +229,18 @@
                 <option value="{{ fornecedor.pk }}" {% if fornecedor.pk == entrega.fornecedor %}selected{% endif %}>{{ fornecedor.nome_razao_social }}</option>
               {% endfor %}
             </select>
-            <button type="submit" class="visually-hidden">Salvar</button>
+            <button type="submit" class="eithra-acao-icone" title="Salvar" aria-label="Salvar valores"><i class="bx bx-check" aria-hidden="true"></i></button>
           </form>
-
-          <div class="dropdown">
-            <button
-              type="button"
-              class="eithra-acao-icone"
-              data-bs-toggle="dropdown"
-              aria-expanded="false"
-              title="Mais ações"
-              aria-label="Mais ações para {{ entrega.nome }}">
-              <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
-            </button>
-            <ul class="dropdown-menu dropdown-menu-end">
-              <li>
-                <form method="post" action="{{ entrega.url_cancelar }}">
-                  {% csrf_token %}
-                  <button type="submit" class="dropdown-item">
-                    <i class="bx bx-x-circle me-1" aria-hidden="true"></i>Cancelar entrega
-                  </button>
-                </form>
-              </li>
-            </ul>
-          </div>
-        </div>
-      {% empty %}
-        <p class="text-body-secondary small mb-0">Nenhuma entrega nesta etapa ainda.</p>
+        {% endif %}
       {% endfor %}
 
-      {% if pode_operar %}
-        {% comment %}A entrega nova nasce na própria linha: nome, valor previsto e
-        Enter. Esc limpa e devolve a linha.{% endcomment %}
-        <form class="eithra-projeto-linha eithra-projeto-nova" method="post" action="{% url 'projetos:criar_entrega' projeto.pk etapa.pk %}" data-eithra-linha-nova>
+      {% if pode_operar and not projeto.so_leitura %}
+        <form class="eithra-projeto-linha eithra-projeto-nova" id="nova-entrega-{{ etapa.pk }}" method="post" action="{% url 'projetos:criar_entrega' projeto.pk etapa.pk %}" data-eithra-painel hidden>
           {% csrf_token %}
           <span class="eithra-acao-icone text-body-secondary" aria-hidden="true"><i class="bx bx-plus"></i></span>
-          <input type="text" name="nome" class="form-control form-control-sm eithra-projeto-campo eithra-projeto-campo--nome" placeholder="Adicionar entrega" autocomplete="off" aria-label="Nome da nova entrega">
+          <input type="text" name="nome" class="form-control form-control-sm eithra-projeto-campo eithra-projeto-campo--nome" placeholder="Nome da entrega" autocomplete="off" aria-label="Nome da nova entrega" required>
           <input type="text" inputmode="decimal" name="valor_previsto" class="form-control form-control-sm eithra-projeto-campo" placeholder="Previsto" aria-label="Valor previsto da nova entrega">
-          <button type="submit" class="visually-hidden">Adicionar entrega</button>
+          <button type="submit" class="eithra-acao-icone" title="Adicionar" aria-label="Adicionar entrega"><i class="bx bx-check" aria-hidden="true"></i></button>
         </form>
       {% endif %}
     </section>
@@ -217,24 +248,22 @@
     {% include "components/state.html" with state_icon="bx-list-ul" state_title="Nenhuma etapa neste projeto" state_message="As etapas e as entregas deste projeto aparecem aqui quando forem registradas." %}
   {% endfor %}
 
-  {% if pode_operar %}
-    {% comment %}A etapa nova fecha o documento: uma linha no fim, sem modal.{% endcomment %}
-    <form class="eithra-projeto-linha eithra-projeto-nova" method="post" action="{% url 'projetos:criar_etapa' projeto.pk %}" data-eithra-linha-nova>
+  {% if pode_operar and not projeto.so_leitura %}
+    <form class="eithra-projeto-linha eithra-projeto-nova" id="nova-etapa" method="post" action="{% url 'projetos:criar_etapa' projeto.pk %}" data-eithra-painel {% if etapas %}hidden{% endif %}>
       {% csrf_token %}
       <span class="eithra-acao-icone text-body-secondary" aria-hidden="true"><i class="bx bx-plus"></i></span>
-      <input type="text" name="nome" class="form-control form-control-sm eithra-projeto-campo eithra-projeto-campo--nome" placeholder="Adicionar etapa" autocomplete="off" aria-label="Nome da nova etapa">
-      <button type="submit" class="visually-hidden">Adicionar etapa</button>
+      <input type="text" name="nome" class="form-control form-control-sm eithra-projeto-campo eithra-projeto-campo--nome" placeholder="Nome da etapa" autocomplete="off" aria-label="Nome da nova etapa" required>
+      <button type="submit" class="eithra-acao-icone" title="Adicionar" aria-label="Adicionar etapa"><i class="bx bx-check" aria-hidden="true"></i></button>
     </form>
   {% endif %}
 
-  <section class="eithra-projeto-etapa">
-    <header class="eithra-projeto-etapa-topo">
-      <div>
-        <h2 class="h6 mb-0">Demandas do projeto</h2>
-        <div class="text-body-secondary small">O que, no dia a dia, move esta obra.</div>
-      </div>
-    </header>
-    {% if demandas %}
+  {% if demandas %}
+    <section class="eithra-projeto-etapa">
+      <header class="eithra-projeto-etapa-topo">
+        <div>
+          <h2 class="h6 mb-0">Demandas do projeto</h2>
+        </div>
+      </header>
       <ul class="list-unstyled mb-0">
         {% for demanda in demandas %}
           <li class="eithra-projeto-demanda">
@@ -243,10 +272,8 @@
           </li>
         {% endfor %}
       </ul>
-    {% else %}
-      <p class="text-body-secondary small mb-0">Nenhuma demanda ligada a este projeto ainda.</p>
-    {% endif %}
-  </section>
+    </section>
+  {% endif %}
 
   {% if pode_operar %}
     <div class="modal fade" id="editar-projeto" tabindex="-1" aria-labelledby="editar-projeto-titulo" aria-hidden="true">
@@ -303,13 +330,41 @@
   {% endif %}
 
   <script>
-    // "Salva ao sair do campo": assim que um valor ou o fornecedor muda, a
-    // própria linha se envia. Sem botão para esquecer de apertar.
-    document.querySelectorAll("[data-eithra-salva-ao-mudar]").forEach(function (formulario) {
-      formulario.querySelectorAll("input, select").forEach(function (campo) {
-        campo.addEventListener("change", function () {
-          formulario.requestSubmit();
-        });
+    // Painéis escondidos: o ícone abre o formulário no lugar, com o foco no
+    // primeiro campo. Um aberto por vez; Esc fecha e devolve a tela.
+    var paineis = document.querySelectorAll("[data-eithra-painel]");
+    function fecharPaineis(exceto) {
+      paineis.forEach(function (painel) {
+        if (painel !== exceto && !painel.hasAttribute("data-eithra-fixo")) {
+          painel.hidden = true;
+        }
+      });
+    }
+    document.querySelectorAll("[data-eithra-abrir]").forEach(function (gatilho) {
+      gatilho.addEventListener("click", function () {
+        var alvo = document.getElementById(gatilho.getAttribute("data-eithra-abrir"));
+        if (!alvo) {
+          return;
+        }
+        var abrir = alvo.hidden;
+        fecharPaineis(alvo);
+        alvo.hidden = !abrir;
+        if (abrir) {
+          var primeiro = alvo.querySelector("input, select");
+          if (primeiro) {
+            primeiro.focus();
+          }
+        }
+      });
+    });
+    paineis.forEach(function (painel) {
+      painel.addEventListener("keydown", function (evento) {
+        if (evento.key !== "Escape") {
+          return;
+        }
+        evento.preventDefault();
+        painel.reset();
+        painel.hidden = true;
       });
     });
 
@@ -344,21 +399,5 @@
       });
     });
 
-    // A linha nova: Esc limpa o que foi digitado e abandona a criação.
-    document.querySelectorAll("[data-eithra-linha-nova]").forEach(function (formulario) {
-      formulario.addEventListener("keydown", function (evento) {
-        if (evento.key !== "Escape") {
-          return;
-        }
-        evento.preventDefault();
-        var primeiro = formulario.querySelector("input");
-        formulario.querySelectorAll("input").forEach(function (campo) {
-          campo.value = "";
-        });
-        if (primeiro) {
-          primeiro.blur();
-        }
-      });
-    });
   </script>
 {% endblock %}

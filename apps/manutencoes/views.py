@@ -21,6 +21,8 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+
+from apps.core.detalhe import dias_parado, faltam_dos_dados, frase_de_parada
 from django.utils.formats import number_format
 from django.views.decorators.http import require_POST
 
@@ -122,6 +124,15 @@ TOM_POR_STATUS = {
     StatusManutencao.AGUARDANDO: "warning",
     StatusManutencao.CONCLUIDA: "success",
     StatusManutencao.CANCELADA: "secondary",
+}
+# A cor do chip da situação no topo do detalhe: aqui, sim, a situação se destaca.
+CHIP_POR_STATUS = {
+    StatusManutencao.ABERTA: "alerta",
+    StatusManutencao.PROGRAMADA: "teal",
+    StatusManutencao.EM_ANDAMENTO: "teal",
+    StatusManutencao.AGUARDANDO: "alerta",
+    StatusManutencao.CONCLUIDA: "sucesso",
+    StatusManutencao.CANCELADA: "neutro",
 }
 TOM_POR_PRIORIDADE = {
     "baixa": "secondary",
@@ -1414,6 +1425,17 @@ def _render_detalhe(
         pode_gerar_comunicado=pode_gerar_comunicado,
     )
 
+    dados = _dados_da_manutencao(detalhe)
+    # Aberta e sem nenhum fato há dias: a frase vira faixa de atenção.
+    frase_parada = ""
+    if not manutencao.esta_encerrada:
+        ultimo = (
+            manutencao.historico.order_by("-data_hora")
+            .values_list("data_hora", flat=True)
+            .first()
+        ) or manutencao.criado_em
+        frase_parada = frase_de_parada(dias_parado(ultimo))
+
     contexto = {
         "manutencao": detalhe,
         "historico": historico,
@@ -1422,8 +1444,13 @@ def _render_detalhe(
         "topo_chips": topo["chips"],
         "topo_acoes": topo["acoes"],
         "topo_menu": topo["menu"],
-        "frase": _frase_da_manutencao(detalhe, historico),
-        "dados": _dados_da_manutencao(detalhe),
+        "frase": frase_parada or _frase_da_manutencao(detalhe, historico),
+        "frase_alerta": bool(frase_parada),
+        "dados": dados,
+        "dados_faltam": faltam_dos_dados(dados),
+        # Os campos que o "Completar" mostra: só os vazios. O resto vai escondido,
+        # com o valor atual, para a mesma gravação da edição completa.
+        "campos_faltando": [item["campo"] for item in dados if item["vazio"]],
         "pode_editar": pode_editar,
         "pode_alterar_status": bool(acoes),
         "pode_concluir": pode_concluir_agora,
@@ -2143,19 +2170,20 @@ def _topo_da_manutencao(
         {
             "icone": "bx-circle",
             "texto": manutencao["status"],
-            "tom": _chip_tom(manutencao["status_tom"]),
+            "tom": CHIP_POR_STATUS.get(manutencao["status_valor"], "neutro"),
         },
-        {
-            "icone": "bx-flag",
-            "texto": f"Prioridade: {manutencao['prioridade']}",
-            "tom": _chip_tom(manutencao["prioridade_tom"]),
-        },
-        {
-            "icone": "bx-cog",
-            "texto": f"Tipo: {manutencao['tipo']}",
-            "tom": "lilas",
-        },
+        {"icone": "bx-cog", "texto": manutencao["tipo"], "tom": "neutro"},
     ]
+    # Prioridade só aparece quando foge do comum: "normal" não diz nada.
+    if manutencao["prioridade_tom"] not in ("secondary", ""):
+        chips.insert(
+            1,
+            {
+                "icone": "bx-flag",
+                "texto": f"Prioridade {manutencao['prioridade'].lower()}",
+                "tom": _chip_tom(manutencao["prioridade_tom"]),
+            },
+        )
     if manutencao["local"]:
         chips.append(
             {"icone": "bx-map-pin", "texto": manutencao["local"], "tom": "neutro"}
@@ -2267,33 +2295,39 @@ def _dados_da_manutencao(manutencao):
     return [
         {
             "rotulo": "Responsável",
+            "campo": "responsavel",
             "valor": manutencao["responsavel"],
             "vazio": manutencao["responsavel"] in ("", "Sem responsável"),
         },
         {
             "rotulo": "Equipamento",
+            "campo": "equipamento",
             "valor": manutencao["equipamento"],
             "vazio": not manutencao["equipamento"],
         },
         {
             "rotulo": "Fornecedor",
+            "campo": "fornecedor",
             "valor": manutencao["fornecedor"],
             "vazio": not manutencao["fornecedor"],
         },
         {
             "rotulo": "Previsão",
+            "campo": "data_prevista",
             "valor": manutencao["previsao"],
-            "vazio": not manutencao["previsao"],
+            "vazio": manutencao["previsao"] in ("", "Sem previsão"),
         },
         {
             "rotulo": "Custo previsto",
+            "campo": "custo_previsto",
             "valor": manutencao["custo_previsto"],
-            "vazio": not manutencao["custo_previsto"],
+            "vazio": manutencao["custo_previsto"] in ("", "Sem valor"),
         },
         {
             "rotulo": "Custo real",
+            "campo": "custo_real",
             "valor": manutencao["custo_real"],
-            "vazio": not manutencao["custo_real"],
+            "vazio": manutencao["custo_real"] in ("", "Sem valor"),
         },
     ]
 

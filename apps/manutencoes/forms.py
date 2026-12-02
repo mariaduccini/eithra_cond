@@ -234,7 +234,16 @@ class ManutencaoForm(forms.Form):
         self.fields["fornecedor"].queryset = _escolhas_do_condominio(
             Fornecedor, atual, getattr(escolhido, "fornecedor", None)
         )
-        self.fields["responsavel"].queryset = usuarios_elegiveis_como_responsavel(atual)
+        elegiveis = usuarios_elegiveis_como_responsavel(atual)
+        # Quem já responde pela manutenção continua na lista, mesmo que hoje não
+        # seja elegível: sem isso, o campo abriria vazio e salvar apagaria o
+        # responsável sem ninguém pedir.
+        atual_responsavel = getattr(escolhido, "responsavel_id", None)
+        if atual_responsavel:
+            elegiveis = User.objects.filter(
+                pk__in=list(elegiveis.values_list("pk", flat=True)) + [atual_responsavel]
+            )
+        self.fields["responsavel"].queryset = elegiveis
 
     def _condominio_escolhido(self, permitidos):
         """Qual condomínio vale para montar as listas de escolha.

@@ -98,13 +98,14 @@ class DetalheDaDemandaTests(TestCase):
         for rotulo in ("Responsável", "Registrada em", "Origem"):
             self.assertIn(rotulo, conteudo)
         self.assertIn("Casa de máquinas", conteudo)
-        self.assertIn("Prioridade:", conteudo)
+        # Prioridade comum não vira chip: só aparece quando foge do normal.
+        self.assertNotIn("Prioridade:", conteudo)
 
     def test_as_informacoes_sao_linhas_finas(self):
-        """Os dados são pares rótulo → valor em linhas finas, sem grade."""
+        """Os dados preenchidos viram quadrinhos; o que falta, uma linha só."""
         resposta = self._abrir()
-        self.assertContains(resposta, "eithra-doc-dados")
-        self.assertContains(resposta, "eithra-doc-dado")
+        self.assertContains(resposta, "eithra-doc-fatos")
+        self.assertContains(resposta, "eithra-doc-fato-valor")
 
     def test_cada_dado_aparece_uma_vez(self):
         """Local, prazo e prioridade vivem só nos chips do topo — uma vez cada."""

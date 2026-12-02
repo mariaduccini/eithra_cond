@@ -146,8 +146,8 @@
     </section>
   {% endif %}
 
-  {# As últimas provas anexadas às manutenções deste local. A foto continua onde
-     foi tirada — a memória só aponta para lá. #}
+  {% comment %} As últimas provas anexadas às manutenções deste local. A foto continua onde
+     foi tirada — a memória só aponta para lá. {% endcomment %}
   {% if memoria.evidencias %}
     <section class="eithra-detail-section">
       <h2 class="h6 mb-2">Últimas evidências</h2>
@@ -167,8 +167,8 @@
     </section>
   {% endif %}
 
-  {# O que a Governança já sabe sobre este lugar. Só aparece quando há algo a
-     dizer; nada é copiado para o local. #}
+  {% comment %} O que a Governança já sabe sobre este lugar. Só aparece quando há algo a
+     dizer; nada é copiado para o local. {% endcomment %}
   {% if memoria.governanca.pode_consultar %}{% if memoria.governanca.contratos %}
     <section class="eithra-detail-section">
       <h2 class="h6 mb-2">O que cobre este local</h2>

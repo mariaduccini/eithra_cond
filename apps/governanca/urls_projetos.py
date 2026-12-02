@@ -19,6 +19,7 @@ urlpatterns = [
     path("<uuid:pk>/editar/", views.editar_projeto, name="editar"),
     path("<uuid:pk>/concluir/", views.concluir_projeto, name="concluir"),
     path("<uuid:pk>/cancelar/", views.cancelar_projeto, name="cancelar"),
+    path("<uuid:pk>/reabrir/", views.reabrir_projeto, name="reabrir"),
     path("<uuid:pk>/juntar/", views.juntar_projetos, name="juntar"),
     path("<uuid:pk>/etapas/", views.criar_etapa, name="criar_etapa"),
     path(

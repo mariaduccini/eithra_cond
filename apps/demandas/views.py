@@ -19,6 +19,8 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+
+from apps.core.detalhe import dias_parado, faltam_dos_dados, frase_de_parada
 from django.utils.formats import number_format
 from django.views.decorators.http import require_POST
 
@@ -120,6 +122,14 @@ TOM_POR_STATUS = {
     StatusDemanda.AGUARDANDO: "warning",
     StatusDemanda.CONCLUIDA: "success",
     StatusDemanda.CANCELADA: "secondary",
+}
+# A cor do chip da situação no topo do detalhe: aqui, sim, a situação se destaca.
+CHIP_POR_STATUS = {
+    StatusDemanda.ABERTA: "alerta",
+    StatusDemanda.EM_ANDAMENTO: "teal",
+    StatusDemanda.AGUARDANDO: "alerta",
+    StatusDemanda.CONCLUIDA: "sucesso",
+    StatusDemanda.CANCELADA: "neutro",
 }
 TOM_POR_PRIORIDADE = {
     PrioridadeDemanda.BAIXA: "secondary",
@@ -1856,6 +1866,16 @@ def _render_detalhe(
     # Evidências, e não presa ao evento que a trouxe. A frase-resumo é lida do
     # histórico completo, antes de a prova sair dele.
     frase = _frase_da_demanda(demanda_ctx, historico)
+    # Aberta e sem nenhum fato há dias: a frase vira faixa de atenção.
+    frase_parada = ""
+    if not demanda.esta_encerrada:
+        ultimo = (
+            demanda.historico.order_by("-data_hora")
+            .values_list("data_hora", flat=True)
+            .first()
+        ) or demanda.criado_em
+        frase_parada = frase_de_parada(dias_parado(ultimo))
+    dados = _dados_da_demanda(demanda_ctx)
     historico = [dict(evento, evidencias=[]) for evento in historico]
     contexto = {
         "demanda": demanda_ctx,
@@ -1864,8 +1884,10 @@ def _render_detalhe(
         "topo_chips": topo["chips"],
         "topo_acoes": topo["acoes"],
         "topo_menu": topo["menu"],
-        "frase": frase,
-        "dados": _dados_da_demanda(demanda_ctx),
+        "frase": frase_parada or frase,
+        "frase_alerta": bool(frase_parada),
+        "dados": dados,
+        "dados_faltam": faltam_dos_dados(dados),
         "evidencias": provas,
         # O acompanhamento dos lugares, quando a demanda alcança mais de um: cada
         # lugar com o próprio estado, e o ícone que o faz andar de um toque.
@@ -3323,6 +3345,7 @@ def _demanda_para_tela(demanda, usuario=None):
         "situacao_tom": tom_situacao,
         "status": demanda.get_status_display(),
         "status_tom": TOM_POR_STATUS.get(demanda.status, "secondary"),
+        "status_chip": CHIP_POR_STATUS.get(demanda.status, "neutro"),
         "encerrada": demanda.esta_encerrada,
         "local": demanda.local_para_exibir or "Sem local",
         # O acompanhamento não ocupa coluna própria na lista: o que muda uma
@@ -3446,12 +3469,7 @@ def _topo_da_demanda(
         {
             "icone": "bx-circle",
             "texto": demanda["status"],
-            "tom": _chip_tom(demanda["status_tom"]),
-        },
-        {
-            "icone": "bx-flag",
-            "texto": f"Prioridade: {demanda['prioridade']}",
-            "tom": _chip_tom(demanda["prioridade_tom"]),
+            "tom": demanda.get("status_chip") or _chip_tom(demanda["status_tom"]),
         },
         {
             "icone": "bx-calendar",
@@ -3459,6 +3477,16 @@ def _topo_da_demanda(
             "tom": _chip_tom(demanda["prazo_tom"]),
         },
     ]
+    # Prioridade só aparece quando foge do comum: "média" não diz nada.
+    if demanda["prioridade_tom"] not in ("secondary", ""):
+        chips.insert(
+            1,
+            {
+                "icone": "bx-flag",
+                "texto": f"Prioridade {demanda['prioridade'].lower()}",
+                "tom": _chip_tom(demanda["prioridade_tom"]),
+            },
+        )
     if demanda["local_detalhe"]:
         chips.append(
             {"icone": "bx-map-pin", "texto": demanda["local_detalhe"], "tom": "neutro"}

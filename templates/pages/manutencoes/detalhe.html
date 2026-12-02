@@ -14,7 +14,7 @@
   ações do dia a dia como ícones sem borda. O que é raro vive no menu ⋮.{% endcomment %}
   {% include "components/_detalhe_topo.html" with topo_voltar_url=url_manutencoes topo_voltar_rotulo="Manutenções" topo_titulo=manutencao.titulo topo_referencia=manutencao.referencia topo_chips=topo_chips topo_acoes=topo_acoes topo_menu=topo_menu %}
 
-  {% include "components/_frase_resumo.html" with frase=frase %}
+  {% include "components/_frase_resumo.html" with frase=frase frase_alerta=frase_alerta %}
 
   {% comment %}Atenção genérica: atraso, vencimento hoje, etc. O caso "sem
   responsável" tem banner próprio logo abaixo, então não se repete aqui.{% endcomment %}
@@ -55,11 +55,11 @@
     </div>
   {% endif %}
 
-  {# O corpo é uma página só: os dados em fios, a linha do tempo ao lado.
-     Sem cards — o que separa um bloco do outro é o fio entre eles. #}
+  {% comment %} O corpo é uma página só: os dados em fios, a linha do tempo ao lado.
+     Sem cards — o que separa um bloco do outro é o fio entre eles. {% endcomment %}
   <div class="eithra-doc-grade">
     <div class="eithra-doc-coluna">
-      {% if manutencao.problema %}
+      {% if manutencao.problema and manutencao.problema|length > 80 %}
         <section class="eithra-doc-secao">
           {% include "components/_secao.html" with titulo="Problema" %}
           <p class="mb-0">{{ manutencao.problema|linebreaksbr }}</p>
@@ -67,8 +67,14 @@
       {% endif %}
 
       <section class="eithra-doc-secao">
-        {% include "components/_secao.html" with titulo="Dados" %}
-        {% include "components/_dados.html" with itens=dados %}
+        {% if manutencao.problema and manutencao.problema|length <= 80 %}
+          <p class="eithra-doc-linha"><span class="eithra-doc-linha-rotulo">Problema</span> {{ manutencao.problema }}</p>
+        {% endif %}
+        {% if pode_editar %}
+          {% include "components/_dados.html" with itens=dados faltam=dados_faltam dados_completar_alvo="#completar-manutencao" %}
+        {% else %}
+          {% include "components/_dados.html" with itens=dados faltam=dados_faltam %}
+        {% endif %}
         {% if manutencao.demanda_origem %}
           <p class="small text-body-secondary mt-3 mb-0">
             Veio da demanda
@@ -77,7 +83,7 @@
         {% endif %}
       </section>
 
-      <section class="eithra-doc-secao">
+      <section class="eithra-doc-secao{% if not manutencao.tem_execucao and not manutencao.conferencia_reprovada and not manutencao.conferencia_aprovada %} eithra-doc-secao--curta{% endif %}">
         {% include "components/_secao.html" with titulo="Execução" %}
         {% if manutencao.tem_execucao %}
           <p class="mb-1"><span class="text-body-secondary">Executado em</span> {{ manutencao.execucao }}</p>
@@ -85,7 +91,12 @@
             <p class="mb-0">{{ manutencao.servico|linebreaksbr }}</p>
           {% endif %}
         {% else %}
-          <p class="text-body-secondary mb-0">O serviço ainda não foi registrado como executado.</p>
+          <p class="text-body-secondary mb-0">
+            Ainda não executada.
+            {% if pode_registrar_execucao %}
+              <button type="button" class="eithra-doc-falta-acao" data-bs-toggle="modal" data-bs-target="#registrar-execucao">Registrar execução</button>
+            {% endif %}
+          </p>
         {% endif %}
 
         {% if manutencao.conferencia_reprovada %}
@@ -139,7 +150,7 @@
         </section>
       {% endif %}
 
-      <section class="eithra-doc-secao">
+      <section class="eithra-doc-secao{% if not manutencao.evidencias %} eithra-doc-secao--curta{% endif %}">
         {% include "components/_secao.html" with titulo="Evidências" %}
         {% if manutencao.evidencias %}
           <div class="eithra-evidencias-grid">
@@ -355,6 +366,40 @@
               Cancelar
             </button>
             <button type="submit" class="btn btn-primary">Registrar conferência</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if pode_editar and campos_faltando %}
+    {% comment %}Completar: só o que falta, em poucos campos. Os outros dados
+    seguem escondidos com o valor atual, para a mesma gravação da edição.{% endcomment %}
+    <div class="modal fade" id="completar-manutencao" tabindex="-1" aria-labelledby="completar-manutencao-titulo" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" action="{% url 'manutencoes:editar' manutencao.pk %}" novalidate>
+          {% csrf_token %}
+          <div class="modal-header">
+            <h5 class="modal-title" id="completar-manutencao-titulo">Completar</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <div class="row g-3">
+              {% for campo in formulario_manutencao %}
+                {% if campo.name in campos_faltando %}
+                  <div class="col-12 col-md-6">
+                    <label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+                    {{ campo }}
+                  </div>
+                {% else %}
+                  {{ campo.as_hidden }}
+                {% endif %}
+              {% endfor %}
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Salvar</button>
           </div>
         </form>
       </div>

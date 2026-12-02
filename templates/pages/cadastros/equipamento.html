@@ -42,8 +42,8 @@
     </div>
   {% endif %}
 
-  {# Identidade: o que o ativo é. Só o que existe vira par — campo sem resposta
-     não aparece vazio. #}
+  {% comment %} Identidade: o que o ativo é. Só o que existe vira par — campo sem resposta
+     não aparece vazio. {% endcomment %}
   <section class="eithra-detail-section">
     <h2 class="h6 mb-2">Identidade</h2>
     <dl class="eithra-vg-info">
@@ -62,8 +62,8 @@
     </dl>
   </section>
 
-  {# O que continua dependendo de uma ação aqui. É o primeiro bloco de propósito:
-     antes do histórico, o que ainda pede resposta. #}
+  {% comment %} O que continua dependendo de uma ação aqui. É o primeiro bloco de propósito:
+     antes do histórico, o que ainda pede resposta. {% endcomment %}
   <section class="eithra-detail-section">
     <h2 class="h6 mb-2">O que está aberto</h2>
     {% if memoria.abertos %}
@@ -85,8 +85,8 @@
     {% endif %}
   </section>
 
-  {# A próxima manutenção: a data que a prevenção já marcou. Vem do plano, nunca
-     de uma cópia guardada aqui. #}
+  {% comment %} A próxima manutenção: a data que a prevenção já marcou. Vem do plano, nunca
+     de uma cópia guardada aqui. {% endcomment %}
   {% if memoria.proxima %}
     <section class="eithra-detail-section">
       <h2 class="h6 mb-2">Próxima manutenção</h2>
@@ -101,8 +101,8 @@
     </section>
   {% endif %}
 
-  {# Quem atende: o contrato diz um, a manutenção mostra outro. As duas fontes
-     são declaradas na linha, para a tela não confundi-las. #}
+  {% comment %} Quem atende: o contrato diz um, a manutenção mostra outro. As duas fontes
+     são declaradas na linha, para a tela não confundi-las. {% endcomment %}
   {% if memoria.fornecedores %}
     <section class="eithra-detail-section">
       <h2 class="h6 mb-2">Quem atende</h2>
@@ -119,8 +119,8 @@
     </section>
   {% endif %}
 
-  {# O que a Governança já sabe sobre este ativo. Só aparece quando há algo a
-     dizer; nada é copiado para o equipamento. #}
+  {% comment %} O que a Governança já sabe sobre este ativo. Só aparece quando há algo a
+     dizer; nada é copiado para o equipamento. {% endcomment %}
   {% if memoria.governanca.pode_consultar %}{% if memoria.governanca.contratos or memoria.governanca.garantias %}
     <section class="eithra-detail-section">
       <h2 class="h6 mb-2">O que cobre</h2>
@@ -180,8 +180,8 @@
     {% endif %}
   </section>
 
-  {# O problema que se repetiu — só quando os dados sustentam. Não é diagnóstico
-     técnico: é repetição estrutural, lida dos vínculos que já existem. #}
+  {% comment %} O problema que se repetiu — só quando os dados sustentam. Não é diagnóstico
+     técnico: é repetição estrutural, lida dos vínculos que já existem. {% endcomment %}
   {% if memoria.reincidencia %}
     <section class="eithra-detail-section">
       <h2 class="h6 mb-2">Reincidência</h2>
@@ -198,8 +198,8 @@
     </section>
   {% endif %}
 
-  {# As demandas ligadas a este ativo: o que falhou, o que foi pedido, o que
-     ainda está aberto. #}
+  {% comment %} As demandas ligadas a este ativo: o que falhou, o que foi pedido, o que
+     ainda está aberto. {% endcomment %}
   <section class="eithra-detail-section">
     <h2 class="h6 mb-2">Demandas relacionadas</h2>
     {% if memoria.demandas %}
@@ -221,8 +221,8 @@
     {% endif %}
   </section>
 
-  {# Os documentos que pertencem a ele. O arquivo continua sendo da Governança:
-     aqui só se diz que existe e até quando vale. #}
+  {% comment %} Os documentos que pertencem a ele. O arquivo continua sendo da Governança:
+     aqui só se diz que existe e até quando vale. {% endcomment %}
   {% if memoria.documentos %}
     <section class="eithra-detail-section">
       <h2 class="h6 mb-2">Documentos</h2>
@@ -244,8 +244,8 @@
     </section>
   {% endif %}
 
-  {# As últimas provas anexadas às manutenções deste ativo. A foto continua onde
-     foi tirada — a memória só aponta para lá. #}
+  {% comment %} As últimas provas anexadas às manutenções deste ativo. A foto continua onde
+     foi tirada — a memória só aponta para lá. {% endcomment %}
   {% if memoria.evidencias %}
     <section class="eithra-detail-section">
       <h2 class="h6 mb-2">Últimas evidências</h2>

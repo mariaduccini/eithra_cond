@@ -12,7 +12,7 @@
 
   {% comment %}Uma frase do estado atual, antes do corpo: o que se sabe de mais
   recente sobre a demanda.{% endcomment %}
-  {% include "components/_frase_resumo.html" with frase=frase %}
+  {% include "components/_frase_resumo.html" with frase=frase frase_alerta=frase_alerta %}
 
   {# Corpo em duas colunas: os dados em fios; a linha do tempo à direita. #}
   <div class="eithra-doc-grade">
@@ -33,7 +33,11 @@
 
       <section class="eithra-doc-secao">
         {% include "components/_secao.html" with titulo="Informações principais" %}
-        {% include "components/_dados.html" with itens=dados %}
+        {% if pode_editar %}
+          {% include "components/_dados.html" with itens=dados faltam=dados_faltam dados_completar_alvo="#editar-demanda" %}
+        {% else %}
+          {% include "components/_dados.html" with itens=dados faltam=dados_faltam %}
+        {% endif %}
       </section>
 
       {% comment %}Os lugares da demanda que alcança mais de um. Cada lugar anda

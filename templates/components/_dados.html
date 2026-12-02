@@ -1,25 +1,31 @@
 {% comment %}
-Dados do detalhe em linhas finas: cada par rótulo → valor numa linha, presa à
-anterior por um fio discreto. Sem caixa, sem grade, sem sombra.
+Dados do detalhe numa faixa de quadrinhos: o que está preenchido aparece em
+destaque, para ler de relance; o que falta vira uma linha só, "Falta: …", com o
+atalho para completar quando a tela oferece um.
 
 Uso:
-  {% include "components/_dados.html" with itens=dados %}
+  {% include "components/_dados.html" with itens=dados faltam=dados_faltam dados_completar_alvo="#editar-x" %}
 
-`itens` é uma lista de dicionários com:
-  rotulo  — o nome do dado ("Local", "Prazo").
-  valor   — o que mostrar. Pode vir com HTML simples (chips, links).
-  vazio   — verdadeiro quando não há valor: mostra "definir" em cinza claro,
-            em vez de esconder a linha. Assim o que falta fica visível.
-
-Cada dado aparece uma vez só: quem monta a lista cuida de não repetir.
+`itens`   — lista de {rotulo, valor, vazio}. Só os preenchidos viram quadrinho.
+`faltam`  — texto já montado pela view com os rótulos vazios ("equipamento e
+            fornecedor"). Vazio, a linha não aparece.
+`dados_completar_alvo` (opcional) — o modal que completa os dados.
 {% endcomment %}
-<dl class="eithra-doc-dados">
+<div class="eithra-doc-fatos">
   {% for item in itens %}
-    <div class="eithra-doc-dado">
-      <dt class="eithra-doc-dado-rotulo">{{ item.rotulo }}</dt>
-      <dd class="eithra-doc-dado-valor{% if item.vazio %} eithra-doc-vazio{% endif %}">
-        {% if item.vazio %}definir{% else %}{{ item.valor }}{% endif %}
-      </dd>
-    </div>
+    {% if not item.vazio %}
+      <div class="eithra-doc-fato">
+        <div class="eithra-doc-fato-rotulo">{{ item.rotulo }}</div>
+        <div class="eithra-doc-fato-valor">{{ item.valor }}</div>
+      </div>
+    {% endif %}
   {% endfor %}
-</dl>
+</div>
+{% if faltam %}
+  <div class="eithra-doc-falta">
+    <span><i class="bx bx-error-circle" aria-hidden="true"></i> Falta: {{ faltam }}</span>
+    {% if dados_completar_alvo %}
+      <button type="button" class="eithra-doc-falta-acao" data-bs-toggle="modal" data-bs-target="{{ dados_completar_alvo }}">Completar</button>
+    {% endif %}
+  </div>
+{% endif %}

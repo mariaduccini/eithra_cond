@@ -983,6 +983,16 @@ def cancelar_projeto(request, pk):
 
 @login_required
 @require_POST
+def reabrir_projeto(request, pk):
+    """Devolve à operação um projeto concluído ou cancelado, para voltar a editar."""
+    alvo = _projeto_para_operar(request, pk)
+    services.definir_status_projeto(projeto=alvo, status=StatusProjeto.EM_ANDAMENTO)
+    messages.success(request, "Projeto reaberto.")
+    return redirect("projetos:detalhe", pk=alvo.pk)
+
+
+@login_required
+@require_POST
 def juntar_projetos(request, pk):
     """Move o trabalho deste projeto para outro e cancela este."""
     origem = _projeto_para_operar(request, pk)
@@ -1722,6 +1732,17 @@ def _moeda(valor) -> str:
     return f"R$ {number_format(valor, decimal_pos=2, force_grouping=True)}"
 
 
+def _moeda_se_houver(valor) -> str:
+    """O valor só quando existe: zero também não aparece na tela de leitura."""
+    if not valor:
+        return ""
+    return _moeda(valor)
+
+
+# Situações em que o projeto é só leitura: para mexer, reabre-se pelo menu.
+STATUS_SO_LEITURA = (StatusProjeto.CONCLUIDO, StatusProjeto.CANCELADO)
+
+
 # -- Projetos na tela -----------------------------------------------------------
 
 
@@ -1738,6 +1759,9 @@ def _projeto_para_tela(projeto) -> dict:
         "progresso": projeto.progresso,
         "previsto_total": _moeda(projeto.previsto_total),
         "contratado_total": _moeda(projeto.contratado_total),
+        "previsto_texto": _moeda_se_houver(projeto.previsto_total),
+        "contratado_texto": _moeda_se_houver(projeto.contratado_total),
+        "so_leitura": projeto.status in STATUS_SO_LEITURA,
         "entregas_concluidas": projeto.entregas_concluidas,
         "total_de_entregas": projeto.total_de_entregas,
     }
@@ -1769,7 +1793,10 @@ def _entrega_para_tela(entrega) -> dict:
         "tom": TOM_POR_STATUS_PROJETO.get(entrega.status, "secondary"),
         "valor_previsto": _valor_editavel(entrega.valor_previsto),
         "valor_contratado": _valor_editavel(entrega.valor_contratado),
+        "previsto_texto": _moeda_se_houver(entrega.valor_previsto),
+        "contratado_texto": _moeda_se_houver(entrega.valor_contratado),
         "fornecedor": entrega.fornecedor_id,
+        "fornecedor_nome": str(entrega.fornecedor) if entrega.fornecedor_id else "",
         "cancelada": entrega.status == StatusProjeto.CANCELADO,
         "projeto_pk": entrega.projeto_id,
         "url_avancar": reverse(
@@ -1802,6 +1829,8 @@ def _etapa_para_tela(etapa, entregas) -> dict:
         "concluidas": concluidas,
         "previsto_subtotal": _moeda(previsto),
         "contratado_subtotal": _moeda(contratado),
+        "previsto_texto": _moeda_se_houver(previsto),
+        "contratado_texto": _moeda_se_houver(contratado),
         "url_demanda": reverse(
             "projetos:abrir_demanda", args=[etapa.projeto_id, etapa.pk]
         ),

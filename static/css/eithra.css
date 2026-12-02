@@ -6035,17 +6035,81 @@ a:not(.btn):not(.menu-link):hover {
   color: var(--eithra-grafite, #2f4146);
 }
 
+/* Detalhe: fatos em quadrinhos, o que falta numa linha, parada em destaque. */
+.eithra-doc-fatos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.5rem;
+}
+.eithra-doc-fatos:empty {
+  display: none;
+}
+.eithra-doc-fato {
+  background: #f1f5f6;
+  border: 1px solid #e3eaec;
+  border-radius: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  min-inline-size: 0;
+}
+.eithra-doc-fato-rotulo {
+  font-size: 0.75rem;
+  color: var(--eithra-texto-secundario, #6c7b80);
+}
+.eithra-doc-fato-valor {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--eithra-grafite, #2f4146);
+  overflow-wrap: anywhere;
+}
+.eithra-doc-falta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px dashed #d7dee0;
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--eithra-grafite, #2f4146);
+}
+.eithra-doc-falta .bx {
+  color: var(--eithra-alerta-texto, #8a5a00);
+}
+.eithra-doc-falta-acao {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--eithra-teal-escuro, #12595d);
+}
+.eithra-doc-falta-acao:hover {
+  text-decoration: underline;
+}
+.eithra-doc-frase--alerta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: #fdecec;
+  color: #8a2b2b;
+  font-weight: 500;
+}
+
 /* Corpo: uma coluna até 992px; acima, a linha do tempo à direita. */
 .eithra-doc-grade {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1.75rem 2.5rem;
+  gap: 1rem 1.25rem;
   align-items: start;
 }
 
 @media (min-width: 992px) {
   .eithra-doc-grade {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 20rem);
   }
 }
 
@@ -6055,8 +6119,43 @@ a:not(.btn):not(.menu-link):hover {
   flex-direction: column;
 }
 
+/* Cada coluna é uma folha branca sobre o fundo da página: o conteúdo se
+   destaca do fundo, e os quadrinhos se destacam da folha. */
+.eithra-doc-grade > .eithra-doc-coluna {
+  background: #fff;
+  border: 1px solid #e5ebeb;
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+}
+
+/* Seção de uma linha só (vazia): título e texto lado a lado. */
+.eithra-doc-secao--curta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+}
+.eithra-doc-secao--curta > .eithra-doc-secao-titulo {
+  margin: 0;
+  min-inline-size: 6rem;
+}
+.eithra-doc-secao--curta > p {
+  margin: 0;
+}
+
+/* Uma informação curta em linha: rótulo pequeno e o texto. */
+.eithra-doc-linha {
+  margin: 0 0 0.625rem;
+  font-size: 0.875rem;
+}
+.eithra-doc-linha-rotulo {
+  font-size: 0.75rem;
+  color: var(--eithra-texto-secundario, #6c7b80);
+  margin-inline-end: 0.5rem;
+}
+
 .eithra-doc-secao {
-  padding-block: 1.25rem;
+  padding-block: 0.875rem;
   border-block-start: 1px solid var(--eithra-divisor, #e5ebeb);
 }
 
@@ -6066,12 +6165,12 @@ a:not(.btn):not(.menu-link):hover {
 }
 
 .eithra-doc-secao-titulo {
-  margin: 0 0 0.75rem;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--eithra-texto-secundario, #6c7b80);
+  margin: 0 0 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--eithra-grafite, #2f4146);
 }
 
 /* Dados: rótulo → valor em linhas finas. */

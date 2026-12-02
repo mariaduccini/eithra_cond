@@ -3,8 +3,15 @@ Uma frase que resume o estado atual, logo abaixo do título — a manchete de
 quem bate o olho e quer saber "e agora?".
 
 Uso:
-  {% include "components/_frase_resumo.html" with frase=resumo %}
-A frase já vem montada pela view, no idioma de quem lê. Sem frase, nada é
-renderizado.
+  {% include "components/_frase_resumo.html" with frase=resumo frase_alerta=parada %}
+A frase já vem montada pela view, no idioma de quem lê. Com `frase_alerta`, ela
+vira faixa de atenção: o item está parado e alguém precisa mexer nele. Sem
+frase, nada é renderizado.
 {% endcomment %}
-{% if frase %}<p class="eithra-doc-frase">{{ frase }}</p>{% endif %}
+{% if frase %}
+  {% if frase_alerta %}
+    <p class="eithra-doc-frase eithra-doc-frase--alerta" role="status"><i class="bx bx-time-five" aria-hidden="true"></i> {{ frase }}</p>
+  {% else %}
+    <p class="eithra-doc-frase">{{ frase }}</p>
+  {% endif %}
+{% endif %}
