@@ -149,8 +149,18 @@ def registrar_chegada(*, autorizacao: AutorizacaoPortaria, usuario) -> AcessoPor
     return _abrir_presenca(autorizacao=autorizacao, usuario=usuario)
 
 
-def _abrir_presenca(*, autorizacao: AutorizacaoPortaria, usuario) -> AcessoPortaria:
-    """Abre a presença física a partir de uma autorização já decidida."""
+def _abrir_presenca(
+    *,
+    autorizacao: AutorizacaoPortaria,
+    usuario,
+    entrada_em=None,
+    saida_em=None,
+) -> AcessoPortaria:
+    """Abre a presença física a partir de uma autorização já decidida.
+
+    Quando a fala contou uma visita que já aconteceu, a presença nasce com
+    entrada e saída no dia dito — encerrada, e não em "Aqui agora" (§ decisão 4).
+    """
     acesso = AcessoPortaria(
         condominio=autorizacao.condominio,
         autorizacao=autorizacao,
@@ -171,6 +181,11 @@ def _abrir_presenca(*, autorizacao: AutorizacaoPortaria, usuario) -> AcessoPorta
         instrucao_entrega=autorizacao.instrucao_entrega,
         entrada_registrada_por=usuario,
     )
+    if entrada_em is not None:
+        acesso.entrada_em = entrada_em
+    if saida_em is not None:
+        acesso.saida_em = saida_em
+        acesso.saida_registrada_por = usuario
     try:
         _validar(acesso)
         acesso.save()
@@ -190,6 +205,10 @@ def registrar_chegada_com_resultado(
     registram o contexto e param aí.
     """
     agora = timezone.localtime()
+    # A visita que a fala contou no passado chega com o dia já resolvido: a
+    # presença nasce encerrada nesse dia, em vez de aberta agora (§ decisão 4).
+    entrada_em = dados.get("entrada_em")
+    saida_em = dados.get("saida_em")
     autorizacao = AutorizacaoPortaria(
         condominio=condominio,
         registrado_por=usuario,
@@ -214,7 +233,12 @@ def registrar_chegada_com_resultado(
     )
     if autorizacao.status != StatusAutorizacaoPortaria.AUTORIZADO:
         return autorizacao, None
-    return autorizacao, _abrir_presenca(autorizacao=autorizacao, usuario=usuario)
+    return autorizacao, _abrir_presenca(
+        autorizacao=autorizacao,
+        usuario=usuario,
+        entrada_em=entrada_em,
+        saida_em=saida_em,
+    )
 
 
 @transaction.atomic

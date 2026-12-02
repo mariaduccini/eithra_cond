@@ -39,8 +39,10 @@ condomínio inteiro.
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
 from django.db.models import Q
+from django.utils import timezone
 
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.comunidade.models import Pessoa, Unidade
@@ -219,6 +221,69 @@ PALAVRAS_DE_PRESTADOR = (
     "pintor",
     "mecanico",
     "montador",
+)
+
+# O motivo dito pela fala: por que o prestador veio. Quando ele vem dito, a
+# leitura não pergunta o serviço — ele já foi dito —, e é o motivo que decide o
+# tipo do trabalho: conserto pede corretiva, manutenção e revisão pedem
+# preventiva (§ decisão 3).
+PALAVRAS_DE_CONSERTO = (
+    "consertar",
+    "conserto",
+    "consertando",
+    "arrumar",
+    "arruma",
+    "arrumando",
+    "reparar",
+    "reparo",
+    "corrigir",
+    "correcao",
+    "defeito",
+    "travou",
+    "travando",
+    "travado",
+    "quebrou",
+    "quebrado",
+    "quebrada",
+    "parou",
+    "parado",
+)
+
+PALAVRAS_DE_PREVENTIVA = (
+    "manutencao",
+    "revisao",
+    "revisar",
+    "preventiva",
+    "inspecao",
+    "vistoria",
+)
+
+# Qualquer motivo dito — inclusive orçamento, que não diz o tipo, mas já diz
+# para que o prestador veio.
+PALAVRAS_DE_MOTIVO = PALAVRAS_DE_CONSERTO + PALAVRAS_DE_PREVENTIVA + ("orcamento",)
+
+# O tempo verbal: a visita que já aconteceu. "Esteve", "passou" e "ontem" são
+# passado; "veio" também — salvo quando a fala diz que ele está aqui agora
+# (§ decisão 4).
+PALAVRAS_DE_VISITA_ENCERRADA = ("esteve", "passou", "ontem")
+
+# O que mantém a visita em aberto mesmo com um verbo de passado na fala: se a
+# portaria diz que está aqui agora, a visita não terminou.
+PALAVRAS_DE_PRESENCA_AGORA = (
+    "esta aqui",
+    "ta aqui",
+    "esta na portaria",
+    "ta na portaria",
+    "chegou",
+    "chegaram",
+    "chegando",
+    "vai vir",
+    "quer subir",
+    "quer entrar",
+    "subindo",
+    "veio ver",
+    "veio para",
+    "veio pra",
 )
 
 PALAVRAS_DE_VISITANTE = (
@@ -411,6 +476,10 @@ PALAVRAS_QUE_NAO_SAO_NOME = (
             "tipo", "ta", "ai", "embaixo", "subir", "entrar", "ver", "quer",
             "tem", "pro", "pra", "visita", "aqui", "ali", "gente", "pessoal",
             "ok",
+            # O passado da visita: "esteve", "passou" e "ontem" contam o que
+            # aconteceu, não nomeiam quem chegou — sem isto, "a Atlas esteve
+            # ontem" batizava uma pessoa com o nome "Atlas esteve ontem".
+            "esteve", "passou", "ontem",
         }
     )
     | frozenset(PALAVRAS_DE_PRESTADOR)
@@ -518,7 +587,7 @@ def ocorrencia_urgente(texto_falado: str | None) -> bool:
 def _sinais_do_texto(lido: str) -> list[str]:
     """As intenções que a fala contém, na ordem em que a portaria as lê."""
     sinais: list[str] = []
-    if texto.contem(lido, PALAVRAS_DE_CHEGADA):
+    if texto.contem(lido, PALAVRAS_DE_CHEGADA) or _fala_de_visita_encerrada(lido):
         sinais.append(IntencaoPortaria.CHEGADA)
     if texto.contem(lido, PALAVRAS_DE_SAIDA):
         sinais.append(IntencaoPortaria.SAIDA)
@@ -543,6 +612,92 @@ def _parece_chegada(lido: str) -> bool:
     if texto.contem(lido, PALAVRAS_DE_TIPO_DE_ACESSO):
         return True
     return bool(PADRAO_DE_NUMERO.search(lido))
+
+
+def _fala_de_visita_encerrada(lido: str) -> bool:
+    """Se a fala conta uma visita que já aconteceu — e não uma chegada agora.
+
+    "Esteve", "passou" e "ontem" são passado: a visita terminou. "Veio" também é
+    passado, salvo quando a própria fala diz que ele está aqui agora ("veio ver
+    o 902") — aí a visita ainda está de pé (§ decisão 4).
+    """
+    if texto.contem(lido, PALAVRAS_DE_VISITA_ENCERRADA):
+        return True
+    return texto.contem(lido, ("veio",)) and not texto.contem(
+        lido, PALAVRAS_DE_PRESENCA_AGORA
+    )
+
+
+def _dia_da_visita_encerrada(lido: str) -> str:
+    """O dia da visita que já aconteceu: ontem, quando a fala diz; senão hoje."""
+    hoje = timezone.localdate()
+    if texto.contem(lido, ("ontem",)):
+        hoje = hoje - timedelta(days=1)
+    return hoje.isoformat()
+
+
+def _rotulo_do_dia(iso: str) -> str:
+    """O dia dito como se fala no balcão: "hoje" ou "ontem"."""
+    if iso == timezone.localdate().isoformat():
+        return "hoje"
+    return "ontem"
+
+
+def _motivo_do_servico(lido: str) -> Entidade:
+    """O motivo dito pela fala — conserto é corretiva; manutenção é preventiva.
+
+    Quando o motivo vem dito, a leitura não pergunta "para qual serviço?" — a
+    resposta já está na fala. É o motivo que decide o tipo do trabalho que a
+    confirmação pode oferecer (§ decisão 3).
+    """
+    if texto.contem(lido, PALAVRAS_DE_CONSERTO):
+        return Entidade(
+            campo="motivo",
+            valor="corretiva",
+            rotulo="Corretiva",
+            confianca=Confianca.MEDIA,
+            estado=Estado.DECLARADA,
+            motivo="A fala disse que o serviço é um conserto.",
+        )
+    if texto.contem(lido, PALAVRAS_DE_PREVENTIVA):
+        return Entidade(
+            campo="motivo",
+            valor="preventiva",
+            rotulo="Preventiva",
+            confianca=Confianca.MEDIA,
+            estado=Estado.DECLARADA,
+            motivo="A fala disse que o serviço é uma manutenção ou revisão.",
+        )
+    if texto.contem(lido, PALAVRAS_DE_MOTIVO):
+        return Entidade(
+            campo="motivo",
+            valor="corretiva",
+            rotulo="Corretiva",
+            confianca=Confianca.BAIXA,
+            estado=Estado.DECLARADA,
+            motivo="A fala disse para que o prestador veio.",
+        )
+    return Entidade()
+
+
+def _visita_encerrada(lido: str) -> Entidade:
+    """A visita que a fala conta no passado — com o dia em que ela aconteceu.
+
+    "Esteve hoje", "veio ontem", "passou": a portaria está relatando o que já
+    terminou. O registro nasce encerrado, com entrada e saída no dia dito — e
+    não em "Aqui agora" (§ decisão 4).
+    """
+    if not _fala_de_visita_encerrada(lido):
+        return Entidade()
+    dia = _dia_da_visita_encerrada(lido)
+    return Entidade(
+        campo="visita",
+        valor=dia,
+        rotulo=f"Visita {_rotulo_do_dia(dia)}",
+        confianca=Confianca.MEDIA,
+        estado=Estado.DECLARADA,
+        motivo="A fala contou uma visita que já aconteceu.",
+    )
 
 
 def _status_da_fala(lido: str) -> Entidade:
@@ -990,12 +1145,40 @@ def _servico_do_condominio(lido: str, condominio) -> Entidade:
     if condominio is None or not getattr(condominio, "pk", None):
         return Entidade()
 
-    achados = [
-        ("equipamento", equipamento.nome, equipamento)
+    # O equipamento nomeado na fala vence qualquer outro critério: quem diz
+    # "consertar o elevador social" nomeou o equipamento, e nenhum contrato de
+    # fornecedor, último uso ou ordem de cadastro passa à frente disso. Entre
+    # dois equipamentos que compartilham uma palavra, vence o que a fala
+    # descreve melhor — "elevador social" é o social, e não o de serviço (§2).
+    equipamentos = [
+        (equipamento.nome, equipamento, _escore_do_candidato(lido, equipamento.nome))
         for equipamento in Equipamento.objects.do_condominio(condominio).ativos()
         if _casa_com_a_fala(lido, equipamento.nome)
     ]
-    achados += [
+    escolhido = _melhor_candidato(equipamentos)
+    if escolhido is not None:
+        nome, objeto, _ = escolhido
+        return Entidade(
+            campo="servico",
+            valor=nome,
+            rotulo=nome,
+            objeto=objeto,
+            confianca=Confianca.ALTA,
+            estado=Estado.CONFIRMADA,
+            motivo="Corresponde a equipamento cadastrado neste condomínio.",
+        )
+    if equipamentos:
+        # Mais de um equipamento responde à fala: a portaria escolhe qual.
+        return Entidade(
+            campo="servico",
+            valor=equipamentos[0][0],
+            rotulo=equipamentos[0][0],
+            confianca=Confianca.MEDIA,
+            estado=Estado.AMBIGUA,
+            motivo="Mais de um equipamento do condomínio responde ao que a fala disse.",
+        )
+
+    achados = [
         ("local", local.nome, local)
         for local in LocalOperacional.objects.do_condominio(condominio).ativos()
         if _casa_com_a_fala(lido, local.nome)
@@ -1050,17 +1233,86 @@ def _casa_com_a_fala(lido: str, nome: str | None, *, minimo: int = 1) -> bool:
     serviço, mas não qual — casá-las faria toda demanda de manutenção responder
     a qualquer chegada. Sem uma palavra que identifique, não há correspondência.
     """
+    return len(_palavras_em_comum(lido, nome)) >= minimo
+
+
+def _palavras_em_comum(lido: str, nome: str | None) -> set[str]:
+    """As palavras do nome do cadastro que a fala também disse.
+
+    Só contam as de quatro letras ou mais. As genéricas de serviço ficam de
+    fora — é assim que "elevador social" deixa de casar com "Elevador de
+    serviço": "social" e "servico" são palavras distintas (§ decisão 2). É
+    este casamento, largo de propósito, que diz que a fala falou de um
+    equipamento; qual dos dois, quem decide é ``_escore_do_candidato``.
+    """
     if not nome:
-        return False
+        return set()
     ditas = set(re.split(r"[^0-9a-z]+", lido))
-    em_comum = {
+    return {
         palavra
         for palavra in re.split(r"[^0-9a-z]+", texto.normalizar(nome))
         if len(palavra) >= 4
         and palavra not in PALAVRAS_GENERICAS_DE_SERVICO
         and palavra in ditas
     }
-    return len(em_comum) >= minimo
+
+
+def _escore_do_candidato(lido: str, nome: str | None) -> int:
+    """Quanto da sequência do cadastro aparece em sequência na fala.
+
+    Palavra solta não distingue "Elevador social" de "Elevador de serviço": os
+    dois têm "elevador", e a fala pode trazer "serviço" por outro motivo ("o
+    prestador de serviço da Atlas…"). O que distingue é a adjacência — a fala
+    diz "elevador social" grudado, e nunca diz "elevador de serviço" numa fala
+    que fala do social. Vence quem tem o trecho contíguo mais longo em comum
+    (§ decisão 2).
+    """
+    if not nome:
+        return 0
+    ditas = _trecho_da_fala(lido)
+    do_cadastro = _trecho_da_fala(texto.normalizar(nome))
+    return _maior_trecho_em_comum(do_cadastro, ditas)
+
+
+def _trecho_da_fala(limpo: str) -> list[str]:
+    """As palavras de quatro letras ou mais, na ordem em que foram ditas."""
+    return [
+        palavra for palavra in re.split(r"[^0-9a-z]+", limpo) if len(palavra) >= 4
+    ]
+
+
+def _maior_trecho_em_comum(do_cadastro: list[str], ditas: list[str]) -> int:
+    """O maior número de palavras seguidas que as duas listas têm em comum."""
+    melhor = 0
+    for i, palavra in enumerate(do_cadastro):
+        for j, dita in enumerate(ditas):
+            if palavra != dita:
+                continue
+            tamanho = 1
+            while (
+                i + tamanho < len(do_cadastro)
+                and j + tamanho < len(ditas)
+                and do_cadastro[i + tamanho] == ditas[j + tamanho]
+            ):
+                tamanho += 1
+            melhor = max(melhor, tamanho)
+    return melhor
+
+
+def _melhor_candidato(candidatos):
+    """O candidato que a fala descreve melhor, quando há um só vencedor.
+
+    Cada candidato é ``(nome, objeto, escore)``. Vence o de maior escore;
+    empate é empate de verdade — aí quem decide é a portaria, e a leitura
+    devolve ambiguidade (§ decisão 2).
+    """
+    if not candidatos:
+        return None
+    melhor = max(escore for _, _, escore in candidatos)
+    vencedores = [candidato for candidato in candidatos if candidato[2] == melhor]
+    if len(vencedores) == 1:
+        return vencedores[0]
+    return None
 
 
 def _solicitante_da_fala(lido: str, condominio) -> Entidade:
@@ -1328,6 +1580,8 @@ def _ler_chegada(lido, original, condominio, secundarias) -> Intencao:
 
     unidade, ambiguas = _unidade_da_fala(lido, condominio)
     servico = _servico_do_condominio(lido, condominio)
+    motivo = _motivo_do_servico(lido)
+    visita = _visita_encerrada(lido)
     solicitante = _solicitante_da_fala(lido, condominio)
     tipo = _tipo_de_acesso(lido, empresa, servico)
     entrega = tipo.valor in TIPOS_DE_ENTREGA
@@ -1388,6 +1642,10 @@ def _ler_chegada(lido, original, condominio, secundarias) -> Intencao:
         entidades["unidade"] = unidade
     if servico.existe:
         entidades["servico"] = servico
+    if motivo.existe:
+        entidades["motivo"] = motivo
+    if visita.existe:
+        entidades["visita"] = visita
     if solicitante.existe:
         entidades["solicitante"] = solicitante
     if esperado.existe:
@@ -1432,6 +1690,7 @@ def _ler_chegada(lido, original, condominio, secundarias) -> Intencao:
             ambiguas=ambiguas,
             faltantes=faltantes,
             servico=servico,
+            motivo=motivo,
             contexto=contexto,
         ),
         acoes=tuple(acoes),
@@ -1489,7 +1748,7 @@ def _confianca_do_critico(entidades, faltantes, criticos) -> str:
 
 
 def _perguntas_da_chegada(
-    *, ambiguas, faltantes, servico, contexto
+    *, ambiguas, faltantes, servico, motivo, contexto
 ) -> tuple[str, ...]:
     """No máximo uma pergunta — e a que mais muda o registro.
 
@@ -1507,6 +1766,10 @@ def _perguntas_da_chegada(
         rotulos = " ou ".join(unidade_candidata.rotulo for unidade_candidata in ambiguas)
         return (f"Qual unidade: {rotulos}?",)
     if _vai_para_o_condominio(contexto):
+        if motivo is not None and motivo.existe:
+            # O motivo já foi dito ("consertar o elevador social"): perguntar o
+            # serviço seria perguntar o que a fala acabou de responder.
+            return ("Quem chegou?",) if "pessoa" in faltantes else ()
         if "servico" in faltantes or servico.estado == Estado.AMBIGUA:
             return ("Ele veio para qual serviço?",)
         return ("Quem chegou?",) if "pessoa" in faltantes else ()

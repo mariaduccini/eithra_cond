@@ -1,6 +1,6 @@
 """Tela operacional da Portaria."""
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from urllib.parse import quote, urlencode
 
 from django.conf import settings
@@ -17,7 +17,7 @@ from django.utils.dateparse import parse_date
 from django.utils.html import format_html
 from django.views.decorators.http import require_POST
 
-from apps.cadastros.models import Fornecedor, LocalOperacional
+from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.comunidade.models import (
     Pessoa,
     Unidade,
@@ -28,6 +28,7 @@ from apps.condominios import logo
 from apps.core import audio
 from apps.core.paginacao import paginar_do_pedido
 from apps.estoque.permissoes import pode_ver_estoque
+from apps.manutencoes.constants import TipoManutencao
 
 from . import etiqueta, interpretacao, numero_falado
 from . import avisos
@@ -523,7 +524,7 @@ def interpretar_relato(request):
     return _render_painel(
         request,
         relato=relato,
-        proposta=_proposta_do_relato(relato, condominio),
+        proposta=_proposta_do_relato(relato, condominio, usuario=request.user),
     )
 
 
@@ -551,7 +552,9 @@ def confirmar_relato(request):
         return _render_painel(
             request,
             relato=relato,
-            proposta=_proposta(intencao, relato, condominio=condominio),
+            proposta=_proposta(
+                intencao, relato, condominio=condominio, usuario=request.user
+            ),
         )
 
     try:
@@ -568,11 +571,53 @@ def confirmar_relato(request):
         return _render_painel(
             request,
             relato=relato,
-            proposta=_proposta(intencao, relato, condominio=condominio),
+            proposta=_proposta(
+                intencao, relato, condominio=condominio, usuario=request.user
+            ),
         )
 
     messages.success(request, recado)
     return redirect(_destino("portaria:painel", condominio))
+
+
+@login_required
+@require_POST
+def registrar_manutencao_do_relato(request):
+    """A manutenção corretiva que a portaria ofereceu — e só quando ela quer.
+
+    É a segunda decisão da mesma fala: a leitura já diz o equipamento e o
+    motivo, mas a manutenção não nasce sozinha. O relato é reinterpretado aqui,
+    o equipamento tem de ser do condomínio e quem toca tem de poder registrar
+    manutenção nele — as mesmas travas de sempre (§ decisão 5).
+    """
+    condominio = _condominio_para_operar(request)
+    relato = _relato_do_pedido(request)
+    intencao = interpretacao.interpretar(relato, condominio=condominio)
+
+    oferta = _oferta_de_manutencao(intencao, relato, condominio)
+    if oferta is None or not _pode_registrar_manutencao(request.user, condominio):
+        messages.error(request, "Esta fala não sustenta uma manutenção corretiva.")
+        return redirect(_destino("portaria:painel", condominio))
+
+    from apps.manutencoes.services import ErroDeManutencao, criar_manutencao
+
+    try:
+        manutencao = criar_manutencao(
+            condominio=condominio,
+            criado_por=request.user,
+            titulo=oferta["titulo"],
+            tipo=oferta["tipo"],
+            descricao_problema=oferta["descricao"],
+            equipamento=oferta["equipamento"],
+            fornecedor=oferta["fornecedor"],
+            data_prevista=oferta["data_prevista"],
+        )
+    except ErroDeManutencao as erro:
+        messages.error(request, str(erro))
+        return redirect(_destino("portaria:painel", condominio))
+
+    messages.success(request, "Manutenção corretiva registrada.")
+    return redirect("manutencoes:detalhe", pk=manutencao.pk)
 
 
 @login_required
@@ -691,15 +736,16 @@ def _tipo_corrigido_do_pedido(request) -> str:
     return ""
 
 
-def _proposta_do_relato(relato, condominio):
+def _proposta_do_relato(relato, condominio, usuario=None):
     return _proposta(
         interpretacao.interpretar(relato, condominio=condominio),
         relato,
         condominio=condominio,
+        usuario=usuario,
     )
 
 
-def _proposta(intencao, relato, *, condominio=None) -> dict:
+def _proposta(intencao, relato, *, condominio=None, usuario=None) -> dict:
     """O que a portaria escreveu, dito de volta de forma humana.
 
     A tela mostra a leitura e, quando ela já sustenta um registro, a única ação
@@ -737,7 +783,83 @@ def _proposta(intencao, relato, *, condominio=None) -> dict:
         proposta["campo"] = ""
         proposta["placeholder"] = pergunta
         proposta["respondendo"] = relato
+    # A visita de prestador para conserto abre uma segunda porta, que a portaria
+    # abre se quiser: registrar a manutenção corretiva — ou ligar a uma demanda
+    # já aberta do mesmo equipamento (§ decisão 5). Nada acontece sozinho.
+    oferta = _oferta_de_manutencao(intencao, relato, condominio)
+    if oferta is not None:
+        proposta["manutencao"] = {
+            "rotulo": oferta["rotulo"],
+            "disponivel": _pode_registrar_manutencao(usuario, condominio),
+        }
+        demanda = _demanda_aberta_do_equipamento(oferta["equipamento"], condominio)
+        if demanda is not None:
+            proposta["demanda"] = {"pk": demanda.pk, "titulo": demanda.titulo}
     return proposta
+
+
+def _oferta_de_manutencao(intencao, relato, condominio):
+    """A manutenção corretiva que a fala sustenta — quando o equipamento está claro.
+
+    Só há oferta quando a fala contou a visita de um prestador para conserto e
+    nomeou um equipamento do cadastro: sem equipamento confirmado, a manutenção
+    seria um chute, e o botão não aparece (§ decisão 5).
+    """
+    if intencao.tipo != IntencaoPortaria.CHEGADA or condominio is None:
+        return None
+    motivo = intencao.entidade("motivo")
+    if motivo is None or motivo.valor != "corretiva":
+        return None
+    servico = intencao.entidade("servico")
+    equipamento = getattr(servico, "objeto", None) if servico is not None else None
+    if not isinstance(equipamento, Equipamento):
+        return None
+    empresa = intencao.entidade("empresa")
+    fornecedor = getattr(empresa, "objeto", None) if empresa is not None else None
+    if not isinstance(fornecedor, Fornecedor):
+        fornecedor = None
+    visita = intencao.entidade("visita")
+    data_prevista = (
+        parse_date(visita.valor or "")
+        if visita is not None and visita.existe
+        else None
+    )
+    return {
+        "titulo": f"Manutenção corretiva no {equipamento.nome}",
+        "tipo": TipoManutencao.CORRETIVA,
+        "descricao": relato,
+        "equipamento": equipamento,
+        "fornecedor": fornecedor,
+        "data_prevista": data_prevista,
+        "rotulo": f"Registrar manutenção corretiva no {equipamento.nome}",
+    }
+
+
+def _pode_registrar_manutencao(usuario, condominio) -> bool:
+    """Se quem está na portaria pode registrar manutenção neste condomínio.
+
+    O porteiro puro não pode: a Portaria oferece o botão a quem de fato tem a
+    permissão, em vez de prometer um clique que terminaria em erro.
+    """
+    if usuario is None or condominio is None:
+        return False
+    from apps.manutencoes.permissoes import pode_criar_manutencao
+
+    return pode_criar_manutencao(usuario, condominio)
+
+
+def _demanda_aberta_do_equipamento(equipamento, condominio):
+    """A demanda ainda aberta deste equipamento, para ligar a ela (§ decisão 5)."""
+    if equipamento is None or condominio is None:
+        return None
+    from apps.demandas.models import Demanda
+
+    return (
+        Demanda.objects.filter(condominio=condominio)
+        .abertas()
+        .filter(equipamento=equipamento)
+        .first()
+    )
 
 
 def _escolha_executavel(intencao):
@@ -1066,7 +1188,29 @@ def _dados_da_chegada(intencao) -> dict:
             dados["autorizador_nome"] = autorizador.texto
     if status is not None and status.existe:
         dados["status"] = status.valor
+    # A fala contou uma visita que já acabou ("esteve hoje", "veio ontem"): o
+    # registro nasce com entrada e saída no dia dito, e não em "Aqui agora".
+    quando = _quando_da_visita(intencao.entidade("visita"))
+    if quando is not None:
+        dados["entrada_em"] = quando
+        dados["saida_em"] = quando
     return dados
+
+
+def _quando_da_visita(visita):
+    """O instante da visita encerrada, no dia que a fala disse.
+
+    A hora não foi dita — a portaria contou o dia, não o relógio. Fica o
+    começo do dia: o que o registro precisa dizer é a data, e o rótulo avisa
+    que a hora não foi informada (§ decisão 4).
+    """
+    if visita is None or not visita.existe:
+        return None
+    dia = parse_date(visita.valor or "")
+    if dia is None:
+        return None
+    momento = timezone.make_aware(datetime(dia.year, dia.month, dia.day))
+    return momento
 
 
 ABAS_DA_PORTARIA = ("painel", "historico")
@@ -1773,9 +1917,28 @@ def _como_chamar(registro) -> str:
 def _recado_de_entrada(acesso) -> str:
     """O que a portaria acabou de registrar, dito como se conta a alguém."""
     nome = _como_chamar(acesso)
+    if acesso.saida_em is not None and acesso.saida_em == acesso.entrada_em:
+        # Visita que a fala contou no passado: entrou e saiu no dia dito, sem
+        # hora. O recado diz o dia, e não um relógio que ninguém informou (§
+        # decisão 4).
+        dia = _dia_da_visita(acesso.entrada_em)
+        if not nome:
+            return f"Visita de {dia} registrada (horário não informado)."
+        return f"{nome}: visita de {dia} registrada (horário não informado)."
     if not nome:
         return "Entrada registrada."
     return f"{nome} entrou às {timezone.localtime(acesso.entrada_em):%H:%M}."
+
+
+def _dia_da_visita(quando) -> str:
+    """O dia de uma visita já registrada, dito como se fala no balcão."""
+    dia = timezone.localtime(quando).date()
+    hoje = timezone.localdate()
+    if dia == hoje:
+        return "hoje"
+    if dia == hoje - timedelta(days=1):
+        return "ontem"
+    return f"em {dia:%d/%m}"
 
 
 def _recado_de_saida(acesso) -> str:

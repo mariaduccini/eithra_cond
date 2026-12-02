@@ -279,6 +279,26 @@
                   </button>
                 </form>
               {% endif %}
+              {% if proposta.manutencao.disponivel %}
+                {% comment %}A visita de prestador para conserto abre a
+                manutenção corretiva — mas nada nasce sozinho: é a portaria
+                que registra, num toque (§ decisão 5).{% endcomment %}
+                <form method="post" action="{% url 'portaria:registrar_manutencao' %}">
+                  {% csrf_token %}
+                  {% if condominio_atual %}
+                    <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                  {% endif %}
+                  <input type="hidden" name="relato" value="{{ relato }}">
+                  <button type="submit" class="btn btn-label-secondary">
+                    <i class="bx bx-wrench" aria-hidden="true"></i>{{ proposta.manutencao.rotulo }}
+                  </button>
+                </form>
+              {% endif %}
+              {% if proposta.demanda %}
+                <a href="{% url 'demandas:detalhe' proposta.demanda.pk %}" class="btn btn-label-secondary">
+                  <i class="bx bx-link" aria-hidden="true"></i>Ligar à demanda: {{ proposta.demanda.titulo }}
+                </a>
+              {% endif %}
               <button type="button" class="btn btn-label-secondary" data-eithra-corrigir>
                 <i class="bx bx-pencil" aria-hidden="true"></i>Corrigir
               </button>

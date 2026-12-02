@@ -649,14 +649,18 @@ class ServicoDeDemandaOuManutencaoTests(LeituraDaFalaTests):
         self._sem_registros()
 
     def test_palavra_generica_nao_relaciona_servico(self):
-        """§8: "manutenção" sozinha não aponta um serviço — não se relaciona."""
+        """§8: "manutenção" sozinha não aponta um serviço — não se relaciona.
+
+        O motivo, porém, foi dito: a fala não pergunta "para qual serviço?", e
+        sim quem chegou (§ decisão 3).
+        """
         self._demanda("Manutenção preventiva")
 
         leitura = self._ler("Chegou o técnico para uma manutenção.")
 
         self.assertNotIn("servico", leitura.entidades)
         self.assertNotIn("unidade", leitura.faltantes)
-        self.assertEqual(leitura.perguntas, ("Ele veio para qual serviço?",))
+        self.assertEqual(leitura.perguntas, ("Quem chegou?",))
         self._sem_registros()
 
 

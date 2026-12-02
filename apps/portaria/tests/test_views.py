@@ -10,6 +10,9 @@ from apps.comunidade.tests import apoio as comunidade_apoio
 from apps.condominios.constants import Papel
 from apps.demandas.constants import OrigemDemanda
 from apps.demandas.models import Demanda
+from apps.demandas.services import criar_demanda
+from apps.manutencoes.constants import TipoManutencao
+from apps.manutencoes.models import Manutencao
 from apps.portaria.constants import HORA_DE_ABERTURA, TipoAcessoPortaria
 from apps.portaria.forms import AutorizacaoPortariaForm, ChegadaNaoPrevistaForm
 from apps.portaria.models import AcessoPortaria, AutorizacaoPortaria
@@ -2164,6 +2167,143 @@ class PortariaRelatoTests(TestCase):
         self.assertNotContains(resposta, 'name="acao"')
         self.assertEqual(AutorizacaoPortaria.objects.count(), 0)
         self.assertEqual(AcessoPortaria.objects.count(), 0)
+
+
+class PortariaVisitaDePrestadorTests(TestCase):
+    """O relato de um prestador que veio consertar — visita no passado (§ 4 e 5).
+
+    A fala conta uma visita que já acabou ("esteve hoje") e nomeia o equipamento
+    pelo nome ("elevador social"). O registro nasce encerrado, e a visita abre a
+    manutenção corretiva sem que nada nasça sozinho.
+    """
+
+    RELATO = (
+        "O prestador de serviço da Atlas esteve hoje no condomínio para "
+        "consertar o elevador social."
+    )
+
+    def setUp(self):
+        self.usuario = apoio.criar_pessoa("porteiro@teste.com", "Porteiro")
+        self.condominio = apoio.criar_condominio()
+        apoio.criar_vinculo(self.usuario, self.condominio, papel=Papel.PORTEIRO)
+        self.client.force_login(self.usuario)
+        local = apoio.criar_local(self.condominio, nome="Casa de máquinas")
+        cadastros_apoio.criar_fornecedor(
+            self.condominio,
+            nome_razao_social="Atlas Elevadores Ltda.",
+            nome_fantasia="Atlas",
+        )
+        self.elevador = cadastros_apoio.criar_equipamento(
+            self.condominio, nome="Elevador social", local=local
+        )
+
+    # --- utilidades -------------------------------------------------------
+
+    def _entender(self, relato):
+        return self.client.post(
+            reverse("portaria:interpretar"),
+            {"condominio": str(self.condominio.pk), "relato": relato},
+        )
+
+    def _confirmar(self, relato, acao):
+        return self.client.post(
+            reverse("portaria:confirmar"),
+            {
+                "condominio": str(self.condominio.pk),
+                "relato": relato,
+                "acao": acao,
+            },
+        )
+
+    def _virar_sindica(self):
+        sindica = apoio.criar_pessoa("sindica@teste.com", "Síndica")
+        apoio.criar_vinculo(sindica, self.condominio, papel=Papel.SINDICA)
+        self.client.force_login(sindica)
+        return sindica
+
+    # --- decisão 4: a visita já aconteceu ---------------------------------
+
+    def test_visita_no_passado_ja_nasce_encerrada(self):
+        """§ decisão 4: "esteve hoje" não deixa ninguém em "Aqui agora"."""
+        resposta = self._confirmar(self.RELATO, "chegada")
+
+        self.assertEqual(resposta.status_code, 302)
+        acesso = AcessoPortaria.objects.get()
+        self.assertIsNotNone(acesso.saida_em)
+        self.assertEqual(acesso.entrada_em, acesso.saida_em)
+        self.assertFalse(
+            AcessoPortaria.objects.filter(saida_em__isnull=True).exists()
+        )
+
+    def test_o_recado_diz_que_a_hora_nao_foi_informada(self):
+        resposta = self.client.post(
+            reverse("portaria:confirmar"),
+            {
+                "condominio": str(self.condominio.pk),
+                "relato": self.RELATO,
+                "acao": "chegada",
+            },
+            follow=True,
+        )
+
+        mensagem = " ".join(str(m) for m in resposta.context["messages"])
+        self.assertIn("horário não informado", mensagem)
+
+    # --- decisão 5: a manutenção é oferecida, nunca automática -------------
+
+    def test_a_sindica_recebe_o_botao_de_manutencao(self):
+        """§ decisão 5: quem pode registrar manutenção vê o botão preenchido."""
+        self._virar_sindica()
+
+        resposta = self._entender(self.RELATO)
+
+        self.assertContains(
+            resposta, "Registrar manutenção corretiva no Elevador social"
+        )
+        self.assertContains(resposta, reverse("portaria:registrar_manutencao"))
+
+    def test_o_porteiro_nao_recebe_o_botao_de_manutencao(self):
+        """Sem permissão, o botão não promete um clique que terminaria em erro."""
+        resposta = self._entender(self.RELATO)
+
+        self.assertNotContains(
+            resposta, "Registrar manutenção corretiva no Elevador social"
+        )
+
+    def test_o_botao_nao_cria_manutencao_sozinho(self):
+        """§ decisão 5: ler a fala não cria manutenção — só a portaria cria."""
+        self._virar_sindica()
+
+        self._entender(self.RELATO)
+
+        self.assertEqual(Manutencao.objects.count(), 0)
+
+    def test_confirmar_o_botao_cria_a_manutencao_corretiva(self):
+        self._virar_sindica()
+
+        resposta = self.client.post(
+            reverse("portaria:registrar_manutencao"),
+            {"condominio": str(self.condominio.pk), "relato": self.RELATO},
+        )
+
+        self.assertEqual(resposta.status_code, 302)
+        manutencao = Manutencao.objects.get()
+        self.assertEqual(manutencao.equipamento_id, self.elevador.pk)
+        self.assertEqual(manutencao.tipo, TipoManutencao.CORRETIVA)
+
+    def test_liga_a_demanda_aberta_do_mesmo_equipamento(self):
+        """§ decisão 5: demanda aberta do mesmo equipamento vira um link."""
+        sindica = self._virar_sindica()
+        criar_demanda(
+            condominio=self.condominio,
+            criado_por=sindica,
+            titulo="Elevador social parado",
+            equipamento=self.elevador,
+        )
+
+        resposta = self._entender(self.RELATO)
+
+        self.assertContains(resposta, "Ligar à demanda: Elevador social parado")
 
 
 class PortariaVerificacaoTests(TestCase):
