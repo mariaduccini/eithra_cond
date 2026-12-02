@@ -1,0 +1,35 @@
+{% comment %}
+Um campo de escolha curta, mostrado como botões.
+
+Serve para decisões de poucas alternativas que mudam o sentido do registro,
+como a classe de um projeto na assembleia: a escolha fica visível o tempo todo
+em vez de escondida em uma lista suspensa. Os botões são as etiquetas
+``eithra-chip-opcao``; o tema estiliza o rótulo, e o ``btn-check`` esconde o
+rádio de verdade sem tirá-lo do formulário.
+
+Uso:
+  {% include "pages/cadastros/_campo_botoes.html" with campo=formulario.classe %}
+
+Sem ``classe``, o campo ocupa a linha inteira. Os erros vêm do próprio
+formulário — não há segunda lista de regras para manter em sincronia.
+{% endcomment %}
+<div class="{{ classe|default:'mb-6' }}">
+  <span class="form-label d-block">
+    {{ campo.label }}
+    {% if campo.field.required %}<span class="text-danger ms-1" aria-hidden="true" data-eithra-required-marker="true">*</span>{% endif %}
+  </span>
+  <div class="eithra-situacao-relato" role="group" aria-label="{{ campo.label }}">
+    <div class="d-flex flex-wrap gap-2">
+      {% for opcao in campo %}
+        {{ opcao.tag }}
+        <label class="eithra-chip-opcao" for="{{ opcao.id_for_label }}">{{ opcao.choice_label }}</label>
+      {% endfor %}
+    </div>
+  </div>
+  {% if campo.help_text %}
+    <div class="form-text">{{ campo.help_text }}</div>
+  {% endif %}
+  {% for erro in campo.errors %}
+    <div class="text-danger small mt-1" data-eithra-erro-de-campo>{{ erro }}</div>
+  {% endfor %}
+</div>

@@ -130,6 +130,19 @@ class Unidade(models.Model):
     complemento = models.CharField(
         "Complemento", max_length=120, blank=True, default=""
     )
+    # A fração ideal é o que a convenção do prédio usa para ratear: o
+    # apartamento maior responde por uma fatia maior da despesa. É guardada como
+    # fração de 0 a 1 — "0,0123456" é um inteiro, não uma porcentagem —, e fica
+    # vazia enquanto a gestão não a conhece, porque inventar a fração seria
+    # ratear por um número que ninguém confirmou.
+    fracao_ideal = models.DecimalField(
+        "Fração ideal",
+        max_digits=9,
+        decimal_places=7,
+        null=True,
+        blank=True,
+        help_text="Fração de 0 a 1, conforme a convenção. Ex.: 0,0123456.",
+    )
     observacao_interna = models.TextField(
         "Observação interna",
         blank=True,

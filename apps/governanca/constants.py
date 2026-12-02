@@ -66,6 +66,32 @@ class TipoItemProjeto(models.TextChoices):
     ENTREGA = "entrega", "Entrega"
 
 
+class ClasseProjeto(models.TextChoices):
+    """O que um projeto representa para o condomínio.
+
+    A classe é o que a assembleia usa para separar o que é urgente do que é
+    desejo: a mesma obra custa o mesmo, mas pesa diferente na hora de decidir o
+    que fazer primeiro. Não muda o andamento — é uma leitura sobre o projeto.
+    """
+
+    CRITICA = "critica", "Crítica (segurança, lei ou risco ao prédio)"
+    NECESSARIA = "necessaria", "Necessária (conservação)"
+    MELHORIA = "melhoria", "Melhoria geral"
+    PEDIDO = "pedido", "Pedido dos moradores"
+
+
+class FonteDoValor(models.TextChoices):
+    """De onde veio o valor previsto de um projeto.
+
+    Diz o quanto se pode confiar no número: um orçamento recebido é um
+    compromisso mais firme do que uma estimativa. A tela mostra o selo, e a
+    assembleia sabe o que ainda pode mudar.
+    """
+
+    ORCAMENTO = "orcamento", "Orçamento recebido"
+    ESTIMATIVA = "estimativa", "Estimativa"
+
+
 # Como cada situação aparece na tela. Um vencimento próximo pede atenção sem
 # alarme; um vencimento passado é um fato consumado.
 TOM_POR_SITUACAO = {

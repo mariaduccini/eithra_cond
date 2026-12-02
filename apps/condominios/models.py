@@ -80,6 +80,32 @@ class Condominio(models.Model):
         blank=True,
         help_text="Quantas unidades o condomínio tem, quando se souber.",
     )
+    # A arrecadação ordinária é o total que a taxa cobra de todas as unidades
+    # juntas por mês. É o denominador do percentual de aumento: sem ela, a
+    # assembleia não diz "quanto a taxa sobe", só "quanto falta".
+    arrecadacao_ordinaria_mensal = models.DecimalField(
+        "Arrecadação mensal da taxa ordinária (total do condomínio)",
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Quanto a taxa ordinária arrecada por mês, somadas todas as unidades.",
+    )
+    # A isenção da síndica não é um privilégio escondido: é a convenção do
+    # prédio, e a assembleia precisa considerá-la para o percentual não mentir.
+    isencao_sindica = models.BooleanField(
+        "Síndica isenta",
+        default=False,
+        help_text="Desconto igual à menor taxa ordinária entre as unidades.",
+    )
+    # Quando a taxa extra atual termina, o boleto muda: a assembleia usa a data
+    # para comparar o de hoje com o de depois.
+    taxa_extra_termina_em = models.DateField(
+        "A taxa extra atual termina em",
+        null=True,
+        blank=True,
+        help_text="Mês de término da taxa extra em vigor, se houver uma.",
+    )
     observacao_administrativa = models.TextField(
         "observação administrativa", blank=True, default=""
     )

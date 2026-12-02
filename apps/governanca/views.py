@@ -35,9 +35,15 @@ from apps.condominios.acesso import condominios_do_usuario
 from apps.core import audio
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
+from apps.demandas.models import Demanda
 
-from . import arquivos, services
-from .constants import SituacaoVigencia, StatusProjeto, TipoItemProjeto
+from . import arquivos, assembleia, services
+from .constants import (
+    ClasseProjeto,
+    SituacaoVigencia,
+    StatusProjeto,
+    TipoItemProjeto,
+)
 from .forms import (
     ContratoForm,
     DocumentoForm,
@@ -52,6 +58,7 @@ from .models import (
     DocumentoOperacional,
     Garantia,
     Projeto,
+    ProjetoDemanda,
     ProjetoItem,
     TipoContrato,
     TipoDocumento,
@@ -909,6 +916,8 @@ def criar_projeto(request):
             descricao=dados.get("descricao") or "",
             data_inicio=dados.get("data_inicio"),
             data_prevista_fim=dados.get("data_prevista_fim"),
+            classe=dados.get("classe"),
+            fonte_do_valor=dados.get("fonte_do_valor"),
         )
     except services.ErroDeGovernanca as erro:
         messages.error(request, str(erro))
@@ -1131,6 +1140,268 @@ def _base_dos_projetos(visiveis, atual) -> dict:
         "logo_do_condominio": logo.endereco(atual),
         "mostrar_seletor": visiveis.count() > 1,
     }
+
+
+# -- Assembleia -----------------------------------------------------------------
+#
+# A tela que a síndica mostra na reunião. Não guarda número nenhum: tudo sai do
+# módulo ``assembleia`` na hora — balanços confirmados, projetos em aberto e a
+# convenção do prédio. Aqui só entra a tradução para a tela.
+
+
+@login_required
+def tela_assembleia(request):
+    """As contas, o plano e o aumento mínimo, para mostrar na assembleia.
+
+    A autorização é a mesma dos projetos: quem responde pelo condomínio e quem
+    supervisiona leem; o morador não entra. Quem acessa o condomínio e não
+    responde por ele recebe 403 — a tela existe para essa pessoa, a decisão de
+    gastar não é dela.
+    """
+    visiveis = _condominios_dos_projetos(request)
+    atual = _condominio_atual(request, visiveis)
+    return _render_assembleia(request, visiveis, atual)
+
+
+@login_required
+@require_POST
+def levar_para_o_plano(request):
+    """Transforma um pedido de morador em projeto e volta para a assembleia.
+
+    O projeto nasce como pedido, em estudo, com o título da demanda — sem valor
+    nenhum, porque a assembleia ainda não sabe quanto custa. Levar é escrever, e
+    por isso é de quem mantém os projetos do condomínio.
+    """
+    visiveis = _condominios_dos_projetos(request)
+    atual = _condominio_atual(request, visiveis)
+    if not pode_operar(request.user, atual):
+        raise PermissionDenied("Esta pessoa não mantém os projetos deste condomínio.")
+    demanda = _obter_ou_404(
+        Demanda.objects.filter(condominio=atual), request.POST.get("demanda")
+    )
+    try:
+        projeto = services.criar_projeto(
+            condominio=atual,
+            criado_por=request.user,
+            nome=demanda.titulo,
+            classe=ClasseProjeto.PEDIDO,
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return redirect(_destino("governanca:assembleia", atual))
+    ProjetoDemanda.objects.create(projeto=projeto, demanda=demanda)
+    messages.success(request, "Pedido levado para o plano.")
+    return redirect(_destino("governanca:assembleia", atual))
+
+
+def _render_assembleia(request, visiveis, atual):
+    """Monta os números da assembleia: contas, plano, rateio e os avisos."""
+    base = assembleia.base_financeira(atual)
+    blocos = assembleia.projetos_do_plano(atual)
+    pedidos = assembleia.pedidos_sem_plano(atual)
+    fracoes = assembleia.fracoes_conferidas(atual)
+    arrecadacao = assembleia.arrecadacao_efetiva(atual)
+
+    por_classe = {bloco.classe: bloco for bloco in blocos}
+    criticas = por_classe[ClasseProjeto.CRITICA].total
+    necessarias = por_classe[ClasseProjeto.NECESSARIA].total
+    melhorias_e_pedidos = (
+        por_classe[ClasseProjeto.MELHORIA].total + por_classe[ClasseProjeto.PEDIDO].total
+    )
+    sem_valor = sum(bloco.sem_valor for bloco in blocos)
+
+    prazo = _prazo_do_pedido(request)
+    degraus = assembleia.escada(
+        base=base,
+        criticas=criticas,
+        necessarias=necessarias,
+        melhorias_e_pedidos=melhorias_e_pedidos,
+        arrecadacao=arrecadacao,
+        prazo=prazo,
+    )
+    tipos_por_degrau = [
+        assembleia.aumento_por_tipo(
+            atual, degrau.valor_mensal, taxa_extra_media=base.taxa_extra_media
+        )
+        for degrau in degraus
+    ]
+    degraus_para_tela = [_degrau_para_tela(degrau) for degrau in degraus]
+    linhas_do_rateio = _linhas_do_rateio(degraus, tipos_por_degrau)
+
+    contexto = {
+        **_base_dos_projetos(visiveis, atual),
+        "pode_operar": pode_operar(request.user, atual),
+        "base": base,
+        "frases_das_contas": _frases_das_contas(atual, base),
+        "blocos": _blocos_para_tela(blocos),
+        "pedidos_sem_plano": pedidos,
+        "aviso_de_fracoes": _aviso_de_fracoes(fracoes),
+        "aviso_sem_valor": (
+            f"{sem_valor} itens ainda sem valor — o aumento real será maior."
+            if sem_valor
+            else ""
+        ),
+        "prazo": prazo,
+        "prazos": assembleia.PRAZOS,
+        "degraus": degraus_para_tela,
+        "frase_do_degrau_2": _frase_do_degrau_2(degraus_para_tela),
+        "linhas_do_rateio": linhas_do_rateio,
+        "tem_boleto_de_hoje": any(linha["boleto_hoje"] for linha in linhas_do_rateio),
+    }
+    return render(request, "pages/governanca/assembleia.html", contexto)
+
+
+def _prazo_do_pedido(request) -> int:
+    """O prazo em meses escolhido na tela. Fora da lista, volta ao padrão."""
+    escolhido = (request.GET.get("prazo") or "").strip()
+    if escolhido.isdigit() and int(escolhido) in assembleia.PRAZOS:
+        return int(escolhido)
+    return assembleia.PRAZO_PADRAO
+
+
+def _frases_das_contas(condominio, base) -> list:
+    """As frases da primeira seção, na ordem em que se lê em voz alta.
+
+    A taxa extra ganha sua própria frase porque é receita que acaba: o que a
+    assembleia mostra é o que fecha sem ela e sem as obras.
+    """
+    if not base.meses_usados:
+        return []
+    frases = [
+        f"Entra {_moeda(base.receita_media)} e sai {_moeda(base.despesa_media)} "
+        f"por mês, na média dos últimos {base.meses_usados} meses."
+    ]
+    if base.resultado_medio >= 0:
+        frases.append(f"Sobra {_moeda(base.resultado_medio)} por mês.")
+    else:
+        frases.append(f"Falta {_moeda(-base.resultado_medio)} por mês.")
+    frases.append(f"O caixa hoje é de {_moeda(base.caixa_atual)}.")
+    if base.despesa_extraordinaria_media > 0:
+        frases.append(
+            f"Fora do dia a dia, há {_moeda(base.despesa_extraordinaria_media)} "
+            "por mês em obras e serviços extraordinários."
+        )
+    if base.taxa_extra_media > 0:
+        frase = f"A taxa extra traz {_moeda(base.taxa_extra_media)} por mês"
+        termina = getattr(condominio, "taxa_extra_termina_em", None)
+        if termina:
+            frase += f" e termina em {termina.strftime('%d/%m/%Y')}"
+        frases.append(frase + ".")
+    if base.resultado_recorrente >= 0:
+        frases.append(
+            f"Sem a taxa extra e sem as obras, sobra "
+            f"{_moeda(base.resultado_recorrente)} por mês."
+        )
+    else:
+        frases.append(
+            f"Sem a taxa extra e sem as obras, falta "
+            f"{_moeda(-base.resultado_recorrente)} por mês."
+        )
+    frases.append(
+        f"A reserva mínima é de {_moeda(base.reserva_minima)} — um mês de despesa."
+    )
+    return frases
+
+
+def _aviso_de_fracoes(fracoes) -> str:
+    """O aviso laranja quando as frações não fecham o rateio da assembleia."""
+    if fracoes.completa:
+        return ""
+    return (
+        f"Frações ideais incompletas ({fracoes.com_fracao} de "
+        f"{fracoes.unidades_ativas} unidades, soma "
+        f"{number_format(fracoes.soma, decimal_pos=5, force_grouping=True)}): "
+        "o cálculo abaixo está em rateio igual e não vale para a assembleia."
+    )
+
+
+def _degrau_para_tela(degrau) -> dict:
+    """Um degrau com os valores já formatados para a tabela."""
+    return {
+        "numero": degrau.numero,
+        "titulo": degrau.titulo,
+        "total_do_plano": _moeda(degrau.total_do_plano) if degrau.total_do_plano else "—",
+        "valor_mensal": _moeda(degrau.valor_mensal),
+        "percentual": (
+            f"{number_format(degrau.percentual, decimal_pos=2, force_grouping=True)}%"
+            if degrau.percentual is not None
+            else ""
+        ),
+    }
+
+
+def _frase_do_degrau_2(degraus) -> str:
+    """A frase que fecha a seção: o mínimo para as contas fecharem e as críticas."""
+    if len(degraus) < 2:
+        return ""
+    segundo = degraus[1]
+    frase = (
+        f"No mínimo, a taxa precisa subir {segundo['valor_mensal']} por mês para "
+        "as contas fecharem e as críticas serem feitas"
+    )
+    if segundo["percentual"]:
+        frase += f" — {segundo['percentual']} da arrecadação"
+    return frase + "."
+
+
+def _blocos_para_tela(blocos) -> list:
+    """Os blocos do plano com valores e totais já formatados."""
+    return [
+        {
+            "classe": bloco.classe,
+            "titulo": bloco.titulo,
+            "total": _moeda(bloco.total) if bloco.itens else "",
+            "itens": [
+                {
+                    "id": item.id,
+                    "nome": item.nome,
+                    "valor": "" if item.sem_valor else _moeda(item.valor),
+                    "sem_valor": item.sem_valor,
+                    "fonte_rotulo": item.fonte_rotulo,
+                    "situacao": item.situacao,
+                    "pedidos_de_moradores": item.pedidos_de_moradores,
+                }
+                for item in bloco.itens
+            ],
+        }
+        for bloco in blocos
+    ]
+
+
+def _linhas_do_rateio(degraus, tipos_por_degrau) -> list:
+    """Uma linha por tipo de apartamento, com o aumento em cada degrau.
+
+    O grupo de cada tipo é o mesmo em todos os degraus — só o valor muda. O
+    boleto comparado ao de hoje vem do degrau do mínimo: é o que a pessoa paga
+    depois do reajuste, já sem a taxa extra que sai.
+    """
+    if not tipos_por_degrau or not tipos_por_degrau[0]:
+        return []
+    primeira = tipos_por_degrau[0]
+    comparacao = tipos_por_degrau[1] if len(tipos_por_degrau) > 1 else primeira
+    linhas = []
+    for indice, tipo in enumerate(primeira):
+        boleto = comparacao[indice].boleto_hoje
+        linhas.append(
+            {
+                "rotulo": tipo.rotulo,
+                "unidades": tipo.unidades,
+                "fracao": (
+                    f"{number_format(tipo.fracao * 100, decimal_pos=4, force_grouping=True)}%"
+                    if tipo.fracao is not None
+                    else ""
+                ),
+                "aumentos": [
+                    {
+                        "numero": degraus[i].numero,
+                        "valor": _moeda(tipos_por_degrau[i][indice].aumento_mensal),
+                    }
+                    for i in range(len(degraus))
+                ],
+                "boleto_hoje": _moeda(boleto) if boleto is not None else "",
+            }
+        )
+    return linhas
 
 
 # -- Autorização e contexto -----------------------------------------------------

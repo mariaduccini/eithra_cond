@@ -502,7 +502,14 @@ class ProjetoForm(forms.ModelForm):
 
     class Meta:
         model = Projeto
-        fields = ("nome", "descricao", "data_inicio", "data_prevista_fim")
+        fields = (
+            "nome",
+            "classe",
+            "fonte_do_valor",
+            "descricao",
+            "data_inicio",
+            "data_prevista_fim",
+        )
         widgets = {
             "nome": forms.TextInput(
                 attrs={
@@ -511,6 +518,11 @@ class ProjetoForm(forms.ModelForm):
                     "autocomplete": "off",
                 }
             ),
+            # Classe e fonte do valor são escolhas curtas que decidem como o
+            # projeto pesa na assembleia: aparecem como botões, não como lista
+            # suspensa. O tema estiliza o rótulo; o `btn-check` esconde o rádio.
+            "classe": forms.RadioSelect(attrs={"class": "btn-check"}),
+            "fonte_do_valor": forms.RadioSelect(attrs={"class": "btn-check"}),
             "descricao": forms.Textarea(
                 attrs={**TEXTO, "rows": 3, "placeholder": "O que este projeto é, se quiser detalhar"}
             ),
@@ -520,7 +532,7 @@ class ProjetoForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for campo in ("data_inicio", "data_prevista_fim"):
+        for campo in ("classe", "fonte_do_valor", "data_inicio", "data_prevista_fim"):
             self.fields[campo].required = False
 
 

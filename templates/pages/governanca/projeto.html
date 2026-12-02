@@ -259,6 +259,8 @@
           </div>
           <div class="modal-body">
             {% include "pages/cadastros/_campo.html" with campo=formulario_projeto.nome %}
+            {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_projeto.classe %}
+            {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_projeto.fonte_do_valor %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_projeto.descricao %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_projeto.data_inicio %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_projeto.data_prevista_fim %}

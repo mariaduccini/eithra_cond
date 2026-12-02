@@ -13,6 +13,8 @@ delas — a unidade aberta, a pessoa aberta, o veículo aberto. A ponta conhecid
 vem por parâmetro, fica desabilitada no formulário e é preenchida pelo domínio;
 só a outra ponta é escolhida.
 """
+from decimal import Decimal, InvalidOperation
+
 from django import forms
 
 from apps.cadastros.constants import TipoPessoa
@@ -65,7 +67,26 @@ def _fixar(campo, objeto):
 
 
 class UnidadeForm(forms.ModelForm):
-    """Cadastro de uma unidade do condomínio."""
+    """Cadastro de uma unidade do condomínio.
+
+    A fração ideal é digitada como texto porque a convenção do prédio a escreve
+    das duas formas — como fração ("0,0123456") ou como porcentagem ("1,23456%")
+    — e as duas querem dizer a mesma coisa. Guardar em DecimalField evitaria
+    esse diálogo; por isso o campo aceita as duas e converte.
+    """
+
+    fracao_ideal = forms.CharField(
+        label="Fração ideal",
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                **TEXTO,
+                "placeholder": "Ex.: 0,0123456 ou 1,23456%",
+                "autocomplete": "off",
+            }
+        ),
+        help_text="Fração de 0 a 1, conforme a convenção. Aceita 0,0123456 ou 1,23456%.",
+    )
 
     class Meta:
         model = Unidade
@@ -74,6 +95,7 @@ class UnidadeForm(forms.ModelForm):
             "bloco_torre",
             "andar",
             "complemento",
+            "fracao_ideal",
             "observacao_interna",
         )
         widgets = {
@@ -104,6 +126,29 @@ class UnidadeForm(forms.ModelForm):
         # identificação que já existe ali.
         if condominio is not None:
             self.instance.condominio = condominio
+
+    def clean_fracao_ideal(self):
+        """Lê a fração em qualquer das duas formas e recusa o que não é fração."""
+        texto = (self.cleaned_data.get("fracao_ideal") or "").strip()
+        if not texto:
+            return None
+        e_porcentagem = texto.endswith("%")
+        if e_porcentagem:
+            texto = texto[:-1].strip()
+        numero = texto.replace(".", "").replace(",", ".") if "," in texto else texto
+        try:
+            valor = Decimal(numero)
+        except (InvalidOperation, ValueError):
+            raise forms.ValidationError(
+                "Escreva a fração como 0,0123456 ou 1,23456%."
+            ) from None
+        if e_porcentagem:
+            valor = valor / Decimal("100")
+        if valor <= 0 or valor >= 1:
+            raise forms.ValidationError(
+                "A fração ideal fica entre 0 e 1 (ex.: 0,0123456 ou 1,23456%)."
+            )
+        return valor
 
 
 class PessoaForm(forms.ModelForm):

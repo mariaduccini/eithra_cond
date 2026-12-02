@@ -828,8 +828,14 @@ def criar_projeto(
     descricao: str = "",
     data_inicio=None,
     data_prevista_fim=None,
+    classe: str | None = None,
+    fonte_do_valor: str | None = None,
 ) -> Projeto:
-    """Abre um projeto novo, já com identificação e em estudo."""
+    """Abre um projeto novo, já com identificação e em estudo.
+
+    A classe e a fonte do valor entram como o formulário as leu; quem não
+    escolheu nada fica com o padrão do domínio — melhoria e estimativa.
+    """
     _exigir_condominio(condominio)
     _exigir_autor(criado_por)
     projeto = Projeto(
@@ -842,6 +848,10 @@ def criar_projeto(
         identificacao=proxima_identificacao(condominio),
         status=StatusProjeto.EM_ESTUDO,
     )
+    if classe:
+        projeto.classe = classe
+    if fonte_do_valor:
+        projeto.fonte_do_valor = fonte_do_valor
     _validar(projeto)
     projeto.save()
     return projeto

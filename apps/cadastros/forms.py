@@ -8,6 +8,8 @@ Os campos são os do próprio cadastro. Assim a validação é a mesma do domín
 o modelo recusa o que não faz sentido — e não existe uma segunda lista de
 regras no formulário para divergir com o tempo.
 """
+from decimal import Decimal, InvalidOperation
+
 from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -127,6 +129,24 @@ class CondominioForm(forms.ModelForm):
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
     )
 
+    # A arrecadação mensal é digitada como texto porque a convenção do prédio a
+    # escreve em real com vírgula ("53.234,10"), e o campo numérico do navegador
+    # insistiria no ponto. Guardar em DecimalField evitaria esse diálogo; por
+    # isso o campo aceita o formato daqui e converte.
+    arrecadacao_ordinaria_mensal = forms.CharField(
+        label="Arrecadação mensal da taxa ordinária (total do condomínio)",
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                **TEXTO,
+                "placeholder": "Ex.: 53.234,10",
+                "inputmode": "decimal",
+                "autocomplete": "off",
+            }
+        ),
+        help_text="Quanto a taxa ordinária arrecada por mês, somadas todas as unidades.",
+    )
+
     class Meta:
         model = Condominio
         fields = (
@@ -143,6 +163,9 @@ class CondominioForm(forms.ModelForm):
             "email_administrativo",
             "whatsapp_sindica",
             "quantidade_unidades",
+            "arrecadacao_ordinaria_mensal",
+            "isencao_sindica",
+            "taxa_extra_termina_em",
             "observacao_administrativa",
             "cor_principal",
         )
@@ -172,6 +195,8 @@ class CondominioForm(forms.ModelForm):
             "quantidade_unidades": forms.NumberInput(
                 attrs={**TEXTO, "min": 0, "step": 1, "inputmode": "numeric"}
             ),
+            "isencao_sindica": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "taxa_extra_termina_em": forms.DateInput(attrs=DATA),
             "observacao_administrativa": forms.Textarea(
                 attrs={**TEXTO, "rows": 3, "placeholder": "O que a gestão precisa lembrar deste condomínio"}
             ),
@@ -198,6 +223,20 @@ class CondominioForm(forms.ModelForm):
 
     def clean_logo(self):
         return _logo_conferida(self.cleaned_data.get("logo"))
+
+    def clean_arrecadacao_ordinaria_mensal(self):
+        """Lê a arrecadação no formato daqui e recusa o que não é valor."""
+        texto = (self.cleaned_data.get("arrecadacao_ordinaria_mensal") or "").strip()
+        if not texto:
+            return None
+        numero = texto.replace("R$", "").strip()
+        numero = numero.replace(".", "").replace(",", ".") if "," in numero else numero
+        try:
+            return Decimal(numero)
+        except (InvalidOperation, ValueError):
+            raise forms.ValidationError(
+                "Escreva o valor como 53.234,10."
+            ) from None
 
     def clean(self):
         dados = super().clean()

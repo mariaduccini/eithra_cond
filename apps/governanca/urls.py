@@ -14,6 +14,12 @@ app_name = "governanca"
 
 urlpatterns = [
     path("vencimentos/", views.vencimentos, name="vencimentos"),
+    path("assembleia/", views.tela_assembleia, name="assembleia"),
+    path(
+        "assembleia/levar-para-o-plano/",
+        views.levar_para_o_plano,
+        name="levar_para_o_plano",
+    ),
     path("contratos/", views.contratos, name="contratos"),
     path("contratos/registrar/", views.criar_contrato, name="criar_contrato"),
     path("contratos/<uuid:pk>/editar/", views.editar_contrato, name="editar_contrato"),

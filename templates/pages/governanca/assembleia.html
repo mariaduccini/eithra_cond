@@ -1,0 +1,369 @@
+{% extends "layouts/app.html" %}
+{% load static %}
+
+{# A tela que a síndica mostra na assembleia. Quatro seções, uma abaixo da outra,
+   com títulos grandes: como estão as contas hoje, o que precisa ser feito,
+   quanto a taxa sobe em cada nível. Nada é guardado aqui — tudo é lido na hora,
+   e por isso a tela nunca mostra um número atrasado. #}
+
+{% block title %}Assembleia · Eithra{% endblock %}
+
+{% block content %}
+  <div class="eithra-assembleia" data-eithra-assembleia>
+    <header class="eithra-pagina-topo">
+      <div class="eithra-pagina-topo-texto">
+        <span class="eithra-eyebrow">Governança</span>
+        <h1 class="eithra-pagina-titulo">Assembleia</h1>
+        <p class="eithra-pagina-sub">
+          Isto é o que custa manter o prédio e fazer o que foi pedido. Vocês escolhem até onde ir.
+        </p>
+      </div>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        {% include "pages/cadastros/_seletor_condominio.html" %}
+        <button
+          type="button"
+          class="btn btn-label-secondary"
+          data-eithra-apresentar
+          title="Apresentar"
+          aria-label="Apresentar">
+          <i class="bx bx-fullscreen me-1" aria-hidden="true"></i> Apresentar
+        </button>
+      </div>
+    </header>
+
+    {# 1. Como estão as contas #}
+    <section class="eithra-assembleia-secao" data-eithra-secao aria-label="Como estão as contas">
+      <h2 class="eithra-assembleia-titulo">1. Como estão as contas</h2>
+      {% if frases_das_contas %}
+        <div class="eithra-assembleia-contas">
+          {% for frase in frases_das_contas %}
+            <p class="eithra-assembleia-frase mb-2">{{ frase }}</p>
+          {% endfor %}
+        </div>
+      {% else %}
+        {% include "components/state.html" with state_icon="bx-wallet" state_title="Sem balanços confirmados" state_message="A assembleia lê os balanços já confirmados. Importe e confirme um balanço para ver as contas do prédio." %}
+      {% endif %}
+    </section>
+
+    {# 2. O que precisa ser feito #}
+    <section class="eithra-assembleia-secao" data-eithra-secao aria-label="O que precisa ser feito">
+      <h2 class="eithra-assembleia-titulo">2. O que precisa ser feito</h2>
+      {% for bloco in blocos %}
+        <div class="eithra-assembleia-bloco">
+          <div class="eithra-assembleia-bloco-topo">
+            <h3 class="eithra-assembleia-bloco-titulo">{{ bloco.titulo }}</h3>
+            {% if bloco.total %}<span class="eithra-assembleia-bloco-total">{{ bloco.total }}</span>{% endif %}
+          </div>
+          {% if bloco.itens %}
+            <ul class="eithra-assembleia-lista list-unstyled mb-0">
+              {% for item in bloco.itens %}
+                <li class="eithra-assembleia-item">
+                  <div class="eithra-assembleia-item-texto">
+                    <a class="eithra-assembleia-item-nome" href="{% url 'projetos:detalhe' item.id %}">{{ item.nome }}</a>
+                    <div class="eithra-assembleia-item-meta">
+                      <span class="badge bg-label-info">{{ item.fonte_rotulo }}</span>
+                      <span>{{ item.situacao }}</span>
+                      {% if item.pedidos_de_moradores %}
+                        <span>· pedido por {{ item.pedidos_de_moradores }} morador{{ item.pedidos_de_moradores|pluralize:"es" }}</span>
+                      {% endif %}
+                    </div>
+                  </div>
+                  <span class="eithra-assembleia-item-valor">
+                    {% if item.sem_valor %}<span class="text-warning">sem valor</span>{% else %}{{ item.valor }}{% endif %}
+                  </span>
+                  <a
+                    class="eithra-acao-icone"
+                    href="{% url 'projetos:detalhe' item.id %}"
+                    title="Abrir projeto"
+                    aria-label="Abrir {{ item.nome }}">
+                    <i class="bx bx-chevron-right" aria-hidden="true"></i>
+                  </a>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="eithra-assembleia-vazio mb-0">Nada nesta categoria.</p>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </section>
+
+    {# 3. Pedidos dos moradores ainda sem plano #}
+    <section class="eithra-assembleia-secao" data-eithra-secao aria-label="Pedidos dos moradores ainda sem plano">
+      <h2 class="eithra-assembleia-titulo">3. Pedidos dos moradores ainda sem plano</h2>
+      {% if pedidos_sem_plano %}
+        <ul class="eithra-assembleia-lista list-unstyled mb-0">
+          {% for pedido in pedidos_sem_plano %}
+            <li class="eithra-assembleia-item">
+              <div class="eithra-assembleia-item-texto">
+                <span class="eithra-assembleia-item-nome">{{ pedido.titulo }}</span>
+              </div>
+              {% if pode_operar %}
+                <form class="d-inline" method="post" action="{% url 'governanca:levar_para_o_plano' %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                  <input type="hidden" name="demanda" value="{{ pedido.id }}">
+                  <button
+                    type="submit"
+                    class="eithra-acao-icone"
+                    title="Levar para o plano"
+                    aria-label="Levar {{ pedido.titulo }} para o plano">
+                    <i class="bx bx-plus-circle" aria-hidden="true"></i>
+                  </button>
+                </form>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="eithra-assembleia-vazio mb-0">Todos os pedidos dos moradores já estão no plano.</p>
+      {% endif %}
+    </section>
+
+    {# 4. Quanto a taxa precisa subir #}
+    <section class="eithra-assembleia-secao" data-eithra-secao aria-label="Quanto a taxa precisa subir">
+      <h2 class="eithra-assembleia-titulo">4. Quanto a taxa precisa subir</h2>
+
+      {% if aviso_de_fracoes %}
+        <div class="alert alert-warning" role="alert">{{ aviso_de_fracoes }}</div>
+      {% endif %}
+      {% if aviso_sem_valor %}
+        <div class="alert alert-warning" role="alert">{{ aviso_sem_valor }}</div>
+      {% endif %}
+
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <span class="text-body-secondary">Prazo</span>
+        {% for opcao in prazos %}
+          <a
+            href="?condominio={{ condominio_atual.pk }}&prazo={{ opcao }}"
+            class="btn btn-sm {% if opcao == prazo %}btn-primary{% else %}btn-label-secondary{% endif %}"
+            {% if opcao == prazo %}aria-current="true"{% endif %}>
+            {{ opcao }} meses
+          </a>
+        {% endfor %}
+      </div>
+
+      <div class="table-responsive">
+        <table class="table eithra-assembleia-tabela align-middle mb-0">
+          <caption class="visually-hidden">Quanto a taxa precisa subir em cada plano</caption>
+          <thead>
+            <tr>
+              <th scope="col">Plano</th>
+              <th scope="col" class="text-end">Total do plano</th>
+              <th scope="col" class="text-end">Por mês</th>
+              <th scope="col" class="text-end">Aumento</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for degrau in degraus %}
+              <tr>
+                <td>{{ degrau.titulo }}</td>
+                <td class="text-end">{{ degrau.total_do_plano }}</td>
+                <td class="text-end">{{ degrau.valor_mensal }}</td>
+                <td class="text-end">{{ degrau.percentual|default:"—" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if linhas_do_rateio %}
+        <h3 class="eithra-assembleia-subtitulo">Quanto cada apartamento paga a mais</h3>
+        <div class="table-responsive">
+          <table class="table eithra-assembleia-tabela align-middle mb-0">
+            <caption class="visually-hidden">Aumento mensal por tipo de apartamento em cada plano</caption>
+            <thead>
+              <tr>
+                <th scope="col">Tipo</th>
+                <th scope="col" class="text-end">Unidades</th>
+                <th scope="col" class="text-end">Fração</th>
+                {% for degrau in degraus %}
+                  <th scope="col" class="text-end">{{ degrau.numero }}</th>
+                {% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for linha in linhas_do_rateio %}
+                <tr>
+                  <td>
+                    {{ linha.rotulo }}
+                    {% if linha.boleto_hoje %}
+                      <div class="eithra-assembleia-boleto">Boleto comparado ao de hoje: {{ linha.boleto_hoje }}</div>
+                    {% endif %}
+                  </td>
+                  <td class="text-end">{{ linha.unidades }}</td>
+                  <td class="text-end">{{ linha.fracao|default:"—" }}</td>
+                  {% for aumento in linha.aumentos %}
+                    <td class="text-end">{{ aumento.valor }}</td>
+                  {% endfor %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+
+      {% if frase_do_degrau_2 %}
+        <p class="eithra-assembleia-frase-final">{{ frase_do_degrau_2 }}</p>
+      {% endif %}
+    </section>
+
+    <footer class="eithra-assembleia-rodape">
+      <p class="mb-1">Valores marcados como estimativa podem mudar com os orçamentos. Rateio por fração ideal, conforme a convenção.</p>
+      {% if condominio_atual.isencao_sindica %}
+        <p class="mb-0">Considera a isenção da síndica prevista na convenção (desconto igual à menor taxa).</p>
+      {% endif %}
+    </footer>
+
+    {# Barra do modo de apresentação: só aparece com a tela em modo de palco. #}
+    <div class="eithra-assembleia-controle" data-eithra-controle hidden>
+      <button type="button" class="eithra-acao-icone" data-eithra-anterior title="Seção anterior" aria-label="Seção anterior">
+        <i class="bx bx-chevron-left" aria-hidden="true"></i>
+      </button>
+      <span class="eithra-assembleia-contador" data-eithra-contador aria-live="polite"></span>
+      <button type="button" class="eithra-acao-icone" data-eithra-proximo title="Próxima seção" aria-label="Próxima seção">
+        <i class="bx bx-chevron-right" aria-hidden="true"></i>
+      </button>
+      <button type="button" class="eithra-acao-icone" data-eithra-sair title="Sair da apresentação" aria-label="Sair da apresentação">
+        <i class="bx bx-x" aria-hidden="true"></i>
+      </button>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <style>
+    /* A assembleia fala em frases, não em cards: título grande, sem sombra. */
+    .eithra-assembleia-secao { margin-top: 2.5rem; }
+    .eithra-assembleia-titulo { font-size: 1.5rem; margin-bottom: 1rem; }
+    .eithra-assembleia-subtitulo { font-size: 1.15rem; margin: 2rem 0 0.75rem; }
+    .eithra-assembleia-frase { font-size: 1.05rem; }
+    .eithra-assembleia-bloco { margin-bottom: 1.25rem; }
+    .eithra-assembleia-bloco-topo {
+      display: flex; align-items: baseline; justify-content: space-between;
+      gap: 0.75rem; border-bottom: 1px solid var(--bs-border-color); padding-bottom: 0.25rem;
+    }
+    .eithra-assembleia-bloco-titulo { font-size: 1.1rem; margin: 0; }
+    .eithra-assembleia-bloco-total { font-weight: 600; }
+    .eithra-assembleia-item {
+      display: flex; align-items: center; gap: 0.75rem;
+      padding: 0.6rem 0; border-bottom: 1px solid var(--bs-border-color);
+    }
+    .eithra-assembleia-item-texto { flex: 1 1 auto; min-width: 0; }
+    .eithra-assembleia-item-nome { font-weight: 500; text-decoration: none; }
+    .eithra-assembleia-item-meta { font-size: 0.85rem; color: var(--bs-secondary-color); }
+    .eithra-assembleia-item-valor { font-weight: 600; white-space: nowrap; }
+    .eithra-assembleia-vazio { color: var(--bs-secondary-color); }
+    .eithra-assembleia-boleto { font-size: 0.8rem; color: var(--bs-secondary-color); }
+    .eithra-assembleia-frase-final { font-size: 1.05rem; font-weight: 500; margin-top: 1.25rem; }
+    .eithra-assembleia-rodape { margin-top: 2.5rem; color: var(--bs-secondary-color); font-size: 0.85rem; }
+
+    /* Modo de apresentação: o menu e a barra saem, a fonte cresce e cada
+       seção aparece sozinha, no ritmo das setas. */
+    html.eithra-apresentacao { font-size: 20px; }
+    html.eithra-apresentacao #layout-menu,
+    html.eithra-apresentacao .layout-navbar,
+    html.eithra-apresentacao .content-footer,
+    html.eithra-apresentacao .eithra-pagina-topo { display: none !important; }
+    html.eithra-apresentacao .eithra-assembleia-secao,
+    html.eithra-apresentacao .eithra-assembleia-rodape { display: none; }
+    html.eithra-apresentacao .eithra-assembleia-secao.eithra-atual { display: block; }
+    html.eithra-apresentacao .eithra-assembleia-rodape { display: block; }
+    .eithra-apresentacao .eithra-assembleia-controle {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 1080;
+      display: flex; align-items: center; justify-content: center; gap: 0.75rem;
+      padding: 0.5rem; background: var(--bs-body-bg);
+      border-top: 1px solid var(--bs-border-color);
+    }
+    .eithra-assembleia-contador { min-width: 4rem; text-align: center; font-weight: 600; }
+  </style>
+  <script>
+    // "Apresentar": esconde o resto do sistema, mostra uma seção por vez e anda
+    // com as setas — no teclado e no toque. O Esc sai. Tudo sem servidor: o
+    // número não muda, só o que está à frente.
+    document.addEventListener("DOMContentLoaded", function () {
+      var raiz = document.documentElement;
+      var secoes = Array.prototype.slice.call(
+        document.querySelectorAll("[data-eithra-secao]")
+      );
+      var botao = document.querySelector("[data-eithra-apresentar]");
+      var controle = document.querySelector("[data-eithra-controle]");
+      var contador = document.querySelector("[data-eithra-contador]");
+      var anterior = document.querySelector("[data-eithra-anterior]");
+      var proximo = document.querySelector("[data-eithra-proximo]");
+      var sair = document.querySelector("[data-eithra-sair]");
+      if (!botao || !secoes.length) {
+        return;
+      }
+      var atual = 0;
+
+      function apresentando() {
+        return raiz.classList.contains("eithra-apresentacao");
+      }
+
+      function mostrar(indice) {
+        atual = Math.max(0, Math.min(indice, secoes.length - 1));
+        secoes.forEach(function (secao, i) {
+          secao.classList.toggle("eithra-atual", i === atual);
+        });
+        if (contador) {
+          contador.textContent = atual + 1 + " de " + secoes.length;
+        }
+        if (anterior) {
+          anterior.disabled = atual === 0;
+        }
+        if (proximo) {
+          proximo.disabled = atual === secoes.length - 1;
+        }
+      }
+
+      function entrar() {
+        raiz.classList.add("eithra-apresentacao");
+        if (controle) {
+          controle.removeAttribute("hidden");
+        }
+        mostrar(0);
+      }
+
+      function fechar() {
+        raiz.classList.remove("eithra-apresentacao");
+        if (controle) {
+          controle.setAttribute("hidden", "");
+        }
+        secoes.forEach(function (secao) {
+          secao.classList.remove("eithra-atual");
+        });
+      }
+
+      botao.addEventListener("click", entrar);
+      if (sair) {
+        sair.addEventListener("click", fechar);
+      }
+      if (anterior) {
+        anterior.addEventListener("click", function () {
+          mostrar(atual - 1);
+        });
+      }
+      if (proximo) {
+        proximo.addEventListener("click", function () {
+          mostrar(atual + 1);
+        });
+      }
+      document.addEventListener("keydown", function (event) {
+        if (!apresentando()) {
+          return;
+        }
+        if (event.key === "ArrowRight") {
+          event.preventDefault();
+          mostrar(atual + 1);
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          mostrar(atual - 1);
+        } else if (event.key === "Escape") {
+          fechar();
+        }
+      });
+    });
+  </script>
+{% endblock %}

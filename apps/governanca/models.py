@@ -45,6 +45,8 @@ from apps.rotinas.models import RotinaRecorrente
 
 from .constants import (
     TOM_POR_SITUACAO,
+    ClasseProjeto,
+    FonteDoValor,
     PeriodicidadeCobranca,
     SituacaoVigencia,
     StatusProjeto,
@@ -1909,6 +1911,20 @@ class Projeto(models.Model):
         choices=StatusProjeto.choices,
         default=StatusProjeto.EM_ESTUDO,
         help_text="O ponto do andamento, declarado pela gestão.",
+    )
+    classe = models.CharField(
+        "Classe",
+        max_length=20,
+        choices=ClasseProjeto.choices,
+        default=ClasseProjeto.MELHORIA,
+        help_text="O que este projeto representa: crítica, necessária, melhoria ou pedido.",
+    )
+    fonte_do_valor = models.CharField(
+        "Fonte do valor",
+        max_length=20,
+        choices=FonteDoValor.choices,
+        default=FonteDoValor.ESTIMATIVA,
+        help_text="De onde veio o valor previsto: orçamento recebido ou estimativa.",
     )
     data_inicio = models.DateField(
         "Início",

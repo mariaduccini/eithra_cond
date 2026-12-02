@@ -94,6 +94,9 @@
               {% include "pages/cadastros/_campo.html" with campo=formulario_projeto.nome %}
             {% endif %}
 
+            {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_projeto.classe %}
+            {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_projeto.fonte_do_valor %}
+
             <button
               type="button"
               class="btn btn-link p-0 eithra-projeto-mais"

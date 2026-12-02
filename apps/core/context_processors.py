@@ -200,6 +200,16 @@ NAVIGATION = [
                 "visivel_para": pode_ver_governanca_em_algum,
             },
             {
+                # A tela que a síndica mostra na reunião: as contas, o plano e
+                # quanto a taxa precisa subir. É leitura de gestão — quem
+                # responde pelo condomínio e quem supervisiona. O menu não
+                # autoriza: a view é que decide.
+                "label": "Assembleia",
+                "view_name": "governanca:assembleia",
+                "icon": "bx-group",
+                "visivel_para": pode_ver_governanca_em_algum,
+            },
+            {
                 "label": "Tipos e categorias",
                 "view_name": "cadastros:tipos_e_categorias",
                 "active_prefixes": (
