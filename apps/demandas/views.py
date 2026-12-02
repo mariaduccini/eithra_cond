@@ -7,6 +7,8 @@ atualização sem reinventar o backend.
 """
 import uuid
 
+import re
+
 from datetime import date, timedelta
 from urllib.parse import quote
 
@@ -29,7 +31,9 @@ from apps.core.detalhe import (
 from django.utils.formats import number_format
 from django.views.decorators.http import require_POST
 
+from apps.comunicacao.constants import OrigemComunicado, PublicoComunicado
 from apps.comunicacao.permissoes import pode_criar_comunicacao
+from apps.comunicacao.services import criar_comunicacao
 from apps.condominios import logo
 from apps.condominios.constants import Papel
 from apps.condominios.models import AcessoUsuarioCondominio
@@ -93,6 +97,7 @@ from .models import (
     Demanda,
     EvidenciaDemanda,
     RascunhoDeEvidencia,
+    TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS,
     peso_da_prioridade,
 )
 from .permissoes import (
@@ -115,6 +120,7 @@ from .services import (
     criar_demanda,
     editar_demanda,
     registrar_avaliacao_do_morador,
+    registrar_comunicado,
     registrar_evidencia_anexada,
     registrar_observacao,
 )
@@ -604,6 +610,11 @@ def atualizar(request, pk):
         demanda=demanda,
     )
     texto = " ".join((request.POST.get("texto") or "").split())
+    # O texto que o morador vai ler é do aviso, e não do relato: são campos
+    # separados, e o relato interno nunca é reaproveitado como aviso ao morador.
+    texto_para_morador = " ".join(
+        (request.POST.get("texto_para_morador") or "").split()
+    )
     # A foto e o vídeo acompanham o relato: são a prova do que ele diz. Vêm
     # como arquivos, e não como campo do formulário, porque um envio pode
     # trazer vários sob a mesma chave.
@@ -718,6 +729,10 @@ def atualizar(request, pk):
     resumo["acompanhamento"] = _resumo_acompanhamento_para_tela(
         demanda, proposta_acompanhamento
     )
+    # O que o campo mostra na revisão: o que a gestão escreveu, ou a sugestão da
+    # regra. Só aparece quando a situação muda — nas outras, resta o "Avisar
+    # agora" na tela da demanda.
+    resumo["texto_morador"] = texto_para_morador or resumo["sugestao_morador"]
 
     # O que conta como atualização: relato, prova, mudança de situação ou de
     # acompanhamento. Sem nada disso não há o que registrar, e a primeira etapa
@@ -828,6 +843,28 @@ def atualizar(request, pk):
             status=400,
         )
 
+    # O aviso ao morador passa pela recusa que protege os dados dele: CPF e
+    # valor em reais bloqueiam, e a revisão reabre com o motivo à vista. Só faz
+    # sentido quando a situação muda — é quando o campo é oferecido.
+    if texto_para_morador and mudou_status:
+        motivo_recusa = _texto_ao_morador_recusado(texto_para_morador)
+        if motivo_recusa:
+            return _render_detalhe(
+                request,
+                demanda,
+                formulario_status=formulario_status,
+                formulario_observacao=formulario_observacao,
+                formulario_acompanhamento=formulario_acompanhamento,
+                modal="atualizar",
+                aba=request.GET.get("aba") or "visao_geral",
+                etapa_atualizacao="conclusao",
+                resumo_atualizacao=resumo,
+                confirmacao=confirmacao or uuid.uuid4().hex,
+                situacao_escolhida=(request.POST.get("situacao") or "").strip(),
+                erro_atualizacao=motivo_recusa,
+                status=400,
+            )
+
     # Uma confirmação vale uma movimentação: o toque repetido no botão, ou a
     # página recarregada, reenviam o mesmo formulário. O histórico é a memória
     # da demanda — ele não ganha a mesma atualização duas vezes por acidente.
@@ -843,7 +880,10 @@ def atualizar(request, pk):
             evento = None
             if mudou_status:
                 evento = alterar_status(
-                    demanda=demanda, usuario=request.user, novo_status=proximo_status
+                    demanda=demanda,
+                    usuario=request.user,
+                    novo_status=proximo_status,
+                    texto_para_morador=texto_para_morador,
                 )
             if texto:
                 evento = registrar_observacao(
@@ -913,7 +953,98 @@ def atualizar(request, pk):
         _lembrar_confirmacao(request, confirmacao)
 
     messages.success(request, "Atualização registrada.")
-    return redirect(f"{reverse('demandas:detalhe', args=[demanda.pk])}?aba=historico")
+    # A situação mudou: a tela volta já com o painel "Avisar" aberto, para a
+    # gestão decidir se avisa o morador ou o grupo. Sem mudança, nada é
+    # oferecido sozinho — resta o "Avisar agora".
+    aviso = "&aviso=1" if mudou_status else ""
+    return redirect(
+        f"{reverse('demandas:detalhe', args=[demanda.pk])}?aba=historico{aviso}"
+    )
+
+
+def _morador_do_aviso(demanda, pessoa_id):
+    """Resolve, dentro da demanda, o morador que o aviso vai alcançar.
+
+    O identificador vem do corpo do pedido, e por isso não vale como prova: só
+    o solicitante da demanda ou quem tem acompanhamento nela é aceito. Fora
+    disso, 404 — ninguém escreve para quem não é desta demanda.
+    """
+    if not pessoa_id:
+        raise Http404("Morador não informado.")
+    if demanda.solicitante_id and str(demanda.solicitante_id) == str(pessoa_id):
+        return demanda.solicitante
+    acompanhamento = (
+        demanda.acompanhamentos.select_related("pessoa")
+        .filter(pessoa_id=pessoa_id)
+        .first()
+    )
+    if acompanhamento is None or acompanhamento.pessoa_id is None:
+        raise Http404("Este morador não acompanha a demanda.")
+    return acompanhamento.pessoa
+
+
+@login_required
+@require_POST
+def avisar_morador(request, pk):
+    """Abre o WhatsApp do morador com o aviso — e registra que foi aberto.
+
+    Nada é enviado daqui: monta a mensagem com o texto da atualização e o link
+    do acompanhamento do morador, registra no histórico que o aviso foi aberto e
+    leva a gestão ao WhatsApp. Sem número ou sem autorização, a resposta é negar.
+    """
+    demanda = _demanda_para_editar(request, pk)
+    pessoa = _morador_do_aviso(demanda, request.POST.get("pessoa"))
+    if not (pessoa.whatsapp and pessoa.aceita_avisos_whatsapp):
+        raise PermissionDenied("O morador não autoriza avisos por WhatsApp.")
+
+    link = _link_do_acompanhamento(request, demanda, pessoa)
+    mensagem = f"{_texto_do_aviso_agora(demanda)} {link}"
+    _registrar_aviso_aberto(demanda, request.user, f"morador {pessoa}")
+    return redirect(f"https://wa.me/55{pessoa.whatsapp}?text={quote(mensagem, safe='')}")
+
+
+@login_required
+@require_POST
+def avisar_grupo(request, pk):
+    """Abre o WhatsApp para o grupo do condomínio — e registra que foi aberto.
+
+    O texto vai pronto, e a escolha do grupo é de quem manda, na própria tela do
+    WhatsApp. Só a demanda de área comum que o morador pode ver chega aqui.
+    """
+    demanda = _demanda_para_editar(request, pk)
+    if not _grupo_do_condominio_permitido(demanda):
+        raise PermissionDenied("Esta demanda não vai ao grupo do condomínio.")
+
+    texto = _texto_do_aviso_agora(demanda)
+    _registrar_aviso_aberto(demanda, request.user, "o grupo do condomínio")
+    return redirect(f"https://wa.me/?text={quote(texto, safe='')}")
+
+
+@login_required
+@require_POST
+def gerar_card_do_aviso(request, pk):
+    """Cria o comunicado a partir do aviso e abre a tela dele, ainda rascunho.
+
+    O card nasce rascunho: a gestão revisa o texto e só depois gera a imagem. O
+    ato de criar é registrado no histórico da demanda — nunca o de enviar.
+    """
+    demanda = _demanda_para_editar(request, pk)
+    if not _grupo_do_condominio_permitido(demanda):
+        raise PermissionDenied("Esta demanda não vai ao grupo do condomínio.")
+    if not pode_criar_comunicacao(request.user, demanda.condominio):
+        raise PermissionDenied("Esta pessoa não cria comunicado neste condomínio.")
+
+    comunicacao = criar_comunicacao(
+        condominio=demanda.condominio,
+        criado_por=request.user,
+        titulo=_assunto_do_cabecalho(demanda.titulo),
+        mensagem=_texto_do_aviso_agora(demanda),
+        publico=PublicoComunicado.TODOS,
+        origem_tipo=OrigemComunicado.DEMANDA,
+        origem_demanda=demanda,
+    )
+    registrar_comunicado(demanda, request.user, "Card de comunicação criado")
+    return redirect("comunicacao:detalhe", pk=comunicacao.pk)
 
 
 def _confirmacao_ja_usada(request, confirmacao: str) -> bool:
@@ -1947,6 +2078,9 @@ def _render_detalhe(
         # O caminho para a gestão ver a demanda como o morador a vê. Só existe
         # para quem pode editar a demanda.
         "previa_do_morador": previa_do_morador,
+        # O painel "Avisar": para quem o aviso pode ir depois de uma atualização
+        # que mudou a situação. Fechado, resta o botão discreto "Avisar agora".
+        "painel_do_aviso": _painel_do_aviso(request, demanda, pode_editar, aba_atual),
         # A ação principal é contextual: acompanhar a manutenção em curso quando
         # ela existe; sem manutenção, o que sustenta o próximo passo é a própria
         # demanda — o próximo passo combinado ou registrar o que aconteceu.
@@ -2898,17 +3032,20 @@ def _acoes_rapidas(request, demanda, permitidos, *, tem_evidencias) -> dict:
     }
 
 
-def _link_do_acompanhamento(request, demanda):
+def _link_do_acompanhamento(request, demanda, pessoa=None):
     """O endereço público do acompanhamento, criando o vínculo na primeira vez.
 
     O link é do morador, e por isso o token é dele: criado no primeiro pedido e
     reaproveitado depois — um morador por demanda, um endereço por morador. Só
     quem pode editar a demanda chega aqui, e é essa a permissão que sustenta a
     criação: o link é um ato da gestão, não do acaso.
+
+    ``pessoa`` é o morador do endereço; sem ela, é o solicitante da demanda.
     """
+    pessoa = pessoa or demanda.solicitante
     acompanhamento, _ = AcompanhamentoMorador.objects.get_or_create(
         demanda=demanda,
-        pessoa=demanda.solicitante,
+        pessoa=pessoa,
         defaults={"criado_por": request.user},
     )
     return request.build_absolute_uri(
@@ -2977,6 +3114,158 @@ def _aviso_ao_morador(request, demanda, pode_editar):
         "tooltip": tooltip,
         "url": f"https://wa.me/55{pessoa.whatsapp}?text={quote(texto, safe='')}",
     }
+
+
+# O que o morador vai ler não pode trazer CPF nem valor em reais: são dados da
+# operação, e não do aviso. Só isto bloqueia; o resto é revisão de quem escreve.
+PADRAO_DE_CPF = re.compile(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}")
+AVISO_RECUSADO = "O texto para o morador não pode trazer CPF nem valor em reais (R$)."
+
+
+def _texto_ao_morador_recusado(texto: str) -> str:
+    """Devolve o motivo para recusar o texto, ou vazio quando ele pode ir."""
+    if "R$" in texto or PADRAO_DE_CPF.search(texto):
+        return AVISO_RECUSADO
+    return ""
+
+
+def _sugestao_para_morador(demanda, proximo_status):
+    """O que a regra propõe ao morador a partir da mudança de situação.
+
+    É sugestão, não decisão: a gestão ajusta antes de confirmar. Fala só da
+    situação — nunca do relato interno, que não vai ao morador.
+    """
+    if proximo_status == StatusDemanda.CONCLUIDA:
+        return "Concluído. Ficou resolvido?"
+    if proximo_status == StatusDemanda.CANCELADA:
+        return f'A solicitação "{demanda.titulo}" foi cancelada.'
+    if proximo_status == StatusDemanda.AGUARDANDO:
+        return "Aguardando a peça do fornecedor."
+    if proximo_status == StatusDemanda.EM_ANDAMENTO:
+        return f'O atendimento de "{demanda.titulo}" começou.'
+    return ""
+
+
+def _moradores_do_aviso(request, demanda, texto):
+    """Os moradores que podem receber o aviso: o solicitante e quem acompanha.
+
+    Cada um leva o próprio canal: com número e autorização, o texto mais o link
+    do seu acompanhamento; sem isso, só o texto para copiar. Nada é enviado
+    aqui — o painel apenas monta a mensagem.
+    """
+    candidatos = []
+    if demanda.solicitante_id:
+        candidatos.append(demanda.solicitante)
+    for acompanhamento in demanda.acompanhamentos.select_related("pessoa"):
+        if acompanhamento.pessoa_id:
+            candidatos.append(acompanhamento.pessoa)
+
+    itens, vistos = [], set()
+    for pessoa in candidatos:
+        if pessoa.pk in vistos:
+            continue
+        vistos.add(pessoa.pk)
+        permite = bool(pessoa.whatsapp and pessoa.aceita_avisos_whatsapp)
+        mensagem = texto
+        if permite:
+            mensagem = f"{texto} {_link_do_acompanhamento(request, demanda, pessoa)}"
+        itens.append(
+            {
+                "id": pessoa.pk,
+                "nome": str(pessoa),
+                "whatsapp": permite,
+                "texto": mensagem,
+            }
+        )
+    return itens
+
+
+def _grupo_do_condominio_permitido(demanda) -> bool:
+    """Se o aviso pode ir ao grupo do condomínio.
+
+    Só a demanda operacional, de área comum, visível ao morador e sem assunto de
+    escritório: o grupo é de todos, e não o lugar de cobrança nem de pessoa.
+    """
+    return bool(
+        demanda.area == AreaDemanda.OPERACIONAL
+        and demanda.impacto != ImpactoDemanda.UNIDADE
+        and demanda.visivel_para_morador
+        and demanda.tipo_administrativo not in TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS
+    )
+
+
+def _painel_do_aviso(request, demanda, pode_editar, aba):
+    """O painel 'Avisar' do detalhe: os destinatários e o que dá para fazer.
+
+    Só existe para quem pode editar a demanda. O painel abre sozinho logo depois
+    de uma atualização que mudou a situação — é o que o ``aviso=1`` no endereço
+    diz —; nas outras horas, resta o botão discreto 'Avisar agora'. Nada é
+    enviado aqui: o painel monta as mensagens, e cada clique é que registra.
+    """
+    if not pode_editar:
+        return None
+
+    if request.GET.get("aviso") != "1":
+        return {
+            "aberto": False,
+            "aviso_agora_url": (
+                f"{reverse('demandas:detalhe', args=[demanda.pk])}"
+                f"?aba={aba}&aviso=1"
+            ),
+        }
+
+    texto = _texto_do_aviso_agora(demanda)
+    moradores = _moradores_do_aviso(request, demanda, texto)
+    grupo = None
+    if _grupo_do_condominio_permitido(demanda):
+        grupo = {
+            "whatsapp_url": f"https://wa.me/?text={quote(texto, safe='')}",
+            "pode_card": pode_criar_comunicacao(request.user, demanda.condominio),
+        }
+    motivo = ""
+    if not moradores and grupo is None:
+        motivo = (
+            "Não há morador vinculado a esta demanda e ela não pode ir ao grupo "
+            "do condomínio."
+        )
+    return {
+        "aberto": True,
+        "texto": texto,
+        "moradores": moradores,
+        "grupo": grupo,
+        "motivo": motivo,
+    }
+
+
+def _texto_do_aviso_agora(demanda) -> str:
+    """O texto do aviso: o que a gestão escreveu na última vez, ou a sugestão.
+
+    O texto vive no evento da atualização que mudou a situação, e não é
+    reaproveitado do relato interno. Sem nenhum texto guardado, a regra propõe um
+    a partir da situação atual.
+    """
+    evento = (
+        demanda.historico.exclude(texto_para_morador="")
+        .order_by("-data_hora")
+        .first()
+    )
+    return (evento.texto_para_morador if evento is not None else "") or (
+        _sugestao_para_morador(demanda, demanda.status)
+    )
+
+
+def _registrar_aviso_aberto(demanda, usuario, destino: str) -> None:
+    """Anota, na demanda, que o aviso foi aberto — nunca que foi enviado.
+
+    Abrir o WhatsApp ou criar o card não prova entrega: o histórico registra o
+    ato da gestão, com quando e por quem, e nada afirma sobre o morador.
+    """
+    momento = timezone.localtime().strftime("%d/%m %H:%M")
+    registrar_comunicado(
+        demanda,
+        usuario,
+        f"Aviso aberto no WhatsApp para {destino} em {momento} por {_nome_de(usuario)}",
+    )
 
 
 def _acao_pedida(request) -> dict:
@@ -4005,6 +4294,11 @@ def _resumo_da_atualizacao(
         "consequencia_tom": tom,
         "propoe_conclusao": conclui,
         "sugestao_por_manutencao": conclui and sugestao_por_manutencao,
+        # O texto que o morador vai ler é oferecido só quando a situação muda.
+        # Vem pré-preenchido pela regra, e a gestão ajusta antes de confirmar.
+        "sugestao_morador": (
+            _sugestao_para_morador(demanda, proximo_status) if mudou_status else ""
+        ),
     }
 
 

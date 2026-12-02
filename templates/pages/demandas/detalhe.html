@@ -14,6 +14,68 @@
   recente sobre a demanda.{% endcomment %}
   {% include "components/_frase_resumo.html" with frase=frase frase_alerta=frase_alerta %}
 
+  {% comment %}O painel "Avisar" abre logo depois de uma atualização que mudou a
+  situação: mostra o texto que o morador vai ler e para quem dá para avisar.
+  Fechado, resta o ícone discreto "Avisar agora". Nada é enviado daqui — cada
+  botão registra o ato e abre o WhatsApp ou cria o card rascunho.{% endcomment %}
+  {% if painel_do_aviso %}
+    {% if painel_do_aviso.aberto %}
+      <section class="eithra-doc-secao eithra-aviso" data-eithra-aviso>
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <h2 class="eithra-aviso-titulo mb-0"><i class="bx bx-megaphone me-1" aria-hidden="true"></i>Avisar</h2>
+          <a href="{% url 'demandas:detalhe' demanda.pk %}?aba={{ aba }}" class="eithra-acao-icone" title="Fechar" aria-label="Fechar o painel de aviso">
+            <i class="bx bx-x" aria-hidden="true"></i>
+          </a>
+        </div>
+        {% if painel_do_aviso.texto %}
+          <p class="eithra-aviso-texto mb-3">{{ painel_do_aviso.texto }}</p>
+        {% endif %}
+        <div class="d-flex flex-wrap gap-2">
+          {% for morador in painel_do_aviso.moradores %}
+            {% if morador.whatsapp %}
+              <form method="post" action="{% url 'demandas:avisar_morador' demanda.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="pessoa" value="{{ morador.id }}">
+                <button type="submit" class="btn eithra-btn-primario">
+                  <i class="bx bxl-whatsapp me-1" aria-hidden="true"></i>WhatsApp para {{ morador.nome }}
+                </button>
+              </form>
+            {% else %}
+              <button type="button" class="btn eithra-btn-secundario" data-eithra-copiar="{{ morador.texto }}">
+                <i class="bx bx-copy me-1" aria-hidden="true"></i>Copiar texto
+              </button>
+            {% endif %}
+          {% endfor %}
+          {% if painel_do_aviso.grupo %}
+            <form method="post" action="{% url 'demandas:avisar_grupo' demanda.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn eithra-btn-secundario">
+                <i class="bx bxl-whatsapp me-1" aria-hidden="true"></i>WhatsApp (escolher o grupo)
+              </button>
+            </form>
+            {% if painel_do_aviso.grupo.pode_card %}
+              <form method="post" action="{% url 'demandas:gerar_card_do_aviso' demanda.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn eithra-btn-secundario">
+                  <i class="bx bx-image-add me-1" aria-hidden="true"></i>Gerar card
+                </button>
+              </form>
+            {% endif %}
+          {% endif %}
+        </div>
+        {% if painel_do_aviso.motivo %}
+          <p class="text-body-secondary small mt-3 mb-0">{{ painel_do_aviso.motivo }}</p>
+        {% endif %}
+      </section>
+    {% else %}
+      <div class="text-end">
+        <a href="{{ painel_do_aviso.aviso_agora_url }}" class="eithra-acao-icone" title="Avisar agora" aria-label="Avisar agora">
+          <i class="bx bx-megaphone" aria-hidden="true"></i>
+        </a>
+      </div>
+    {% endif %}
+  {% endif %}
+
   {# Corpo em duas colunas: os dados em fios; a linha do tempo à direita. #}
   <div class="eithra-doc-grade">
     <div class="eithra-doc-coluna">
@@ -544,6 +606,24 @@
                 </div>
               {% endif %}
 
+              {% comment %}O texto que o morador vai ler é separado do relato:
+              só aparece quando a situação muda, e vem pré-preenchido pela regra.
+              O relato interno nunca vai ao morador. A gestão ajusta aqui antes
+              de confirmar; depois de salvo, o painel "Avisar" oferece os
+              destinatários.{% endcomment %}
+              {% if resumo_atualizacao.mudou_status %}
+                <div class="eithra-review-card mt-3">
+                  <h6 class="mb-1">O que o morador vai ler</h6>
+                  <p class="form-text mt-0 mb-2">Opcional. O morador não lê o relato acima — só este texto. Deixe em branco para não oferecer o aviso.</p>
+                  <textarea
+                    name="texto_para_morador"
+                    class="form-control"
+                    rows="3"
+                    maxlength="500"
+                    aria-label="O que o morador vai ler">{{ resumo_atualizacao.texto_morador }}</textarea>
+                </div>
+              {% endif %}
+
               {% comment %}A prova do relato entra aqui, no mesmo envio que confirma: é
               esta a tela em que os arquivos podem viajar junto com o resto, e o
               envio é um só — ou entram a movimentação e as provas, ou não entra
@@ -930,6 +1010,30 @@
 
 {% block scripts %}
   {{ block.super }}
+  {% comment %}O "Copiar texto" do painel de aviso: quem não tem WhatsApp
+  autorizado leva o texto para colar onde quiser. É só leitura para a área de
+  transferência — nada é registrado nem enviado.{% endcomment %}
+  {% if painel_do_aviso.aberto %}
+    <script>
+      (function () {
+        document.querySelectorAll("[data-eithra-copiar]").forEach(function (botao) {
+          botao.addEventListener("click", function () {
+            var texto = botao.dataset.eithraCopiar || "";
+            if (!navigator.clipboard || !navigator.clipboard.writeText) {
+              return;
+            }
+            navigator.clipboard.writeText(texto).then(function () {
+              var original = botao.innerHTML;
+              botao.innerHTML = '<i class="bx bx-check me-1" aria-hidden="true"></i>Copiado';
+              setTimeout(function () {
+                botao.innerHTML = original;
+              }, 2000);
+            });
+          });
+        });
+      })();
+    </script>
+  {% endif %}
   {% comment %}O controlador de voz só é carregado quando há para onde transcrever: sem
   serviço configurado não existe botão, e não faz sentido baixar código para um
   botão que não está na tela.{% endcomment %}

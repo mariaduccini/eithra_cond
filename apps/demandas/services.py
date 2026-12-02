@@ -38,6 +38,10 @@ from .models import (
 # longas são cortadas aqui, e não na tela.
 LIMITE_DA_OBSERVACAO = 255
 
+# O texto que o morador vai ler é um campo do evento, separado do relato interno.
+# Curto como uma mensagem: o limite é do campo, e o corte acontece aqui.
+LIMITE_DO_TEXTO_AO_MORADOR = 500
+
 # Os campos do acompanhamento operacional, na ordem em que a frase do evento os
 # lê. Nenhum deles é situação: o ciclo da demanda continua exatamente onde está.
 ROTULOS_DO_ACOMPANHAMENTO = {
@@ -131,6 +135,7 @@ def _registrar(
     *,
     anteriores=None,
     novos=None,
+    texto_para_morador: str = "",
 ) -> HistoricoDemanda:
     """Acrescenta um evento ao histórico. Nunca reescreve o que já existe."""
     return HistoricoDemanda.objects.create(
@@ -140,6 +145,7 @@ def _registrar(
         descricao=descricao[:LIMITE_DA_OBSERVACAO],
         dados_anteriores=anteriores,
         dados_novos=novos,
+        texto_para_morador=(texto_para_morador or "")[:LIMITE_DO_TEXTO_AO_MORADOR],
     )
 
 
@@ -652,6 +658,7 @@ def alterar_status(
     usuario,
     novo_status: str,
     momento_conclusao=None,
+    texto_para_morador: str = "",
 ) -> HistoricoDemanda | None:
     """Move a demanda para outra situação, ajustando as datas que a acompanham.
 
@@ -700,6 +707,7 @@ def alterar_status(
         descricao,
         anteriores={"status": anterior},
         novos={"status": novo_status},
+        texto_para_morador=texto_para_morador,
     )
     demanda.status = novo_status
     demanda.save(update_fields=campos)

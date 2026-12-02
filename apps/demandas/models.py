@@ -750,6 +750,15 @@ class HistoricoDemanda(models.Model):
         blank=True,
         help_text="Como ficou depois da mudança, quando fizer sentido registrar.",
     )
+    texto_para_morador = models.CharField(
+        "O que o morador vai ler",
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="O texto que o morador lê sobre esta atualização. O relato "
+        "interno não é reaproveitado aqui: sem este texto, nada é oferecido ao "
+        "morador.",
+    )
 
     class Meta:
         verbose_name = "Evento da demanda"

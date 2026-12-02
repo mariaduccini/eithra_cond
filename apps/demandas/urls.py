@@ -50,6 +50,12 @@ urlpatterns = [
         name="pre_visualizar_acompanhamento",
     ),
     path("<uuid:pk>/evidencia/adicionar/", views.adicionar_evidencia, name="adicionar_evidencia"),
+    # O aviso ao morador ou ao grupo. Abrir o WhatsApp registra o ato na
+    # demanda; gerar o card cria o comunicado rascunho e abre a tela dele. São
+    # POST porque dizem que a gestão decidiu avisar — nunca que o morador leu.
+    path("<uuid:pk>/avisar/morador/", views.avisar_morador, name="avisar_morador"),
+    path("<uuid:pk>/avisar/grupo/", views.avisar_grupo, name="avisar_grupo"),
+    path("<uuid:pk>/avisar/card/", views.gerar_card_do_aviso, name="gerar_card_do_aviso"),
     path(
         "<uuid:pk>/evidencia/<uuid:evidencia_id>/arquivo/",
         views.evidencia_arquivo,

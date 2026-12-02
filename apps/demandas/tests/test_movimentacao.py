@@ -200,6 +200,7 @@ class BaseDaMovimentacao(CenarioDaMovimentacao, TestCase):
             demanda=self.demanda,
             usuario=self.gestao,
             novo_status=StatusDemanda.CONCLUIDA,
+            texto_para_morador="",
         )
 
     def test_relato_ambiguo_nao_inventa_dados(self):

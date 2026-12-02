@@ -322,6 +322,11 @@ class AtualizacaoVaziaTests(TestCase):
             follow=True,
         )
 
-        esperado = f"{reverse('demandas:detalhe', args=[self.demanda.pk])}?aba=historico"
+        # O relato sozinho numa demanda aberta move a situação para em
+        # andamento, e a mudança de situação abre o painel de aviso.
+        esperado = (
+            f"{reverse('demandas:detalhe', args=[self.demanda.pk])}"
+            "?aba=historico&aviso=1"
+        )
         self.assertEqual(resposta.redirect_chain[-1][0], esperado)
         self.assertContains(resposta, "Atualização registrada")
