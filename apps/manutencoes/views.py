@@ -16,7 +16,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -41,8 +41,14 @@ from .constants import (
     ResultadoCriterio,
     StatusConferencia,
     StatusManutencao,
+    TipoManutencao,
 )
-from .evidencias import ErroDeEvidencia, acesso_temporario, adicionar_evidencia
+from .evidencias import (
+    ErroDeEvidencia,
+    acesso_temporario,
+    adicionar_evidencia,
+    limites_legiveis,
+)
 from .forms import (
     ESCOLHA_DE_FREQUENCIA,
     RESULTADOS_DA_CONFERENCIA,
@@ -55,6 +61,7 @@ from .forms import (
     FiltroDeManutencoesForm,
     ManutencaoForm,
     ModeloDeConferenciaForm,
+    NovidadeDeManutencaoForm,
     PlanoPreventivoForm,
     acoes_de_status,
     avaliacoes_da_conferencia_no_envio,
@@ -66,12 +73,14 @@ from .models import (
     Manutencao,
     ModeloConferenciaPreventiva,
     PlanoPreventivo,
+    SITUACOES_ENCERRADAS,
 )
 from .permissoes import (
     condominios_para_administrar_modelos,
     condominios_para_criar,
     condominios_para_ver,
     pode_administrar_manutencao,
+    pode_alterar_status,
     pode_anexar_evidencia,
     pode_cancelar_manutencao,
     pode_concluir,
@@ -99,6 +108,7 @@ from .services import (
     editar_modelo_conferencia,
     editar_plano_preventivo,
     nao_avaliar_conferencia,
+    registrar_atualizacao,
     registrar_execucao,
     reprovar_conferencia,
 )
@@ -118,6 +128,21 @@ TOM_POR_PRIORIDADE = {
     "normal": "secondary",
     "alta": "warning",
     "urgente": "danger",
+}
+
+# O ícone de cada situação e de cada tipo. O ícone muda junto com o estado: a
+# mesma moldura conta coisas diferentes sem precisar de uma cor nova.
+ICONE_POR_STATUS = {
+    StatusManutencao.ABERTA: "bx-circle",
+    StatusManutencao.PROGRAMADA: "bx-calendar-event",
+    StatusManutencao.EM_ANDAMENTO: "bx-loader-circle",
+    StatusManutencao.AGUARDANDO: "bx-time-five",
+    StatusManutencao.CONCLUIDA: "bx-check-circle",
+    StatusManutencao.CANCELADA: "bx-x-circle",
+}
+ICONE_POR_TIPO = {
+    TipoManutencao.CORRETIVA: "bx-wrench",
+    TipoManutencao.PREVENTIVA: "bx-calendar-check",
 }
 
 # O estado da conferência e o resultado de cada item são vocabulários próprios,
@@ -140,6 +165,36 @@ RECADO_DA_CONFERENCIA = {
     "aprovar": "Conferência aprovada.",
     "reprovar": "Conferência reprovada. A correção ficou registrada.",
     "nao_avaliar": "Conferência registrada como não avaliada.",
+}
+
+# As abas da listagem. A operação corrente e o histórico encerrado não se
+# misturam: o padrão é o que ainda pede ação agora.
+ABAS_DA_LISTAGEM = ("ativas", "concluidas")
+ABA_PADRAO = "ativas"
+
+# Os filtros rápidos da listagem, no mesmo espírito dos chips das demandas: cada
+# um é um recorte do domínio dito em uma palavra, e o contador é o número exato
+# de linhas que ele mostra. Reaproveitam as leituras que a lista já faz.
+CHIPS_DA_LISTAGEM = ("atrasadas", "esperando", "sem_responsavel", "concluidas_mes")
+
+# A aba que cada chip abre. Só "Concluídas no mês" troca de lado; os demais vivem
+# na operação corrente.
+ABA_DO_CHIP = {"concluidas_mes": "concluidas"}
+
+# O que cada chip diz na tela: rótulo, ícone e tom. O tom pinta sem gritar.
+CHIP_NA_TELA = {
+    "atrasadas": {"titulo": "Atrasadas", "icone": "bx-error-circle", "tom": "danger"},
+    "esperando": {"titulo": "Esperando fornecedor", "icone": "bx-time-five", "tom": "warning"},
+    "sem_responsavel": {"titulo": "Sem responsável", "icone": "bx-user-x", "tom": "muted"},
+    "concluidas_mes": {"titulo": "Concluídas no mês", "icone": "bx-check-circle", "tom": "success"},
+}
+
+# A situação que cada novidade produz. "Andando" põe a manutenção em andamento;
+# as duas esperas viram "aguardando", porque a manutenção não guarda o motivo.
+NOVO_STATUS_DA_NOVEDADE = {
+    "andando": StatusManutencao.EM_ANDAMENTO,
+    "fornecedor": StatusManutencao.AGUARDANDO,
+    "peca": StatusManutencao.AGUARDANDO,
 }
 
 
@@ -313,7 +368,6 @@ def editar(request, pk):
             tipo=dados["tipo"],
             titulo=dados["titulo"],
             descricao_problema=dados["descricao_problema"],
-            descricao_servico=dados["descricao_servico"],
             prioridade=dados["prioridade"],
             local=dados["local"],
             equipamento=dados["equipamento"],
@@ -348,7 +402,7 @@ def mudar_status(request, pk):
         if formulario.is_valid():
             formulario.add_error("acao", "Diga o que aconteceu com a manutenção.")
         return _render_detalhe(
-            request, manutencao, formulario_status=formulario, modal="status", status=400
+            request, manutencao, formulario_status=formulario, modal="reabrir", status=400
         )
 
     try:
@@ -370,7 +424,7 @@ def mudar_status(request, pk):
 def concluir(request, pk):
     """Conclui a manutenção dizendo o que foi feito."""
     manutencao = _manutencao_para_concluir(request, pk)
-    formulario = ConclusaoDeManutencaoForm(request.POST)
+    formulario = ConclusaoDeManutencaoForm(request.POST, request.FILES)
     if not formulario.is_valid():
         return _render_detalhe(
             request,
@@ -380,6 +434,7 @@ def concluir(request, pk):
             status=400,
         )
 
+    arquivos = formulario.arquivos_enviados()
     try:
         with transaction.atomic():
             concluir_manutencao(
@@ -389,16 +444,79 @@ def concluir(request, pk):
                 custo_real=formulario.cleaned_data["custo_real"],
                 data_conclusao=formulario.cleaned_data["data_conclusao"],
             )
+            # A foto que sustenta o serviço realizado entra pela porta oficial da
+            # evidência, presa à manutenção concluída. Um só passo: serviço, custo
+            # e prova valem juntos, ou nenhum deles vale.
+            for arquivo in arquivos:
+                adicionar_evidencia(
+                    manutencao=manutencao,
+                    arquivo=arquivo,
+                    usuario=request.user,
+                    contexto=ContextoEvidencia.GERAL,
+                )
             # O material que a manutenção consumiu entra na mesma transação: ou
             # a conclusão e a baixa valem juntas, ou nenhuma das duas vale.
             negativo = _registrar_material(request, manutencao)
     except ErroDeManutencao as erro:
+        # O domínio recusou (conferência pendente, por exemplo): a manutenção
+        # continua como estava, e o aviso volta pela tela do detalhe.
         messages.error(request, str(erro))
         return redirect("manutencoes:detalhe", pk=manutencao.pk)
+    except (ErroDeEvidencia, ErroDeStorage) as erro:
+        # O arquivo não passou: o erro fica no próprio modal, para ser corrigido
+        # sem perder o serviço que já está escrito.
+        formulario.add_error(None, str(erro))
+        return _render_detalhe(
+            request,
+            manutencao,
+            formulario_conclusao=formulario,
+            modal="concluir",
+            status=400,
+        )
 
     messages.success(request, "Manutenção concluída.")
     if negativo:
         messages.warning(request, "Estoque ficou negativo, confira na contagem.")
+    return redirect("manutencoes:detalhe", pk=manutencao.pk)
+
+
+@login_required
+@require_POST
+def contar_novidade(request, pk):
+    """Conta, em um passo, onde a manutenção está e o que mudou.
+
+    A pessoa escolhe a situação de agora — andando ou esperando — e escreve a
+    novidade. A situação é consequência da fala, nunca uma escolha solta: o
+    serviço oficial move a manutenção e o texto entra no histórico como
+    acompanhamento. Os dois entram juntos, ou nenhum entra.
+    """
+    manutencao = _manutencao_para_contar_novidade(request, pk)
+    formulario = NovidadeDeManutencaoForm(request.POST)
+    if not formulario.is_valid():
+        return _render_detalhe(
+            request,
+            manutencao,
+            formulario_novidade=formulario,
+            modal="novidade",
+            status=400,
+        )
+
+    novo_status = NOVO_STATUS_DA_NOVEDADE[formulario.cleaned_data["situacao"]]
+    try:
+        with transaction.atomic():
+            alterar_status(
+                manutencao=manutencao,
+                usuario=request.user,
+                novo_status=novo_status,
+            )
+            registrar_atualizacao(
+                manutencao, request.user, formulario.cleaned_data["texto"]
+            )
+    except ErroDeManutencao as erro:
+        messages.error(request, str(erro))
+        return redirect("manutencoes:detalhe", pk=manutencao.pk)
+
+    messages.success(request, "Novidade registrada.")
     return redirect("manutencoes:detalhe", pk=manutencao.pk)
 
 
@@ -916,6 +1034,19 @@ def _manutencao_para_mudar_status(request, pk):
     return manutencao
 
 
+def _manutencao_para_contar_novidade(request, pk):
+    """Resolve a manutenção e exige o direito de contar novidade sobre ela.
+
+    Contar novidade move a situação e escreve no histórico: vale a mesma régua
+    de quem move a manutenção. O que já terminou não conta novidade — não há
+    andamento a relatar depois do fim.
+    """
+    manutencao = _manutencao_autorizada(request, pk)
+    if manutencao.esta_encerrada or not pode_alterar_status(request.user, manutencao):
+        raise PermissionDenied("Esta pessoa não pode contar novidade desta manutenção.")
+    return manutencao
+
+
 def _manutencao_para_concluir(request, pk):
     """Resolve a manutenção e exige, no backend, o direito de concluí-la."""
     manutencao = _manutencao_autorizada(request, pk)
@@ -1122,6 +1253,27 @@ def _cadastros_ativos_entre(modelo, condominios):
     return modelo.objects.filter(condominio__in=condominios, ativo=True)
 
 
+def _detalhes_com_erro(formulario) -> bool:
+    """Se algum campo do bloco recolhido trouxe erro, o bloco abre sozinho.
+
+    Só interessam os campos que a tela esconde atrás de "+ Mais detalhes": o que
+    está à vista já mostra o próprio erro sem precisar de ajuda.
+    """
+    if formulario is None:
+        return False
+    return any(
+        formulario.has_error(campo)
+        for campo in (
+            "responsavel",
+            "equipamento",
+            "fornecedor",
+            "data_prevista",
+            "custo_previsto",
+            "custo_real",
+        )
+    )
+
+
 def _render_listagem(request, condominios, *, formulario=None, modal=None, status=200):
     """Monta a lista com os filtros aplicados e o formulário de nova manutenção."""
     filtros = FiltroDeManutencoesForm(
@@ -1132,8 +1284,12 @@ def _render_listagem(request, condominios, *, formulario=None, modal=None, statu
         equipamentos=_cadastros_ativos_entre(Equipamento, condominios),
         fornecedores=_cadastros_ativos_entre(Fornecedor, condominios),
     )
+    # O filtro rápido manda na aba quando está ativo: "Concluídas no mês" abre
+    # as concluídas, os demais vivem na operação corrente.
+    chip = _chip_da_listagem(request)
+    aba = ABA_DO_CHIP.get(chip) if chip else _aba_da_listagem(request)
     pagina_manutencoes = paginar_do_pedido(
-        _manutencoes_filtradas(request, condominios, filtros), request.GET
+        _manutencoes_filtradas(request, condominios, filtros, aba, chip), request.GET
     )
     pode_criar_condominios = condominios_para_criar(request.user)
     pode_criar = pode_criar_condominios.exists()
@@ -1154,15 +1310,28 @@ def _render_listagem(request, condominios, *, formulario=None, modal=None, statu
         "manutencoes": [
             _manutencao_para_tela(item, request.user) for item in pagina_manutencoes
         ],
+        # Os filtros rápidos com o contador exato de cada recorte: cada número é
+        # o número de linhas que o chip abre.
+        "chips": _chips_da_listagem(request, condominios, filtros, chip),
+        "chip": chip,
         "pagina_manutencoes": pagina_manutencoes,
         "filtros": filtros,
         "filtros_ativos": tem_filtros(filtros),
         "total": pagina_manutencoes.paginator.count,
+        # O recorte em vigor: o que a tela precisa para marcar a aba certa.
+        "aba": aba,
+        "abas": ABAS_DA_LISTAGEM,
         "pode_criar": pode_criar,
         "formulario_manutencao": formulario,
+        # O bloco recolhido abre sozinho quando um campo de dentro trouxe erro:
+        # o que a pessoa digitou não fica escondido atrás de um clique.
+        "mais_detalhes_aberto": _detalhes_com_erro(formulario),
         "demanda_origem": origem,
         "modal_aberto": modal,
         "mostrar_condominio": condominios.count() > 1,
+        # O que a tela pode dizer do arquivo de prova sem expor bytes nem termos
+        # técnicos: os formatos aceitos e o tamanho de cada um.
+        "limites_evidencia": limites_legiveis(),
         # Ditar é escrever: o microfone só se oferece onde a pessoa poderia
         # registrar manutenção — a mesma permissão que o serviço de transcrição
         # confere no backend. O botão nunca leva a um lugar sem saída.
@@ -1189,6 +1358,7 @@ def _render_detalhe(
     *,
     formulario=None,
     formulario_status=None,
+    formulario_novidade=None,
     formulario_conclusao=None,
     formulario_cancelamento=None,
     formulario_execucao=None,
@@ -1206,10 +1376,20 @@ def _render_detalhe(
     pode_executar_agora = pode_registrar_execucao(request.user, manutencao)
     pode_conferir_agora = _pode_conferir_agora(request.user, manutencao)
     pode_anexar_agora = pode_anexar_evidencia(request.user, manutencao)
+    # Contar novidade só faz sentido enquanto a manutenção anda: ela move a
+    # situação e escreve no histórico. O que terminou não conta novidade.
+    pode_contar_novidade = (
+        not manutencao.esta_encerrada
+        and pode_alterar_status(request.user, manutencao)
+    )
+    # Reabrir é só para o que já terminou e pode voltar: a tela não oferece o
+    # retorno a quem ainda está na operação.
+    pode_reabrir = manutencao.esta_encerrada and StatusManutencao.ABERTA in permitidos
 
     if (
         (modal == "editar" and not pode_editar)
-        or (modal == "status" and not acoes)
+        or (modal == "reabrir" and not pode_reabrir)
+        or (modal == "novidade" and not pode_contar_novidade)
         or (modal == "concluir" and not pode_concluir_agora)
         or (modal == "cancelar" and not pode_cancelar_agora)
         or (modal == "execucao" and not pode_executar_agora)
@@ -1229,6 +1409,11 @@ def _render_detalhe(
         "pode_registrar_execucao": pode_executar_agora,
         "pode_conferir": pode_conferir_agora,
         "pode_anexar_evidencia": pode_anexar_agora,
+        # Contar novidade e reabrir são os movimentos que restam depois de tirar
+        # a antiga "mudar situação" da tela: a novidade anda enquanto há
+        # operação, a reabertura devolve o que já terminou.
+        "pode_contar_novidade": pode_contar_novidade,
+        "pode_reabrir": pode_reabrir,
         # Comunicar aos moradores é uma capacidade transversal: a manutenção é a
         # origem do aviso, e quem responde pelo condomínio é quem o escreve.
         "pode_gerar_comunicado": pode_criar_comunicacao(
@@ -1240,8 +1425,12 @@ def _render_detalhe(
             manutencao=manutencao,
             initial=_iniciais_da_manutencao(manutencao),
         ),
+        # O mesmo recolhimento da listagem: se um campo de dentro trouxe erro, o
+        # bloco "+ Mais detalhes" já abre aberto na edição.
+        "mais_detalhes_aberto": _detalhes_com_erro(formulario),
         "formulario_status": formulario_status
         or AcaoDeStatusForm(permitidos=permitidos, manutencao=manutencao),
+        "formulario_novidade": formulario_novidade or NovidadeDeManutencaoForm(),
         "formulario_conclusao": formulario_conclusao or ConclusaoDeManutencaoForm(),
         "formulario_cancelamento": formulario_cancelamento
         or CancelamentoDeManutencaoForm(),
@@ -1251,6 +1440,10 @@ def _render_detalhe(
         "formulario_evidencia": formulario_evidencia or EvidenciaDaExecucaoForm(),
         "resultados_da_conferencia": RESULTADOS_DA_CONFERENCIA,
         "modal_aberto": modal,
+        # O que a tela pode dizer do arquivo de prova sem expor bytes nem termos
+        # técnicos: os formatos aceitos e o tamanho de cada um. É o mesmo
+        # contexto da listagem, porque o clipe do concluir é o mesmo.
+        "limites_evidencia": limites_legiveis(),
         # Ditar é escrever: o microfone aparece onde a pessoa pode escrever o
         # texto livre desta manutenção — quem a registra neste condomínio ou
         # quem executa o serviço sob sua responsabilidade. É a mesma permissão
@@ -1444,11 +1637,19 @@ def _modelo_para_tela(modelo) -> dict:
     }
 
 
-def _manutencoes_filtradas(request, condominios, filtros):
-    """Aplica os filtros essenciais e devolve a lista na ordem de atenção."""
+def _base_da_listagem(request, condominios, filtros):
+    """O universo visível já passado pelos filtros do formulário.
+
+    Filtro não é recorte de aba nem de chip: é o que a pessoa digitou ou
+    escolheu. Fica separado para a lista e os contadores dos chips lerem a mesma
+    base — assim o número do chip nunca discorda das linhas que ele mostra.
+    """
     queryset = Manutencao.objects.filter(
         condominio__in=condominios, ativo=True
-    ).select_related("condominio", "responsavel", "local", "equipamento")
+    ).select_related(
+        "condominio", "responsavel", "local", "equipamento", "fornecedor",
+        "demanda_origem",
+    )
 
     if filtros.is_valid():
         dados = filtros.cleaned_data
@@ -1492,7 +1693,117 @@ def _manutencoes_filtradas(request, condominios, filtros):
         if dados["minhas"]:
             queryset = queryset.minhas(request.user)
 
+    return queryset
+
+
+def _recorte_do_chip(queryset, chip):
+    """O recorte que um filtro rápido aplica sobre a base visível.
+
+    Cada chip reaproveita uma leitura que o domínio já sustenta: o atraso é a
+    data prevista vencida, a espera é a manutenção aguardando, o vazio é a que
+    está sem responsável e o concluído é o que fechou neste mês. Nada nasce
+    aqui — só a escolha de qual leitura mostrar.
+    """
+    hoje = timezone.localdate()
+    if chip == "atrasadas":
+        return queryset.atrasadas()
+    if chip == "esperando":
+        return queryset.abertas().filter(status=StatusManutencao.AGUARDANDO)
+    if chip == "sem_responsavel":
+        return queryset.abertas().filter(responsavel__isnull=True)
+    if chip == "concluidas_mes":
+        inicio_mes = hoje.replace(day=1)
+        return queryset.filter(
+            status=StatusManutencao.CONCLUIDA,
+            data_conclusao__date__gte=inicio_mes,
+            data_conclusao__date__lte=hoje,
+        )
+    return queryset
+
+
+def _manutencoes_filtradas(request, condominios, filtros, aba=ABA_PADRAO, chip=""):
+    """Aplica os filtros e devolve a lista já no recorte da aba ou do chip.
+
+    O recorte da aba é a fronteira do domínio — a operação corrente ou o
+    histórico encerrado — e vem depois dos filtros, para os dois valerem juntos.
+    Quando um filtro rápido está ativo, ele é o recorte no lugar da aba.
+    """
+    queryset = _base_da_listagem(request, condominios, filtros)
+    if chip:
+        queryset = _recorte_do_chip(queryset, chip)
+    elif aba == "concluidas":
+        queryset = queryset.filter(status__in=SITUACOES_ENCERRADAS)
+    else:
+        queryset = queryset.abertas()
+    return _ordenar_manutencoes(queryset, aba)
+
+
+def _ordenar_manutencoes(queryset, aba):
+    """A ordem padrão de cada recorte: o que pede atenção, ou o que fechou por último."""
+    if aba == "concluidas":
+        return queryset.order_by(
+            F("data_conclusao").desc(nulls_last=True), "-criado_em"
+        )
     return queryset.na_ordem_de_atencao()
+
+
+def _chip_da_listagem(request) -> str:
+    """O filtro rápido pedido no endereço, validado — ou vazio, sem nenhum."""
+    chip = (request.GET.get("chip") or "").strip().lower()
+    return chip if chip in CHIPS_DA_LISTAGEM else ""
+
+
+def _aba_da_listagem(request) -> str:
+    """A aba pedida, validada — ou a operacional, quando não dá para ler."""
+    aba = (request.GET.get("aba") or "").strip().lower()
+    return aba if aba in ABAS_DA_LISTAGEM else ABA_PADRAO
+
+
+def _chips_da_listagem(request, condominios, filtros, chip_ativo):
+    """Os filtros rápidos com o número exato de linhas que cada um mostra.
+
+    Cada contador sai da mesma base que a lista usa, com o mesmo recorte que o
+    chip aplica — por isso o número nunca discorda do que aparece ao clicar. O
+    chip ativo fica marcado e, clicado de novo, limpa o filtro.
+    """
+    base = _base_da_listagem(request, condominios, filtros)
+    chips = []
+    for chave in CHIPS_DA_LISTAGEM:
+        tela = CHIP_NA_TELA[chave]
+        ativo = chave == chip_ativo
+        chips.append(
+            {
+                "chave": chave,
+                "titulo": tela["titulo"],
+                "icone": tela["icone"],
+                "tom": tela["tom"],
+                "total": _recorte_do_chip(base, chave).count(),
+                "ativo": ativo,
+                "url": _url_com(
+                    request,
+                    chip=None if ativo else chave,
+                    aba=ABA_DO_CHIP.get(chave, ABA_PADRAO),
+                    page=None,
+                ),
+            }
+        )
+    return chips
+
+
+def _url_com(request, **trocas) -> str:
+    """O endereço atual com alguns parâmetros trocados, o resto preservado.
+
+    Um valor ``None`` remove o parâmetro — é assim que voltar à primeira página
+    não deixa ``page`` para trás.
+    """
+    parametros = request.GET.copy()
+    for chave, valor in trocas.items():
+        if valor is None:
+            parametros.pop(chave, None)
+        else:
+            parametros[chave] = valor
+    consulta = parametros.urlencode()
+    return f"{request.path}?{consulta}" if consulta else request.path
 
 
 # -- Tradução para a tela -------------------------------------------------------
@@ -1522,7 +1833,6 @@ def _iniciais_da_manutencao(manutencao) -> dict:
         "tipo": manutencao.tipo,
         "titulo": manutencao.titulo,
         "descricao_problema": manutencao.descricao_problema,
-        "descricao_servico": manutencao.descricao_servico,
         "local": manutencao.local_id,
         "equipamento": manutencao.equipamento_id,
         "fornecedor": manutencao.fornecedor_id,
@@ -1547,6 +1857,20 @@ def _dinheiro(valor) -> str:
     if valor is None:
         return "Sem valor"
     return f"R$ {number_format(valor, decimal_pos=2, force_grouping=True)}"
+
+
+def _custo_da_manutencao(manutencao) -> str:
+    """O custo da linha: o que saiu do bolso, ou o previsto, ou nada ainda.
+
+    Quando o serviço já fechou valor, o número real é o que importa; antes
+    disso, vale o previsto — dito como previsão, para não se confundir com o que
+    já foi gasto. Sem nenhum dos dois, um traço discreto.
+    """
+    if manutencao.custo_real is not None:
+        return _dinheiro(manutencao.custo_real)
+    if manutencao.custo_previsto is not None:
+        return f"prev. {_dinheiro(manutencao.custo_previsto)}"
+    return "—"
 
 
 def _data_por_extenso(valor) -> str:
@@ -1595,10 +1919,15 @@ def _manutencao_para_tela(manutencao, usuario=None) -> dict:
         "pk": manutencao.pk,
         "titulo": manutencao.titulo,
         "tipo": manutencao.get_tipo_display(),
+        "tipo_valor": manutencao.tipo,
+        "tipo_icone": ICONE_POR_TIPO.get(manutencao.tipo, "bx-wrench"),
         "condominio": manutencao.condominio.nome,
         "responsavel": _nome_de(manutencao.responsavel),
         "local": manutencao.local.nome if manutencao.local else "",
         "equipamento": manutencao.equipamento.nome if manutencao.equipamento else "",
+        "fornecedor": (
+            manutencao.fornecedor.nome_razao_social if manutencao.fornecedor else ""
+        ),
         "previsao": _data_por_extenso(manutencao.data_prevista),
         "previsao_situacao": situacao,
         "previsao_tom": tom,
@@ -1607,23 +1936,66 @@ def _manutencao_para_tela(manutencao, usuario=None) -> dict:
         "status": manutencao.get_status_display(),
         "status_valor": manutencao.status,
         "status_tom": TOM_POR_STATUS.get(manutencao.status, "secondary"),
+        "status_icone": ICONE_POR_STATUS.get(manutencao.status, "bx-circle"),
+        "custo": _custo_da_manutencao(manutencao),
         "encerrada": manutencao.esta_encerrada,
+        "veio_da_demanda": manutencao.demanda_origem_id is not None,
+        "demanda_titulo": (
+            manutencao.demanda_origem.titulo if manutencao.demanda_origem_id else ""
+        ),
+        "demanda_origem_pk": manutencao.demanda_origem_id,
+        # O ícone só se oferece onde a ação tem destino: concluir exige a
+        # permissão de quem encerra o serviço, contar novidade a de quem o move.
+        "pode_concluir": usuario is not None and pode_concluir(usuario, manutencao),
+        "contar_novidade": (
+            usuario is not None
+            and not manutencao.esta_encerrada
+            and pode_alterar_status(usuario, manutencao)
+        ),
         "acoes": _acoes_da_linha(manutencao, usuario),
     }
 
 
 def _acoes_da_linha(manutencao, usuario):
-    """As ações oferecidas na linha, já decididas pelo domínio."""
+    """As ações do menu ⋮, já decididas pelo domínio.
+
+    Editar, gerar comunicado e cancelar são o que sobra fora dos ícones do dia a
+    dia. Encerrada, a manutenção oferece só reabrir — e só a quem o domínio
+    autoriza de volta à operação.
+    """
     if usuario is None:
         return []
 
     destino = reverse("manutencoes:detalhe", args=[manutencao.pk])
     acoes = []
+
+    if manutencao.esta_encerrada:
+        if StatusManutencao.ABERTA in situacoes_para_mudar(usuario, manutencao):
+            acoes.append(
+                {"label": "Reabrir", "icon": "bx-revision", "url": f"{destino}?abrir=reabrir"}
+            )
+        return acoes
+
     if pode_editar_manutencao(usuario, manutencao):
-        acoes.append({"label": "Editar", "icon": "bx-pencil", "url": f"{destino}?abrir=editar"})
-    if situacoes_para_mudar(usuario, manutencao):
         acoes.append(
-            {"label": "Mudar situação", "icon": "bx-transfer", "url": f"{destino}?abrir=status"}
+            {"label": "Editar", "icon": "bx-pencil", "url": f"{destino}?abrir=editar"}
+        )
+    if pode_criar_comunicacao(usuario, manutencao.condominio):
+        acoes.append(
+            {
+                "label": "Gerar comunicado",
+                "icon": "bx-megaphone",
+                "url": f"{reverse('comunicacao:criar')}?manutencao={manutencao.pk}",
+            }
+        )
+    if pode_cancelar_manutencao(usuario, manutencao):
+        acoes.append(
+            {
+                "label": "Cancelar",
+                "icon": "bx-x-circle",
+                "url": f"{destino}?abrir=cancelar",
+                "perigo": True,
+            }
         )
     return acoes
 

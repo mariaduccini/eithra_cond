@@ -9,7 +9,6 @@
 {% block content %}
   <header class="eithra-pagina-topo">
     <div class="eithra-pagina-topo-texto">
-      <span class="eithra-eyebrow">Operação</span>
       <h1 class="eithra-pagina-titulo">Manutenções</h1>
       <p class="eithra-pagina-sub">
         O que precisa ser feito{% if total %} · {{ total }} em vista{% endif %}.
@@ -43,6 +42,27 @@
     </div>
   {% endif %}
 
+  {% comment %}Os filtros rápidos recortam a lista abaixo: o contador é o número
+  exato de linhas que cada um mostra — o mesmo recorte que a lista aplica quando
+  ele está ativo. Zero fica discreto; o ativo fica destacado e, clicado de novo,
+  limpa o filtro.{% endcomment %}
+  <div class="eithra-chips-filtro mb-3" role="group" aria-label="Filtros rápidos">
+    {% for chip in chips %}
+      <a class="eithra-chip-filtro eithra-chip-filtro--{{ chip.tom }}{% if chip.ativo %} is-ativo{% endif %}{% if not chip.total %} is-vazio{% endif %}"
+         href="{{ chip.url }}"
+         {% if chip.ativo %}aria-current="true"{% endif %}>
+        <i class="bx {{ chip.icone }}" aria-hidden="true"></i>
+        <span class="eithra-chip-filtro-rotulo">{{ chip.titulo }}</span>
+        <span class="eithra-chip-filtro-contador">{{ chip.total }}</span>
+      </a>
+    {% endfor %}
+    {% if chip %}
+      <a class="eithra-chip-filtro-limpar" href="{% querystring chip=None aba=None page=None %}">
+        <i class="bx bx-x" aria-hidden="true"></i> Limpar filtro
+      </a>
+    {% endif %}
+  </div>
+
   {% comment %}A busca fica à vista, porque é o que se usa no dia a dia. O resto dos
   filtros só ocupa espaço quando serve: recolhe atrás de "Filtros" e abre sozinho
   se já houver algum valendo. Nada foi removido — mudou só onde mora.{% endcomment %}
@@ -64,6 +84,7 @@
           <i class="bx bx-slider-alt me-1" aria-hidden="true"></i> Filtros
         </button>
       </div>
+      {% if aba %}<input type="hidden" name="aba" value="{{ aba }}">{% endif %}
 
       <div class="collapse{% if filtros_ativos %} show{% endif %}" id="manutencoes-filtros">
         <div class="row g-2 align-items-end mt-3">
@@ -126,10 +147,22 @@
     </div>
   </form>
 
-  <div class="card">
+  {% comment %}Ativas e concluídas são recortes distintos: a operação corrente de um
+  lado, o histórico encerrado do outro. Trocar de aba volta à primeira página —
+  a página 4 de um recorte não existe no outro.{% endcomment %}
+  <nav class="eithra-abas" aria-label="Recorte da lista">
+    <a class="eithra-aba{% if aba == 'ativas' %} active{% endif %}"
+       href="{% querystring aba='ativas' page=None %}"
+       {% if aba == 'ativas' %}aria-current="page"{% endif %}>Ativas</a>
+    <a class="eithra-aba{% if aba == 'concluidas' %} active{% endif %}"
+       href="{% querystring aba='concluidas' page=None %}"
+       {% if aba == 'concluidas' %}aria-current="page"{% endif %}>Concluídas</a>
+  </nav>
+
+  <div class="card eithra-operational-table-shell">
     {% if manutencoes %}
       <div class="table-responsive d-none d-lg-block">
-        <table class="table align-middle mb-0">
+        <table class="table align-middle mb-0 eithra-operational-table">
           <caption class="visually-hidden">Manutenções em acompanhamento</caption>
           <thead>
             <tr>
@@ -137,7 +170,7 @@
               {% if mostrar_condominio %}<th scope="col">Condomínio</th>{% endif %}
               <th scope="col">Responsável</th>
               <th scope="col">Previsão</th>
-              <th scope="col">Prioridade</th>
+              <th scope="col">Custo</th>
               <th scope="col">Situação</th>
               <th scope="col" class="text-end">Ações</th>
             </tr>
@@ -149,8 +182,23 @@
                   <a
                     href="{% url 'manutencoes:detalhe' manutencao.pk %}"
                     class="fw-medium text-decoration-none">{{ manutencao.titulo }}</a>
-                  <div class="text-body-secondary small">
-                    {{ manutencao.tipo }}{% if manutencao.local %} · {{ manutencao.local }}{% endif %}
+                  {% if manutencao.veio_da_demanda %}
+                    <i class="bx bx-link text-body-secondary ms-1"
+                       title="Veio da demanda {{ manutencao.demanda_titulo }}"
+                       aria-label="Veio da demanda {{ manutencao.demanda_titulo }}"></i>
+                  {% endif %}
+                  <div class="text-body-secondary small d-flex flex-wrap align-items-center gap-1 mt-1">
+                    <i class="bx {{ manutencao.tipo_icone }}" title="{{ manutencao.tipo }}" aria-label="{{ manutencao.tipo }}"></i>
+                    <span>{{ manutencao.tipo }}</span>
+                    {% if manutencao.local %}
+                      <span aria-hidden="true">·</span>
+                      <span>Local: {{ manutencao.local }}</span>
+                    {% endif %}
+                    {% if manutencao.fornecedor %}
+                      <span aria-hidden="true">·</span>
+                      <span>{{ manutencao.fornecedor }}</span>
+                    {% endif %}
+                    <span class="badge bg-label-{{ manutencao.prioridade_tom }} ms-1">{{ manutencao.prioridade }}</span>
                   </div>
                 </td>
                 {% if mostrar_condominio %}<td>{{ manutencao.condominio }}</td>{% endif %}
@@ -161,18 +209,47 @@
                     <span class="badge bg-label-{{ manutencao.previsao_tom }} ms-1">{{ manutencao.previsao_situacao }}</span>
                   {% endif %}
                 </td>
+                <td>{{ manutencao.custo }}</td>
                 <td>
-                  <span class="badge bg-label-{{ manutencao.prioridade_tom }}">{{ manutencao.prioridade }}</span>
+                  <span class="badge bg-label-{{ manutencao.status_tom }}">
+                    <i class="bx {{ manutencao.status_icone }}" aria-hidden="true"></i>
+                    {{ manutencao.status }}
+                  </span>
                 </td>
-                <td>
-                  <span class="badge bg-label-{{ manutencao.status_tom }}">{{ manutencao.status }}</span>
-                </td>
-                {% comment %}A linha já abre a manutenção. O que sobra — editar, mudar
-                situação — fica no menu, para a coluna não virar fileira de ícones
-                (§47.2).{% endcomment %}
+                {% comment %}As ações do dia a dia são ícones sem borda: concluir e contar
+                novidade. O menu de três pontos guarda só o raro — editar, gerar
+                comunicado e cancelar (ou reabrir, se for o caso). A linha inteira
+                segue sendo o caminho para o detalhe.{% endcomment %}
                 <td class="text-end text-nowrap">
+                  {% if manutencao.pode_concluir %}
+                    <button
+                      type="button"
+                      class="eithra-acao-icone"
+                      data-bs-toggle="modal"
+                      data-bs-target="#concluir-linha"
+                      data-eithra-concluir-url="{% url 'manutencoes:concluir' manutencao.pk %}"
+                      data-eithra-concluir-resumo="{{ manutencao.titulo }}"
+                      data-eithra-manutencao="{{ manutencao.pk }}"
+                      title="Concluir manutenção"
+                      aria-label="Concluir manutenção {{ manutencao.titulo }}">
+                      <i class="bx bx-check-circle" aria-hidden="true"></i>
+                    </button>
+                  {% endif %}
+                  {% if manutencao.contar_novidade %}
+                    <button
+                      type="button"
+                      class="eithra-acao-icone"
+                      data-bs-toggle="modal"
+                      data-bs-target="#contar-novidade"
+                      data-eithra-novidade-url="{% url 'manutencoes:contar_novidade' manutencao.pk %}"
+                      data-eithra-novidade-resumo="{{ manutencao.titulo }}"
+                      title="Contar novidade"
+                      aria-label="Contar novidade de {{ manutencao.titulo }}">
+                      <i class="bx bx-message-rounded-dots" aria-hidden="true"></i>
+                    </button>
+                  {% endif %}
                   {% if manutencao.acoes %}
-                    <div class="dropdown">
+                    <div class="dropdown d-inline-block">
                       <button
                         type="button"
                         class="btn btn-icon btn-text-secondary rounded-pill"
@@ -202,13 +279,22 @@
 
       <div class="list-group list-group-flush d-lg-none">
         {% for manutencao in manutencoes %}
-          <a href="{% url 'manutencoes:detalhe' manutencao.pk %}" class="list-group-item list-group-item-action">
+          <div class="list-group-item" data-href="{% url 'manutencoes:detalhe' manutencao.pk %}">
             <div class="d-flex justify-content-between align-items-start gap-2">
-              <span class="fw-medium">{{ manutencao.titulo }}</span>
+              <a href="{% url 'manutencoes:detalhe' manutencao.pk %}" class="fw-medium text-decoration-none">{{ manutencao.titulo }}</a>
               <span class="badge bg-label-{{ manutencao.status_tom }} flex-shrink-0">{{ manutencao.status }}</span>
             </div>
-            <div class="text-body-secondary small mt-1">
-              {{ manutencao.tipo }}{% if manutencao.local %} · {{ manutencao.local }}{% endif %}
+            <div class="text-body-secondary small mt-1 d-flex flex-wrap align-items-center gap-1">
+              <i class="bx {{ manutencao.tipo_icone }}" title="{{ manutencao.tipo }}" aria-label="{{ manutencao.tipo }}"></i>
+              <span>{{ manutencao.tipo }}</span>
+              {% if manutencao.local %}
+                <span aria-hidden="true">·</span>
+                <span>Local: {{ manutencao.local }}</span>
+              {% endif %}
+              {% if manutencao.fornecedor %}
+                <span aria-hidden="true">·</span>
+                <span>{{ manutencao.fornecedor }}</span>
+              {% endif %}
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
               <span class="badge bg-label-{{ manutencao.prioridade_tom }}">{{ manutencao.prioridade }}</span>
@@ -216,11 +302,65 @@
                 <span class="badge bg-label-{{ manutencao.previsao_tom }}">{{ manutencao.previsao_situacao }}</span>
               {% endif %}
               <span class="text-body-secondary small">{{ manutencao.previsao }}</span>
+              <span class="text-body-secondary small">{{ manutencao.custo }}</span>
             </div>
-            <div class="text-body-secondary small mt-2">
-              {% if mostrar_condominio %}{{ manutencao.condominio }} · {% endif %}{{ manutencao.responsavel }}
+            <div class="d-flex justify-content-between align-items-center mt-2">
+              <span class="text-body-secondary small">
+                {% if mostrar_condominio %}{{ manutencao.condominio }} · {% endif %}{{ manutencao.responsavel }}
+              </span>
+              <span class="d-flex align-items-center gap-1">
+                {% if manutencao.pode_concluir %}
+                  <button
+                    type="button"
+                    class="eithra-acao-icone"
+                    data-bs-toggle="modal"
+                    data-bs-target="#concluir-linha"
+                    data-eithra-concluir-url="{% url 'manutencoes:concluir' manutencao.pk %}"
+                    data-eithra-concluir-resumo="{{ manutencao.titulo }}"
+                    data-eithra-manutencao="{{ manutencao.pk }}"
+                    title="Concluir manutenção"
+                    aria-label="Concluir manutenção {{ manutencao.titulo }}">
+                    <i class="bx bx-check-circle" aria-hidden="true"></i>
+                  </button>
+                {% endif %}
+                {% if manutencao.contar_novidade %}
+                  <button
+                    type="button"
+                    class="eithra-acao-icone"
+                    data-bs-toggle="modal"
+                    data-bs-target="#contar-novidade"
+                    data-eithra-novidade-url="{% url 'manutencoes:contar_novidade' manutencao.pk %}"
+                    data-eithra-novidade-resumo="{{ manutencao.titulo }}"
+                    title="Contar novidade"
+                    aria-label="Contar novidade de {{ manutencao.titulo }}">
+                    <i class="bx bx-message-rounded-dots" aria-hidden="true"></i>
+                  </button>
+                {% endif %}
+                {% if manutencao.acoes %}
+                  <div class="dropdown">
+                    <button
+                      type="button"
+                      class="btn btn-icon btn-text-secondary rounded-pill"
+                      data-bs-toggle="dropdown"
+                      aria-expanded="false"
+                      title="Mais ações"
+                      aria-label="Mais ações para {{ manutencao.titulo }}">
+                      <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                      {% for acao in manutencao.acoes %}
+                        <li>
+                          <a class="dropdown-item" href="{{ acao.url }}">
+                            <i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}
+                          </a>
+                        </li>
+                      {% endfor %}
+                    </ul>
+                  </div>
+                {% endif %}
+              </span>
             </div>
-          </a>
+          </div>
         {% endfor %}
       </div>
     {% else %}
@@ -270,6 +410,23 @@
               </div>
             {% endif %}
 
+            {% comment %}O tipo é a única escolha em botões: corretiva ou preventiva,
+            lidas de um toque. O resto do formulário continua sendo texto.{% endcomment %}
+            <div class="mb-6">
+              <span class="form-label d-block">{{ formulario_manutencao.tipo.label }}</span>
+              <div class="eithra-situacao-relato" role="group" aria-label="Tipo de manutenção">
+                <div class="d-flex flex-wrap gap-2">
+                  {% for escolha in formulario_manutencao.tipo %}
+                    {{ escolha.tag }}
+                    <label class="eithra-chip-opcao" for="{{ escolha.id_for_label }}">{{ escolha.choice_label }}</label>
+                  {% endfor %}
+                </div>
+              </div>
+              {% for erro in formulario_manutencao.tipo.errors %}
+                <div class="text-danger small mt-1">{{ erro }}</div>
+              {% endfor %}
+            </div>
+
             <div class="mb-6">
               <label class="form-label" for="{{ formulario_manutencao.titulo.id_for_label }}">
                 {{ formulario_manutencao.titulo.label }}
@@ -280,39 +437,40 @@
               {% endfor %}
             </div>
 
-            <div class="row g-3">
-              <div class="col-12">
-                <label class="form-label" for="{{ formulario_manutencao.tipo.id_for_label }}">
-                  {{ formulario_manutencao.tipo.label }}
-                </label>
-                {{ formulario_manutencao.tipo }}
-                {% for erro in formulario_manutencao.tipo.errors %}
-                  <div class="text-danger small mt-1">{{ erro }}</div>
-                {% endfor %}
-              </div>
+            {% comment %}O problema é texto livre: pode ser escrito ou ditado, e a
+            fala só preenche este campo — o microfone não entra em escolha, data
+            nem situação.{% endcomment %}
+            {% if voz_disponivel %}
+              {% url 'manutencoes:transcrever' as url_da_transcricao %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_manutencao.descricao_problema voz_url=url_da_transcricao %}
+              <p class="eithra-ditar-recado" data-eithra-ditar-recado hidden aria-live="polite"></p>
+            {% else %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_manutencao.descricao_problema %}
+            {% endif %}
+
+            <div class="mb-6">
+              <label class="form-label" for="{{ formulario_manutencao.local.id_for_label }}">
+                {{ formulario_manutencao.local.label }}
+              </label>
+              {{ formulario_manutencao.local }}
+              {% for erro in formulario_manutencao.local.errors %}
+                <div class="text-danger small mt-1">{{ erro }}</div>
+              {% endfor %}
             </div>
 
+            {% comment %}O que só interessa quando já se sabe o que se procura fica
+            recolhido: responsável, fornecedor, data e custos. Abre sozinho se um
+            campo de dentro tiver erro.{% endcomment %}
             <a
-              class="small text-decoration-none d-inline-block mt-3"
+              class="small text-decoration-none d-inline-block"
               data-bs-toggle="collapse"
               href="#mais-detalhes-manutencao"
               role="button"
-              aria-expanded="false"
+              aria-expanded="{% if mais_detalhes_aberto %}true{% else %}false{% endif %}"
               aria-controls="mais-detalhes-manutencao">
-              Mais detalhes
+              + Mais detalhes (responsável, fornecedor, data, custos)
             </a>
-            <div class="collapse mt-3" id="mais-detalhes-manutencao">
-              {% comment %}O problema é texto livre: pode ser escrito ou ditado, e a
-              fala só preenche este campo — o microfone não entra em escolha, data
-              nem situação.{% endcomment %}
-              {% if voz_disponivel %}
-                {% url 'manutencoes:transcrever' as url_da_transcricao %}
-                {% include "pages/cadastros/_campo.html" with campo=formulario_manutencao.descricao_problema voz_url=url_da_transcricao %}
-                <p class="eithra-ditar-recado" data-eithra-ditar-recado hidden aria-live="polite"></p>
-              {% else %}
-                {% include "pages/cadastros/_campo.html" with campo=formulario_manutencao.descricao_problema %}
-              {% endif %}
-
+            <div class="collapse{% if mais_detalhes_aberto %} show{% endif %} mt-3" id="mais-detalhes-manutencao">
               <div class="mb-6">
                 <label class="form-label" for="{{ formulario_manutencao.responsavel.id_for_label }}">
                   {{ formulario_manutencao.responsavel.label }}
@@ -325,15 +483,6 @@
 
               <div class="row g-3 mb-6">
                 <div class="col-12 col-sm-6">
-                  <label class="form-label" for="{{ formulario_manutencao.local.id_for_label }}">
-                    {{ formulario_manutencao.local.label }}
-                  </label>
-                  {{ formulario_manutencao.local }}
-                  {% for erro in formulario_manutencao.local.errors %}
-                    <div class="text-danger small mt-1">{{ erro }}</div>
-                  {% endfor %}
-                </div>
-                <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.equipamento.id_for_label }}">
                     {{ formulario_manutencao.equipamento.label }}
                   </label>
@@ -342,9 +491,6 @@
                     <div class="text-danger small mt-1">{{ erro }}</div>
                   {% endfor %}
                 </div>
-              </div>
-
-              <div class="row g-3">
                 <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.fornecedor.id_for_label }}">
                     {{ formulario_manutencao.fornecedor.label }}
@@ -354,6 +500,9 @@
                     <div class="text-danger small mt-1">{{ erro }}</div>
                   {% endfor %}
                 </div>
+              </div>
+
+              <div class="row g-3">
                 <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.data_prevista.id_for_label }}">
                     {{ formulario_manutencao.data_prevista.label }}
@@ -363,16 +512,15 @@
                     <div class="text-danger small mt-1">{{ erro }}</div>
                   {% endfor %}
                 </div>
-              </div>
-
-              <div class="mt-3">
-                <label class="form-label" for="{{ formulario_manutencao.custo_previsto.id_for_label }}">
-                  {{ formulario_manutencao.custo_previsto.label }}
-                </label>
-                {{ formulario_manutencao.custo_previsto }}
-                {% for erro in formulario_manutencao.custo_previsto.errors %}
-                  <div class="text-danger small mt-1">{{ erro }}</div>
-                {% endfor %}
+                <div class="col-12 col-sm-6">
+                  <label class="form-label" for="{{ formulario_manutencao.custo_previsto.id_for_label }}">
+                    {{ formulario_manutencao.custo_previsto.label }}
+                  </label>
+                  {{ formulario_manutencao.custo_previsto }}
+                  {% for erro in formulario_manutencao.custo_previsto.errors %}
+                    <div class="text-danger small mt-1">{{ erro }}</div>
+                  {% endfor %}
+                </div>
               </div>
             </div>
           </div>
@@ -387,15 +535,208 @@
       </div>
     </div>
   {% endif %}
+
+  {% comment %}A janela de conclusão de uma linha. É uma só para a lista inteira:
+  quem a abre diz de qual manutenção se trata, e o endereço do envio vem do
+  próprio ícone. Concluir é um passo: o serviço realizado (com voz), o custo real
+  e a foto opcional entram juntos.{% endcomment %}
+  <div
+    class="modal fade"
+    id="concluir-linha"
+    tabindex="-1"
+    role="dialog"
+    aria-labelledby="concluir-linha-titulo"
+    aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg eithra-modal-operacional">
+      <form class="modal-content" id="form-concluir-linha" method="post" enctype="multipart/form-data" action="" data-eithra-concluir-form novalidate>
+        {% csrf_token %}
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title" id="concluir-linha-titulo">Concluir manutenção</h5>
+            <div class="eithra-modal-identidade" data-eithra-concluir-resumo></div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-body-secondary small eithra-modal-nota">
+            Concluir encerra esta manutenção. O serviço realizado fica no histórico
+            dela — e a foto é opcional.
+          </p>
+          <div class="eithra-campo-voz" data-eithra-campo-voz>
+            <label class="form-label" for="id_descricao_servico_conclusao">O que foi feito<span class="text-danger ms-1" aria-hidden="true">*</span></label>
+            <div class="eithra-campo-voz">
+              <textarea name="descricao_servico" id="id_descricao_servico_conclusao" class="form-control" rows="3" placeholder="O que foi feito nesta manutenção" required></textarea>
+              <button
+                type="button"
+                class="eithra-ditar"
+                data-eithra-ditar
+                data-eithra-ditar-base="{% url 'manutencoes:transcrever' %}"
+                data-eithra-ditar-url="{% url 'manutencoes:transcrever' %}"
+                data-eithra-ditar-campo="#id_descricao_servico_conclusao"
+                aria-label="Gravar relato por voz"
+                title="Gravar relato por voz"
+                aria-pressed="false"
+                hidden>
+                <i class="bx bx-microphone" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+          <p class="eithra-ditar-recado" data-eithra-ditar-recado hidden aria-live="polite"></p>
+
+          <div class="row g-3 mt-2">
+            <div class="col-12 col-sm-6">
+              <label class="form-label" for="id_custo_real_conclusao">Custo real</label>
+              <input type="number" name="custo_real" id="id_custo_real_conclusao" class="form-control" step="0.01" min="0" placeholder="Deixe vazio se ainda não fechou valor">
+            </div>
+            <div class="col-12 col-sm-6">
+              <label class="form-label" for="id_data_conclusao_linha">Data da conclusão</label>
+              <input type="date" name="data_conclusao" id="id_data_conclusao_linha" class="form-control">
+            </div>
+          </div>
+
+          <div class="mt-3">
+            <div class="fw-medium mb-2">Foto (opcional)</div>
+            <div class="eithra-clipe">
+              <input
+                type="file"
+                name="evidencias"
+                id="id_evidencias_conclusao_linha"
+                class="eithra-clipe-entrada"
+                accept="{{ limites_evidencia.aceite }}"
+                multiple>
+              <button
+                type="button"
+                class="eithra-acao-icone"
+                data-eithra-clipe="#id_evidencias_conclusao_linha"
+                title="Anexar foto, documento ou vídeo"
+                aria-label="Anexar foto, documento ou vídeo">
+                <i class="bx bx-paperclip" aria-hidden="true"></i>
+              </button>
+              <span class="eithra-clipe-texto">
+                {{ limites_evidencia.formatos }}, até {{ limites_evidencia.foto }} por foto,
+                {{ limites_evidencia.documento }} por documento e {{ limites_evidencia.video }} por vídeo.
+              </span>
+            </div>
+            <div class="eithra-miniaturas" data-eithra-miniaturas="#id_evidencias_conclusao_linha" hidden></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Concluir manutenção</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {% comment %}A janela de contar novidade. A situação de agora é a consequência do
+  que se escreve: andando, esperando fornecedor ou esperando peça — a manutenção
+  não guarda por que espera, então o que distingue as duas esperas é o texto.{% endcomment %}
+  <div
+    class="modal fade"
+    id="contar-novidade"
+    tabindex="-1"
+    role="dialog"
+    aria-labelledby="contar-novidade-titulo"
+    aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <form class="modal-content" id="form-contar-novidade" method="post" action="" data-eithra-novidade-form novalidate>
+        {% csrf_token %}
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title" id="contar-novidade-titulo">Contar novidade</h5>
+            <div class="eithra-modal-identidade" data-eithra-novidade-resumo></div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+          <span class="form-label d-block">Situação agora</span>
+          <div class="eithra-situacao-relato" role="group" aria-label="Situação da manutenção agora">
+            <div class="d-flex flex-wrap gap-2">
+              <input type="radio" class="btn-check" name="situacao" id="id_situacao_andando" value="andando" checked>
+              <label class="eithra-chip-opcao" for="id_situacao_andando">Andando</label>
+              <input type="radio" class="btn-check" name="situacao" id="id_situacao_fornecedor" value="fornecedor">
+              <label class="eithra-chip-opcao" for="id_situacao_fornecedor">Esperando fornecedor</label>
+              <input type="radio" class="btn-check" name="situacao" id="id_situacao_peca" value="peca">
+              <label class="eithra-chip-opcao" for="id_situacao_peca">Esperando peça</label>
+            </div>
+          </div>
+          <div class="mt-3">
+            <label class="form-label" for="id_texto_novidade">O que mudou<span class="text-danger ms-1" aria-hidden="true">*</span></label>
+            <textarea name="texto" id="id_texto_novidade" class="form-control" rows="3" placeholder="Ex.: O técnico começou a vistoria hoje de manhã." required></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Registrar novidade</button>
+        </div>
+      </form>
+    </div>
+  </div>
 {% endblock %}
 
 {% block scripts %}
   {{ block.super }}
-  {% comment %}O controlador de voz só é carregado quando há para onde transcrever: sem
-  serviço configurado não existe botão, e não faz sentido baixar código para um
+  {% comment %}O controlador de voz só é carregado quando há para onde transcrever:
+  sem serviço configurado não existe botão, e não faz sentido baixar código para um
   botão que não está na tela.{% endcomment %}
   {% if voz_disponivel %}
     <script src="{% static 'js/eithra-ditar.js' %}"></script>
   {% endif %}
-{% endblock %}
+  {% comment %}O clipe e as miniaturas do concluir: a foto entra no mesmo envio que
+  conclui a manutenção.{% endcomment %}
+  <script src="{% static 'js/eithra-anexos.js' %}"></script>
+  <script>
+    // As janelas de concluir e de contar novidade são uma só para a lista inteira:
+    // quem as abre diz, pelo próprio dado, de qual manutenção se trata e para onde
+    // o envio vai. O microfone do concluir aponta para a manutenção aberta, para o
+    // backend tirar dela o condomínio — nada é adivinhado no navegador.
+    (function () {
+      var linha = document.getElementById("concluir-linha");
+      var formConcluir = document.querySelector("[data-eithra-concluir-form]");
+      var resumoConcluir = document.querySelector("[data-eithra-concluir-resumo]");
+      var micConcluir = linha
+        ? linha.querySelector("[data-eithra-ditar][data-eithra-ditar-base]")
+        : null;
 
+      if (linha) {
+        linha.addEventListener("show.bs.modal", function (evento) {
+          var gatilho = evento.relatedTarget;
+          if (!gatilho) {
+            return;
+          }
+          if (formConcluir) {
+            formConcluir.setAttribute("action", gatilho.dataset.eithraConcluirUrl || "");
+          }
+          if (resumoConcluir) {
+            resumoConcluir.textContent = gatilho.dataset.eithraConcluirResumo || "";
+          }
+          if (micConcluir) {
+            var pk = gatilho.dataset.eithraManutencao || "";
+            micConcluir.setAttribute(
+              "data-eithra-ditar-url",
+              micConcluir.dataset.eithraDitarBase + (pk ? "?manutencao=" + encodeURIComponent(pk) : "")
+            );
+          }
+        });
+      }
+
+      var novidade = document.getElementById("contar-novidade");
+      var formNovidade = document.querySelector("[data-eithra-novidade-form]");
+      var resumoNovidade = document.querySelector("[data-eithra-novidade-resumo]");
+      if (novidade) {
+        novidade.addEventListener("show.bs.modal", function (evento) {
+          var gatilho = evento.relatedTarget;
+          if (!gatilho) {
+            return;
+          }
+          if (formNovidade) {
+            formNovidade.setAttribute("action", gatilho.dataset.eithraNovidadeUrl || "");
+          }
+          if (resumoNovidade) {
+            resumoNovidade.textContent = gatilho.dataset.eithraNovidadeResumo || "";
+          }
+        });
+      }
+    })();
+  </script>
+{% endblock %}

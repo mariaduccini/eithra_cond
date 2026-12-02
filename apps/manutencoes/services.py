@@ -380,7 +380,7 @@ def editar_manutencao(
     tipo: str,
     titulo: str,
     descricao_problema: str = "",
-    descricao_servico: str = "",
+    descricao_servico=None,
     prioridade: str,
     local=None,
     equipamento=None,
@@ -393,11 +393,12 @@ def editar_manutencao(
     """Atualiza o conteúdo da manutenção, guardando cada mudança que importa.
 
     Só o que realmente mudou vira evento — o histórico registra decisão, não o
-    ato de abrir e salvar o formulário.
+    ato de abrir e salvar o formulário. O serviço realizado é opcional: quando
+    vem ``None``, o campo não é tocado — editar o conteúdo nunca apaga o que já
+    foi registrado ao concluir.
     """
     titulo = _texto(titulo)
     descricao_problema = _texto_longo(descricao_problema)
-    descricao_servico = _texto_longo(descricao_servico)
 
     campos = ["atualizado_em"]
 
@@ -438,17 +439,19 @@ def editar_manutencao(
         manutencao.descricao_problema = descricao_problema
         campos.append("descricao_problema")
 
-    if descricao_servico != (manutencao.descricao_servico or ""):
-        _registrar(
-            manutencao,
-            usuario,
-            TipoEventoManutencao.SERVICO,
-            "Serviço realizado atualizado",
-            anteriores={"descricao_servico": manutencao.descricao_servico},
-            novos={"descricao_servico": descricao_servico},
-        )
-        manutencao.descricao_servico = descricao_servico
-        campos.append("descricao_servico")
+    if descricao_servico is not None:
+        descricao_servico = _texto_longo(descricao_servico)
+        if descricao_servico != (manutencao.descricao_servico or ""):
+            _registrar(
+                manutencao,
+                usuario,
+                TipoEventoManutencao.SERVICO,
+                "Serviço realizado atualizado",
+                anteriores={"descricao_servico": manutencao.descricao_servico},
+                novos={"descricao_servico": descricao_servico},
+            )
+            manutencao.descricao_servico = descricao_servico
+            campos.append("descricao_servico")
 
     if prioridade != manutencao.prioridade:
         _registrar(

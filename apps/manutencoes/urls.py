@@ -42,6 +42,7 @@ urlpatterns = [
     path("<uuid:pk>/", views.detalhe, name="detalhe"),
     path("<uuid:pk>/editar/", views.editar, name="editar"),
     path("<uuid:pk>/situacao/", views.mudar_status, name="mudar_status"),
+    path("<uuid:pk>/novidade/", views.contar_novidade, name="contar_novidade"),
     path("<uuid:pk>/execucao/", views.executar, name="registrar_execucao"),
     path("<uuid:pk>/conferir/", views.conferir, name="conferir"),
     path("<uuid:pk>/evidencias/", views.anexar_evidencia, name="adicionar_evidencia"),

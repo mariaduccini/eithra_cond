@@ -57,6 +57,24 @@ FILTROS_DE_PREVISAO = (
 )
 
 
+class _VariosArquivosInput(forms.FileInput):
+    """Deixa o seletor aceitar mais de um arquivo de uma vez."""
+
+    allow_multiple_selected = True
+
+
+class _VariosArquivos(forms.FileField):
+    """Campo de arquivo que limpa cada item da lista enviada."""
+
+    widget = _VariosArquivosInput
+
+    def clean(self, data, initial=None):
+        limpar_um = super().clean
+        if isinstance(data, (list, tuple)):
+            return [limpar_um(arquivo, initial) for arquivo in data]
+        return limpar_um(data, initial)
+
+
 def _escolhas_do_condominio(modelo, condominio, atual=None):
     """Os registros do condomínio oferecidos numa escolha.
 
@@ -89,7 +107,10 @@ class ManutencaoForm(forms.Form):
         label="Tipo",
         choices=TipoManutencao.choices,
         initial=TipoManutencao.CORRETIVA,
-        widget=forms.Select(attrs={"class": "form-select"}),
+        # A escolha é curta e decide o sentido da manutenção: aparece como
+        # botões, não como lista suspensa. O tema estiliza o rótulo; o `btn-check`
+        # esconde o rádio de verdade sem tirá-lo do formulário.
+        widget=forms.RadioSelect(attrs={"class": "btn-check"}),
     )
     titulo = forms.CharField(
         label="Título",
@@ -111,17 +132,6 @@ class ManutencaoForm(forms.Form):
                 "class": "form-control",
                 "rows": 3,
                 "placeholder": "O que está acontecendo e motivou a manutenção",
-            }
-        ),
-    )
-    descricao_servico = forms.CharField(
-        label="Serviço realizado",
-        required=False,
-        widget=forms.Textarea(
-            attrs={
-                "class": "form-control",
-                "rows": 3,
-                "placeholder": "O que foi feito. Obrigatório para concluir.",
             }
         ),
     )
@@ -251,9 +261,6 @@ class ManutencaoForm(forms.Form):
     def clean_descricao_problema(self):
         return (self.cleaned_data["descricao_problema"] or "").strip()
 
-    def clean_descricao_servico(self):
-        return (self.cleaned_data["descricao_servico"] or "").strip()
-
     def clean(self):
         """Recusa incoerências que só aparecem juntando dois campos.
 
@@ -377,6 +384,17 @@ class ConclusaoDeManutencaoForm(forms.Form):
             attrs={"class": "form-control", "step": "0.01", "min": "0"}
         ),
     )
+    evidencias = _VariosArquivos(
+        label="Foto (opcional)",
+        required=False,
+        widget=_VariosArquivosInput(
+            attrs={
+                "class": "eithra-clipe-entrada",
+                "accept": ACEITE_DE_EVIDENCIA,
+                "multiple": True,
+            }
+        ),
+    )
 
     def clean_data_conclusao(self):
         data = self.cleaned_data["data_conclusao"]
@@ -393,6 +411,63 @@ class ConclusaoDeManutencaoForm(forms.Form):
                 "Descreva o serviço realizado antes de concluir a manutenção."
             )
         return servico
+
+    def clean_evidencias(self):
+        return [
+            arquivo
+            for arquivo in (self.cleaned_data.get("evidencias") or [])
+            if arquivo
+        ]
+
+    def arquivos_enviados(self) -> list:
+        """Os arquivos realmente escolhidos, sem os vazios do seletor."""
+        return list(self.cleaned_data.get("evidencias") or [])
+
+
+# As situações que "contar novidade" alcança, na linguagem de quem acompanha.
+# Duas esperas diferentes viram o mesmo estado: a manutenção não guarda por que
+# espera — só que depende de terceiro. O que as distingue é o texto da novidade.
+SITUACOES_DA_NOVIDADE = (
+    ("andando", "Andando"),
+    ("fornecedor", "Esperando fornecedor"),
+    ("peca", "Esperando peça"),
+)
+
+
+class NovidadeDeManutencaoForm(forms.Form):
+    """Registra o andamento da manutenção: a situação de agora e o que mudou.
+
+    Contar novidade é o mesmo ato de acompanhar: a pessoa diz onde a manutenção
+    está (andando ou esperando) e escreve o que aconteceu. A situação é
+    consequência da fala, nunca uma escolha solta; e o texto é obrigatório
+    porque uma novidade em branco não conta nada.
+    """
+
+    situacao = forms.ChoiceField(
+        label="Situação agora",
+        choices=SITUACOES_DA_NOVIDADE,
+        initial="andando",
+        # A escolha aparece como botões: o tema estiliza o rótulo e o `btn-check`
+        # esconde o rádio de verdade sem tirá-lo do formulário.
+        widget=forms.RadioSelect(attrs={"class": "btn-check"}),
+    )
+    texto = forms.CharField(
+        label="O que mudou",
+        error_messages={"required": "Escreva a novidade antes de registrar."},
+        widget=forms.Textarea(
+            attrs={
+                "class": "form-control",
+                "rows": 3,
+                "placeholder": "Ex.: O técnico começou a vistoria hoje de manhã.",
+            }
+        ),
+    )
+
+    def clean_texto(self):
+        texto = (self.cleaned_data["texto"] or "").strip()
+        if not texto:
+            raise forms.ValidationError("Escreva a novidade antes de registrar.")
+        return texto
 
 
 class CancelamentoDeManutencaoForm(forms.Form):
@@ -962,24 +1037,6 @@ class ExecucaoDeManutencaoForm(forms.Form):
         if not servico:
             raise forms.ValidationError("Descreva o serviço executado.")
         return servico
-
-
-class _VariosArquivosInput(forms.FileInput):
-    """Deixa o seletor aceitar mais de um arquivo de uma vez."""
-
-    allow_multiple_selected = True
-
-
-class _VariosArquivos(forms.FileField):
-    """Campo de arquivo que limpa cada item da lista enviada."""
-
-    widget = _VariosArquivosInput
-
-    def clean(self, data, initial=None):
-        limpar_um = super().clean
-        if isinstance(data, (list, tuple)):
-            return [limpar_um(arquivo, initial) for arquivo in data]
-        return limpar_um(data, initial)
 
 
 class EvidenciaDaExecucaoForm(forms.Form):

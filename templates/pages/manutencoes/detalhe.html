@@ -52,7 +52,7 @@
         </button>
       {% endif %}
 
-      {% if pode_anexar_evidencia or pode_concluir or pode_alterar_status or pode_editar or pode_cancelar or pode_gerar_comunicado %}
+      {% if pode_anexar_evidencia or pode_concluir or pode_contar_novidade or pode_reabrir or pode_editar or pode_cancelar or pode_gerar_comunicado %}
         <div class="dropdown">
           <button class="btn eithra-btn-secundario dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
             Mais ações
@@ -61,8 +61,11 @@
             {% if pode_concluir %}
               <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#concluir-manutencao"><i class="bx bx-check-circle me-2" aria-hidden="true"></i>Concluir</button></li>
             {% endif %}
-            {% if pode_alterar_status %}
-              <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#mudar-situacao"><i class="bx bx-transfer me-2" aria-hidden="true"></i>Mudar situação</button></li>
+            {% if pode_contar_novidade %}
+              <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#contar-novidade"><i class="bx bx-message-rounded-dots me-2" aria-hidden="true"></i>Contar novidade</button></li>
+            {% endif %}
+            {% if pode_reabrir %}
+              <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#reabrir-manutencao"><i class="bx bx-revision me-2" aria-hidden="true"></i>Reabrir</button></li>
             {% endif %}
             {% if pode_editar %}
               <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#editar-manutencao"><i class="bx bx-pencil me-2" aria-hidden="true"></i>Editar manutenção</button></li>
@@ -567,12 +570,32 @@
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <form class="modal-content" method="post" action="{% url 'manutencoes:editar' manutencao.pk %}" novalidate>
           {% csrf_token %}
+          {% comment %}O condomínio é fixo na edição — a manutenção não muda de
+          casa. Vai junto, escondido, para o formulário saber onde salvar.{% endcomment %}
+          {{ formulario_manutencao.condominio }}
           <div class="modal-header">
             <h5 class="modal-title" id="editar-manutencao-titulo">Editar manutenção</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
           </div>
 
           <div class="modal-body">
+            {% comment %}O tipo é a única escolha em botões: corretiva ou preventiva,
+            lidas de um toque. O resto do formulário continua sendo texto.{% endcomment %}
+            <div class="mb-6">
+              <span class="form-label d-block">{{ formulario_manutencao.tipo.label }}</span>
+              <div class="eithra-situacao-relato" role="group" aria-label="Tipo de manutenção">
+                <div class="d-flex flex-wrap gap-2">
+                  {% for escolha in formulario_manutencao.tipo %}
+                    {{ escolha.tag }}
+                    <label class="eithra-chip-opcao" for="{{ escolha.id_for_label }}">{{ escolha.choice_label }}</label>
+                  {% endfor %}
+                </div>
+              </div>
+              {% for erro in formulario_manutencao.tipo.errors %}
+                <div class="text-danger small mt-1">{{ erro }}</div>
+              {% endfor %}
+            </div>
+
             <div class="mb-6">
               <label class="form-label" for="{{ formulario_manutencao.titulo.id_for_label }}">
                 {{ formulario_manutencao.titulo.label }}
@@ -583,109 +606,102 @@
               {% endfor %}
             </div>
 
-            <div class="row g-3 mb-6">
-              <div class="col-12">
-                <label class="form-label" for="{{ formulario_manutencao.tipo.id_for_label }}">
-                  {{ formulario_manutencao.tipo.label }}
-                </label>
-                {{ formulario_manutencao.tipo }}
-                {% for erro in formulario_manutencao.tipo.errors %}
-                  <div class="text-danger small mt-1">{{ erro }}</div>
-                {% endfor %}
-              </div>
-            </div>
+            {% comment %}O problema é texto livre: pode ser escrito ou ditado, e a
+            fala só preenche este campo.{% endcomment %}
+            {% if voz_disponivel %}
+              {% url 'manutencoes:transcrever' as url_da_transcricao %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_manutencao.descricao_problema voz_url=url_da_transcricao voz_manutencao=manutencao.pk %}
+              <p class="eithra-ditar-recado" data-eithra-ditar-recado hidden aria-live="polite"></p>
+            {% else %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_manutencao.descricao_problema %}
+            {% endif %}
 
             <div class="mb-6">
-              <label class="form-label" for="{{ formulario_manutencao.descricao_problema.id_for_label }}">
-                {{ formulario_manutencao.descricao_problema.label }}
+              <label class="form-label" for="{{ formulario_manutencao.local.id_for_label }}">
+                {{ formulario_manutencao.local.label }}
               </label>
-              {{ formulario_manutencao.descricao_problema }}
-              {% for erro in formulario_manutencao.descricao_problema.errors %}
+              {{ formulario_manutencao.local }}
+              {% for erro in formulario_manutencao.local.errors %}
                 <div class="text-danger small mt-1">{{ erro }}</div>
               {% endfor %}
             </div>
 
-            <div class="mb-6">
-              <label class="form-label" for="{{ formulario_manutencao.responsavel.id_for_label }}">
-                {{ formulario_manutencao.responsavel.label }}
-              </label>
-              {{ formulario_manutencao.responsavel }}
-              {% for erro in formulario_manutencao.responsavel.errors %}
-                <div class="text-danger small mt-1">{{ erro }}</div>
-              {% endfor %}
-            </div>
+            {% comment %}O que só interessa quando já se sabe o que se procura fica
+            recolhido: responsável, equipamento, fornecedor, data e custos. Abre
+            sozinho se um campo de dentro tiver erro.{% endcomment %}
+            <a
+              class="small text-decoration-none d-inline-block"
+              data-bs-toggle="collapse"
+              href="#mais-detalhes-manutencao-detalhe"
+              role="button"
+              aria-expanded="{% if mais_detalhes_aberto %}true{% else %}false{% endif %}"
+              aria-controls="mais-detalhes-manutencao-detalhe">
+              + Mais detalhes (responsável, fornecedor, data, custos)
+            </a>
+            <div class="collapse{% if mais_detalhes_aberto %} show{% endif %} mt-3" id="mais-detalhes-manutencao-detalhe">
+              <div class="mb-6">
+                <label class="form-label" for="{{ formulario_manutencao.responsavel.id_for_label }}">
+                  {{ formulario_manutencao.responsavel.label }}
+                </label>
+                {{ formulario_manutencao.responsavel }}
+                {% for erro in formulario_manutencao.responsavel.errors %}
+                  <div class="text-danger small mt-1">{{ erro }}</div>
+                {% endfor %}
+              </div>
 
-            <div class="row g-3 mb-6">
-              <div class="col-12 col-sm-6">
-                <label class="form-label" for="{{ formulario_manutencao.local.id_for_label }}">
-                  {{ formulario_manutencao.local.label }}
-                </label>
-                {{ formulario_manutencao.local }}
-                {% for erro in formulario_manutencao.local.errors %}
-                  <div class="text-danger small mt-1">{{ erro }}</div>
-                {% endfor %}
+              <div class="row g-3 mb-6">
+                <div class="col-12 col-sm-6">
+                  <label class="form-label" for="{{ formulario_manutencao.equipamento.id_for_label }}">
+                    {{ formulario_manutencao.equipamento.label }}
+                  </label>
+                  {{ formulario_manutencao.equipamento }}
+                  {% for erro in formulario_manutencao.equipamento.errors %}
+                    <div class="text-danger small mt-1">{{ erro }}</div>
+                  {% endfor %}
+                </div>
+                <div class="col-12 col-sm-6">
+                  <label class="form-label" for="{{ formulario_manutencao.fornecedor.id_for_label }}">
+                    {{ formulario_manutencao.fornecedor.label }}
+                  </label>
+                  {{ formulario_manutencao.fornecedor }}
+                  {% for erro in formulario_manutencao.fornecedor.errors %}
+                    <div class="text-danger small mt-1">{{ erro }}</div>
+                  {% endfor %}
+                </div>
               </div>
-              <div class="col-12 col-sm-6">
-                <label class="form-label" for="{{ formulario_manutencao.equipamento.id_for_label }}">
-                  {{ formulario_manutencao.equipamento.label }}
-                </label>
-                {{ formulario_manutencao.equipamento }}
-                {% for erro in formulario_manutencao.equipamento.errors %}
-                  <div class="text-danger small mt-1">{{ erro }}</div>
-                {% endfor %}
-              </div>
-            </div>
 
-            <div class="row g-3 mb-6">
-              <div class="col-12 col-sm-6">
-                <label class="form-label" for="{{ formulario_manutencao.fornecedor.id_for_label }}">
-                  {{ formulario_manutencao.fornecedor.label }}
-                </label>
-                {{ formulario_manutencao.fornecedor }}
-                {% for erro in formulario_manutencao.fornecedor.errors %}
-                  <div class="text-danger small mt-1">{{ erro }}</div>
-                {% endfor %}
+              <div class="row g-3 mb-6">
+                <div class="col-12 col-sm-6">
+                  <label class="form-label" for="{{ formulario_manutencao.data_prevista.id_for_label }}">
+                    {{ formulario_manutencao.data_prevista.label }}
+                  </label>
+                  {{ formulario_manutencao.data_prevista }}
+                  {% for erro in formulario_manutencao.data_prevista.errors %}
+                    <div class="text-danger small mt-1">{{ erro }}</div>
+                  {% endfor %}
+                </div>
+                <div class="col-12 col-sm-6">
+                  <label class="form-label" for="{{ formulario_manutencao.custo_previsto.id_for_label }}">
+                    {{ formulario_manutencao.custo_previsto.label }}
+                  </label>
+                  {{ formulario_manutencao.custo_previsto }}
+                  {% for erro in formulario_manutencao.custo_previsto.errors %}
+                    <div class="text-danger small mt-1">{{ erro }}</div>
+                  {% endfor %}
+                </div>
               </div>
-              <div class="col-12 col-sm-6">
-                <label class="form-label" for="{{ formulario_manutencao.data_prevista.id_for_label }}">
-                  {{ formulario_manutencao.data_prevista.label }}
-                </label>
-                {{ formulario_manutencao.data_prevista }}
-                {% for erro in formulario_manutencao.data_prevista.errors %}
-                  <div class="text-danger small mt-1">{{ erro }}</div>
-                {% endfor %}
-              </div>
-            </div>
 
-            <div class="row g-3 mb-6">
-              <div class="col-12 col-sm-6">
-                <label class="form-label" for="{{ formulario_manutencao.custo_previsto.id_for_label }}">
-                  {{ formulario_manutencao.custo_previsto.label }}
-                </label>
-                {{ formulario_manutencao.custo_previsto }}
-                {% for erro in formulario_manutencao.custo_previsto.errors %}
-                  <div class="text-danger small mt-1">{{ erro }}</div>
-                {% endfor %}
+              <div class="row g-3">
+                <div class="col-12 col-sm-6">
+                  <label class="form-label" for="{{ formulario_manutencao.custo_real.id_for_label }}">
+                    {{ formulario_manutencao.custo_real.label }}
+                  </label>
+                  {{ formulario_manutencao.custo_real }}
+                  {% for erro in formulario_manutencao.custo_real.errors %}
+                    <div class="text-danger small mt-1">{{ erro }}</div>
+                  {% endfor %}
+                </div>
               </div>
-              <div class="col-12 col-sm-6">
-                <label class="form-label" for="{{ formulario_manutencao.custo_real.id_for_label }}">
-                  {{ formulario_manutencao.custo_real.label }}
-                </label>
-                {{ formulario_manutencao.custo_real }}
-                {% for erro in formulario_manutencao.custo_real.errors %}
-                  <div class="text-danger small mt-1">{{ erro }}</div>
-                {% endfor %}
-              </div>
-            </div>
-
-            <div class="mb-0">
-              <label class="form-label" for="{{ formulario_manutencao.descricao_servico.id_for_label }}">
-                {{ formulario_manutencao.descricao_servico.label }}
-              </label>
-              {{ formulario_manutencao.descricao_servico }}
-              {% for erro in formulario_manutencao.descricao_servico.errors %}
-                <div class="text-danger small mt-1">{{ erro }}</div>
-              {% endfor %}
             </div>
           </div>
 
@@ -700,40 +716,36 @@
     </div>
   {% endif %}
 
-  {% if pode_alterar_status %}
+  {% if pode_reabrir %}
     <div
-      class="modal fade{% if modal_aberto == 'status' %} show{% endif %}"
-      id="mudar-situacao"
+      class="modal fade{% if modal_aberto == 'reabrir' %} show{% endif %}"
+      id="reabrir-manutencao"
       tabindex="-1"
       role="dialog"
-      aria-labelledby="mudar-situacao-titulo"
-      aria-hidden="{% if modal_aberto == 'status' %}false{% else %}true{% endif %}"
-      {% if modal_aberto == 'status' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
+      aria-labelledby="reabrir-manutencao-titulo"
+      aria-hidden="{% if modal_aberto == 'reabrir' %}false{% else %}true{% endif %}"
+      {% if modal_aberto == 'reabrir' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <form class="modal-content" method="post" action="{% url 'manutencoes:mudar_status' manutencao.pk %}" novalidate>
           {% csrf_token %}
+          <input type="hidden" name="acao" value="ABERTA">
           <div class="modal-header">
-            <h5 class="modal-title" id="mudar-situacao-titulo">Mudar situação</h5>
+            <h5 class="modal-title" id="reabrir-manutencao-titulo">Reabrir manutenção</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
           </div>
 
           <div class="modal-body">
-            <div class="mb-0">
-              <label class="form-label" for="{{ formulario_status.acao.id_for_label }}">
-                {{ formulario_status.acao.label }}
-              </label>
-              {{ formulario_status.acao }}
-              {% for erro in formulario_status.acao.errors %}
-                <div class="text-danger small mt-1">{{ erro }}</div>
-              {% endfor %}
-            </div>
+            <p class="text-body-secondary mb-0">
+              Reabrir devolve a manutenção à operação. Ela volta como aberta e segue
+              sendo acompanhada.
+            </p>
           </div>
 
           <div class="modal-footer">
             <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
-              Cancelar
+              Voltar
             </button>
-            <button type="submit" class="btn btn-primary">Atualizar situação</button>
+            <button type="submit" class="btn btn-primary">Reabrir</button>
           </div>
         </form>
       </div>
@@ -750,7 +762,7 @@
       aria-hidden="{% if modal_aberto == 'concluir' %}false{% else %}true{% endif %}"
       {% if modal_aberto == 'concluir' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-        <form class="modal-content" method="post" action="{% url 'manutencoes:concluir' manutencao.pk %}" novalidate>
+        <form class="modal-content" method="post" enctype="multipart/form-data" action="{% url 'manutencoes:concluir' manutencao.pk %}" novalidate>
           {% csrf_token %}
           <div class="modal-header">
             <h5 class="modal-title" id="concluir-manutencao-titulo">Concluir manutenção</h5>
@@ -780,7 +792,7 @@
               {% include "pages/cadastros/_campo.html" with campo=formulario_conclusao.descricao_servico %}
             {% endif %}
 
-            <div class="mb-0">
+            <div class="mb-6">
               <label class="form-label" for="{{ formulario_conclusao.custo_real.id_for_label }}">
                 {{ formulario_conclusao.custo_real.label }}
               </label>
@@ -788,6 +800,34 @@
               {% for erro in formulario_conclusao.custo_real.errors %}
                 <div class="text-danger small mt-1">{{ erro }}</div>
               {% endfor %}
+            </div>
+
+            {% comment %}A foto é opcional e entra no mesmo envio: o clipe é o mesmo
+            das demandas, e a prova fica presa à manutenção concluída.{% endcomment %}
+            <div class="mb-0">
+              <div class="fw-medium mb-2">Foto (opcional)</div>
+              <div class="eithra-clipe">
+                <input
+                  type="file"
+                  name="evidencias"
+                  id="id_evidencias_conclusao"
+                  class="eithra-clipe-entrada"
+                  accept="{{ limites_evidencia.aceite }}"
+                  multiple>
+                <button
+                  type="button"
+                  class="eithra-acao-icone"
+                  data-eithra-clipe="#id_evidencias_conclusao"
+                  title="Anexar foto, documento ou vídeo"
+                  aria-label="Anexar foto, documento ou vídeo">
+                  <i class="bx bx-paperclip" aria-hidden="true"></i>
+                </button>
+                <span class="eithra-clipe-texto">
+                  {{ limites_evidencia.formatos }}, até {{ limites_evidencia.foto }} por foto,
+                  {{ limites_evidencia.documento }} por documento e {{ limites_evidencia.video }} por vídeo.
+                </span>
+              </div>
+              <div class="eithra-miniaturas" data-eithra-miniaturas="#id_evidencias_conclusao" hidden></div>
             </div>
 
             {% include "pages/estoque/_material_do_trabalho.html" with material_condominio=manutencao.condominio material_texto="descricao_servico" %}
@@ -846,6 +886,64 @@
       </div>
     </div>
   {% endif %}
+
+  {% comment %}Contar novidade: a situação de agora é consequência do que se
+  escreve. A manutenção não guarda por que espera, então o que distingue as duas
+  esperas é o texto da novidade.{% endcomment %}
+  {% if pode_contar_novidade %}
+    <div
+      class="modal fade{% if modal_aberto == 'novidade' %} show{% endif %}"
+      id="contar-novidade"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="contar-novidade-titulo"
+      aria-hidden="{% if modal_aberto == 'novidade' %}false{% else %}true{% endif %}"
+      {% if modal_aberto == 'novidade' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" method="post" action="{% url 'manutencoes:contar_novidade' manutencao.pk %}" novalidate>
+          {% csrf_token %}
+          <div class="modal-header">
+            <h5 class="modal-title" id="contar-novidade-titulo">Contar novidade</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+
+          <div class="modal-body">
+            <span class="form-label d-block">{{ formulario_novidade.situacao.label }}</span>
+            <div class="eithra-situacao-relato" role="group" aria-label="Situação da manutenção agora">
+              <div class="d-flex flex-wrap gap-2">
+                {% for escolha in formulario_novidade.situacao %}
+                  {{ escolha.tag }}
+                  <label class="eithra-chip-opcao" for="{{ escolha.id_for_label }}">{{ escolha.choice_label }}</label>
+                {% endfor %}
+              </div>
+            </div>
+            {% for erro in formulario_novidade.situacao.errors %}
+              <div class="text-danger small mt-1">{{ erro }}</div>
+            {% endfor %}
+
+            <div class="mt-3">
+              {% comment %}O que mudou é texto livre: pode ser escrito ou ditado, e a
+              fala só preenche este campo.{% endcomment %}
+              {% if voz_disponivel %}
+                {% url 'manutencoes:transcrever' as url_da_transcricao %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_novidade.texto voz_url=url_da_transcricao voz_manutencao=manutencao.pk classe="mb-0" %}
+                <p class="eithra-ditar-recado" data-eithra-ditar-recado hidden aria-live="polite"></p>
+              {% else %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_novidade.texto classe="mb-0" %}
+              {% endif %}
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
+              Cancelar
+            </button>
+            <button type="submit" class="btn btn-primary">Registrar novidade</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -856,4 +954,7 @@
   {% if voz_disponivel %}
     <script src="{% static 'js/eithra-ditar.js' %}"></script>
   {% endif %}
+  {% comment %}O clipe e as miniaturas do concluir: a foto entra no mesmo envio que
+  conclui a manutenção.{% endcomment %}
+  <script src="{% static 'js/eithra-anexos.js' %}"></script>
 {% endblock %}
