@@ -13,7 +13,7 @@ com o condomínio. Quem não pode importar não é avisado de que o registro
 existe: a resposta é 404.
 """
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.contrib import messages
@@ -93,6 +93,8 @@ from apps.balancos.validacao_financeira import TOLERANCIA, validar_balanco
 # Quantidade de recebimentos recentes mostrados. A lista é de apoio: o que
 # importa é o que acabou de chegar, não um arquivo morto.
 LIMITE_DA_LISTA = 50
+# Meses em vigor na tela: o bastante para anos de histórico, agrupados por ano.
+LIMITE_DE_MESES = 240
 
 
 @login_required
@@ -838,26 +840,126 @@ def _executar_evidencia(request, instancia, *, acao: str, **decisao):
 
 
 def _render(request, *, condominios, formulario=None, status=200):
-    """Monta a tela com o que já foi recebido e o formulário de entrada."""
+    """A tela dos balanços: o caixa de relance, os meses por ano e o que falta.
+
+    Cada mês aparece uma vez — o balanço em vigor. O PDF que o originou fica no
+    menu da linha, e a lista completa de importações é memória técnica, guardada
+    num histórico recolhido. Fica à vista só a importação ainda por conferir.
+    """
     recebidas = (
         ImportacaoBalanco.objects.filter(condominio__in=condominios)
         .select_related("condominio")
         .order_by("-criado_em")[:LIMITE_DA_LISTA]
     )
-    confirmados = (
+    confirmados = list(
         BalancoMensal.objects.filter(condominio__in=condominios)
         .select_related("condominio")
         .exclude(status=StatusBalanco.SUBSTITUIDO)
-        .order_by("-competencia", "-versao")[:LIMITE_DA_LISTA]
+        .order_by("-competencia", "-versao")[:LIMITE_DE_MESES]
     )
+    # A ligação marca os próprios objetos da consulta; a tela relê os mesmos.
     _ligar_balancos_confirmados(recebidas)
+    pdf_por_balanco = {
+        importacao.balanco_confirmado.pk: importacao.pk
+        for importacao in recebidas
+        if importacao.balanco_confirmado and importacao.storage_key
+    }
+    linhas = [_balanco_da_lista(item, pdf_por_balanco.get(item.pk)) for item in confirmados]
+    por_conferir = [
+        importacao
+        for importacao in recebidas
+        if not importacao.balanco_confirmado and not importacao.confirmado_em
+    ]
+    varios_condominios = len({item.condominio_id for item in confirmados}) > 1
+    anos = [] if varios_condominios else _anos_da_lista(linhas)
     contexto = {
-        "balancos_confirmados": [_balanco_da_lista(item) for item in confirmados],
+        "balancos_confirmados": linhas,
+        "varios_condominios": varios_condominios,
+        "anos": anos,
+        "numeros": _numeros_do_topo(linhas, anos, por_conferir),
+        "por_conferir": por_conferir,
         "importacoes": recebidas,
         "formulario_importacao": formulario or ImportacaoBalancoForm(condominios=condominios),
         "limite_de_upload": formatar_tamanho(limite_de_upload()),
     }
     return render(request, "pages/balancos/importacoes.html", contexto, status=status)
+
+
+def _anos_da_lista(linhas) -> list[dict]:
+    """Os meses agrupados por ano, do mais novo para o mais antigo.
+
+    O ano corrente vem aberto; os outros, recolhidos. O mês que falta no meio da
+    sequência é dito no próprio ano — e, no ano mais recente, também o mês que
+    já deveria ter chegado.
+    """
+    if not linhas:
+        return []
+    por_ano: dict[int, list] = {}
+    for linha in linhas:
+        por_ano.setdefault(linha["data"].year, []).append(linha)
+    hoje = timezone.localdate()
+    ultimo_esperado = (hoje.replace(day=1) - timedelta(days=1)).replace(day=1)
+    primeiro = min(linha["data"] for linha in linhas)
+    anos = []
+    for ano in sorted(por_ano, reverse=True):
+        meses = por_ano[ano]
+        presentes = {linha["data"].month for linha in meses}
+        inicio = primeiro.month if ano == primeiro.year else 1
+        fim = ultimo_esperado.month if ano == ultimo_esperado.year else 12
+        if ano > ultimo_esperado.year:
+            fim = max(presentes)
+        faltando = [
+            NOMES_DO_MES[mes] for mes in range(inicio, fim + 1) if mes not in presentes
+        ]
+        resultado = sum((linha["resultado_valor"] for linha in meses), Decimal("0"))
+        anos.append(
+            {
+                "ano": ano,
+                "meses": meses,
+                "quantos": len(meses),
+                "faltando": faltando,
+                "resultado": _moeda_com_sinal(resultado),
+                "resultado_negativo": resultado < 0,
+                "aberto": not anos,
+            }
+        )
+    return anos
+
+
+def _numeros_do_topo(linhas, anos, por_conferir) -> dict:
+    """Saldo atual, resultado do ano e as pendências, para ler de relance."""
+    if not linhas:
+        return {}
+    atual = linhas[0]
+    pendencias = []
+    for ano in anos:
+        for mes in ano["faltando"]:
+            pendencias.append(f"{mes[:3]}/{ano['ano']} falta")
+    if por_conferir:
+        quantos = len(por_conferir)
+        pendencias.append(
+            f"{quantos} importação por conferir"
+            if quantos == 1
+            else f"{quantos} importações por conferir"
+        )
+    return {
+        "saldo": atual["saldo"],
+        "saldo_mes": atual["competencia"],
+        "resultado_ano": anos[0]["resultado"] if anos else None,
+        "resultado_ano_negativo": anos[0]["resultado_negativo"] if anos else False,
+        "ano": anos[0]["ano"] if anos else None,
+        "pendencias": pendencias,
+    }
+
+
+def _moeda_com_sinal(valor: Decimal) -> str:
+    """Resultado com o sinal à vista: ``+ R$ 5.290,21`` ou ``− R$ 825,32``."""
+    texto = _moeda(decimal_para_texto(abs(valor))) or "R$ 0,00"
+    if valor > 0:
+        return f"+ {texto}"
+    if valor < 0:
+        return f"− {texto}"
+    return texto
 
 
 def _ligar_balancos_confirmados(importacoes) -> None:
@@ -1383,15 +1485,31 @@ def _distribuir_evidencias(categorias: list[dict], por_vinculo: dict) -> None:
             )
 
 
-def _balanco_da_lista(balanco) -> dict:
-    """Resumo curto do balanço confirmado para a tela principal."""
+def _balanco_da_lista(balanco, importacao_pk=None) -> dict:
+    """Uma linha do mês: receitas, despesas, resultado, saldo e o alerta.
+
+    O alerta só aparece quando a soma do detalhe se afasta do total declarado
+    em mais de R$ 1,00 — o mês vale pelo total, mas alguém precisa olhar.
+    """
     resumo = balanco.resumo or {}
+    receitas = texto_para_decimal(resumo.get("receitas_total")) or Decimal("0")
+    despesas = texto_para_decimal(resumo.get("despesas_total")) or Decimal("0")
+    resultado = receitas - despesas
+    nao_associado = texto_para_decimal(resumo.get("valor_nao_associado")) or Decimal("0")
     return {
         "pk": balanco.pk,
+        "data": balanco.competencia,
         "condominio": balanco.condominio.nome,
         "competencia": _competencia_por_extenso(balanco.competencia.isoformat()),
+        "mes": NOMES_DO_MES[balanco.competencia.month].capitalize(),
         "receitas": _moeda(resumo.get("receitas_total")),
         "despesas": _moeda(resumo.get("despesas_total")),
+        "resultado": _moeda_com_sinal(resultado),
+        "resultado_valor": resultado,
+        "resultado_negativo": resultado < 0,
+        "saldo": _moeda(resumo.get("saldo_final")),
+        "alerta": abs(nao_associado) > Decimal("1.00"),
+        "importacao_pk": importacao_pk,
         "status": "Confirmado",
     }
 

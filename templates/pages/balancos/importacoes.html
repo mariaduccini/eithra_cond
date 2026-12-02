@@ -31,22 +31,123 @@
     </div>
   </div>
 
-  {% if balancos_confirmados %}
-    <div class="card mb-4">
-      <div class="card-header">
-        <h2 class="h6 mb-1">Balanços confirmados</h2>
-        <p class="text-body-secondary small mb-0">Visão rápida do que já virou balanço do mês.</p>
+  {% if numeros %}
+    <div class="row g-3 mb-4">
+      <div class="col-12 col-md-4">
+        <div class="eithra-projeto-kpi">
+          <div class="eithra-projeto-kpi-rotulo">Saldo em {{ numeros.saldo_mes|lower }}</div>
+          <div class="eithra-projeto-kpi-valor">{{ numeros.saldo|default:"—" }}</div>
+        </div>
       </div>
+      <div class="col-12 col-md-4">
+        <div class="eithra-projeto-kpi">
+          <div class="eithra-projeto-kpi-rotulo">Resultado de {{ numeros.ano }}</div>
+          <div class="eithra-projeto-kpi-valor {% if numeros.resultado_ano_negativo %}text-danger{% else %}text-success{% endif %}">{{ numeros.resultado_ano|default:"—" }}</div>
+        </div>
+      </div>
+      <div class="col-12 col-md-4">
+        <div class="eithra-projeto-kpi{% if numeros.pendencias %} eithra-balancos-pendente{% endif %}">
+          <div class="eithra-projeto-kpi-rotulo">Pendências</div>
+          {% if numeros.pendencias %}
+            <div class="eithra-balancos-pendencias">{{ numeros.pendencias|join:" · " }}</div>
+          {% else %}
+            <div class="eithra-projeto-kpi-valor text-success">Nenhuma</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if por_conferir %}
+    <div class="card mb-4 border-warning">
+      <div class="card-header">
+        <h2 class="h6 mb-0">Por conferir</h2>
+      </div>
+      <ul class="list-group list-group-flush">
+        {% for importacao in por_conferir %}
+          <li class="list-group-item d-flex align-items-center justify-content-between gap-2">
+            <a href="{% url 'balancos:detalhe' importacao.pk %}" class="text-break">{{ importacao.nome_original }}</a>
+            <span class="badge bg-label-{{ importacao.tom_da_situacao }}">{{ importacao.situacao_para_a_gestao }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  {% if anos %}
+    <div class="card mb-3">
+      <div class="table-responsive">
+        <table class="table eithra-projeto-grade align-middle mb-0">
+          <thead>
+            <tr>
+              <th scope="col">Mês</th>
+              <th scope="col" class="text-end">Receitas</th>
+              <th scope="col" class="text-end">Despesas</th>
+              <th scope="col" class="text-end">Resultado</th>
+              <th scope="col" class="text-end">Saldo final</th>
+              <th scope="col" class="eithra-projeto-grade-acoes"><span class="visually-hidden">Ações</span></th>
+            </tr>
+          </thead>
+          {% for ano in anos %}
+            <tbody class="eithra-projeto-grupo{% if not ano.aberto %} eithra-projeto-grupo--fechado{% endif %}" data-eithra-grupo>
+              <tr class="eithra-projeto-grade-etapa">
+                <th scope="row" colspan="3">
+                  <button type="button" class="eithra-projeto-alternar" data-eithra-alternar aria-expanded="{% if ano.aberto %}true{% else %}false{% endif %}">
+                    <i class="bx bx-chevron-right" aria-hidden="true"></i>{{ ano.ano }}
+                    <span class="fw-normal text-body-secondary ms-1">· {{ ano.quantos }} {% if ano.quantos == 1 %}mês{% else %}meses{% endif %}</span>
+                  </button>
+                  {% for mes in ano.faltando %}
+                    <span class="badge bg-label-warning ms-1">{{ mes }} falta</span>
+                  {% endfor %}
+                </th>
+                <td class="text-end {% if ano.resultado_negativo %}text-danger{% else %}text-success{% endif %}">{{ ano.resultado }}</td>
+                <td></td>
+                <td></td>
+              </tr>
+              {% for balanco in ano.meses %}
+                <tr class="eithra-projeto-grade-entrega">
+                  <td>
+                    <a href="{% url 'balancos:balanco' balanco.pk %}" class="text-body">{{ balanco.mes }}</a>
+                    {% if balanco.alerta %}
+                      <i class="bx bx-error text-warning ms-1" title="A soma das linhas não bate com o total do mês" aria-label="A soma das linhas não bate com o total do mês"></i>
+                    {% endif %}
+                  </td>
+                  <td class="text-end">{{ balanco.receitas|default:"—" }}</td>
+                  <td class="text-end">{{ balanco.despesas|default:"—" }}</td>
+                  <td class="text-end {% if balanco.resultado_negativo %}text-danger{% else %}text-success{% endif %}">{{ balanco.resultado }}</td>
+                  <td class="text-end">{{ balanco.saldo|default:"—" }}</td>
+                  <td class="eithra-projeto-grade-acoes">
+                    <div class="dropdown">
+                      <button type="button" class="eithra-acao-icone" data-bs-toggle="dropdown" aria-expanded="false" title="Ações" aria-label="Ações de {{ balanco.competencia }}">
+                        <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                      </button>
+                      <ul class="dropdown-menu dropdown-menu-end">
+                        <li><a class="dropdown-item" href="{% url 'balancos:balanco' balanco.pk %}"><i class="bx bx-bar-chart-alt-2 me-1" aria-hidden="true"></i>Abrir o mês</a></li>
+                        {% if balanco.importacao_pk %}
+                          <li><a class="dropdown-item" href="{% url 'balancos:arquivo' balanco.importacao_pk %}"><i class="bx bx-file me-1" aria-hidden="true"></i>Ver o PDF original</a></li>
+                        {% endif %}
+                      </ul>
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          {% endfor %}
+        </table>
+      </div>
+    </div>
+  {% elif balancos_confirmados %}
+    <div class="card mb-4">
       <div class="table-responsive">
         <table class="table align-middle mb-0">
           <thead>
             <tr>
               <th scope="col">Competência</th>
               <th scope="col">Condomínio</th>
-              <th scope="col">Receitas</th>
-              <th scope="col">Despesas</th>
-              <th scope="col">Status</th>
-              <th scope="col" class="text-center">Ações</th>
+              <th scope="col" class="text-end">Receitas</th>
+              <th scope="col" class="text-end">Despesas</th>
+              <th scope="col" class="text-end">Saldo final</th>
+              <th scope="col" class="eithra-projeto-grade-acoes"><span class="visually-hidden">Ações</span></th>
             </tr>
           </thead>
           <tbody>
@@ -54,17 +155,11 @@
               <tr>
                 <td class="fw-medium">{{ balanco.competencia }}</td>
                 <td>{{ balanco.condominio }}</td>
-                <td>{{ balanco.receitas|default:"—" }}</td>
-                <td>{{ balanco.despesas|default:"—" }}</td>
-                <td><span class="badge bg-label-success">{{ balanco.status }}</span></td>
-                <td class="text-center">
-                  <a
-                    class="btn btn-icon btn-text-secondary rounded-pill"
-                    href="{% url 'balancos:balanco' balanco.pk %}"
-                    title="Ver balanço"
-                    aria-label="Ver balanço">
-                    <i class="bx bx-bar-chart-alt-2" aria-hidden="true"></i>
-                  </a>
+                <td class="text-end">{{ balanco.receitas|default:"—" }}</td>
+                <td class="text-end">{{ balanco.despesas|default:"—" }}</td>
+                <td class="text-end">{{ balanco.saldo|default:"—" }}</td>
+                <td class="eithra-projeto-grade-acoes">
+                  <a class="eithra-acao-icone" href="{% url 'balancos:balanco' balanco.pk %}" title="Ver balanço" aria-label="Ver balanço"><i class="bx bx-bar-chart-alt-2" aria-hidden="true"></i></a>
                 </td>
               </tr>
             {% endfor %}
@@ -74,10 +169,17 @@
     </div>
   {% endif %}
 
-  <div class="card">
+  <div class="d-flex justify-content-end mb-4">
+    <button type="button" class="btn btn-sm btn-text-secondary" data-bs-toggle="collapse" data-bs-target="#historico-importacoes" aria-expanded="false" aria-controls="historico-importacoes">
+      <i class="bx bx-history me-1" aria-hidden="true"></i>Histórico de importações
+    </button>
+  </div>
+
+  <div class="collapse" id="historico-importacoes">
+  <div class="card mb-4">
     <div class="card-header">
-      <h2 class="h6 mb-1">Importações recebidas</h2>
-      <p class="text-body-secondary small mb-0">Arquivos técnicos recebidos da administração.</p>
+      <h2 class="h6 mb-1">Histórico de importações</h2>
+      <p class="text-body-secondary small mb-0">Os arquivos recebidos da administração, como chegaram.</p>
     </div>
     {% if importacoes %}
       <div class="table-responsive">
@@ -179,6 +281,7 @@
       {% include "components/state.html" with state_icon="bx-file" state_title="Nenhum arquivo recebido ainda" state_message="Quando a administração enviar o balanço do mês, ele aparece aqui." %}
     {% endif %}
   </div>
+  </div>
 
   <div
     class="modal fade{% if formulario_importacao.errors %} show{% endif %}"
@@ -237,4 +340,14 @@
       </form>
     </div>
   </div>
+  <script>
+    // O ano abre e fecha os seus meses.
+    document.querySelectorAll("[data-eithra-alternar]").forEach(function (botao) {
+      botao.addEventListener("click", function () {
+        var grupo = botao.closest("[data-eithra-grupo]");
+        var fechado = grupo.classList.toggle("eithra-projeto-grupo--fechado");
+        botao.setAttribute("aria-expanded", fechado ? "false" : "true");
+      });
+    });
+  </script>
 {% endblock %}

@@ -1396,8 +1396,9 @@ class BalancoConfirmadoTests(BaseConfirmacaoTests):
         self.client.force_login(self.sindica)
         resposta = self.client.get(reverse("balancos:importacoes"))
 
-        self.assertContains(resposta, "Balanços confirmados")
-        self.assertContains(resposta, "Agosto/2026")
+        # Os meses vêm agrupados por ano: o ano no grupo, o mês na linha.
+        self.assertContains(resposta, "Agosto")
+        self.assertContains(resposta, "2026")
         self.assertContains(resposta, "R$ 50.000,00")
         self.assertContains(resposta, "R$ 16.650,00")
         self.assertContains(resposta, "Balanço confirmado")
