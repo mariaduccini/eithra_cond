@@ -2,8 +2,8 @@
 Diz qual condomínio está em vista e — quando a pessoa responde por mais de um —
 permite trocar.
 
-O nome e a marca aparecem sempre, mesmo com um só vínculo: é isso que diz onde
-a pessoa está operando. Com mais de um condomínio, o mesmo bloco vira a escolha
+Com um só condomínio, nada aparece: o nome e a marca já estão no menu lateral,
+e repetir em cada tela só ocupa espaço. Com mais de um, o bloco vira a escolha
 entre eles, e trocar muda nome e logo juntos — nunca a marca de um com o nome
 de outro.
 {% endcomment %}
@@ -31,10 +31,5 @@ de outro.
         {% endfor %}
       </ul>
     </div>
-  {% else %}
-    <span class="eithra-contexto-condominio">
-      {% include "pages/cadastros/_logo_condominio.html" %}
-      <span class="eithra-contexto-nome">{{ condominio_atual.nome }}</span>
-    </span>
   {% endif %}
 {% endif %}
