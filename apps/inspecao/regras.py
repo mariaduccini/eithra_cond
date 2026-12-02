@@ -19,6 +19,8 @@ import re
 import unicodedata
 from datetime import timedelta
 
+from django.utils import timezone
+
 from apps.cadastros.models import Equipamento, TipoEquipamento
 from apps.demandas.constants import AreaDemanda, RiscoDemanda, TipoProblema
 from apps.demandas.models import Demanda
@@ -439,7 +441,7 @@ def _demandas(condominio, hoje):
         Demanda.objects.filter(condominio=condominio, ativo=True)
         .abertas()
         .exclude(area=AreaDemanda.ADMINISTRATIVA)
-        .filter(atualizado_em__lt=limite)
+        .filter(atualizado_em__date__lt=limite)
     )
     achados = []
     for demanda in abertas:
@@ -457,7 +459,7 @@ def _demandas(condominio, hoje):
                 regra="demanda_parada",
                 gravidade=Gravidade.URGENTE,
                 titulo=demanda.titulo,
-                motivo=f"Demanda parada desde {demanda.atualizado_em:%d/%m/%Y}",
+                motivo=f"Demanda parada desde {timezone.localtime(demanda.atualizado_em):%d/%m/%Y}",
                 objeto_tipo="demanda",
                 objeto_id=demanda.pk,
             )
