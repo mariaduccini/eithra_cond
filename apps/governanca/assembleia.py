@@ -212,6 +212,7 @@ class BaseFinanceira:
     despesa_extraordinaria_media: Decimal = ZERO
     despesa_recorrente_media: Decimal = ZERO
     taxa_extra_media: Decimal = ZERO
+    taxa_extra_recente: Decimal = ZERO
     receita_recorrente: Decimal = ZERO
     resultado_recorrente: Decimal = ZERO
     resultado_recente: Decimal = ZERO
@@ -343,6 +344,20 @@ def _resultado_recorrente_de(meses) -> Decimal:
     return receita - despesa
 
 
+def _taxa_extra_recente(meses, taxa_extra_media: Decimal) -> Decimal:
+    """O ritmo recente da taxa extra, para o boleto comparado ao de hoje.
+
+    A média de doze meses dilui a taxa extra pelos meses anteriores a ela
+    começar. Quando já há pelo menos três meses com taxa extra, vale a média
+    dos três mais recentes que a tiveram; antes disso, a média de sempre.
+    ``meses`` vem do mais recente para o mais antigo.
+    """
+    com_extra = [m.taxa_extra for m in meses if m.taxa_extra > ZERO]
+    if len(com_extra) >= MESES_RECENTES:
+        return _media(com_extra[:MESES_RECENTES])
+    return taxa_extra_media
+
+
 def base_financeira(condominio) -> BaseFinanceira:
     """Como o condomínio fecha o mês, e com quanto caixa pode contar.
 
@@ -378,6 +393,7 @@ def base_financeira(condominio) -> BaseFinanceira:
         despesa_extraordinaria_media=extraordinaria_media,
         despesa_recorrente_media=despesa_recorrente,
         taxa_extra_media=taxa_extra_media,
+        taxa_extra_recente=_taxa_extra_recente(meses, taxa_extra_media),
         receita_recorrente=receita_recorrente,
         resultado_recorrente=receita_recorrente - despesa_recorrente,
         resultado_recente=_resultado_recorrente_de(meses[:MESES_RECENTES]),
@@ -482,10 +498,18 @@ def aumento_por_tipo(
     valor_mensal: Decimal,
     *,
     taxa_extra_media: Decimal = ZERO,
+    arrecadacao_efetiva: Decimal | None = None,
+    arrecadacao: Decimal | None = None,
 ) -> tuple[TipoDeApartamento, ...]:
     """O aumento mensal por tipo de apartamento.
 
-    Com fração completa, cada grupo é um tipo e paga ``valor_mensal × fração``.
+    Com fração completa, cada grupo é um tipo. O aumento é o percentual aplicado
+    sobre a taxa que o tipo paga hoje: ``valor_mensal ÷ arrecadação efetiva ×
+    (fração × arrecadação cheia)``. Assim o R$ que cada apartamento paga a mais
+    bate com o percentual mostrado — inclusive quando a isenção da síndica
+    diminui a arrecadação efetiva mas não a taxa cobrada. Sem arrecadação
+    informada, resta o rateio direto ``valor_mensal × fração``.
+
     Sem fração completa, o rateio é igual — e a tela avisa que esse número não
     vale para a assembleia. Quando há taxa extra, mostra-se também o boleto
     comparado ao de hoje: o aumento menos a taxa extra proporcional à fração,
@@ -509,9 +533,22 @@ def aumento_por_tipo(
     for unidade in ativas:
         grupos[unidade.fracao_ideal] = grupos.get(unidade.fracao_ideal, 0) + 1
 
+    # O percentual é o aumento sobre a arrecadação efetiva; a taxa do tipo é o
+    # que ele paga hoje, com a arrecadação cheia. Sem uma das duas, o aumento
+    # volta ao rateio direto sobre a arrecadação.
+    cobrar_por_percentual = (
+        arrecadacao_efetiva is not None
+        and arrecadacao_efetiva > ZERO
+        and arrecadacao is not None
+    )
+
     tipos = []
     for indice, fracao in enumerate(sorted(grupos), start=1):
-        aumento = _arredonda_para_cima(valor_mensal * fracao)
+        if cobrar_por_percentual:
+            percentual = valor_mensal / arrecadacao_efetiva
+            aumento = _arredonda_para_cima(percentual * (fracao * arrecadacao))
+        else:
+            aumento = _arredonda_para_cima(valor_mensal * fracao)
         boleto = None
         if taxa_extra_media > ZERO:
             boleto = aumento - _arredonda_centavos(taxa_extra_media * fracao)

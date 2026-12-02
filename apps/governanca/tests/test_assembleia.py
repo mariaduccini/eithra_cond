@@ -273,6 +273,41 @@ class BaseFinanceiraTests(TestCase):
         )
         self.assertEqual(degraus[0].valor_mensal, Decimal("0"))
 
+    def test_taxa_extra_recente_olha_os_tres_meses_que_a_tiveram(self):
+        # Cinco meses; a taxa extra só aparece nos três mais recentes (out, nov,
+        # dez) e cresce. A média de todos os meses dilui; a recente não.
+        extras = {2: 300, 3: 600, 4: 900}
+        for indice, competencia in enumerate(_meses(5)):
+            linhas = (
+                [lancamento(extras[indice], "Taxa extra - obra")]
+                if indice in extras
+                else []
+            )
+            criar_balanco(
+                self.condominio,
+                self.gestao,
+                competencia,
+                receita=1000,
+                despesa=800,
+                receitas=linhas,
+            )
+        base = assembleia.base_financeira(self.condominio)
+        self.assertEqual(base.taxa_extra_media, Decimal("360.00"))
+        self.assertEqual(base.taxa_extra_recente, Decimal("600.00"))
+
+    def test_sem_tres_meses_com_taxa_extra_vale_a_media_de_sempre(self):
+        criar_balanco(
+            self.condominio,
+            self.gestao,
+            date(2026, 12, 1),
+            receita=2000,
+            despesa=1000,
+            receitas=[lancamento(500, "Taxa extra - obra do telhado")],
+        )
+        base = assembleia.base_financeira(self.condominio)
+        self.assertEqual(base.taxa_extra_media, Decimal("500.00"))
+        self.assertEqual(base.taxa_extra_recente, Decimal("500.00"))
+
 
 class EscadaTests(TestCase):
     """Os quatro degraus, cumulativos, com o caixa abatendo o que vem primeiro."""
@@ -385,6 +420,57 @@ class AumentoPorTipoTests(TestCase):
         self.assertEqual(tipos[0].aumento_mensal, Decimal("500"))
         # 500 de aumento menos 200×0,5 = 100 de taxa extra que sai do boleto.
         self.assertEqual(tipos[0].boleto_hoje, Decimal("400.00"))
+
+    def test_com_isencao_o_aumento_do_tipo_bate_com_o_percentual(self):
+        # A menor fração é a da síndica; a isenção tira a taxa dela do
+        # denominador do percentual, mas não a taxa que o apartamento paga.
+        self.condominio.arrecadacao_ordinaria_mensal = Decimal("53234.10")
+        self.condominio.isencao_sindica = True
+        self.condominio.save(
+            update_fields=["arrecadacao_ordinaria_mensal", "isencao_sindica"]
+        )
+        criar_unidade(self.condominio, "Ap 1", Decimal("0.0164968"))
+        criar_unidade(self.condominio, "Ap 2", Decimal("0.9835032"))
+        self.assertTrue(assembleia.fracoes_conferidas(self.condominio).completa)
+
+        efetiva = assembleia.arrecadacao_efetiva(self.condominio)
+        self.assertEqual(efetiva, Decimal("52355.91"))
+        tipos = assembleia.aumento_por_tipo(
+            self.condominio,
+            Decimal("9006.28"),
+            arrecadacao_efetiva=efetiva,
+            arrecadacao=Decimal("53234.10"),
+        )
+        menor = tipos[0]
+        self.assertEqual(menor.fracao, Decimal("0.0164968"))
+        # 17,20% sobre a taxa do tipo (878,19) dá 152 — não os 149 do rateio direto.
+        self.assertEqual(menor.aumento_mensal, Decimal("152"))
+        percentual = assembleia.percentual_de_aumento(Decimal("9006.28"), efetiva)
+        taxa_do_tipo = menor.fracao * Decimal("53234.10")
+        diferenca = abs(menor.aumento_mensal - percentual / Decimal("100") * taxa_do_tipo)
+        self.assertLess(diferenca, Decimal("1"))
+
+    def test_sem_isencao_o_aumento_nao_muda(self):
+        self.condominio.arrecadacao_ordinaria_mensal = Decimal("53234.10")
+        self.condominio.save(update_fields=["arrecadacao_ordinaria_mensal"])
+        criar_unidade(self.condominio, "Ap 1", Decimal("0.0164968"))
+        criar_unidade(self.condominio, "Ap 2", Decimal("0.9835032"))
+        efetiva = assembleia.arrecadacao_efetiva(self.condominio)
+        # Sem isenção, efetiva e cheia são a mesma: o resultado é o rateio direto.
+        self.assertEqual(efetiva, Decimal("53234.10"))
+        tipos = assembleia.aumento_por_tipo(
+            self.condominio,
+            Decimal("9006.28"),
+            arrecadacao_efetiva=efetiva,
+            arrecadacao=Decimal("53234.10"),
+        )
+        self.assertEqual(tipos[0].aumento_mensal, Decimal("149"))
+
+    def test_sem_arrecadacao_fica_no_rateio_direto(self):
+        criar_unidade(self.condominio, "Ap 1", Decimal("0.0164968"))
+        criar_unidade(self.condominio, "Ap 2", Decimal("0.9835032"))
+        tipos = assembleia.aumento_por_tipo(self.condominio, Decimal("9006.28"))
+        self.assertEqual(tipos[0].aumento_mensal, Decimal("149"))
 
 
 class ProjetosDoPlanoTests(TestCase):

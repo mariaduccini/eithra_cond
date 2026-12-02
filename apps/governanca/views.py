@@ -1238,7 +1238,11 @@ def _render_assembleia(request, visiveis, atual):
     )
     tipos_por_degrau = [
         assembleia.aumento_por_tipo(
-            atual, degrau.valor_mensal, taxa_extra_media=base.taxa_extra_media
+            atual,
+            degrau.valor_mensal,
+            taxa_extra_media=base.taxa_extra_recente,
+            arrecadacao_efetiva=arrecadacao,
+            arrecadacao=atual.arrecadacao_ordinaria_mensal,
         )
         for degrau in degraus
     ]
