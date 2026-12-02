@@ -22,10 +22,12 @@
 	Variáveis: page_obj (obrigatória) — a página devolvida por
 	apps.core.paginacao.paginar_do_pedido.
 
-	Uma lista sem nenhum registro não mostra rodapé: não há o que contar nem por
-	onde andar, e o vazio já é dito pela própria tela.
+	Uma lista que cabe no menor tamanho de página não mostra rodapé: não há por
+	onde andar nem tamanho a escolher, e a própria lista já diz quanto tem. O
+	rodapé, quando aparece, é uma linha discreta à direita — a atenção continua
+	sendo da lista, não do controle.
 {% endcomment %}
-{% if page_obj.paginator.count %}
+{% if page_obj.paginator.count > page_obj.tamanhos.0 or page_obj.paginator.num_pages > 1 %}
   <div class="eithra-paginacao">
     <p class="eithra-paginacao-resumo text-body-secondary small mb-0">
       Mostrando {{ page_obj.start_index }}–{{ page_obj.end_index }} de {{ page_obj.paginator.count }} registro{{ page_obj.paginator.count|pluralize }}
@@ -34,15 +36,11 @@
     <div class="eithra-paginacao-controles">
       <div class="eithra-paginacao-tamanho">
         <span class="eithra-paginacao-rotulo d-none d-sm-inline">Por página</span>
-        <ul class="pagination eithra-paginacao-lista mb-0">
-          {% for opcao in page_obj.tamanhos %}
-            <li class="page-item{% if opcao == page_obj.tamanho %} active{% endif %}">
-              <a class="page-link" href="{% querystring per_page=opcao page=1 %}"
-                 aria-label="Mostrar {{ opcao }} registros por página"
-                 {% if opcao == page_obj.tamanho %}aria-current="true"{% endif %}>{{ opcao }}</a>
-            </li>
-          {% endfor %}
-        </ul>
+        {% for opcao in page_obj.tamanhos %}
+          <a class="eithra-paginacao-opcao{% if opcao == page_obj.tamanho %} is-ativo{% endif %}" href="{% querystring per_page=opcao page=1 %}"
+             aria-label="Mostrar {{ opcao }} registros por página"
+             {% if opcao == page_obj.tamanho %}aria-current="true"{% endif %}>{{ opcao }}</a>
+        {% endfor %}
       </div>
 
       {% if page_obj.paginator.num_pages > 1 %}
