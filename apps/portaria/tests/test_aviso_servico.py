@@ -401,6 +401,34 @@ class IconesTests(BaseDoServico):
         self.assertNotContains(resposta, "bx-log-out-circle")
 
 
+class ToqueDoServicoTests(BaseDoServico):
+    """O toque do serviço agendado só abre janela quando há destinatário.
+
+    O atributo ``data-destinatario`` marca quem será avisado. Sem ele, o toque
+    registra sem abrir aba nenhuma — a janela vazia piscaria no celular e
+    confundiria o porteiro. É esse atributo que o script do painel consulta para
+    decidir se abre a conversa.
+    """
+
+    def test_botao_sem_destinatario_nao_leva_data_destinatario(self):
+        self.moradora.whatsapp = ""
+        self.moradora.aceita_avisos_whatsapp = False
+        self.moradora.save(update_fields=["whatsapp", "aceita_avisos_whatsapp"])
+        self._autorizacao()
+
+        resposta = self._painel()
+
+        self.assertContains(resposta, "data-eithra-aviso-servico")
+        self.assertNotContains(resposta, "data-destinatario")
+
+    def test_botao_com_destinatario_leva_data_destinatario(self):
+        self._autorizacao()
+
+        resposta = self._painel()
+
+        self.assertContains(resposta, 'data-destinatario="Maria"')
+
+
 class WhatsappDaSindicaTests(TestCase):
     """O número da síndica é guardado como se disca: só dígitos."""
 

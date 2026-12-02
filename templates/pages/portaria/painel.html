@@ -350,7 +350,7 @@
                           class="eithra-acao-icone"
                           data-eithra-aviso-servico
                           data-url="{{ item.acao_url }}"
-                          data-destinatario="{{ item.destinatario }}"
+                          {% if item.destinatario %}data-destinatario="{{ item.destinatario }}"{% endif %}
                           title="{% if item.destinatario %}Chegou e avisar {{ item.destinatario }}{% else %}Chegou{% endif %}"
                           aria-label="{% if item.destinatario %}Chegou e avisar {{ item.destinatario }} pelo WhatsApp{% else %}Registrar chegada{% endif %}">
                           <i class="bx bx-log-in-circle" aria-hidden="true"></i>
@@ -434,7 +434,7 @@
                         class="eithra-acao-icone"
                         data-eithra-aviso-servico
                         data-url="{{ item.acao_url }}"
-                        data-destinatario="{{ item.destinatario }}"
+                        {% if item.destinatario %}data-destinatario="{{ item.destinatario }}"{% endif %}
                         title="{% if item.destinatario %}Saiu e avisar {{ item.destinatario }}{% else %}Saiu{% endif %}"
                         aria-label="{% if item.destinatario %}Saiu e avisar {{ item.destinatario }} pelo WhatsApp{% else %}Registrar saída{% endif %}">
                         <i class="bx bx-log-out-circle" aria-hidden="true"></i>
@@ -2505,15 +2505,20 @@
       } catch (erro) {}
     }
 
-    // Chegada e saída de um serviço agendado, num toque só: registra e abre a
-    // conversa de quem pediu o serviço. A janela nasce no gesto do toque (senão
-    // o navegador a bloqueia) e só navega depois do registro. Sem link, a janela
-    // fecha e o painel diz — com o recado — que ninguém tem WhatsApp autorizado.
+    // Chegada e saída de um serviço agendado, num toque só: registra e, quando
+    // há destinatário, abre a conversa de quem pediu o serviço. A janela nasce
+    // no gesto do toque (senão o navegador a bloqueia) e só navega depois do
+    // registro. Sem destinatário, nada de janela: ela piscaria vazia no celular
+    // e confundiria — o toque só registra. Enquanto o pedido corre, o botão
+    // fica desabilitado, para um toque duplo não registrar duas vezes.
     document.querySelectorAll("[data-eithra-aviso-servico]").forEach(function (botao) {
       botao.addEventListener("click", function (evento) {
         evento.preventDefault();
+        botao.disabled = true;
+        botao.setAttribute("aria-busy", "true");
+        var destinatario = (botao.dataset.destinatario || "").trim();
         var token = document.querySelector("input[name='csrfmiddlewaretoken']");
-        var janela = window.open("about:blank", "_blank");
+        var janela = destinatario ? window.open("about:blank", "_blank") : null;
         var pedido = token
           ? fetch(botao.dataset.url, {
               method: "POST",
@@ -2540,9 +2545,9 @@
             if (lido.link) {
               if (janela && !janela.closed) {
                 janela.location.href = lido.link;
-              } else {
-                window.open(lido.link, "_blank");
               }
+              var recado = lido.recado ? lido.recado + " " : "";
+              guardarRecado(recado + "Aviso aberto para " + destinatario + ".", "success");
               window.location.reload();
               return;
             }
@@ -2552,7 +2557,14 @@
             window.location.reload();
           })
           .catch(function () {
+            // Não terminou: a resposta não veio ou não era confiável. Fecha a
+            // janela, avisa o porteiro e recarrega — nunca em silêncio.
             if (janela && !janela.closed) { janela.close(); }
+            guardarRecado(
+              "Não foi possível confirmar o registro. Confira a lista antes de tocar de novo.",
+              "danger"
+            );
+            window.location.reload();
           });
       });
     });
