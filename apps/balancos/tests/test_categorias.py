@@ -740,6 +740,20 @@ class TransferenciaEntreContasTests(TestCase):
         # O total oficial do documento continua o que ele declarou.
         self.assertEqual(validado["despesas_total"], "1500.00")
 
+    def test_reclassificar_marca_a_transferencia_como_interna(self):
+        """A releitura dos já gravados também marca a movimentação interna."""
+        leitura = _validado(
+            _despesa("TRANSFERÊNCIA ENTRE CONTAS", "500.00", CategoriaEithra.OUTROS)
+        )["leitura"]
+
+        mudancas = reclassificar_leitura(leitura)
+
+        self.assertIn("interna", [m["campo"] for m in mudancas])
+        self.assertTrue(leitura["despesas"][0]["interna"])
+
+        correcoes.recalcular_agregados(leitura)
+        self.assertEqual(leitura["categorias"], [])
+
 
 class HistoricoDaNaturezaTests(TestCase):
     """O lançamento visto em 2 dos 3 meses anteriores vira recorrente."""

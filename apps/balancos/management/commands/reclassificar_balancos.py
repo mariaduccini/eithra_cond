@@ -30,7 +30,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.balancos import correcoes, services
-from apps.balancos.categorias import CategoriaEithra, categoria_para, rotulo
+from apps.balancos.categorias import (
+    CategoriaEithra,
+    categoria_para,
+    eh_movimentacao_interna,
+    rotulo,
+)
 from apps.balancos.constants import StatusBalanco
 from apps.balancos.contratos import de_dicionario_validado
 from apps.balancos.models import BalancoMensal, ImportacaoBalanco
@@ -104,6 +109,22 @@ def reclassificar_leitura(leitura: dict, *, condominio=None, historico=None) -> 
                         "valor": despesa.get("valor"),
                     }
                 )
+
+        # A movimentação interna (transferência entre contas) é parte da regra de
+        # categoria: sai dos agregados por categoria e do gasto do mês, mas o
+        # total oficial do documento continua contando com ela.
+        interna = eh_movimentacao_interna(descricao)
+        if interna != bool(despesa.get("interna")):
+            mudancas.append(
+                {
+                    "campo": "interna",
+                    "descricao": descricao,
+                    "de": bool(despesa.get("interna")),
+                    "para": interna,
+                    "valor": despesa.get("valor"),
+                }
+            )
+            despesa["interna"] = interna
     return mudancas
 
 
@@ -162,6 +183,11 @@ def _moeda(valor) -> str:
     if numero is None:
         return "—"
     return f"R$ {numero:,.2f}".replace(",", "@").replace(".", ",").replace("@", ".")
+
+
+def _rotulo_interna(interna: bool) -> str:
+    """Como o relatório diz se a linha é movimentação interna ou gasto do mês."""
+    return "fora do gasto do mês" if interna else "gasto do mês"
 
 
 def _resumo_do_mes(mudancas: list[dict]) -> dict:
@@ -307,6 +333,10 @@ class Command(BaseCommand):
         for mudanca in mudancas:
             if mudanca["campo"] == "categoria":
                 de, para = rotulo(mudanca["de"]), rotulo(mudanca["para"])
+            elif mudanca["campo"] == "interna":
+                de, para = _rotulo_interna(mudanca["de"]), _rotulo_interna(
+                    mudanca["para"]
+                )
             else:
                 de, para = (
                     rotulo_natureza(mudanca["de"]),
