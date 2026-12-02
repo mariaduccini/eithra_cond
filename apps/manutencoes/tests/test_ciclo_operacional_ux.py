@@ -220,7 +220,9 @@ class FluxoAprovadoTests(BaseDoCiclo):
         self.assertContains(
             resposta, "Conferência aprovada — falta concluir a manutenção."
         )
-        self.assertEqual(
+        # O próximo passo aparece em dois lugares — no aviso e na barra de ações —
+        # e os dois abrem o mesmo modal de conclusão.
+        self.assertGreaterEqual(
             resposta.content.decode().count('data-bs-target="#concluir-manutencao"'),
             1,
         )

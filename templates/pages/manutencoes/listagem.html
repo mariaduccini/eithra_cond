@@ -81,7 +81,7 @@
           data-bs-target="#manutencoes-filtros"
           aria-expanded="{% if filtros_ativos %}true{% else %}false{% endif %}"
           aria-controls="manutencoes-filtros">
-          <i class="bx bx-slider-alt me-1" aria-hidden="true"></i> Filtros
+          <i class="bx bx-slider-alt me-1" aria-hidden="true"></i> Filtros{% if filtros_quantos %} <span class="badge rounded-pill bg-primary ms-1">{{ filtros_quantos }}</span>{% endif %}
         </button>
       </div>
       {% if aba %}<input type="hidden" name="aba" value="{{ aba }}">{% endif %}
@@ -177,7 +177,7 @@
           </thead>
           <tbody>
             {% for manutencao in manutencoes %}
-              <tr data-href="{% url 'manutencoes:detalhe' manutencao.pk %}">
+              <tr class="{% if manutencao.destaque %}eithra-linha-destaque eithra-linha-destaque--{{ manutencao.destaque }}{% endif %}{% if manutencao.encerrada %} eithra-linha-encerrada{% endif %}" data-href="{% url 'manutencoes:detalhe' manutencao.pk %}">
                 <td>
                   <a
                     href="{% url 'manutencoes:detalhe' manutencao.pk %}"
@@ -198,7 +198,7 @@
                       <span aria-hidden="true">·</span>
                       <span>{{ manutencao.fornecedor }}</span>
                     {% endif %}
-                    <span class="badge bg-label-{{ manutencao.prioridade_tom }} ms-1">{{ manutencao.prioridade }}</span>
+                    {% if manutencao.prioridade_em_destaque %}<span class="badge bg-label-{{ manutencao.prioridade_tom }} ms-1">{{ manutencao.prioridade }}</span>{% endif %}
                   </div>
                 </td>
                 {% if mostrar_condominio %}<td>{{ manutencao.condominio }}</td>{% endif %}
@@ -279,7 +279,7 @@
 
       <div class="list-group list-group-flush d-lg-none">
         {% for manutencao in manutencoes %}
-          <div class="list-group-item" data-href="{% url 'manutencoes:detalhe' manutencao.pk %}">
+          <div class="list-group-item{% if manutencao.destaque %} eithra-cartao-destaque--{{ manutencao.destaque }}{% endif %}" data-href="{% url 'manutencoes:detalhe' manutencao.pk %}">
             <div class="d-flex justify-content-between align-items-start gap-2">
               <a href="{% url 'manutencoes:detalhe' manutencao.pk %}" class="fw-medium text-decoration-none">{{ manutencao.titulo }}</a>
               <span class="badge bg-label-{{ manutencao.status_tom }} flex-shrink-0">{{ manutencao.status }}</span>
@@ -297,7 +297,7 @@
               {% endif %}
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
-              <span class="badge bg-label-{{ manutencao.prioridade_tom }}">{{ manutencao.prioridade }}</span>
+              {% if manutencao.prioridade_em_destaque %}<span class="badge bg-label-{{ manutencao.prioridade_tom }}">{{ manutencao.prioridade }}</span>{% endif %}
               {% if manutencao.previsao_situacao %}
                 <span class="badge bg-label-{{ manutencao.previsao_tom }}">{{ manutencao.previsao_situacao }}</span>
               {% endif %}

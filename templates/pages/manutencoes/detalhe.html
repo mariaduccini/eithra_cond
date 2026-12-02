@@ -25,7 +25,13 @@
         <div class="fw-medium">{{ manutencao.atencao.titulo }}</div>
         <div class="small">{{ manutencao.atencao.mensagem }}</div>
         {% if manutencao.atencao.acao %}
-          <div class="small mt-1">{{ manutencao.atencao.acao }}</div>
+          {% if pode_concluir and manutencao.atencao.titulo == "Aguardando conclusão" %}
+            <button type="button" class="btn btn-sm btn-warning mt-2" data-bs-toggle="modal" data-bs-target="#concluir-manutencao">
+              <i class="bx bx-check-circle me-1" aria-hidden="true"></i>{{ manutencao.atencao.acao }}
+            </button>
+          {% else %}
+            <div class="small mt-1">{{ manutencao.atencao.acao }}</div>
+          {% endif %}
         {% endif %}
       </div>
     </div>
@@ -373,6 +379,20 @@
   {% endif %}
 
   {% if pode_editar and campos_faltando %}
+    <script>
+      // O botão "+ Equipamento" abre o Completar já no campo do equipamento.
+      document.addEventListener("shown.bs.modal", function (evento) {
+        if (evento.target.id !== "completar-manutencao") {
+          return;
+        }
+        var origem = evento.relatedTarget;
+        var nome = origem && origem.getAttribute("data-eithra-foco");
+        var campo = nome && evento.target.querySelector("[name='" + nome + "']");
+        if (campo) {
+          campo.focus();
+        }
+      });
+    </script>
     {% comment %}Completar: só o que falta, em poucos campos. Os outros dados
     seguem escondidos com o valor atual, para a mesma gravação da edição.{% endcomment %}
     <div class="modal fade" id="completar-manutencao" tabindex="-1" aria-labelledby="completar-manutencao-titulo" aria-hidden="true">

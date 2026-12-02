@@ -52,7 +52,7 @@
           </thead>
           <tbody>
             {% for plano in planos %}
-              <tr>
+              <tr class="{% if plano.destaque %}eithra-linha-destaque eithra-linha-destaque--{{ plano.destaque }}{% endif %}{% if not plano.ativo %} eithra-linha-encerrada{% endif %}">
                 <td>
                   <span class="fw-medium">{{ plano.titulo }}</span>
                   {% if plano.local or plano.equipamento %}
@@ -61,7 +61,11 @@
                     </div>
                   {% endif %}
                   {% if not plano.tem_criterios_conferencia %}
-                    <div class="text-body-secondary small">Itens de conferência ainda não definidos</div>
+                    {% if plano.pode_editar %}
+                      <a class="eithra-falta-chip mt-1" href="{{ plano.abrir_edicao }}" title="Itens de conferência ainda não definidos"><i class="bx bx-plus" aria-hidden="true"></i> Definir itens de conferência</a>
+                    {% else %}
+                      <div class="text-body-secondary small">Itens de conferência ainda não definidos</div>
+                    {% endif %}
                   {% endif %}
                 </td>
                 {% if mostrar_condominio %}<td>{{ plano.condominio }}</td>{% endif %}
@@ -83,7 +87,7 @@
 
       <div class="list-group list-group-flush d-lg-none">
         {% for plano in planos %}
-          <div class="list-group-item">
+          <div class="list-group-item{% if plano.destaque %} eithra-cartao-destaque--{{ plano.destaque }}{% endif %}">
             <div class="d-flex justify-content-between align-items-start gap-2">
               <span class="fw-medium">{{ plano.titulo }}</span>
               <span class="badge bg-label-secondary flex-shrink-0">{{ plano.frequencia }}</span>

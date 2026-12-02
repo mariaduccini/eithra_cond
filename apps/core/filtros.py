@@ -14,3 +14,16 @@ def tem_filtros(filtros) -> bool:
     tenha sobrado com valor: as vazias ficam de fora da conta.
     """
     return filtros.is_valid() and any(filtros.cleaned_data.values())
+
+
+def quantos_filtros(filtros, *, fora=("busca",)) -> int:
+    """Quantos filtros escondidos estão em uso, para o botão dizer "Filtros (2)".
+
+    A busca fica sempre à vista, então não entra na conta: o número serve para
+    lembrar o que está recortando a lista sem aparecer na tela.
+    """
+    if not filtros.is_valid():
+        return 0
+    return sum(
+        1 for nome, valor in filtros.cleaned_data.items() if valor and nome not in fora
+    )

@@ -84,7 +84,7 @@
           </thead>
           <tbody>
             {% for execucao in execucoes %}
-              <tr data-linha-url="{% url 'rotinas:execucao' execucao.pk %}" style="cursor: pointer;">
+              <tr class="{% if execucao.destaque %}eithra-linha-destaque eithra-linha-destaque--{{ execucao.destaque }}{% endif %}{% if execucao.encerrada %} eithra-linha-encerrada{% endif %}" data-linha-url="{% url 'rotinas:execucao' execucao.pk %}" style="cursor: pointer;">
                 <td class="text-nowrap">
                   <a
                     href="{% url 'rotinas:execucao' execucao.pk %}"
@@ -180,7 +180,7 @@
 
       <div class="list-group list-group-flush d-lg-none">
         {% for execucao in execucoes %}
-          <div class="list-group-item" data-linha-url="{% url 'rotinas:execucao' execucao.pk %}" style="cursor: pointer;">
+          <div class="list-group-item{% if execucao.destaque %} eithra-cartao-destaque--{{ execucao.destaque }}{% endif %}" data-linha-url="{% url 'rotinas:execucao' execucao.pk %}" style="cursor: pointer;">
             <div class="d-flex justify-content-between align-items-start gap-2">
               <span class="fw-medium">{{ execucao.rotina }}</span>
               <span class="badge bg-label-{{ execucao.situacao_tom }} flex-shrink-0">{{ execucao.situacao }}</span>

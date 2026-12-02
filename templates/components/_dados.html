@@ -1,15 +1,16 @@
 {% comment %}
 Dados do detalhe numa faixa de quadrinhos: o que está preenchido aparece em
-destaque, para ler de relance; o que falta vira uma linha só, "Falta: …", com o
-atalho para completar quando a tela oferece um.
+destaque, para ler de relance; o que falta vira botões em destaque, um por
+dado, que abrem o "Completar" já no campo certo.
 
 Uso:
-  {% include "components/_dados.html" with itens=dados faltam=dados_faltam dados_completar_alvo="#editar-x" %}
+  {% include "components/_dados.html" with itens=dados dados_completar_alvo="#completar-x" %}
 
-`itens`   — lista de {rotulo, valor, vazio}. Só os preenchidos viram quadrinho.
-`faltam`  — texto já montado pela view com os rótulos vazios ("equipamento e
-            fornecedor"). Vazio, a linha não aparece.
-`dados_completar_alvo` (opcional) — o modal que completa os dados.
+`itens` — lista de {rotulo, valor, vazio, campo}. Os preenchidos viram
+          quadrinho; os vazios, botão "+ rótulo". `campo` é o nome do campo
+          no formulário, para o foco cair nele.
+`dados_completar_alvo` (opcional) — o modal que completa os dados. Sem ele, o
+          que falta aparece só como aviso.
 {% endcomment %}
 <div class="eithra-doc-fatos">
   {% for item in itens %}
@@ -22,10 +23,18 @@ Uso:
   {% endfor %}
 </div>
 {% if faltam %}
-  <div class="eithra-doc-falta">
-    <span><i class="bx bx-error-circle" aria-hidden="true"></i> Falta: {{ faltam }}</span>
-    {% if dados_completar_alvo %}
-      <button type="button" class="eithra-doc-falta-acao" data-bs-toggle="modal" data-bs-target="{{ dados_completar_alvo }}">Completar</button>
-    {% endif %}
+  <div class="eithra-doc-faltam" aria-label="O que falta preencher">
+    <span class="eithra-doc-faltam-rotulo"><i class="bx bx-error-circle" aria-hidden="true"></i> Falta</span>
+    {% for item in itens %}
+      {% if item.vazio %}
+        {% if dados_completar_alvo %}
+          <button type="button" class="eithra-falta-chip" data-bs-toggle="modal" data-bs-target="{{ dados_completar_alvo }}" data-eithra-foco="{{ item.campo|default:'' }}">
+            <i class="bx bx-plus" aria-hidden="true"></i>{{ item.rotulo }}
+          </button>
+        {% else %}
+          <span class="eithra-falta-chip eithra-falta-chip--leitura">{{ item.rotulo }}</span>
+        {% endif %}
+      {% endif %}
+    {% endfor %}
   </div>
 {% endif %}

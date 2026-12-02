@@ -22,14 +22,19 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.core.detalhe import dias_parado, faltam_dos_dados, frase_de_parada
+from apps.core.detalhe import (
+    destaque_da_linha,
+    dias_parado,
+    faltam_dos_dados,
+    frase_de_parada,
+)
 from django.utils.formats import number_format
 from django.views.decorators.http import require_POST
 
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.core import audio
-from apps.core.filtros import tem_filtros
+from apps.core.filtros import quantos_filtros, tem_filtros
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
 from apps.demandas.models import Demanda
@@ -1328,6 +1333,7 @@ def _render_listagem(request, condominios, *, formulario=None, modal=None, statu
         "pagina_manutencoes": pagina_manutencoes,
         "filtros": filtros,
         "filtros_ativos": tem_filtros(filtros),
+        "filtros_quantos": quantos_filtros(filtros),
         "total": pagina_manutencoes.paginator.count,
         # O recorte em vigor: o que a tela precisa para marcar a aba certa.
         "aba": aba,
@@ -1426,6 +1432,12 @@ def _render_detalhe(
     )
 
     dados = _dados_da_manutencao(detalhe)
+    # Só se pede o que importa agora: executada, a previsão já passou; com o
+    # custo real lançado, o previsto não acrescenta nada.
+    if detalhe["tem_execucao"] or manutencao.esta_encerrada:
+        dados = [item for item in dados if item["campo"] != "data_prevista" or not item["vazio"]]
+    if not any(item["campo"] == "custo_real" and item["vazio"] for item in dados):
+        dados = [item for item in dados if item["campo"] != "custo_previsto" or not item["vazio"]]
     # Aberta e sem nenhum fato há dias: a frase vira faixa de atenção.
     frase_parada = ""
     if not manutencao.esta_encerrada:
@@ -1989,6 +2001,12 @@ def _manutencao_para_tela(manutencao, usuario=None) -> dict:
         "status_icone": ICONE_POR_STATUS.get(manutencao.status, "bx-circle"),
         "custo": _custo_da_manutencao(manutencao),
         "encerrada": manutencao.esta_encerrada,
+        "destaque": destaque_da_linha(
+            tom,
+            TOM_POR_PRIORIDADE.get(manutencao.prioridade, "secondary"),
+            encerrada=manutencao.esta_encerrada,
+        ),
+        "prioridade_em_destaque": manutencao.prioridade in ("alta", "urgente"),
         "veio_da_demanda": manutencao.demanda_origem_id is not None,
         "demanda_titulo": (
             manutencao.demanda_origem.titulo if manutencao.demanda_origem_id else ""
@@ -2483,6 +2501,16 @@ def _plano_para_tela(plano, usuario=None) -> dict:
         "frequencia": _frequencia_por_extenso(plano),
         "proxima": _data_por_extenso(plano.proxima_data_prevista),
         "ativo": plano.ativo,
+        # Plano com a próxima data já passada está atrasado; plano sem o que
+        # conferir está incompleto. Plano desligado não chama o olho.
+        "destaque": destaque_da_linha(
+            "danger"
+            if plano.proxima_data_prevista
+            and plano.proxima_data_prevista < timezone.localdate()
+            else "",
+            "warning" if not plano.criterios_conferencia.all() else "",
+            encerrada=not plano.ativo,
+        ),
         "exige_conferencia": plano.exige_conferencia,
         # A conferência é sempre exigida; o que pode faltar é o que conferir.
         # Esta é uma leitura derivada do próprio plano, sem novo estado.

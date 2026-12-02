@@ -29,7 +29,8 @@ from django.views.decorators.http import require_POST
 
 from apps.cadastros.models import Equipamento, LocalOperacional
 from apps.core import audio
-from apps.core.filtros import tem_filtros
+from apps.core.detalhe import destaque_da_linha
+from apps.core.filtros import quantos_filtros, tem_filtros
 from apps.core.paginacao import paginar_do_pedido
 from apps.estoque.permissoes import pode_ver_estoque
 from apps.estoque.services import material_da_ocorrencia
@@ -978,6 +979,7 @@ def _render_listagem(request, condominios, *, formulario=None, modal=None, statu
         "pagina_rotinas": pagina_rotinas,
         "filtros": filtros,
         "filtros_ativos": tem_filtros(filtros),
+        "filtros_quantos": quantos_filtros(filtros),
         "total": pagina_rotinas.paginator.count,
         "pode_criar": pode_criar,
         "formulario_rotina": formulario,
@@ -1489,6 +1491,7 @@ def _rotina_para_tela(rotina, usuario=None) -> dict:
         "situacao": situacao,
         "situacao_tom": tom,
         "ativo": rotina.ativo,
+        "destaque": destaque_da_linha(tom, encerrada=not rotina.ativo),
         "acoes": _acoes_da_rotina(rotina, usuario),
     }
 
@@ -1594,6 +1597,10 @@ def _execucao_para_tela(execucao, usuario=None) -> dict:
         "resultado": execucao.get_resultado_display() if execucao.resultado else "",
         "atrasada": execucao.esta_atrasada,
         "encerrada": execucao.esta_encerrada,
+        "destaque": destaque_da_linha(
+            "danger" if execucao.esta_atrasada else "",
+            encerrada=execucao.esta_encerrada,
+        ),
         "concluida_em": _momento_por_extenso(execucao.concluido_em),
         "observacao": execucao.observacao_execucao,
         "tem_checklist": progresso["total"] > 0,
