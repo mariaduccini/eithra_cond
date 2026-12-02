@@ -23,6 +23,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Count
 from django.db.models.functions import Lower
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -673,7 +674,35 @@ def criar_compra_view(request):
             status=400,
         )
 
-    messages.success(request, "Compra aberta como rascunho. Registre os itens.")
+    # Valor dito no modal: a compra já nasce com uma linha só, de uso imediato,
+    # que pode ser detalhada depois. Pago no cartão de quem registrou: entra
+    # direto no controle de reembolso pendente.
+    try:
+        if dados.get("valor_total"):
+            adicionar_item_compra(
+                compra=compra,
+                descricao=(dados["observacao"] or "Compra")[:200],
+                quantidade=1,
+                valor_unitario=dados["valor_total"],
+                destino=DestinoDoItem.USO_IMEDIATO,
+            )
+        if dados.get("pago_no_meu_cartao"):
+            configurar_reembolso_compra(
+                compra=compra,
+                comprada_por_outra_pessoa=True,
+                precisa_reembolso=True,
+                reembolso_para=request.user,
+                valor_reembolso=dados.get("valor_total"),
+                observacao_reembolso="Pago no cartão de quem registrou.",
+            )
+    except ErroDeEstoque as erro:
+        messages.warning(request, f"Compra aberta, mas falta um ajuste: {erro}")
+        return redirect("compras:detalhe", pk=compra.pk)
+
+    if dados.get("valor_total"):
+        messages.success(request, "Compra registrada. Confira e confirme quando tiver a nota.")
+    else:
+        messages.success(request, "Compra aberta como rascunho. Registre os itens.")
     return redirect("compras:detalhe", pk=compra.pk)
 
 
@@ -1568,12 +1597,34 @@ def _render_compras(request, condominios, *, formulario=None, modal=None, status
     pode_criar = condominios_para_criar_compras(request.user).exists()
 
     if formulario is None and pode_criar:
+        iniciais = {"data_compra": timezone.localdate()}
+        iniciais.update(_iniciais_compra_da_demanda(request) or {})
         formulario = CompraForm(
             condominios=condominios_para_criar_compras(request.user),
-            initial=_iniciais_compra_da_demanda(request),
+            initial=iniciais,
         )
+    # A origem aparece como etiqueta no modal, não como campo para escolher.
+    origem_da_compra = None
+    if formulario is not None:
+        demanda_pk = formulario.initial.get("demanda_origem") or (
+            formulario.data.get("demanda_origem") if formulario.is_bound else None
+        )
+        if demanda_pk:
+            origem_da_compra = (
+                Demanda.objects.filter(pk=demanda_pk).values_list("titulo", flat=True).first()
+            )
+    # Os fornecedores que mais aparecem nas compras: um toque para escolher.
+    fornecedores_frequentes = list(
+        Fornecedor.objects.filter(
+            condominio__in=condominios, ativo=True, compras__isnull=False
+        )
+        .annotate(vezes=Count("compras"))
+        .order_by("-vezes", "nome_razao_social")[:3]
+    )
 
     contexto = {
+        "origem_da_compra": origem_da_compra,
+        "fornecedores_frequentes": fornecedores_frequentes,
         "compras": [
             _compra_para_linha(compra, request.user) for compra in pagina_compras
         ],
@@ -2128,6 +2179,7 @@ def _compra_para_linha(compra, usuario=None) -> dict:
         "documento": compra.numero_documento,
         "total": _dinheiro(total),
         "status": compra.get_status_display(),
+        "status_valor": compra.status,
         "status_tom": TOM_POR_STATUS_COMPRA.get(compra.status, "secondary"),
         "pode_cancelar": usuario is not None and pode_cancelar_compra(usuario, compra),
         "pode_excluir": usuario is not None and pode_excluir_compra(usuario, compra),

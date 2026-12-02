@@ -11,6 +11,8 @@ formulário não pergunta, o sistema deriva: o saldo vem das movimentações, o 
 da linha vem da quantidade vezes o valor unitário, e o destino da linha decide
 quanto vai para o estoque e quanto é consumido no ato.
 """
+from decimal import Decimal, InvalidOperation
+
 from django import forms
 from django.contrib.auth import get_user_model
 from django.db.models import Q
@@ -441,6 +443,26 @@ class CompraForm(forms.Form):
             attrs={"class": "form-control", "rows": 3}
         ),
     )
+    # O valor da compra, quando ela não vai ser detalhada item a item: vira uma
+    # linha única de uso imediato. Escrito como se lê no Brasil ("1.234,56").
+    valor_total = forms.CharField(
+        label="Valor total",
+        required=False,
+        max_length=20,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "inputmode": "decimal",
+                "placeholder": "R$ 0,00",
+                "autocomplete": "off",
+            }
+        ),
+    )
+    pago_no_meu_cartao = forms.BooleanField(
+        label="Paguei no meu cartão (reembolso)",
+        required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+    )
 
     def __init__(
         self, *args, condominios=None, condominio=None, compra=None, **kwargs
@@ -495,6 +517,22 @@ class CompraForm(forms.Form):
 
     def clean_observacao(self):
         return (self.cleaned_data["observacao"] or "").strip()
+
+    def clean_valor_total(self):
+        """Aceita "1.234,56", "1234,56" e "1234.56"; vazio continua vazio."""
+        bruto = (self.cleaned_data.get("valor_total") or "").strip()
+        bruto = bruto.replace("R$", "").replace(" ", "")
+        if not bruto:
+            return None
+        if "," in bruto:
+            bruto = bruto.replace(".", "").replace(",", ".")
+        try:
+            valor = Decimal(bruto)
+        except (InvalidOperation, ValueError):
+            raise forms.ValidationError("Escreva o valor como 1.234,56.")
+        if valor <= 0:
+            raise forms.ValidationError("O valor precisa ser maior que zero.")
+        return valor.quantize(Decimal("0.01"))
 
 
 class ImportarCompraForm(forms.Form):

@@ -299,10 +299,19 @@ def pode_excluir_compra(usuario, compra) -> bool:
     perder. Quem responde pelo condomínio decide, como no cancelamento. O que já
     foi montado não se apaga — cancela-se.
     """
-    if not pode_cancelar_compra(usuario, compra):
+    # Rascunho, ou rascunho que foi cancelado sem nunca ter sido confirmado: os
+    # dois não viraram nada. Com documento guardado, não se apaga — cancela-se.
+    if not pode_ver_compra(usuario, compra):
         return False
-
-    return not compra.itens.exists()
+    if compra.status not in (StatusCompra.RASCUNHO, StatusCompra.CANCELADA):
+        return False
+    if compra.confirmada_em is not None:
+        return False
+    if not condominios_para_gerenciar_compras(usuario).filter(
+        pk=compra.condominio_id
+    ).exists():
+        return False
+    return not compra.itens.exists() and not compra.documentos.exists()
 
 
 def pode_marcar_reembolso(usuario, compra) -> bool:

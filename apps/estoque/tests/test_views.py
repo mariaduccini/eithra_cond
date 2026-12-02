@@ -370,6 +370,14 @@ class AcoesDaListagemTests(BaseDeTelas):
         self.assertEqual(resposta.status_code, 302)
         self.assertFalse(Compra.objects.filter(pk=compra.pk).exists())
 
+    def test_excluir_apaga_compra_cancelada_vazia(self):
+        compra = self._compra()
+        self.client.post(reverse("compras:cancelar", args=[compra.pk]))
+        compra.refresh_from_db()
+        resposta = self.client.post(reverse("compras:excluir", args=[compra.pk]))
+        self.assertEqual(resposta.status_code, 302)
+        self.assertFalse(Compra.objects.filter(pk=compra.pk).exists())
+
     def test_excluir_nao_apaga_compra_confirmada(self):
         compra = self._confirmada()
         resposta = self.client.post(reverse("compras:excluir", args=[compra.pk]))
