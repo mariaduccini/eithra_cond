@@ -850,7 +850,10 @@ class PreservacaoDaEstruturaTests(TestCase):
         self.assertEqual(despesa.documento, "12345")
         self.assertEqual(despesa.parcela, "3/6")
         self.assertEqual(despesa.categoria_eithra, CategoriaEithra.OBRAS_MELHORIAS)
-        self.assertEqual(despesa.natureza, NaturezaDespesa.EXTRAORDINARIA)
+        # A parcela vence o termo de Extra: "reforma" sozinho diria Extra, mas
+        # "3/6" é compromisso já assumido, e é recorrente fixa.
+        self.assertEqual(despesa.natureza, NaturezaDespesa.RECORRENTE_FIXA)
+        self.assertEqual(despesa.motivo_natureza, "parcela 3 de 6")
 
     def test_anexos_nao_viram_lancamento(self):
         balanco, inconsistencias = ler_balanco_atual(pdf_com_anexos())

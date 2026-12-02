@@ -142,6 +142,11 @@ class ReceitaExtraida:
     data: str | None = None
     origem: str | None = None
     categoria_original: str | None = None
+    # Movimentação interna: dinheiro que só mudou de conta dentro do próprio
+    # condomínio, como a transferência entre contas. Não é receita nem despesa
+    # de verdade e por isso sai dos agregados — mas o total oficial do
+    # documento continua contando com ela, que é o que o documento diz.
+    interna: bool = False
     confianca: str = Confianca.MEDIA
     procedencia: Procedencia = field(default_factory=Procedencia)
 
@@ -168,6 +173,15 @@ class DespesaExtraida:
     # lente a mais sobre a mesma despesa — nunca substitui a categoria nem toca
     # no valor.
     sistema: str | None = None
+    # Movimentação interna, como na receita: sai dos agregados, fica no total.
+    interna: bool = False
+    # A nota a que esta linha pertence, quando a linha é uma retenção que cita
+    # um fornecedor com nota no mesmo balanço. Guarda o ``id`` do lançamento da
+    # nota: é por ele que a retenção aparece debaixo dela.
+    nota_vinculada: str | None = None
+    # Por que a natureza foi esta, quando há um motivo a mostrar (uma parcela,
+    # uma recorrência vista no histórico). Texto curto, vazio quando não há.
+    motivo_natureza: str = ""
     confianca: str = Confianca.MEDIA
     procedencia: Procedencia = field(default_factory=Procedencia)
 
@@ -475,6 +489,7 @@ def de_dicionario(dados) -> BalancoExtraidoV1:
                 data=item.get("data"),
                 origem=item.get("origem"),
                 categoria_original=item.get("categoria_original"),
+                interna=bool(item.get("interna", False)),
                 confianca=item.get("confianca", Confianca.MEDIA),
                 procedencia=Procedencia(**(item.get("procedencia") or {})),
             )
@@ -495,6 +510,9 @@ def de_dicionario(dados) -> BalancoExtraidoV1:
                 ),
                 natureza=item.get("natureza", NaturezaDespesa.NAO_DETERMINADA),
                 sistema=item.get("sistema"),
+                interna=bool(item.get("interna", False)),
+                nota_vinculada=item.get("nota_vinculada"),
+                motivo_natureza=item.get("motivo_natureza", ""),
                 confianca=item.get("confianca", Confianca.MEDIA),
                 procedencia=Procedencia(**(item.get("procedencia") or {})),
             )

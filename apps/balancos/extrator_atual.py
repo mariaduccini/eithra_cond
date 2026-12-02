@@ -46,6 +46,7 @@ from pypdf.errors import PdfReadError
 from apps.balancos.categorias import (
     CategoriaEithra,
     categorizar,
+    eh_movimentacao_interna,
     rotulo,
     sistema_para,
 )
@@ -77,7 +78,7 @@ from apps.balancos.detector import (
 )
 from apps.balancos.natureza_despesa import (
     NaturezaDespesa,
-    classificar_natureza,
+    natureza_e_motivo,
 )
 from apps.balancos.normalizadores import (
     PADRAO_VALOR,
@@ -914,6 +915,11 @@ def _criar_despesa(
     """Monta a despesa preservando o agrupamento do documento ao lado do Eithra."""
     fornecedor = _fornecedor_candidato(descricao)
     categoria_eithra = categorizar(descricao, categoria_original=grupo)
+    natureza, motivo = natureza_e_motivo(
+        descricao,
+        categoria_eithra=categoria_eithra,
+        valor=decimal_para_texto(valor),
+    )
     return DespesaExtraida(
         descricao_original=descricao,
         descricao_normalizada=chave_desc,
@@ -924,7 +930,9 @@ def _criar_despesa(
         parcela=texto_para_parcela(descricao),
         categoria_original=grupo,
         categoria_eithra=categoria_eithra,
-        natureza=classificar_natureza(descricao, categoria_eithra=categoria_eithra),
+        natureza=natureza,
+        motivo_natureza=motivo,
+        interna=eh_movimentacao_interna(descricao),
         sistema=sistema_para(descricao, fornecedor=fornecedor),
         confianca=Confianca.ALTA,
         procedencia=procedencia,
@@ -1402,6 +1410,11 @@ def _agregar_categorias(despesas) -> tuple[CategoriaAgregada, ...]:
     """
     acumulado: dict[str, dict] = {}
     for despesa in despesas:
+        # Movimentação interna (transferência entre contas) não é gasto do mês:
+        # fica fora dos agregados por categoria. O total oficial do documento
+        # continua contando com ela, porque é o que o documento declara.
+        if despesa.interna:
+            continue
         categoria = despesa.categoria_eithra or CategoriaEithra.NAO_CLASSIFICADO
         registro = acumulado.setdefault(
             categoria,
@@ -1610,6 +1623,8 @@ def _resumo(despesas, grupos, inconsistencias) -> ResumoExtraido:
 
     for despesa in despesas:
         valor = texto_para_decimal(despesa.valor) or Decimal("0.00")
+        if despesa.interna:
+            continue
         registro = {
             "recorrente": por_natureza["recorrente"],
             "extraordinaria": por_natureza["extraordinaria"],

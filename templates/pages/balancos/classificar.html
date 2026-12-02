@@ -24,6 +24,25 @@
     </div>
   </div>
 
+  {% if resumo_ia %}
+    <div class="card mb-4">
+      <div class="card-body">
+        <div class="d-flex flex-wrap align-items-start justify-content-between gap-3">
+          <div>
+            <h2 class="h6 mb-1">Resumo do mês (rascunho)</h2>
+            <p class="text-body-secondary small mb-0">
+              Escrito pela IA local a partir dos totais já calculados. É rascunho: só vai para o comunicado se você levar.
+            </p>
+          </div>
+          <button type="button" class="btn btn-label-secondary btn-sm" data-usar-no-comunicado>
+            <i class="bx bx-copy me-1" aria-hidden="true"></i> Usar no comunicado
+          </button>
+        </div>
+        <p class="mb-0 mt-3" id="resumo-ia">{{ resumo_ia }}</p>
+      </div>
+    </div>
+  {% endif %}
+
   {% if linhas %}
     <div class="card">
       <div class="card-body">
@@ -47,10 +66,12 @@
 
               {% if linha.sugestao %}
                 <p class="small mb-2">
-                  <span class="badge bg-label-primary">Sugestão</span>
+                  <span class="badge bg-label-primary">
+                    {% if linha.sugestao_origem == "ia_local" %}Sugestão da IA local{% else %}Sugestão{% endif %}
+                  </span>
                   <span class="ms-1">{{ linha.sugestao_rotulo }}</span>
                   <span class="text-body-secondary">
-                    {% if linha.sugestao_origem == "regra" %}(regra aprendida){% elif linha.sugestao_origem == "ia" %}(sugestão da IA){% endif %}
+                    {% if linha.sugestao_origem == "regra" %}(regra aprendida){% elif linha.sugestao_origem == "ia" %}(sugestão da IA){% elif linha.sugestao_origem == "ia_local" %}(conferida no toque){% endif %}
                   </span>
                 </p>
               {% else %}
@@ -103,4 +124,24 @@
       </div>
     </div>
   {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <script>
+    // "Usar no comunicado" leva o rascunho do resumo para a área de
+    // transferência: o texto sai daqui, quem cola no comunicado é a gestão.
+    (function () {
+      var botao = document.querySelector("[data-usar-no-comunicado]");
+      var resumo = document.getElementById("resumo-ia");
+      if (!botao || !resumo || !navigator.clipboard) {
+        return;
+      }
+      botao.addEventListener("click", function () {
+        navigator.clipboard.writeText(resumo.textContent.trim()).then(function () {
+          botao.textContent = "Resumo copiado";
+        });
+      });
+    })();
+  </script>
 {% endblock %}

@@ -9,26 +9,34 @@ com a correção, o sistema de manutenção pelo fornecedor e a tela das despesa
 classificar: a sugestão da IA não grava nada sozinha.
 """
 import datetime
+from decimal import Decimal
 from io import StringIO
 from unittest import mock
 
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from apps.balancos import classificacao, correcoes
+from apps.balancos import classificacao, correcoes, impostos
 from apps.balancos.categorias import (
     CategoriaEithra,
     SistemaManutencao,
     categoria_para,
     categorizar,
+    eh_movimentacao_interna,
     sistema_para,
 )
 from apps.balancos.constants import StatusImportacao
 from apps.balancos.management.commands.reclassificar_balancos import (
     reclassificar_leitura,
 )
+from apps.balancos.management.commands.sugerir_balancos import (
+    linhas_para_ia,
+    rascunho_aceito,
+    sugestoes_da_resposta,
+)
 from apps.balancos.models import ImportacaoBalanco, RegraClassificacao
+from apps.balancos.natureza_despesa import NaturezaDespesa, natureza_e_motivo
 from apps.balancos.tests.apoio import criar_vinculo
 from apps.balancos.tests.test_models import criar_balanco, criar_pessoa
 from apps.cadastros.models import Fornecedor
@@ -56,7 +64,9 @@ class MaoDeObraTests(TestCase):
         )
 
 
-def _despesa(descricao, valor, categoria, *, categoria_original=None, correcao=None):
+def _despesa(
+    descricao, valor, categoria, *, categoria_original=None, correcao=None, interna=False
+):
     """Um lançamento lido, no formato que vive dentro da leitura do balanço."""
     item = {
         "id": "".join(descricao.split())[:12].lower(),
@@ -69,7 +79,8 @@ def _despesa(descricao, valor, categoria, *, categoria_original=None, correcao=N
         "parcela": None,
         "categoria_original": categoria_original,
         "categoria_eithra": categoria,
-        "natureza": "recorrente",
+        "natureza": NaturezaDespesa.NAO_DETERMINADA,
+        "interna": interna,
         "confianca": "media",
     }
     if correcao:
@@ -112,7 +123,7 @@ def _validado(*despesas):
 class ReclassificarLeituraTests(TestCase):
     """A releitura de uma leitura, sem banco."""
 
-    def test_rele_so_o_que_a_maquina_classificou(self):
+    def test_rele_categoria_e_natureza_do_que_a_maquina_classificou(self):
         leitura = _validado(
             _despesa(
                 "Locação de Mão de Obra", "300.00", CategoriaEithra.OBRAS_MELHORIAS
@@ -126,15 +137,19 @@ class ReclassificarLeituraTests(TestCase):
         )["leitura"]
 
         mudancas = reclassificar_leitura(leitura)
+        de_categoria = [m for m in mudancas if m["campo"] == "categoria"]
 
-        self.assertEqual(len(mudancas), 1)
-        self.assertEqual(mudancas[0]["para"], CategoriaEithra.PESSOAL)
+        self.assertEqual(len(de_categoria), 1)
+        self.assertEqual(de_categoria[0]["para"], CategoriaEithra.PESSOAL)
         self.assertEqual(
             leitura["despesas"][0]["categoria_eithra"], CategoriaEithra.PESSOAL
         )
         # A corrigida à mão não muda e nem aparece na lista de mudanças.
         self.assertEqual(
             leitura["despesas"][1]["categoria_eithra"], CategoriaEithra.OBRAS_MELHORIAS
+        )
+        self.assertNotIn(
+            "Serviço avulso", [m["descricao"] for m in mudancas]
         )
 
 
@@ -161,7 +176,7 @@ class ComandoReclassificarTests(TestCase):
         )
 
         saida = StringIO()
-        call_command("reclassificar_balancos", stdout=saida)
+        call_command("reclassificar_balancos", "--confirmados", stdout=saida)
 
         balanco.refresh_from_db()
         despesas = balanco.dados_validados["leitura"]["despesas"]
@@ -184,7 +199,7 @@ class ComandoReclassificarTests(TestCase):
             ),
         )
 
-        call_command("reclassificar_balancos", "--aplicar")
+        call_command("reclassificar_balancos", "--aplicar", "--confirmados")
 
         balanco.refresh_from_db()
         dados = balanco.dados_validados
@@ -549,3 +564,405 @@ class AjusteDeLancamentoTests(TestCase):
         resposta = self._abrir(self._telefone())
 
         self.assertNotContains(resposta, 'data-categoria="extraordinarias"')
+
+
+class CategoriasReaisTests(TestCase):
+    """Os casos reais que a regra de categorização precisava alcançar."""
+
+    def test_avcb_e_obra_do_sistema_de_incendio(self):
+        descricao = "AVCB Implantação/adequação sistema de incêndio 1 de 10"
+
+        self.assertEqual(categorizar(descricao), CategoriaEithra.OBRAS_MELHORIAS)
+        self.assertEqual(sistema_para(descricao), SistemaManutencao.INCENDIO)
+
+    def test_taxa_de_incendio_e_tributo(self):
+        self.assertEqual(
+            categorizar("Taxa de incêndio"), CategoriaEithra.TRIBUTOS_TAXAS
+        )
+
+    def test_retencao_da_nfs_e_tributo(self):
+        self.assertEqual(
+            categorizar("RETENÇÃO DE CONTRIBUIÇÕES retenções da NFS-e"),
+            CategoriaEithra.TRIBUTOS_TAXAS,
+        )
+
+    def test_retencao_de_inss_de_nota_nao_e_pessoal(self):
+        self.assertEqual(
+            categorizar("Retenção INSS - GS Facilities"),
+            CategoriaEithra.TRIBUTOS_TAXAS,
+        )
+
+    def test_inss_com_folha_de_pagamento_continua_pessoal(self):
+        self.assertEqual(
+            categorizar("INSS sobre folha de pagamento"), CategoriaEithra.PESSOAL
+        )
+
+    def test_seguro_obrigatorio_e_seguros(self):
+        self.assertEqual(
+            categorizar("SEGURO OBRIGATÓRIO 5 de 6"), CategoriaEithra.SEGUROS
+        )
+
+    def test_polias_sao_manutencao_e_jardim_tem_sistema(self):
+        self.assertEqual(
+            categorizar("Parcelamentos polias em 12 vezes 9 de 11"),
+            CategoriaEithra.MANUTENCAO,
+        )
+        self.assertEqual(
+            sistema_para("Jardinagem mensal"), SistemaManutencao.LIMPEZA_E_JARDIM
+        )
+
+
+class NaturezaReaisTests(TestCase):
+    """A parcela vence o termo de Extra, e "mão de obra" não é obra."""
+
+    def test_avcb_com_parcela_e_recorrente_fixa(self):
+        natureza, motivo = natureza_e_motivo(
+            "AVCB Implantação/adequação sistema de incêndio 1 de 10",
+            categoria_eithra=CategoriaEithra.OBRAS_MELHORIAS,
+        )
+
+        self.assertEqual(natureza, NaturezaDespesa.RECORRENTE_FIXA)
+        self.assertEqual(motivo, "parcela 1 de 10")
+
+    def test_terceirizacao_com_parcela_nao_e_extra(self):
+        natureza, motivo = natureza_e_motivo(
+            "TERCEIRIZAÇÃO Parcela 01 de 02", categoria_eithra=CategoriaEithra.PESSOAL
+        )
+
+        self.assertEqual(natureza, NaturezaDespesa.RECORRENTE_FIXA)
+        self.assertEqual(motivo, "parcela 1 de 2")
+
+    def test_terceirizacao_de_mao_de_obra_nao_e_extra(self):
+        natureza, _ = natureza_e_motivo(
+            "DEB. C/C Terceirização de Mão de Obra - GS Facilities S/A",
+            categoria_eithra=CategoriaEithra.PESSOAL,
+        )
+
+        self.assertNotEqual(natureza, NaturezaDespesa.EXTRAORDINARIA)
+
+    def test_seguro_obrigatorio_com_parcela_e_recorrente_fixa(self):
+        natureza, motivo = natureza_e_motivo(
+            "SEGURO OBRIGATÓRIO 5 de 6", categoria_eithra=CategoriaEithra.SEGUROS
+        )
+
+        self.assertEqual(natureza, NaturezaDespesa.RECORRENTE_FIXA)
+        self.assertEqual(motivo, "parcela 5 de 6")
+
+    def test_polias_em_parcela_sao_recorrentes_fixas(self):
+        descricao = "Parcelamentos polias em 12 vezes 9 de 11"
+        natureza, motivo = natureza_e_motivo(
+            descricao, categoria_eithra=CategoriaEithra.MANUTENCAO
+        )
+
+        self.assertEqual(natureza, NaturezaDespesa.RECORRENTE_FIXA)
+        self.assertEqual(motivo, "parcela 9 de 11")
+
+    def test_engrenagem_continua_extra(self):
+        natureza, _ = natureza_e_motivo(
+            "Engrenagem interna motor", categoria_eithra=CategoriaEithra.MANUTENCAO
+        )
+
+        self.assertEqual(natureza, NaturezaDespesa.EXTRAORDINARIA)
+
+
+class RetencoesTests(TestCase):
+    """A retenção de nota é tributo, liga-se à nota e vira pergunta, não despesa."""
+
+    def _nota_da_gs(self):
+        nota = _despesa(
+            "Terceirização de Mão de Obra - GS Facilities S/A",
+            "10000.00",
+            CategoriaEithra.PESSOAL,
+        )
+        nota["fornecedor_candidato"] = "GS Facilities"
+        return nota
+
+    def test_retencao_liga_a_nota_citada(self):
+        nota = self._nota_da_gs()
+        retencao = _despesa(
+            "Retenção INSS - GS Facilities", "1100.00", CategoriaEithra.TRIBUTOS_TAXAS
+        )
+        despesas = [nota, retencao]
+        correcoes.identificar_despesas(despesas)
+
+        self.assertEqual(retencao["nota_vinculada"], nota["id"])
+        self.assertEqual(
+            impostos.retido_da_nota(despesas, nota["id"]),
+            [{"grupo": "INSS", "valor": Decimal("1100.00")}],
+        )
+
+    def test_nota_de_mao_de_obra_sem_retencao_vira_pergunta(self):
+        nota = self._nota_da_gs()
+        correcoes.identificar_despesas([nota])
+
+        perguntas = impostos.perguntas_de_retencao(
+            [
+                {
+                    "id": nota["id"],
+                    "descricao": nota["descricao_original"],
+                    "valor": nota["valor"],
+                    "fornecedor": "GS Facilities",
+                }
+            ]
+        )
+
+        self.assertTrue(perguntas)
+        self.assertIn("GS Facilities", perguntas[0])
+
+
+class TransferenciaEntreContasTests(TestCase):
+    """A transferência entre contas não é gasto: sai dos agregados."""
+
+    def test_linha_de_transferencia_e_marcada_interna(self):
+        self.assertTrue(eh_movimentacao_interna("TRANSFERÊNCIA ENTRE CONTAS"))
+        self.assertFalse(eh_movimentacao_interna("Taxa de manutenção"))
+
+    def test_transferencia_sai_dos_agregados_e_total_nao_muda(self):
+        validado = _validado(
+            _despesa("Taxa de manutenção", "1000.00", CategoriaEithra.MANUTENCAO),
+            _despesa(
+                "TRANSFERÊNCIA ENTRE CONTAS",
+                "500.00",
+                CategoriaEithra.NAO_CLASSIFICADO,
+                interna=True,
+            ),
+        )
+        validado["despesas_total"] = "1500.00"
+        validado["total_declarado_despesas"] = "1500.00"
+        leitura = validado["leitura"]
+
+        correcoes.recalcular_agregados(leitura)
+
+        totais = {item["categoria"]: item["total"] for item in leitura["categorias"]}
+        self.assertEqual(totais.get(CategoriaEithra.MANUTENCAO), "1000.00")
+        # A linha interna não vira categoria nenhuma.
+        self.assertNotIn(CategoriaEithra.NAO_CLASSIFICADO, totais)
+        # O total oficial do documento continua o que ele declarou.
+        self.assertEqual(validado["despesas_total"], "1500.00")
+
+
+class HistoricoDaNaturezaTests(TestCase):
+    """O lançamento visto em 2 dos 3 meses anteriores vira recorrente."""
+
+    def test_apareceu_em_dois_meses_vira_recorrente_com_motivo(self):
+        leitura = _validado(
+            _despesa("Rateio do mês", "500.00", CategoriaEithra.NAO_CLASSIFICADO)
+        )["leitura"]
+        chave = correcoes.chave_do_lancamento("Rateio do mês")
+        historico = {
+            chave: [
+                {"competencia": "2026-06-01", "valor": "480.00"},
+                {"competencia": "2026-07-01", "valor": "505.00"},
+            ]
+        }
+
+        mudancas = reclassificar_leitura(leitura, historico=historico)
+
+        de_natureza = [m for m in mudancas if m["campo"] == "natureza"]
+        self.assertEqual(len(de_natureza), 1)
+        self.assertEqual(de_natureza[0]["para"], NaturezaDespesa.RECORRENTE_FIXA)
+        self.assertEqual(
+            leitura["despesas"][0]["natureza"], NaturezaDespesa.RECORRENTE_FIXA
+        )
+        self.assertEqual(
+            leitura["despesas"][0]["motivo_natureza"], "todo mês desde jun/2026"
+        )
+
+    def test_sem_historico_suficiente_o_texto_decide(self):
+        leitura = _validado(
+            _despesa("Rateio do mês", "500.00", CategoriaEithra.NAO_CLASSIFICADO)
+        )["leitura"]
+        chave = correcoes.chave_do_lancamento("Rateio do mês")
+        historico = {chave: [{"competencia": "2026-07-01", "valor": "505.00"}]}
+
+        mudancas = reclassificar_leitura(leitura, historico=historico)
+
+        self.assertEqual([m for m in mudancas if m["campo"] == "natureza"], [])
+        self.assertEqual(
+            leitura["despesas"][0]["natureza"], NaturezaDespesa.NAO_DETERMINADA
+        )
+
+
+class RascunhoDoResumoTests(TestCase):
+    """O resumo da IA local é recusado inteiro se inventar um número."""
+
+    def test_resumo_com_numero_dos_totais_e_aceito(self):
+        totais = [{"categoria": CategoriaEithra.MANUTENCAO, "valor": "1200.00"}]
+
+        self.assertTrue(
+            rascunho_aceito("O mês gastou R$ 1.200,00 com manutenção.", totais)
+        )
+
+    def test_resumo_com_numero_inventado_e_recusado(self):
+        totais = [{"categoria": CategoriaEithra.MANUTENCAO, "valor": "1200.00"}]
+
+        self.assertFalse(
+            rascunho_aceito(
+                "O mês gastou R$ 1.200,00 com manutenção e R$ 999,00 com água.",
+                totais,
+            )
+        )
+
+    def test_sugestao_inventada_e_descartada(self):
+        sugestoes = sugestoes_da_resposta(
+            {"sugestoes": [{"id": "abc", "categoria": "nao_existe"}]}, ["abc"]
+        )
+
+        self.assertEqual(sugestoes, {})
+
+
+class LinhasParaIaTests(TestCase):
+    """Pessoa e unidade nunca saem para a IA local."""
+
+    def test_pessoal_e_unidade_ficam_de_fora(self):
+        leitura = _validado(
+            _despesa("Salário de Maria Silva", "2000.00", CategoriaEithra.PESSOAL),
+            _despesa(
+                "Reparo no apartamento 101",
+                "300.00",
+                CategoriaEithra.NAO_CLASSIFICADO,
+            ),
+            _despesa("Serviço sem pista", "300.00", CategoriaEithra.NAO_CLASSIFICADO),
+        )["leitura"]
+
+        descricoes = [linha["descricao"] for linha in linhas_para_ia(leitura)]
+
+        self.assertIn("Serviço sem pista", descricoes)
+        self.assertNotIn("Salário de Maria Silva", descricoes)
+        self.assertNotIn("Reparo no apartamento 101", descricoes)
+
+
+@override_settings(EITHRA_INSPETOR_MODEL="gemma3:4b")
+class SugerirBalancosTests(TestCase):
+    """O comando da madrugada sugere e escreve o rascunho, sem decidir nada."""
+
+    def setUp(self):
+        self.gestao = criar_pessoa()
+        self.condominio = Condominio.objects.create(nome="Condomínio A")
+
+    def _balanco(self, despesa):
+        balanco = criar_balanco(
+            self.condominio,
+            self.gestao,
+            competencia=AGOSTO,
+            dados_validados=_validado(despesa),
+        )
+        return balanco, balanco.dados_validados["leitura"]
+
+    def test_categoria_valida_vira_sugestao_e_nao_grava_decisao(self):
+        despesa = _despesa(
+            "Serviço sem pista", "300.00", CategoriaEithra.NAO_CLASSIFICADO
+        )
+        balanco, _ = self._balanco(despesa)
+
+        with mock.patch(
+            "apps.core.llm.pedir_json_para",
+            return_value={
+                "sugestoes": [
+                    {
+                        "id": despesa["id"],
+                        "categoria": CategoriaEithra.MANUTENCAO,
+                        "motivo": "parece manutenção",
+                    }
+                ]
+            },
+        ):
+            call_command("sugerir_balancos", "--condominio", str(self.condominio.pk))
+
+        balanco.refresh_from_db()
+        leitura = balanco.dados_validados["leitura"]
+        self.assertEqual(
+            leitura["sugestoes_ia"][despesa["id"]]["categoria"],
+            CategoriaEithra.MANUTENCAO,
+        )
+        # Nenhuma decisão foi tomada: a categoria do lançamento segue em aberto.
+        efetivas = correcoes.despesas_efetivas(leitura)
+        self.assertEqual(efetivas[0]["categoria_eithra"], CategoriaEithra.NAO_CLASSIFICADO)
+        self.assertFalse(RegraClassificacao.objects.exists())
+
+    def test_categoria_inventada_e_descartada(self):
+        despesa = _despesa(
+            "Serviço sem pista", "300.00", CategoriaEithra.NAO_CLASSIFICADO
+        )
+        balanco, _ = self._balanco(despesa)
+
+        with mock.patch(
+            "apps.core.llm.pedir_json_para",
+            return_value={
+                "sugestoes": [{"id": despesa["id"], "categoria": "nao_existe"}]
+            },
+        ):
+            call_command("sugerir_balancos", "--condominio", str(self.condominio.pk))
+
+        balanco.refresh_from_db()
+        leitura = balanco.dados_validados["leitura"]
+        self.assertNotIn("sugestoes_ia", leitura)
+
+    def test_resumo_com_numero_dos_totais_e_gravado(self):
+        despesa = _despesa(
+            "Serviço sem pista", "1200.00", CategoriaEithra.NAO_CLASSIFICADO
+        )
+        validado = _validado(despesa)
+        validado["leitura"]["categorias"] = [
+            {"categoria": CategoriaEithra.MANUTENCAO, "total": "1200.00"}
+        ]
+        balanco = criar_balanco(
+            self.condominio,
+            self.gestao,
+            competencia=AGOSTO,
+            dados_validados=validado,
+        )
+
+        with mock.patch(
+            "apps.core.llm.pedir_json_para",
+            side_effect=[
+                {"sugestoes": []},
+                {"resumo": "O mês gastou R$ 1.200,00 com manutenção."},
+            ],
+        ):
+            call_command("sugerir_balancos", "--condominio", str(self.condominio.pk))
+
+        balanco.refresh_from_db()
+        self.assertEqual(
+            balanco.dados_validados["leitura"]["resumo_ia"],
+            "O mês gastou R$ 1.200,00 com manutenção.",
+        )
+
+    def test_resumo_com_numero_inventado_nao_e_gravado(self):
+        despesa = _despesa(
+            "Serviço sem pista", "1200.00", CategoriaEithra.NAO_CLASSIFICADO
+        )
+        validado = _validado(despesa)
+        validado["leitura"]["categorias"] = [
+            {"categoria": CategoriaEithra.MANUTENCAO, "total": "1200.00"}
+        ]
+        balanco = criar_balanco(
+            self.condominio,
+            self.gestao,
+            competencia=AGOSTO,
+            dados_validados=validado,
+        )
+
+        with mock.patch(
+            "apps.core.llm.pedir_json_para",
+            side_effect=[
+                {"sugestoes": []},
+                {"resumo": "O mês gastou R$ 9.999,00 com tudo."},
+            ],
+        ):
+            call_command("sugerir_balancos", "--condominio", str(self.condominio.pk))
+
+        balanco.refresh_from_db()
+        self.assertNotIn("resumo_ia", balanco.dados_validados["leitura"])
+
+    @override_settings(EITHRA_INSPETOR_MODEL="")
+    def test_sem_ollama_sai_sem_erro(self):
+        _despesa_lida = _despesa(
+            "Serviço sem pista", "300.00", CategoriaEithra.NAO_CLASSIFICADO
+        )
+        self._balanco(_despesa_lida)
+
+        saida = StringIO()
+        call_command("sugerir_balancos", stdout=saida)
+
+        self.assertIn("não está configurada", saida.getvalue())

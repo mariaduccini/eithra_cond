@@ -36,7 +36,12 @@ from decimal import Decimal
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from apps.balancos.categorias import CategoriaEithra, categorizar, sistema_para
+from apps.balancos.categorias import (
+    CategoriaEithra,
+    categorizar,
+    eh_movimentacao_interna,
+    sistema_para,
+)
 from apps.balancos.constants import LayoutBalanco, StatusImportacao
 from apps.balancos.contratos import (
     SCHEMA_VERSAO,
@@ -67,7 +72,7 @@ from apps.balancos.extrator_atual import (
     _resumo,
     _somar_valores,
 )
-from apps.balancos.natureza_despesa import classificar_natureza
+from apps.balancos.natureza_despesa import natureza_e_motivo
 from apps.balancos.normalizadores import (
     PADRAO_VALOR,
     chave_de_comparacao,
@@ -1153,6 +1158,7 @@ def _montar_receita(descricao: str, valor: str | None, *, metodo: str) -> Receit
         valor=valor or "0.00",
         origem="Demonstrativo do balancete",
         categoria_original=descricao,
+        interna=eh_movimentacao_interna(descricao),
         procedencia=Procedencia(
             secao="receitas", trecho=descricao, metodo=metodo
         ),
@@ -1176,13 +1182,18 @@ def _montar_despesa(
     categoria = categorizar(descricao, categoria_original=grupo)
     if categoria == CategoriaEithra.NAO_CLASSIFICADO:
         categoria = CategoriaEithra.OUTROS
+    natureza, motivo = natureza_e_motivo(
+        descricao, categoria_eithra=categoria, valor=valor
+    )
     return DespesaExtraida(
         descricao_original=descricao,
         descricao_normalizada=chave_de_comparacao(descricao),
         valor=valor or "0.00",
         categoria_original=grupo or descricao,
         categoria_eithra=categoria,
-        natureza=classificar_natureza(descricao, categoria_eithra=categoria),
+        natureza=natureza,
+        motivo_natureza=motivo,
+        interna=eh_movimentacao_interna(descricao),
         sistema=sistema_para(descricao),
         procedencia=Procedencia(
             secao="despesas", trecho=descricao, metodo=metodo

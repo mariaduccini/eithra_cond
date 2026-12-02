@@ -100,6 +100,39 @@
     </div>
   </div>
 
+  {% if transferencia_interna %}
+    <div class="card mb-4">
+      <div class="card-body">
+        <p class="text-body-secondary small mb-0">
+          O total declarado inclui {{ transferencia_interna.valor }} de transferência entre contas do próprio condomínio. Essa movimentação entra e sai das contas, não é gasto nem receita, e por isso fica fora dos totais por categoria e do gasto do mês.
+        </p>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if perguntas_retencao %}
+    <div class="card mb-4">
+      <div class="card-body">
+        <div class="d-flex flex-wrap align-items-start justify-content-between gap-3">
+          <div>
+            <h2 class="h6 mb-1">Copiar perguntas</h2>
+            <p class="text-body-secondary small mb-0">
+              Retenções a confirmar com a administradora. Esta conferência é da gestão e não aparece para os moradores.
+            </p>
+          </div>
+          <button type="button" class="btn btn-label-secondary btn-sm" data-copiar-perguntas>
+            <i class="bx bx-copy me-1" aria-hidden="true"></i> Copiar perguntas
+          </button>
+        </div>
+        <ul class="small text-body-secondary mb-0 mt-3" id="perguntas-retencao">
+          {% for pergunta in perguntas_retencao %}
+            <li>{{ pergunta }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  {% endif %}
+
   {% if destaques %}
     <div class="row g-3 mb-4">
       {% for destaque in destaques %}
@@ -232,6 +265,18 @@
                                 · lido {{ lancamento.valor_lido }}
                               {% endif %}
                             </div>
+                            {% if lancamento.motivo_natureza %}
+                              <div class="text-body-secondary small">{{ lancamento.motivo_natureza }}</div>
+                            {% endif %}
+                            {% if lancamento.interna %}
+                              <span class="badge bg-label-secondary mt-1">Transferência entre contas — fora do gasto do mês</span>
+                            {% endif %}
+                            {% if lancamento.retido %}
+                              <div class="text-body-secondary small mt-1">
+                                Retido desta nota:
+                                {% for imposto in lancamento.retido %}{{ imposto.grupo }} {{ imposto.valor }}{% if imposto.explicacao %} <span title="{{ imposto.explicacao }}"><i class="bx bx-info-circle" aria-hidden="true"></i><span class="visually-hidden">{{ imposto.explicacao }}</span></span>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}
+                              </div>
+                            {% endif %}
                             {% if lancamento.evidencias or pode_gerenciar_evidencias %}
                               {% include "pages/balancos/_evidencias.html" with evidencias=lancamento.evidencias tipo_vinculo="lancamento" referencia=lancamento.id contexto=lancamento.descricao %}
                             {% endif %}
@@ -319,6 +364,18 @@
                             · lido {{ lancamento.valor_lido }}
                           {% endif %}
                         </div>
+                        {% if lancamento.motivo_natureza %}
+                          <div class="text-body-secondary small">{{ lancamento.motivo_natureza }}</div>
+                        {% endif %}
+                        {% if lancamento.interna %}
+                          <span class="badge bg-label-secondary mt-1">Transferência entre contas — fora do gasto do mês</span>
+                        {% endif %}
+                        {% if lancamento.retido %}
+                          <div class="text-body-secondary small mt-1">
+                            Retido desta nota:
+                            {% for imposto in lancamento.retido %}{{ imposto.grupo }} {{ imposto.valor }}{% if imposto.explicacao %} <span title="{{ imposto.explicacao }}"><i class="bx bx-info-circle" aria-hidden="true"></i><span class="visually-hidden">{{ imposto.explicacao }}</span></span>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}
+                          </div>
+                        {% endif %}
                         {% if lancamento.evidencias or pode_gerenciar_evidencias %}
                           {% include "pages/balancos/_evidencias.html" with evidencias=lancamento.evidencias tipo_vinculo="lancamento" referencia=lancamento.id contexto=lancamento.descricao %}
                         {% endif %}
@@ -897,6 +954,27 @@
 
 {% block scripts %}
   {{ block.super }}
+  <script>
+    // "Copiar perguntas" leva as retenções a confirmar para o e-mail da
+    // administradora: junta a lista em texto e põe na área de transferência.
+    (function () {
+      var botao = document.querySelector("[data-copiar-perguntas]");
+      var lista = document.getElementById("perguntas-retencao");
+      if (!botao || !lista || !navigator.clipboard) {
+        return;
+      }
+      botao.addEventListener("click", function () {
+        var texto = Array.prototype.map
+          .call(lista.querySelectorAll("li"), function (item) {
+            return item.textContent.trim();
+          })
+          .join("\n");
+        navigator.clipboard.writeText(texto).then(function () {
+          botao.textContent = "Perguntas copiadas";
+        });
+      });
+    })();
+  </script>
   <script>
     // O ajuste de um lançamento usa um modal só: os campos são preenchidos com
     // o que a linha já mostra. A categoria é um toque, a natureza vem pronta e o

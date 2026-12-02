@@ -22,6 +22,9 @@ CATEGORIAS_EM_ABERTO = (CategoriaEithra.NAO_CLASSIFICADO, CategoriaEithra.OUTROS
 
 ORIGEM_REGRA = "regra"
 ORIGEM_IA = "ia"
+# A sugestão que o comando da noite já deixou gravada pela IA local (Ollama).
+# Vale o mesmo que a sugestão ao vivo: mostra, e só grava com o toque.
+ORIGEM_IA_LOCAL = "ia_local"
 
 # O que se pede à IA: uma categoria da lista fechada do Eithra, e só.
 SISTEMA_DA_IA = (
@@ -39,11 +42,14 @@ def linhas_a_classificar(leitura: dict, *, condominio=None) -> list[dict]:
     sugestão. Nada é gravado: quem decide é a gestão.
     """
     linhas = []
+    guardadas = leitura.get("sugestoes_ia") or {}
     for item in correcoes.despesas_efetivas(leitura):
         if item["categoria_eithra"] not in CATEGORIAS_EM_ABERTO:
             continue
 
         sugestao, origem = _sugestao(item, condominio=condominio)
+        if not sugestao:
+            sugestao, origem = _sugestao_guardada(item, guardadas.get(item["id"]))
         linhas.append(
             {
                 "id": item["id"],
@@ -111,3 +117,28 @@ def _sugestao_da_ia(descricao: str) -> str:
         return ""
     escolhida = str(resposta.get("categoria", "") or "").strip()
     return escolhida if escolhida in opcoes else ""
+
+
+def _sugestao_guardada(item: dict, guardada) -> tuple[str, str]:
+    """A sugestão que o comando da noite já deixou gravada pela IA local.
+
+    Vale o mesmo que a sugestão ao vivo — mostra, e só grava com o toque —, mas
+    já está pronta quando a gestão abre a tela, sem esperar o modelo responder.
+    Categoria fora do catálogo é descartada, como em qualquer sugestão.
+    """
+    if not isinstance(guardada, dict):
+        return "", ""
+    categoria = str(guardada.get("categoria", "") or "").strip()
+    if categoria not in categorias_sugeriveis():
+        return "", ""
+    return categoria, ORIGEM_IA_LOCAL
+
+
+def categorias_sugeriveis() -> list[str]:
+    """Os códigos que uma sugestão pode assumir: o catálogo, sem as em aberto."""
+    return [
+        categoria.value
+        for categoria in CategoriaEithra
+        if categoria not in CATEGORIAS_EM_ABERTO
+        and categoria != CategoriaEithra.EXTRAORDINARIAS
+    ]

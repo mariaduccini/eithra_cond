@@ -67,11 +67,53 @@ EITHRA_INSPETOR_TIMEOUT=600
 Sem o serviço de pé, o Inspetor continua funcionando: as regras acham o que há
 de errado e a tela apenas mostra que o resumo fica pronto na próxima rodada.
 
-## 2. O que conferir depois de instalar
+## 2. Balanços — sugestão da madrugada, depois do Inspetor
+
+Depois do Inspetor, a IA local ajuda nos balanços do mês: sugere uma categoria
+para o que as regras não alcançaram — as linhas que continuam em "A classificar"
+ou "Outros" — e escreve um rascunho do resumo do mês a partir dos totais **já
+calculados**. É sugestão e só: nada é decidido, nenhum valor nem total é tocado,
+e a categoria sugerida vale apenas com o toque da gestão.
+
+O comando usa a mesma configuração do Inspetor (`EITHRA_INSPETOR_*`) e roda
+todos os condomínios de uma vez; com `--condominio`, alcança só um:
+
+```
+.\.venv\Scripts\python.exe manage.py sugerir_balancos
+.\.venv\Scripts\python.exe manage.py sugerir_balancos --condominio 1
+```
+
+Nenhuma linha de Pessoal com nome de pessoa, nem unidade ou apartamento, é
+enviada ao modelo. Sem o Ollama de pé, o comando sai sem erro — apenas não deixa
+sugestão nem resumo. O resumo é recusado inteiro se trouxer um número que não
+esteja nos totais.
+
+### A tarefa no Agendador de Tarefas do Windows
+
+- Nome da tarefa: **`Eithra - Balanços`**.
+- Frequência: **todo dia, às 03:30** (depois do Inspetor).
+- Comando: `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command
+  "cd 'D:\github\eithra_v3'; .\.venv\Scripts\python.exe manage.py sugerir_balancos"`.
+
+Para registrar a tarefa pelo PowerShell:
+
+```powershell
+$acao = New-ScheduledTaskAction -Execute 'powershell.exe' `
+    -Argument '-NoProfile -ExecutionPolicy Bypass -Command "cd ''D:\github\eithra_v3''; .\.venv\Scripts\python.exe manage.py sugerir_balancos"'
+$gatilho = New-ScheduledTaskTrigger -Daily -At 03:30
+$config = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries
+
+Register-ScheduledTask -TaskName 'Eithra - Balanços' -Action $acao -Trigger $gatilho `
+    -Settings $config
+```
+
+## 3. O que conferir depois de instalar
 
 1. `manage.py inspecionar_predio --sem-ia` roda sem erro e diz quantos
    condomínios conferiu.
 2. A tela **Inspetor do prédio** (grupo **Gestão**) mostra os achados por ficha
    e por gravidade.
 3. Com o Ollama de pé, `manage.py inspecionar_predio` grava o resumo da IA.
-4. A tarefa do Agendador está ativa e a última execução deu certo.
+4. Com o Ollama de pé, `manage.py sugerir_balancos` deixa sugestões e o rascunho
+   do resumo na tela **Despesas a classificar** do balanço.
+5. A tarefa do Agendador está ativa e a última execução deu certo.

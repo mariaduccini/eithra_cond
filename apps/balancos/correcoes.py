@@ -87,6 +87,12 @@ def identificar_despesas(despesas: list[dict]) -> None:
         vistos[digest] = vistos.get(digest, 0) + 1
         despesa["id"] = digest if vistos[digest] == 1 else f"{digest}-{vistos[digest]}"
 
+    # As retenções só podem apontar para uma nota depois que há identificador:
+    # a ligação é feita aqui, uma vez, quando a identidade já existe.
+    from apps.balancos.impostos import vincular_retencoes
+
+    vincular_retencoes(despesas)
+
 
 def _digest_da_despesa(despesa: dict) -> str:
     pagina = (despesa.get("procedencia") or {}).get("pagina")
@@ -134,6 +140,11 @@ def _efetiva(despesa: dict) -> dict:
         "ajustado": bool(correcao),
         "excluida": bool(despesa.get("excluida")),
         "manual": (despesa.get("origem") or ORIGEM_EXTRAIDA) == ORIGEM_MANUAL,
+        # Movimentação interna e vínculos de retenção não são corrigíveis à mão:
+        # viajam junto como foram lidos, para que a releitura não os perca.
+        "interna": bool(despesa.get("interna")),
+        "nota_vinculada": despesa.get("nota_vinculada"),
+        "motivo_natureza": despesa.get("motivo_natureza") or "",
         # O outro lado da decisão: o que a máquina leu, sem tocar nele.
         "lido": {
             "descricao": despesa.get("descricao_original") or "",
@@ -661,6 +672,9 @@ def _despesa_efetiva(item: dict) -> DespesaExtraida:
         categoria_eithra=efetiva["categoria_eithra"],
         natureza=efetiva["natureza"],
         sistema=efetiva["sistema"] or None,
+        interna=efetiva.get("interna", False),
+        nota_vinculada=efetiva.get("nota_vinculada"),
+        motivo_natureza=efetiva.get("motivo_natureza") or "",
         confianca=item.get("confianca") or "media",
     )
 

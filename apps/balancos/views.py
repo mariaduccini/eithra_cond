@@ -25,7 +25,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from apps.balancos import classificacao, correcoes, evidencias
+from apps.balancos import classificacao, correcoes, evidencias, impostos
 from apps.balancos.categorias import (
     CategoriaEithra,
     SistemaManutencao,
@@ -399,6 +399,7 @@ def classificar_despesas(request, pk):
                 f"{_competencia_por_extenso(validado.competencia)}"
             ),
             "linhas": linhas,
+            "resumo_ia": leitura.get("resumo_ia") or "",
             "categorias": [
                 {"codigo": categoria.value, "rotulo": categoria.label}
                 for categoria in CategoriaEithra
@@ -1218,6 +1219,7 @@ def _contexto_do_balanco(
     validado = de_dicionario_validado(balanco.dados_validados)
     leitura = validado.leitura or {}
     lido = de_dicionario(leitura)
+    efetivas = correcoes.despesas_efetivas(leitura)
     lancamentos = _lancamentos_por_categoria(leitura)
     categorias = _categorias_para_tela(lido, lancamentos)
     evidencias_por_vinculo = _evidencias_ativas(balanco)
@@ -1250,11 +1252,16 @@ def _contexto_do_balanco(
                 dados_parecidos.get("meses_nao_confirmados") or []
             )
             lancamento["parecidos_confirmados"] = dados_parecidos.get("confirmados", 0)
+            lancamento["retido"] = _retido_para_tela(efetivas, lancamento["id"])
     ignorados = [
         _lancamento_para_tela(item)
         for item in correcoes.despesas_efetivas(leitura, incluir_ignoradas=True)
         if item["excluida"]
     ]
+    # A pergunta da retenção é conferência de gestão: nunca chega ao morador.
+    perguntas_retencao = (
+        impostos.perguntas_de_retencao(efetivas) if pode_corrigir else []
+    )
 
     return {
         "balanco": balanco,
@@ -1298,6 +1305,9 @@ def _contexto_do_balanco(
         ),
         "categorias_chip": _categorias_mais_usadas(balanco.condominio),
         "categorias_todas": _opcoes_de_categoria(),
+        "transferencia_interna": _transferencia_entre_contas(efetivas),
+        "perguntas_retencao": perguntas_retencao,
+        "explicacoes_impostos": impostos.EXPLICACOES,
         "sistemas_manutencao": [
             {"codigo": codigo, "rotulo": rotulo} for codigo, rotulo in SistemaManutencao.choices
         ],
@@ -1526,6 +1536,9 @@ def _lancamento_para_tela(item: dict) -> dict:
         "natureza": rotulo_da_natureza(item["natureza"]),
         "natureza_codigo": item["natureza"],
         "natureza_tom": TOM_POR_NATUREZA.get(item["natureza"], "secondary"),
+        "motivo_natureza": item.get("motivo_natureza") or "",
+        "interna": bool(item.get("interna")),
+        "nota_vinculada": item.get("nota_vinculada") or "",
         "sistema_codigo": item.get("sistema") or "",
         "sistema_rotulo": rotulo_sistema(item.get("sistema") or ""),
         "grupo": item["grupo"] or "",
@@ -1534,6 +1547,47 @@ def _lancamento_para_tela(item: dict) -> dict:
         "manual": item["manual"],
         "evidencias": [],
     }
+
+
+def _retido_para_tela(despesas, nota_id: str) -> list[dict]:
+    """O que foi retido de uma nota, pronto para a linha debaixo dela.
+
+    A retenção aparece no valor em que foi lançada — INSS de um lado,
+    PIS/COFINS/CSLL do outro —, e nunca como gasto separado: é dinheiro que o
+    condomínio deixa de pagar ao prestador.
+    """
+    return [
+        {
+            "grupo": item["grupo"],
+            "valor": _moeda(decimal_para_texto(item["valor"])),
+            "explicacao": _explicacao_do_grupo(item["grupo"]),
+        }
+        for item in impostos.retido_da_nota(despesas, nota_id)
+    ]
+
+
+def _explicacao_do_grupo(grupo: str) -> str:
+    """A frase que explica cada imposto retido, para o ícone de informação."""
+    siglas = [sigla for sigla in impostos.EXPLICACOES if sigla in grupo]
+    return " ".join(impostos.EXPLICACOES[sigla] for sigla in siglas)
+
+
+def _transferencia_entre_contas(despesas) -> dict | None:
+    """O total de movimentação interna do mês, só para a observação da tela.
+
+    A transferência entra e sai das contas do próprio condomínio: não é gasto
+    nem receita, e por isso fica fora dos agregados por categoria. O total
+    oficial do documento continua trazendo-a — e a tela diz isso, em vez de
+    esconder a diferença.
+    """
+    total = sum(
+        (texto_para_decimal(despesa.get("valor")) or Decimal("0.00"))
+        for despesa in despesas
+        if despesa.get("interna")
+    )
+    if total <= Decimal("0.00"):
+        return None
+    return {"valor": _moeda(decimal_para_texto(total))}
 
 
 def _numero_para_editar(valor: str | None) -> str:

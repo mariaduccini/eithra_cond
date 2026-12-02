@@ -63,7 +63,15 @@ _RE_MILHAR_BR = re.compile(r"^\d{1,3}(?:\.\d{3})+$")
 
 _RE_CNPJ_CPF = re.compile(r"\d{11}|\d{14}")
 _RE_DOCUMENTO = re.compile(r"\d{4,}")
-_RE_PARCELA = re.compile(r"(\d{1,3})\s*/\s*(\d{1,3})")
+# Formas de parcela que o balancete usa: "3/6", "3 de 6", "Parcela 03 de 06" e
+# "parcela 3". Os ``(?<!\d)`` / ``(?!\d)`` impedem casar ano ("1 de 2025") ou
+# pedaço de número maior.
+_RE_PARCELA_BARRA = re.compile(r"(?<![\d/])0*(\d{1,3})(?!\d)\s*/\s*0*(\d{1,3})(?![\d/])")
+_RE_PARCELA_DE = re.compile(r"(?<![\d/])0*(\d{1,3})(?!\d)\s*de\s*0*(\d{1,3})(?!\d)", re.I)
+_RE_PARCELA_ROTULO = re.compile(
+    r"parcela\s*0*(\d{1,3})(?!\d)(?:\s*(?:/|de)\s*0*(\d{1,3})(?!\d))?",
+    re.I,
+)
 
 
 def sem_acento(texto: str) -> str:
@@ -244,18 +252,38 @@ def texto_para_documento(texto: str) -> str | None:
 
 
 def texto_para_parcela(texto: str) -> str | None:
-    """Reconhece ``3/6`` como terceira de seis parcelas.
+    """Reconhece a parcela escrita na linha.
 
-    Só lê o que está marcado como parcela; uma barra solta pode ser data e não
-    deve virar parcela por engano.
+    Entende ``3/6``, ``3 de 6``, ``Parcela 03 de 06`` e ``parcela 3``. Devolve
+    ``N/M`` quando o total é conhecido e só ``N`` quando a linha cita a parcela
+    sem dizer de quantas. Uma barra ou um "de" solto pode ser data e não deve
+    virar parcela por engano — por isso os guardas de dígito em volta.
     """
     if not texto:
         return None
-    achado = _RE_PARCELA.search(str(texto))
-    if not achado:
+    alvo = normalizar_espacos(str(texto))
+
+    achado = _RE_PARCELA_ROTULO.search(alvo)
+    if achado:
+        atual = int(achado.group(1))
+        total = int(achado.group(2)) if achado.group(2) else None
+        return _formatar_parcela(atual, total)
+
+    for padrao in (_RE_PARCELA_BARRA, _RE_PARCELA_DE):
+        achado = padrao.search(alvo)
+        if achado:
+            return _formatar_parcela(int(achado.group(1)), int(achado.group(2)))
+
+    return None
+
+
+def _formatar_parcela(atual: int, total: int | None) -> str | None:
+    """Valida e escreve a parcela; recusa o que não é uma parcela real."""
+    if atual <= 0:
         return None
-    atual, total = int(achado.group(1)), int(achado.group(2))
-    if not 0 < atual <= total:
+    if total is None:
+        return str(atual)
+    if atual > total:
         return None
     return f"{atual}/{total}"
 

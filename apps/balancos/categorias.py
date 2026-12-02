@@ -182,6 +182,18 @@ REGRAS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("elevador", "elevadores", "ascensor", "ascensores"),
     ),
     (
+        CategoriaEithra.OBRAS_MELHORIAS,
+        # O AVCB e o projeto de incêndio são obra, não "sistema": sem esta regra
+        # antes de Tecnologia, a palavra "sistema" mandaria o gasto para lá.
+        ("avcb", "projeto avcb", "sistema de incendio", "bombeiros"),
+    ),
+    (
+        CategoriaEithra.TRIBUTOS_TAXAS,
+        # A taxa de incêndio é tributo, e não obra: fica aqui, antes das obras,
+        # para a palavra "incendio" não a levar junto com o AVCB.
+        ("taxa de incendio",),
+    ),
+    (
         CategoriaEithra.AGUA,
         (
             "agua",
@@ -244,7 +256,10 @@ REGRAS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "salarios",
             "folha",
             "encargos",
-            "inss",
+            # "inss" não está aqui de propósito: sozinho, ele é retenção de nota
+            # (Tributos), não folha. Só vira Pessoal quando a linha também cita
+            # salário, folha ou funcionário — e aí é por essas palavras que ela
+            # chega aqui.
             "fgts",
             "ferias",
             "decimo terceiro",
@@ -287,6 +302,14 @@ REGRAS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "auditoria",
             "sindico profissional",
             "gestao condominial",
+            # Taxas bancárias são Administração; "tarifa" sozinho (de serviço
+            # público) continua sendo Tributos, mais abaixo.
+            "tarifas de cobranca",
+            "cesta empresarial",
+            "extrato",
+            "pix",
+            "geracao de boleto",
+            "d bancarias",
         ),
     ),
     (
@@ -297,14 +320,23 @@ REGRAS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "tributos",
             "imposto",
             "impostos",
+            "imposto retido",
             "taxa",
             "taxas",
             "tarifa",
             "tarifas",
             "iss",
             "irrf",
+            "inss",
+            "pis",
+            "cofins",
+            "csll",
+            "dctfweb",
+            "retencao",
+            "retencoes",
+            "retido",
+            "nfs e",
             "alvara",
-            "bombeiros",
         ),
     ),
     (
@@ -343,6 +375,32 @@ REGRAS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "lubrificacao",
             "preventiva",
             "corretiva",
+            # Jardim é manutenção da área comum (sistema Limpeza e jardim);
+            # academia, aparelho e esteira são o equipamento, não a obra.
+            "jardim",
+            "jardins",
+            "jardinagem",
+            "paisagismo",
+            "academia",
+            "aparelho",
+            "aparelhos",
+            "esteira",
+            "esteiras",
+            "estofamento",
+            "colchonete",
+            "colchonetes",
+            # Peça, engrenagem e polia são reparo de equipamento, não compra de
+            # material nem obra.
+            "peca",
+            "pecas",
+            "engrenagem",
+            "engrenagens",
+            "polia",
+            "polias",
+            "roldana",
+            "roldanas",
+            "barra de protecao",
+            "servicos emergenciais",
         ),
     ),
     (
@@ -369,8 +427,8 @@ REGRAS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "materiais",
             "consumo",
             "consumos",
-            "peca",
-            "pecas",
+            # "peça" mudou para Manutenção: a peça aplicada é reparo do
+            # equipamento, não compra de material de consumo.
             "ferramenta",
             "ferramentas",
             "insumo",
@@ -378,11 +436,24 @@ REGRAS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "lampada",
             "tinta",
             "papelaria",
+            # Material de piscina: o insumo do tratamento, não o equipamento.
+            "piscina",
+            "piscinas",
         ),
     ),
     (
         CategoriaEithra.SERVICOS,
-        ("servico", "servicos", "terceirizado", "terceirizados"),
+        (
+            "servico",
+            "servicos",
+            "terceirizado",
+            "terceirizados",
+            # Decoração e pisca-pisca são serviço contratado, não obra.
+            "pisca",
+            "piscas",
+            "decoracao",
+            "decoracoes",
+        ),
     ),
     (
         CategoriaEithra.EXTRAORDINARIAS,
@@ -455,22 +526,53 @@ def pista_da_descricao(texto: str | None) -> tuple[str | None, str | None]:
     Diferente de ``_primeira_correspondencia``, devolve também a palavra — é ela
     que a tela mostra na sugestão ("pela palavra 'telefone'"), para a gestão
     saber de onde a proposta veio. Sem correspondência, os dois são ``None``.
+
+    Além do texto com espaços, a busca olha a forma sem espaços: o balancete
+    legado às vezes cola as palavras ("implantacao/adequacaosistemadeincendio"),
+    e aí só o termo grudado aparece. A forma grudada é usada apenas para os
+    termos de mais de uma palavra, para não casar "agua" dentro de "aguardando".
     """
     alvo = chave_de_comparacao(texto or "")
     if not alvo:
         return None, None
+    grudado = alvo.replace(" ", "")
 
     for categoria, termos in REGRAS:
         for termo in termos:
             if termo in ("obra", "obras"):
-                # "mão de obra" é Pessoal: o "obra" solto não pode levar a Obras.
-                padrao = rf"(?<![a-z0-9])(?<!mao de ){re.escape(termo)}(?![a-z0-9])"
-            else:
-                padrao = rf"(?<![a-z0-9]){re.escape(termo)}(?![a-z0-9])"
-            if re.search(padrao, alvo):
+                # "mão de obra" é Pessoal: o "obra" solto não pode levar a Obras
+                # — nem com espaços, nem colado ("maodeobra").
+                if re.search(
+                    rf"(?<![a-z0-9])(?<!mao de ){re.escape(termo)}(?![a-z0-9])", alvo
+                ):
+                    return categoria, termo
+                continue
+            if re.search(rf"(?<![a-z0-9]){re.escape(termo)}(?![a-z0-9])", alvo):
                 return categoria, termo
+            if " " in termo:
+                colado = termo.replace(" ", "")
+                if colado and colado in grudado:
+                    return categoria, termo
 
     return None, None
+
+
+# A movimentação entre contas do próprio condomínio não é receita nem despesa:
+# é o mesmo dinheiro mudando de conta. A linha continua no documento e continua
+# no total oficial, mas sai dos agregados por categoria e do gasto do mês.
+TERMOS_MOVIMENTACAO_INTERNA = ("transferencia entre contas",)
+
+
+def eh_movimentacao_interna(*textos: str | None) -> bool:
+    """Diz se a linha é transferência entre contas do próprio condomínio."""
+    for texto in textos:
+        alvo = chave_de_comparacao(texto or "")
+        if not alvo:
+            continue
+        for termo in TERMOS_MOVIMENTACAO_INTERNA:
+            if termo in alvo or termo.replace(" ", "") in alvo.replace(" ", ""):
+                return True
+    return False
 
 
 def rotulo(categoria: str) -> str:
