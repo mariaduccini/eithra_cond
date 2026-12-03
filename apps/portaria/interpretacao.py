@@ -1074,6 +1074,28 @@ def _empresa_do_acesso(original: str, pessoa: Entidade, condominio) -> Entidade:
     return Entidade()
 
 
+def _mesmo_nome_da_empresa(pessoa: Entidade, empresa: Entidade) -> bool:
+    """Se o nome lido como pessoa é, na verdade, o nome da empresa.
+
+    "chegou a Atlas" nomeia a empresa e mais nada: a pessoa que a leitura achou
+    é o próprio nome da empresa, e não deve sobrar no campo de pessoa. Mas
+    "chegou João da Atlas" nomeia alguém de verdade, e essa pessoa fica — só se
+    apaga o que a fala deu como pessoa e é igual ao nome da empresa.
+    """
+    if not pessoa.existe:
+        return False
+    alvo = texto.normalizar(pessoa.valor)
+    if not alvo:
+        return False
+    nomes = {texto.normalizar(empresa.valor)}
+    objeto = getattr(empresa, "objeto", None)
+    for campo in ("nome_fantasia", "nome_razao_social"):
+        nome = getattr(objeto, campo, "")
+        if nome:
+            nomes.add(texto.normalizar(nome))
+    return alvo in nomes
+
+
 def _empresa_conhecida(nome: str, condominio) -> Entidade:
     """A empresa citada — confirmada pelo cadastro, ou apenas declarada.
 
@@ -1120,15 +1142,98 @@ def _nomes_conhecidos(condominio) -> set[str]:
     return {nome.casefold() for nome in empresas_conhecidas(condominio)}
 
 
-def _fornecedor_do_cadastro(nome: str, condominio):
-    """O fornecedor do condomínio que responde por este nome — ou nenhum."""
+# As palavras que só dizem "onde" e não distinguem um lugar de outro. Saem da
+# comparação para que "hall do 7º andar" case com "Hall 7º" sem que o "do" e o
+# "andar" criem ou destruam o casamento.
+PALAVRAS_NEUTRAS_DO_LOCAL = frozenset(
+    {
+        "andar",
+        "andares",
+        "de",
+        "do",
+        "da",
+        "dos",
+        "das",
+        "no",
+        "na",
+        "em",
+        "com",
+        "sem",
+        "para",
+        "e",
+        "o",
+        "a",
+        "os",
+        "as",
+        "ao",
+        "aos",
+    }
+)
+
+
+def palavras_do_local(nome: str | None) -> set[str]:
+    """As palavras que identificam um lugar: a área e o número, sem o resto.
+
+    "Hall do 7º andar" vale por {"hall", "7"}; o "do" e o "andar" não são
+    lugares, e por isso não entram — é o que faz a fala "no hall do 7º" casar
+    com o cadastro sem depender de a pessoa ter dito a frase inteira.
+    """
+    if not nome:
+        return set()
+    palavras = set()
+    for bruta in re.split(r"[^0-9a-zºª°]+", texto.normalizar(nome)):
+        palavra = bruta.strip("ºª°")
+        if palavra and palavra not in PALAVRAS_NEUTRAS_DO_LOCAL:
+            palavras.add(palavra)
+    return palavras
+
+
+def locais_da_ocorrencia(relato: str | None, condominio) -> list[LocalOperacional]:
+    """Os lugares do cadastro que este relato de ocorrência pode estar citando.
+
+    Devolve do mais específico ao menos: quando a fala nomeia a área e o número
+    ("hall do 7º"), o cadastro que casa por inteiro sobra sozinho; quando a fala
+    diz só a área ("garagem") e o condomínio tem duas garagens, sobram as duas —
+    e a escolha é da portaria, não da leitura. Nenhum lugar do vizinho entra:
+    só o cadastro deste condomínio, e só o que está ativo.
+    """
     if condominio is None or not getattr(condominio, "pk", None):
+        return []
+    ditas = palavras_do_local(relato)
+    if not ditas:
+        return []
+    locais = list(LocalOperacional.objects.do_condominio(condominio).ativos())
+    precisos = [
+        local
+        for local in locais
+        if palavras_do_local(local.nome)
+        and palavras_do_local(local.nome) <= ditas
+    ]
+    if precisos:
+        return precisos
+    return [local for local in locais if palavras_do_local(local.nome) & ditas]
+
+
+def _fornecedor_do_cadastro(nome: str, condominio):
+    """O fornecedor do condomínio que responde por este nome — ou nenhum.
+
+    Quem fala na portaria erra a letra: diz "da Atlass" para a "Atlas". O nome
+    inteiro confere mesmo com um erro de digitação, e é isso que traz a empresa
+    certa; a tolerância é de nomes com cinco letras ou mais, porque em nome
+    curto um erro reescreveria o nome.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return None
+    alvo = texto.normalizar(nome)
+    if not alvo:
         return None
     achados = [
         fornecedor
         for fornecedor in Fornecedor.objects.do_condominio(condominio).ativos()
         if _casa_com_a_fala(nome, fornecedor.nome_fantasia)
         or _casa_com_a_fala(nome, fornecedor.nome_razao_social)
+        or _um_erro_de_digitacao(alvo, texto.normalizar(fornecedor.nome_fantasia))
+        or _um_erro_de_digitacao(alvo, texto.normalizar(fornecedor.nome_razao_social))
     ]
     if len(achados) == 1:
         return achados[0]
@@ -1297,6 +1402,31 @@ def _maior_trecho_em_comum(do_cadastro: list[str], ditas: list[str]) -> int:
                 tamanho += 1
             melhor = max(melhor, tamanho)
     return melhor
+
+
+# A partir de quantas letras um nome aceita um erro de digitação. Abaixo disto,
+# trocar, faltar ou sobrar uma letra reescreveria o nome inteiro.
+LETRAS_PARA_TOLERAR_UM_ERRO = 5
+
+
+def _um_erro_de_digitacao(um: str, outro: str) -> bool:
+    """Se dois nomes — já sem acento e em minúsculas — diferem por um só erro.
+
+    Falar e digitar erram de três jeitos: trocam uma letra ("atlas"/"atlan"),
+    deixam sobrar uma ("atlas"/"atlass") ou faltar uma ("atlas"/"atla"). Todas
+    cabem em distância um. Só nomes com cinco letras ou mais toleram isso; em
+    nome curto um erro reescreveria.
+    """
+    if um == outro:
+        return True
+    if min(len(um), len(outro)) < LETRAS_PARA_TOLERAR_UM_ERRO:
+        return False
+    if abs(len(um) - len(outro)) > 1:
+        return False
+    if len(um) == len(outro):
+        return sum(1 for a, b in zip(um, outro) if a != b) == 1
+    maior, menor = (um, outro) if len(um) > len(outro) else (outro, um)
+    return any(maior[:i] + maior[i + 1 :] == menor for i in range(len(maior)))
 
 
 def _melhor_candidato(candidatos):
@@ -1574,8 +1704,10 @@ def _ler_chegada(lido, original, condominio, secundarias) -> Intencao:
 
     pessoa = _pessoa_da_fala(lido, original, condominio, PALAVRAS_DE_CHEGADA)
     empresa = _empresa_do_acesso(original, pessoa, condominio)
-    if empresa.confirmada:
-        # O nome que a fala deu era da empresa, e não de uma pessoa do cadastro.
+    if empresa.confirmada and _mesmo_nome_da_empresa(pessoa, empresa):
+        # O nome que a fala deu era da empresa ("chegou a Atlas"), e não de uma
+        # pessoa do cadastro. Quando a fala nomeia as duas ("chegou João da
+        # Atlas"), a pessoa declarada continua sendo a pessoa.
         pessoa = Entidade()
 
     unidade, ambiguas = _unidade_da_fala(lido, condominio)

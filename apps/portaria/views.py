@@ -25,7 +25,7 @@ from apps.comunidade.models import (
     VinculoPessoaUnidade,
 )
 from apps.condominios import logo
-from apps.core import audio
+from apps.core import audio, texto
 from apps.core.paginacao import paginar_do_pedido
 from apps.estoque.permissoes import pode_ver_estoque
 from apps.governanca.constants import ItemDoRegimento
@@ -614,6 +614,7 @@ def confirmar_relato(request):
             request.user,
             relato=relato,
             prioridade=(request.POST.get("prioridade") or "").strip(),
+            local=_local_do_pedido(request, condominio),
         )
     except ErroDePortaria as erro:
         messages.error(request, str(erro))
@@ -783,6 +784,30 @@ def _tipo_corrigido_do_pedido(request) -> str:
     if escolhido in TipoAcessoPortaria.values:
         return escolhido
     return ""
+
+
+def _local_do_pedido(request, condominio):
+    """O lugar da ocorrência que a portaria tocou, se tocou.
+
+    A fala pode deixar dois lugares possíveis ("a garagem" com duas garagens);
+    a tela mostra os dois e a portaria escolhe um. O que chega aqui é um
+    identificador, e ele só vale se for de um lugar ativo deste condomínio —
+    nenhum lugar de fora entra pela porta do formulário.
+    """
+    if condominio is None:
+        return None
+    escolhido = (request.POST.get("local") or "").strip()
+    if not escolhido:
+        return None
+    try:
+        return (
+            LocalOperacional.objects.do_condominio(condominio)
+            .ativos()
+            .filter(pk=escolhido)
+            .first()
+        )
+    except (ValueError, ValidationError):
+        return None
 
 
 def _proposta_do_relato(relato, condominio, usuario=None):
@@ -1101,34 +1126,168 @@ def _nota_da_leitura(intencao) -> str:
     return "Há também um problema relatado nesta fala."
 
 
-def _dados_da_ocorrencia(relato: str, condominio) -> dict:
-    """O que a leitura de Demandas já sustenta para a ocorrência da Portaria.
+def _dados_da_ocorrencia(relato: str, condominio, *, leitura=None) -> dict:
+    """O que o domínio já sustenta para a ocorrência da Portaria.
 
     A tela não inventa local nem título: mostra o que o domínio leu do relato,
     para o porteiro confirmar com um toque. A prioridade sai do risco dito na
     fala — gás, fogo, água, briga —, e não de uma regra escrita na tela.
-    """
-    from apps.demandas import interpretacao as interpretacao_demanda
 
-    leitura = interpretacao_demanda.interpretar(relato, condominio=condominio)
+    O lugar mora no campo do local, nunca no título: "vazamento no hall do 7º"
+    é a ocorrência "Vazamento", no Hall do 7º. Quando dois lugares respondem à
+    fala, os dois voltam como candidatos e quem escolhe é a portaria.
+    """
+    if leitura is None:
+        from apps.demandas import interpretacao as interpretacao_demanda
+
+        leitura = interpretacao_demanda.interpretar(relato, condominio=condominio)
+
     local = getattr(leitura, "local", None)
+    candidatos: list[LocalOperacional] = []
+    if local is None:
+        candidatos = _locais_candidatos(relato, condominio, leitura)
+        if len(candidatos) == 1:
+            local, candidatos = candidatos[0], []
+
     return {
-        "titulo": _titulo_da_ocorrencia(relato),
+        "titulo": _titulo_da_ocorrencia(relato, local=local, candidatos=candidatos),
         "local": getattr(local, "nome", "") or "",
+        "local_pk": str(local.pk) if local is not None else "",
+        "candidatos": [{"pk": str(c.pk), "nome": c.nome} for c in candidatos],
         "prioridade": (
             "urgente" if interpretacao.ocorrencia_urgente(relato) else "normal"
         ),
     }
 
 
-def _titulo_da_ocorrencia(relato: str) -> str:
-    """A fala resumida no título da demanda, na primeira letra maiúscula."""
+def _locais_candidatos(relato: str, condominio, leitura) -> list[LocalOperacional]:
+    """Os lugares do cadastro que a fala pode estar citando, quando o domínio não fixou um.
+
+    Primeiro pelas próprias palavras do relato — "hall do 7º", "garagem G2" —,
+    que é o caminho barato e determinístico. Só se nada casar, e só com a IA
+    local ligada, a fala é levada ao modelo: o nome de quem chega não sai da
+    máquina, e o que a IA devolver ainda passa pelo cadastro antes de valer.
+    """
+    achados = interpretacao.locais_da_ocorrencia(relato, condominio)
+    if achados:
+        return achados
+    sugestao = _sugestao_da_ia_local(relato)
+    if not sugestao:
+        return []
+    return interpretacao.locais_da_ocorrencia(sugestao.get("local_texto"), condominio)
+
+
+def _pode_usar_ia_local() -> bool:
+    """Se há IA local configurada e o endereço é da própria máquina ou da rede.
+
+    A fala da portaria traz nome de gente. Mandá-la para fora é proibido, então
+    a ajuda só é consultada quando o endereço do Inspetor é local; um endereço
+    de nuvem desliga a IA, e a leitura segue só com as regras.
+    """
+    from apps.governanca.importacao import ia_ligada
+
+    return ia_ligada(
+        getattr(settings, "EITHRA_INSPETOR_BASE_URL", ""),
+        getattr(settings, "EITHRA_INSPETOR_MODEL", ""),
+    )
+
+
+def _sugestao_da_ia_local(relato: str) -> dict | None:
+    """A leitura da fala pela IA local, quando ela está ligada e o endereço é local."""
+    if not _pode_usar_ia_local():
+        return None
+    from apps.governanca.importacao import ler_com_ia
+
+    return ler_com_ia(
+        relato,
+        base_url=getattr(settings, "EITHRA_INSPETOR_BASE_URL", ""),
+        modelo=getattr(settings, "EITHRA_INSPETOR_MODEL", ""),
+        api_key=getattr(settings, "EITHRA_INSPETOR_API_KEY", ""),
+        timeout=getattr(settings, "EITHRA_INSPETOR_TIMEOUT", None),
+    )
+
+
+# As palavras que anunciam uma unidade no relato. Elas — e o número que as
+# segue — não são o problema: "barulho no apto 104" é "Barulho", e o 104 mora
+# no campo da unidade, não no título.
+PALAVRAS_DE_UNIDADE = frozenset(
+    {"apto", "ap", "apartamento", "unidade", "bloco", "casa", "cobertura", "sala"}
+)
+
+# O que fica pendurado no fim do título quando o lugar sai dele: "vazamento no
+# hall" vira "vazamento no" ao sair o lugar, e é o "no" que precisa sair também.
+LIGACOES_DO_TITULO = frozenset(
+    {
+        "de",
+        "do",
+        "da",
+        "dos",
+        "das",
+        "no",
+        "na",
+        "nos",
+        "nas",
+        "em",
+        "com",
+        "sem",
+        "para",
+        "e",
+        "ao",
+        "aos",
+        "a",
+        "o",
+        "os",
+        "as",
+        "que",
+    }
+)
+
+
+def _titulo_da_ocorrencia(relato: str, *, local=None, candidatos=()) -> str:
+    """O problema, sem o lugar e sem a unidade, na primeira letra maiúscula.
+
+    "Vazamento no hall do 7º" é "Vazamento": o lugar já é um campo da demanda, e
+    repeti-lo no título é dizer o mesmo duas vezes. A unidade citada sai pela
+    mesma razão. A fala inteira continua na descrição. Quando nada sobra, o
+    título volta a ser a fala resumida — nunca fica vazio por causa do corte.
+    """
     resumo = " ".join((relato or "").split())
     if not resumo:
         return ""
-    if len(resumo) > LIMITE_DO_TITULO_DA_OCORRENCIA:
-        resumo = resumo[:LIMITE_DO_TITULO_DA_OCORRENCIA].rstrip()
-    return resumo[:1].upper() + resumo[1:]
+    lugares = set()
+    for nome in ([getattr(local, "nome", "")] if local is not None else []) + [
+        getattr(c, "nome", "") for c in candidatos
+    ]:
+        lugares |= interpretacao.palavras_do_local(nome)
+    tokens = resumo.split()
+    corte = len(tokens)
+    for indice, token in enumerate(tokens):
+        if _e_referencia_de_lugar(token, lugares):
+            corte = indice
+            break
+    limpo = _sem_ligacoes_no_fim(tokens[:corte])
+    if not limpo:
+        limpo = resumo[:LIMITE_DO_TITULO_DA_OCORRENCIA].rstrip()
+    return limpo[:1].upper() + limpo[1:]
+
+
+def _e_referencia_de_lugar(token: str, lugares: set[str]) -> bool:
+    """Se este token já é o lugar ou a unidade que devem sair do título."""
+    normalizado = texto.normalizar(token).strip("ºª°")
+    if not normalizado:
+        return False
+    return (
+        normalizado in lugares
+        or normalizado in PALAVRAS_DE_UNIDADE
+        or normalizado.isdigit()
+    )
+
+
+def _sem_ligacoes_no_fim(tokens: list[str]) -> str:
+    """O trecho sem as preposições que ficam penduradas quando o lugar sai."""
+    while tokens and texto.normalizar(tokens[-1]) in LIGACOES_DO_TITULO:
+        tokens.pop()
+    return " ".join(tokens)
 
 
 def _aviso_da_leitura(intencao, escolha) -> str:
@@ -1161,7 +1320,7 @@ def _local_da_chegada(intencao):
 
 
 def _executar_a_intencao(
-    intencao, escolha, condominio, usuario, *, relato="", prioridade=""
+    intencao, escolha, condominio, usuario, *, relato="", prioridade="", local=None
 ) -> str:
     if escolha == "saida":
         return _recado_de_saida(
@@ -1173,17 +1332,26 @@ def _executar_a_intencao(
             condominio=condominio,
             usuario=usuario,
             prioridade=prioridade,
+            local=local,
         )
     return _executar_chegada(intencao, condominio, usuario)
 
 
-def _executar_demanda_da_portaria(*, relato, condominio, usuario, prioridade="") -> str:
+def _executar_demanda_da_portaria(
+    *, relato, condominio, usuario, prioridade="", local=None
+) -> str:
     """Cria pelo domínio de Demandas o problema confirmado na Portaria.
 
     A Portaria apenas reconhece que o relato é um problema. Título,
     classificação, prioridade, local e equipamento continuam sendo lidos
     pelo domínio canônico de Demandas. A ocorrência nasce sem responsável: quem
     a registra é o porteiro, e quem a distribui é a gestão.
+
+    O lugar mora no campo do local, nunca no título: "vazamento no hall do 7º"
+    é a ocorrência "Vazamento", no Hall do 7º. Quando a portaria escolheu um
+    lugar nos candidatos, é ele que vale; senão, vale o lugar que a leitura de
+    Demandas fixou e, faltando os dois, o único lugar do cadastro que a fala
+    nomeia — nunca um escolhido no chute entre dois.
     """
     from apps.demandas import interpretacao as interpretacao_demanda
     from apps.demandas.constants import OrigemDemanda
@@ -1194,13 +1362,22 @@ def _executar_demanda_da_portaria(*, relato, condominio, usuario, prioridade="")
         condominio=condominio,
     )
 
-    titulo = (getattr(leitura, "assunto", "") or relato).strip()[:150]
+    candidatos: list[LocalOperacional] = []
+    if local is None:
+        local = getattr(leitura, "local", None)
+    if local is None:
+        candidatos = interpretacao.locais_da_ocorrencia(relato, condominio)
+        if len(candidatos) == 1:
+            local, candidatos = candidatos[0], []
+
+    titulo = (
+        _titulo_da_ocorrencia(relato, local=local, candidatos=candidatos)
+        or (getattr(leitura, "assunto", "") or relato).strip()
+    )[:150]
     if not titulo:
         raise ErroDePortaria(
             "Não consegui identificar o problema para criar a demanda."
         )
-
-    local = getattr(leitura, "local", None)
 
     equipamento = getattr(leitura, "equipamento", None)
     if equipamento is not None and not getattr(equipamento, "pk", None):

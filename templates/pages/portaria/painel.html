@@ -279,6 +279,28 @@
                         <label class="eithra-chip-opcao" for="ocorrencia-prioridade-urgente"><i class="bx bx-error" aria-hidden="true"></i>Urgente</label>
                       </div>
                     </div>
+                    {% comment %}O lugar da ocorrência sai do título e vira campo
+                    da demanda. Quando a fala deixa dois lugares possíveis — "a
+                    garagem" com duas garagens —, os dois aparecem e é a portaria
+                    que escolhe; com um só, ele já vai escondido.{% endcomment %}
+                    {% if proposta.ocorrencia.candidatos %}
+                      <div class="eithra-situacao-relato" role="group" aria-label="Local da ocorrência">
+                        <div class="d-flex flex-wrap gap-2">
+                          {% for candidato in proposta.ocorrencia.candidatos %}
+                            <input
+                              type="radio"
+                              class="btn-check"
+                              name="local"
+                              id="ocorrencia-local-{{ candidato.pk }}"
+                              value="{{ candidato.pk }}"
+                              autocomplete="off">
+                            <label class="eithra-chip-opcao" for="ocorrencia-local-{{ candidato.pk }}"><i class="bx bx-map" aria-hidden="true"></i>{{ candidato.nome }}</label>
+                          {% endfor %}
+                        </div>
+                      </div>
+                    {% elif proposta.ocorrencia.local_pk %}
+                      <input type="hidden" name="local" value="{{ proposta.ocorrencia.local_pk }}">
+                    {% endif %}
                   {% endif %}
                   <button type="submit" class="btn btn-primary">
                     <i class="bx bx-check-circle" aria-hidden="true"></i>{{ proposta.acao.rotulo }}
