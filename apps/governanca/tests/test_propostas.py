@@ -584,3 +584,85 @@ class RastreabilidadeTests(TestCase):
         self.assertEqual(tela["documento"], "Proposta LN.pdf")
         self.assertEqual(tela["verificacao"][0]["secao"], "9.1")
         self.assertIn("última vistoria", tela["verificacao"][0]["trecho"])
+
+
+class PerguntasFundamentadasTests(TestCase):
+    """As perguntas nascem do dado concreto e não se repetem.
+
+    Perguntar de novo o que já foi dito é ruído, e uma pergunta genérica não
+    ajuda quem vai cobrar o fornecedor. Cada pergunta cita o que a originou — o
+    CNPJ lido, as frases do documento — e o mesmo assunto vira uma pergunta só.
+    """
+
+    def _conferencias(self, texto):
+        leitura = propostas.ler_proposta(texto)
+        return propostas.verificar(leitura, texto)
+
+    def test_frases_do_mesmo_assunto_viram_uma_pergunta(self):
+        texto = (
+            "Serviços Beta Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "Instalação 1 UN R$ 5.000,00\n"
+            "VALOR TOTAL R$ 5.000,00\n"
+            "O hidrante não incluso no escopo.\n"
+            "A pintura fica a parte.\n"
+        )
+        exclusoes = [
+            linha
+            for linha in self._conferencias(texto)
+            if linha["chave"] == "exclusao_de_escopo"
+        ]
+        # Duas frases de exclusão: uma pergunta só, citando as duas.
+        self.assertEqual(len(exclusoes), 1)
+        self.assertIn("nao incluso", exclusoes[0]["pergunta"])
+        self.assertIn("a parte", exclusoes[0]["pergunta"])
+
+    def test_pergunta_de_cnpj_invalido_cita_o_cnpj_lido(self):
+        texto = (
+            "Serviços Beta Ltda\n"
+            "CNPJ 11.222.333/0001-99\n"
+            "Instalação 1 UN R$ 5.000,00\n"
+            "VALOR TOTAL R$ 5.000,00\n"
+        )
+        linha = _por_chave(self._conferencias(texto))["cnpj"]
+        self.assertEqual(linha["nivel"], NivelDaVerificacao.FALTA)
+        self.assertIn("11.222.333/0001-99", linha["pergunta"])
+
+    def test_perguntas_nao_se_repetem_e_vem_por_relevancia(self):
+        from apps.governanca import propostas_tela
+
+        class PropostaFalsa:
+            def conferencias(self):
+                return [
+                    {
+                        "chave": "cnpj",
+                        "nivel": "falta",
+                        "rotulo": "CNPJ não encontrado",
+                        "pergunta": "Pode enviar o CNPJ?",
+                        "categoria": "cadastro",
+                    },
+                    {
+                        "chave": "risco_pagamento",
+                        "nivel": "atencao",
+                        "rotulo": "Pagamento concentrado",
+                        "pergunta": "Pode vincular as parcelas?",
+                        "categoria": "risco_comercial",
+                    },
+                    {
+                        "chave": "prazo",
+                        "nivel": "atencao",
+                        "rotulo": "Prazo global",
+                        "pergunta": "Pode enviar o CNPJ?",
+                        "categoria": "prazo",
+                    },
+                ]
+
+            def escopo_da_ia(self):
+                return {"perguntas": ["Pode vincular as parcelas?"]}
+
+        linhas = propostas_tela._perguntas(PropostaFalsa()).split("\n")
+        # O risco comercial vem antes do prazo e do cadastro.
+        self.assertEqual(linhas[0], "Pode vincular as parcelas?")
+        # A mesma pergunta entra uma vez só, mesmo repetida pela IA.
+        self.assertEqual(linhas.count("Pode enviar o CNPJ?"), 1)
+        self.assertEqual(linhas.count("Pode vincular as parcelas?"), 1)

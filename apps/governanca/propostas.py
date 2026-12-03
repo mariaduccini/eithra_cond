@@ -286,6 +286,18 @@ def cnpj_valido(cnpj: str) -> bool:
     return digitos[12:] == primeiro + segundo
 
 
+def _cnpj_legivel(cnpj: str) -> str:
+    """O CNPJ pontuado, para a pergunta citar exatamente o que foi lido.
+
+    Com os 14 dígitos, sai pontuado; fora disso, sai como veio — a pergunta
+    precisa mostrar o que está no documento, e não uma máscara inventada.
+    """
+    digitos = somente_digitos(cnpj)
+    if len(digitos) != 14:
+        return cnpj or ""
+    return f"{digitos[:2]}.{digitos[2:5]}.{digitos[5:8]}/{digitos[8:12]}-{digitos[12:]}"
+
+
 @dataclass
 class ItemProposta:
     """Uma linha da proposta: o que, quanto e por quanto."""
@@ -785,7 +797,8 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 "cnpj",
                 NivelDaVerificacao.FALTA,
                 "CNPJ inválido",
-                "O CNPJ da proposta não é válido. Pode confirmar o CNPJ?",
+                f"O CNPJ {_cnpj_legivel(leitura.cnpj)} não é válido. "
+                "Pode confirmar o CNPJ do fornecedor?",
                 CategoriaDoAchado.CADASTRO,
                 trecho_do_cnpj,
                 secao_do_cnpj,
@@ -801,8 +814,9 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 "cnpj",
                 NivelDaVerificacao.ATENCAO,
                 "CNPJ diferente do cadastro",
-                "O CNPJ da proposta é diferente do cadastro do fornecedor. "
-                "Pode confirmar qual está certo?",
+                f"O CNPJ da proposta ({_cnpj_legivel(leitura.cnpj)}) é diferente do "
+                f"cadastro do fornecedor ({_cnpj_legivel(fornecedor.documento)}). "
+                "Qual está certo?",
                 CategoriaDoAchado.CADASTRO,
                 trecho_do_cnpj,
                 secao_do_cnpj,
@@ -902,30 +916,43 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 )
             )
 
-    # 5. Frases que deixam o custo em aberto — cada uma na sua natureza.
+    # 5. Frases que deixam o custo em aberto — agrupadas por natureza. Várias
+    #    frases do mesmo assunto viram uma conferência só: a gestão pergunta uma
+    #    vez por assunto, citando tudo o que encontrou, em vez de repetir a mesma
+    #    pergunta a cada frase do documento.
+    em_aberto: dict[str, dict] = {}
     for frase, chave, rotulo, categoria in FRASES_EM_ABERTO:
         if frase not in baixo:
             continue
+        grupo = em_aberto.setdefault(
+            chave, {"rotulo": rotulo, "categoria": categoria, "frases": []}
+        )
+        grupo["frases"].append(frase)
+    for chave, grupo in em_aberto.items():
+        categoria = grupo["categoria"]
+        frases = grupo["frases"]
+        citadas = ", ".join(f'"{frase}"' for frase in frases)
         if categoria == "exclusao":
             pergunta = (
-                f'A proposta exclui do preço ("{frase}"). O que fica de fora e '
+                f"A proposta exclui do preço ({citadas}). O que fica de fora e "
                 "quanto custaria incluir?"
             )
         elif categoria == "condicao":
             pergunta = (
-                f'A execução está condicionada ("{frase}"). Sob que condições, e com '
+                f"A execução está condicionada ({citadas}). Sob que condições, e com "
                 "que impacto no preço?"
             )
         else:
             pergunta = (
-                f'A proposta usa "{frase}". Pode fechar o valor total, sem valores a parte?'
+                f"A proposta usa {citadas}. Pode fechar o valor total, sem valores "
+                "a parte?"
             )
-        trecho, secao = _onde(texto, re.escape(frase))
+        trecho, secao = _onde(texto, re.escape(frases[0]))
         resultado.append(
             _linha(
                 chave,
                 NivelDaVerificacao.ATENCAO,
-                rotulo,
+                grupo["rotulo"],
                 pergunta,
                 categoria,
                 trecho,

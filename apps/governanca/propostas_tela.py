@@ -107,18 +107,28 @@ def _texto_das_atencoes(quantidade: int) -> str:
 def _perguntas(proposta) -> str:
     """As perguntas prontas juntas num texto, para copiar e mandar ao fornecedor.
 
-    Junta o que a conferência por regras apontou e o que a IA sugeriu: na hora
-    de perguntar ao fornecedor, tudo vai num texto só.
+    A ordem é a da relevância: o que pesa contra a contratação vem primeiro. A
+    mesma pergunta não se repete — se duas conferências levantam a mesma dúvida,
+    ela entra uma vez só. As perguntas que a IA sugeriu vêm no fim.
     """
-    partes = [
-        linha.get("pergunta", "")
+    pendentes = [
+        linha
         for linha in proposta.conferencias()
         if linha.get("pergunta")
         and linha.get("nivel") in (NivelDaVerificacao.ATENCAO, NivelDaVerificacao.FALTA)
     ]
+    pendentes.sort(key=lambda linha: peso_da_categoria(linha.get("categoria", "")))
+    partes: list[str] = []
+    for linha in pendentes:
+        pergunta = " ".join(str(linha.get("pergunta", "")).split())
+        if pergunta and pergunta not in partes:
+            partes.append(pergunta)
     escopo = proposta.escopo_da_ia() or {}
-    partes.extend(escopo.get("perguntas") or [])
-    return "\n".join(parte for parte in partes if parte)
+    for pergunta in escopo.get("perguntas") or []:
+        limpa = " ".join(str(pergunta).split())
+        if limpa and limpa not in partes:
+            partes.append(limpa)
+    return "\n".join(partes)
 
 
 def _escopo_para_tela(proposta) -> dict:
