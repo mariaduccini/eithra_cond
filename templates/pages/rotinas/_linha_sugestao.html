@@ -1,0 +1,182 @@
+{% comment %}
+Uma sugestão em linha compacta, no padrão de lista do Eithra.
+
+O grupo já é o título da seção, então a linha não o repete. Frequência e motivo
+vêm numa linha só; os selos aparecem apenas quando existem. O ajuste e o "não se
+aplica" abrem na própria linha, sem levar a outra página.
+{% endcomment %}
+{% with modelo=item.modelo %}
+  <div class="eithra-sugestao" data-eithra-sugestao>
+    <div class="eithra-linha">
+      <div class="eithra-linha-corpo">
+        <div class="eithra-linha-nome">{{ modelo.titulo }}</div>
+        <div class="eithra-linha-contexto">
+          {{ modelo.periodicidade_sugerida }}{% if item.motivo %} · {{ item.motivo }}{% endif %}
+        </div>
+
+        {% if item.selos %}
+          <div class="d-flex flex-wrap gap-2 mt-1">
+            {% for selo in item.selos %}
+              <span class="badge bg-label-warning">{{ selo }}</span>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        {% if modelo.checklist_sugerido %}
+          <details class="eithra-sugestao-checklist">
+            <summary class="eithra-linha-contexto">
+              Ver checklist ({{ modelo.checklist_sugerido|length }})
+            </summary>
+            <ul class="small mb-0 mt-1 ps-3">
+              {% for tarefa in modelo.checklist_sugerido %}<li>{{ tarefa }}</li>{% endfor %}
+            </ul>
+          </details>
+        {% endif %}
+      </div>
+
+      <div class="eithra-linha-acao d-flex align-items-center gap-1">
+        {% if item.estado == estado_ativado %}
+          {% if item.decisao.rotina %}
+            <a href="{% url 'rotinas:detalhe' item.decisao.rotina.pk %}" class="eithra-acao-icone"
+               title="Abrir atividade" aria-label="Abrir atividade">
+              <i class="bx bx-chevron-right" aria-hidden="true"></i>
+            </a>
+          {% endif %}
+        {% elif item.estado == estado_nao_aplica %}
+          <form method="post" action="{% url 'rotinas:reabrir_modelo_preventivo' modelo.chave %}">
+            {% csrf_token %}
+            <input type="hidden" name="condominio" value="{{ condominio.pk }}">
+            <button type="submit" class="eithra-acao-icone" title="Reabrir" aria-label="Reabrir">
+              <i class="bx bx-undo" aria-hidden="true"></i>
+            </button>
+          </form>
+        {% elif item.rotina_existente %}
+          <a href="{% url 'rotinas:detalhe' item.rotina_existente.pk %}" class="eithra-acao-icone"
+             title="Abrir atividade existente" aria-label="Abrir atividade existente">
+            <i class="bx bx-chevron-right" aria-hidden="true"></i>
+          </a>
+        {% else %}
+          {% if item.ativacao_rapida %}
+            <form method="post" action="{% url 'rotinas:ativar_modelo_rapido' modelo.chave %}">
+              {% csrf_token %}
+              <input type="hidden" name="condominio" value="{{ condominio.pk }}">
+              <button type="submit" class="eithra-acao-icone" title="Ativar" aria-label="Ativar">
+                <i class="bx bx-check-circle" aria-hidden="true"></i>
+              </button>
+            </form>
+          {% else %}
+            <button type="button" class="eithra-acao-icone" data-eithra-ajustar
+                    title="Ativar" aria-label="Ativar">
+              <i class="bx bx-check-circle" aria-hidden="true"></i>
+            </button>
+          {% endif %}
+          <button type="button" class="eithra-acao-icone" data-eithra-ajustar
+                  title="Ajustar antes" aria-label="Ajustar antes">
+            <i class="bx bx-pencil" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="eithra-acao-icone" data-eithra-nao-aplica
+                  title="Não se aplica" aria-label="Não se aplica">
+            <i class="bx bx-x" aria-hidden="true"></i>
+          </button>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if item.estado == estado_disponivel and not item.rotina_existente %}
+      <div class="eithra-sugestao-painel" data-eithra-painel hidden>
+        <form method="post" action="{% url 'rotinas:revisar_modelo_preventivo' modelo.chave %}"
+              class="eithra-sugestao-ajuste">
+          {% csrf_token %}
+          <input type="hidden" name="condominio" value="{{ condominio.pk }}">
+          <input type="hidden" name="titulo" value="{{ modelo.titulo }}">
+          <input type="hidden" name="descricao" value="{{ modelo.descricao|default:modelo.observacoes }}">
+          <input type="hidden" name="tipo" value="{{ modelo.tipo }}">
+          <input type="hidden" name="prioridade" value="{{ modelo.prioridade }}">
+          <input type="hidden" name="dia_semana" value="{{ hoje_semana }}">
+          <input type="hidden" name="dia_mes" value="{{ hoje_dia }}">
+          <input type="hidden" name="mes_ano" value="{{ hoje_mes }}">
+          <input type="hidden" name="periodicidade_tipo" value="mensal">
+          <input type="hidden" name="intervalo" value="1">
+
+          <fieldset class="mb-3">
+            <legend class="form-label">Frequência</legend>
+            <div class="d-flex flex-wrap gap-2">
+              {% for freq in item.frequencias %}
+                <input type="radio" class="btn-check" name="frequencia"
+                       id="freq-{{ modelo.chave }}-{{ freq.tipo }}-{{ freq.passo }}"
+                       value="{{ freq.tipo }}:{{ freq.passo }}"
+                       data-tipo="{{ freq.tipo }}" data-intervalo="{{ freq.passo }}"
+                       {% if freq.escolhido %}checked{% endif %}>
+                <label class="btn btn-outline-secondary btn-sm"
+                       for="freq-{{ modelo.chave }}-{{ freq.tipo }}-{{ freq.passo }}">{{ freq.rotulo }}</label>
+              {% endfor %}
+            </div>
+          </fieldset>
+
+          <div class="row g-3 align-items-end">
+            <div class="col-12 col-sm-6 col-md-4">
+              <label class="form-label" for="inicio-{{ modelo.chave }}">Começa em</label>
+              <input type="date" class="form-control" name="data_inicio"
+                     id="inicio-{{ modelo.chave }}" value="{{ hoje_iso }}" required>
+            </div>
+            {% if item.confirmar_fornecedor %}
+              <div class="col-12 col-sm-6 col-md-4">
+                <label class="form-label" for="fornecedor-{{ modelo.chave }}">Fornecedor</label>
+                <select class="form-select" name="fornecedor" id="fornecedor-{{ modelo.chave }}">
+                  <option value="">Sem fornecedor</option>
+                  {% for fornecedor in fornecedores %}
+                    <option value="{{ fornecedor.pk }}">{{ fornecedor.nome_razao_social }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            {% endif %}
+          </div>
+
+          <div class="form-check my-3">
+            <input class="form-check-input" type="checkbox" name="confirmar_frequencia"
+                   id="confirma-{{ modelo.chave }}" required>
+            <label class="form-check-label" for="confirma-{{ modelo.chave }}">
+              {{ item.texto_confirmacao }}
+            </label>
+          </div>
+          {% if item.confirmar_condicao %}
+            <input type="hidden" name="confirmar_condicao" value="on">
+          {% endif %}
+          {% if item.confirmar_fornecedor %}
+            <input type="hidden" name="confirmar_fornecedor" value="on">
+          {% endif %}
+          {% if item.confirmar_validacao_tecnica %}
+            <input type="hidden" name="confirmar_validacao_tecnica" value="on">
+          {% endif %}
+
+          <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-primary btn-sm">
+              <i class="bx bx-check me-1" aria-hidden="true"></i> Ativar
+            </button>
+            <button type="button" class="btn btn-text-secondary btn-sm" data-eithra-cancelar>
+              Cancelar
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="eithra-sugestao-painel" data-eithra-nao-aplica-painel hidden>
+        <form method="post" action="{% url 'rotinas:dispensar_modelo_preventivo' modelo.chave %}"
+              class="eithra-sugestao-ajuste">
+          {% csrf_token %}
+          <input type="hidden" name="condominio" value="{{ condominio.pk }}">
+          <label class="form-label" for="motivo-{{ modelo.chave }}">Observação (opcional)</label>
+          <input type="text" class="form-control mb-3" name="observacao"
+                 id="motivo-{{ modelo.chave }}" maxlength="200"
+                 placeholder="Se quiser, diga por que não se aplica">
+          <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-label-secondary btn-sm">Não se aplica</button>
+            <button type="button" class="btn btn-text-secondary btn-sm" data-eithra-cancelar>
+              Cancelar
+            </button>
+          </div>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+{% endwith %}

@@ -1,0 +1,60 @@
+{% comment %}
+O ajuste da sugestão abre na própria linha, sem recarregar a página.
+
+Cada linha tem dois painéis escondidos: o ajuste (frequência, começa em,
+fornecedor e a confirmação) e o "não se aplica" (observação opcional). Os
+ícones abrem um ou outro; cancelar fecha tudo. A frequência escolhida nos
+botões atualiza os campos escondidos que o domínio espera. Nada aqui decide
+regra: quem valida é o formulário no servidor.
+{% endcomment %}
+<script>
+(function () {
+  document.querySelectorAll("[data-eithra-sugestao]").forEach(function (linha) {
+    var ajuste = linha.querySelector("[data-eithra-painel]");
+    var naoAplica = linha.querySelector("[data-eithra-nao-aplica-painel]");
+
+    function fechar() {
+      if (ajuste) ajuste.hidden = true;
+      if (naoAplica) naoAplica.hidden = true;
+    }
+
+    linha.querySelectorAll("[data-eithra-ajustar]").forEach(function (botao) {
+      botao.addEventListener("click", function () {
+        if (!ajuste) return;
+        var abrir = ajuste.hidden;
+        fechar();
+        ajuste.hidden = !abrir;
+      });
+    });
+
+    linha.querySelectorAll("[data-eithra-nao-aplica]").forEach(function (botao) {
+      botao.addEventListener("click", function () {
+        if (!naoAplica) return;
+        var abrir = naoAplica.hidden;
+        fechar();
+        naoAplica.hidden = !abrir;
+      });
+    });
+
+    linha.querySelectorAll("[data-eithra-cancelar]").forEach(function (botao) {
+      botao.addEventListener("click", fechar);
+    });
+
+    if (!ajuste) return;
+    var tipo = ajuste.querySelector("input[name='periodicidade_tipo']");
+    var intervalo = ajuste.querySelector("input[name='intervalo']");
+
+    function sincronizar() {
+      var escolhido = ajuste.querySelector("input[name='frequencia']:checked");
+      if (!escolhido) return;
+      if (tipo) tipo.value = escolhido.dataset.tipo;
+      if (intervalo) intervalo.value = escolhido.dataset.intervalo;
+    }
+
+    ajuste.querySelectorAll("input[name='frequencia']").forEach(function (radio) {
+      radio.addEventListener("change", sincronizar);
+    });
+    sincronizar();
+  });
+})();
+</script>

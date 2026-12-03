@@ -22,6 +22,11 @@ urlpatterns = [
         name="biblioteca_preventiva",
     ),
     path(
+        "modelos-preventivos/<slug:chave>/ativar/",
+        views.ativar_modelo_rapido,
+        name="ativar_modelo_rapido",
+    ),
+    path(
         "modelos-preventivos/<slug:chave>/revisar/",
         views.revisar_modelo_preventivo,
         name="revisar_modelo_preventivo",

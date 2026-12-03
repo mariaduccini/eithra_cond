@@ -106,7 +106,10 @@ class BibliotecaPreventivaTests(TestCase):
         )
 
         self.assertEqual(resposta.status_code, 200)
-        self.assertContains(resposta, "Nenhuma atividade é criada até a confirmação.")
+        # A tela passou a se chamar "Sugestões de atividades" e ativa em um
+        # toque; a leitura continua não criando nada por conta própria.
+        self.assertContains(resposta, "Sugestões de atividades")
+        self.assertContains(resposta, "Ative com um toque")
         self.assertFalse(RotinaRecorrente.objects.exists())
 
     def test_revisao_recusa_post_sem_confirmacoes_obrigatorias(self):

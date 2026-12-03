@@ -27,7 +27,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from apps.cadastros.models import Equipamento, LocalOperacional
+from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.core import audio
 from apps.core.detalhe import destaque_da_linha
 from apps.core.filtros import quantos_filtros, tem_filtros
@@ -1012,23 +1012,153 @@ def _categorias_da_biblioteca(itens):
     return categorias
 
 
+# As abas da biblioteca. "Para ativar" é o recorte que pede decisão; o que já
+# foi decidido sai da frente e vive nas outras duas.
+ABAS_DA_BIBLIOTECA = (
+    ("para_ativar", "Para ativar"),
+    ("ja_ativas", "Já ativas"),
+    ("nao_aplicam", "Não se aplicam"),
+)
+
+# As frequências oferecidas no ajuste da própria linha, na ordem em que a
+# síndica costuma pensar: do mais frequente ao anual.
+FREQUENCIAS_DO_AJUSTE = (
+    ("semanal", 1, "Toda semana"),
+    ("mensal", 1, "Todo mês"),
+    ("mensal", 3, "A cada 3 meses"),
+    ("mensal", 6, "A cada 6 meses"),
+    ("anual", 1, "Todo ano"),
+)
+
+
+# Mensagens de vazio de cada aba, ditas como quem lê a tela.
+VAZIOS_DA_BIBLIOTECA = {
+    "para_ativar": "Nenhuma atividade esperando decisão. O que já foi ativado ou dispensado está nas outras abas.",
+    "ja_ativas": "Nenhuma atividade foi ativada a partir destas sugestões ainda.",
+    "nao_aplicam": "Nenhum modelo foi marcado como não aplicável.",
+}
+
+
+def _ordenar_biblioteca(itens):
+    """Agrupa por categoria e deixa as sugestões com evidência à frente."""
+    return sorted(
+        itens,
+        key=lambda item: (
+            item["modelo"].categoria,
+            not item["sugerido"],
+            item["modelo"].titulo,
+        ),
+    )
+
+
+def _permite_ativacao_rapida(modelo) -> bool:
+    """Um modelo se ativa em um toque quando nada pede confirmação humana."""
+    return bool(
+        modelo.periodicidade_tipo
+        and not modelo.condicional
+        and not modelo.exige_fornecedor_especializado
+        and not modelo.exige_validacao_tecnica
+    )
+
+
+def _frequencia_do_modelo(modelo) -> str:
+    """Qual botão de frequência já vem marcado, a partir da referência do modelo."""
+    intervalo = modelo.periodicidade_intervalo or 1
+    for tipo, passo, _ in FREQUENCIAS_DO_AJUSTE:
+        if tipo == modelo.periodicidade_tipo and passo == intervalo:
+            return f"{tipo}:{passo}"
+    return "mensal:1"
+
+
+def _texto_da_confirmacao(modelo) -> str:
+    """A caixa única de confirmação, montada só com o que se aplica."""
+    partes = ["revisei e confirmei a frequência"]
+    if modelo.condicional:
+        partes.append("a estrutura indicada existe neste condomínio")
+    if modelo.exige_fornecedor_especializado:
+        partes.append("vou acionar o fornecedor especializado")
+    if modelo.exige_validacao_tecnica:
+        partes.append("a frequência tem respaldo técnico")
+    return "Confirmo que " + "; ".join(partes) + "."
+
+
+def _linha_da_biblioteca(item):
+    """O que a linha precisa além do modelo: selos, ajuste e ações."""
+    modelo = item["modelo"]
+    selos = []
+    if modelo.exige_fornecedor_especializado:
+        selos.append("Fornecedor especializado")
+    if modelo.exige_validacao_tecnica:
+        selos.append("Validação técnica")
+    if modelo.condicional:
+        selos.append("Depende de condição")
+
+    frequencia_atual = _frequencia_do_modelo(modelo)
+
+    return {
+        **item,
+        "selos": selos,
+        "ativacao_rapida": _permite_ativacao_rapida(modelo)
+        and item["rotina_existente"] is None,
+        "frequencias": [
+            {
+                "tipo": tipo,
+                "passo": passo,
+                "rotulo": rotulo,
+                "escolhido": f"{tipo}:{passo}" == frequencia_atual,
+            }
+            for tipo, passo, rotulo in FREQUENCIAS_DO_AJUSTE
+        ],
+        "texto_confirmacao": _texto_da_confirmacao(modelo),
+        "confirmar_condicao": modelo.condicional,
+        "confirmar_fornecedor": modelo.exige_fornecedor_especializado,
+        "confirmar_validacao_tecnica": modelo.exige_validacao_tecnica,
+    }
+
+
 @login_required
 def biblioteca_preventiva(request):
-    """Mostra modelos sugeridos e modelos disponíveis para revisão manual."""
+    """Mostra as sugestões em abas, com ativação em um toque."""
     condominios = condominios_para_criar(request.user)
     if not condominios.exists():
         raise Http404("Nenhum condomínio disponível para revisar modelos.")
     condominio = _condominio_da_biblioteca(request, condominios)
     sugestoes, demais = modelos_para_condominio(condominio) if condominio else ([], [])
+    itens = [_linha_da_biblioteca(item) for item in _ordenar_biblioteca([*sugestoes, *demais])]
+
+    recortes = {
+        "para_ativar": [item for item in itens if item["estado"] == EstadoModeloAtividade.DISPONIVEL],
+        "ja_ativas": [item for item in itens if item["estado"] == EstadoModeloAtividade.ATIVADA],
+        "nao_aplicam": [item for item in itens if item["estado"] == EstadoModeloAtividade.NAO_APLICA],
+    }
+    abas = [
+        {"chave": chave, "rotulo": rotulo, "total": len(recortes[chave])}
+        for chave, rotulo in ABAS_DA_BIBLIOTECA
+    ]
+    aba = request.GET.get("aba") or "para_ativar"
+    if aba not in recortes:
+        aba = "para_ativar"
+
     return render(
         request,
         "pages/rotinas/biblioteca_preventiva.html",
         {
             "condominios": condominios,
             "condominio": condominio,
-            "categorias_sugeridas": _categorias_da_biblioteca(sugestoes),
-            "categorias_demais": _categorias_da_biblioteca(demais),
-            "total_sugeridos": len(sugestoes),
+            "abas": abas,
+            "aba": aba,
+            "grupos": _categorias_da_biblioteca(recortes[aba]),
+            "vazio_da_aba": VAZIOS_DA_BIBLIOTECA[aba],
+            "fornecedores": (
+                Fornecedor.objects.filter(condominio=condominio).order_by("nome_razao_social")
+                if condominio
+                else []
+            ),
+            "frequencias": FREQUENCIAS_DO_AJUSTE,
+            "hoje_iso": timezone.localdate().isoformat(),
+            "hoje_semana": timezone.localdate().weekday(),
+            "hoje_dia": timezone.localdate().day,
+            "hoje_mes": timezone.localdate().month,
             "estado_disponivel": EstadoModeloAtividade.DISPONIVEL,
             "estado_ativado": EstadoModeloAtividade.ATIVADA,
             "estado_nao_aplica": EstadoModeloAtividade.NAO_APLICA,
@@ -1128,6 +1258,11 @@ def revisar_modelo_preventivo(request, chave):
 @login_required
 @require_POST
 def dispensar_modelo_preventivo(request, chave):
+    """Marca o modelo como não aplicável, com observação opcional.
+
+    A observação ajuda quem relê depois, mas não é condição para decidir: no
+    ajuste da própria linha, dispensar é um toque só.
+    """
     condominios = condominios_para_criar(request.user)
     condominio = _condominio_da_biblioteca(request, condominios)
     if condominio is None:
@@ -1136,20 +1271,87 @@ def dispensar_modelo_preventivo(request, chave):
         ModeloAtividadeProgramada.objects.ativos(), chave=chave
     )
     observacao = (request.POST.get("observacao") or "").strip()
-    if not observacao:
-        messages.error(request, "Diga por que este modelo não se aplica.")
+    try:
+        marcar_nao_aplica(
+            modelo=modelo,
+            condominio=condominio,
+            usuario=request.user,
+            observacao=observacao,
+        )
+    except ErroDeBiblioteca as erro:
+        messages.error(request, str(erro))
     else:
-        try:
-            marcar_nao_aplica(
-                modelo=modelo,
-                condominio=condominio,
-                usuario=request.user,
-                observacao=observacao,
-            )
-        except ErroDeBiblioteca as erro:
-            messages.error(request, str(erro))
-        else:
-            messages.success(request, "Modelo marcado como não aplicável.")
+        messages.success(request, "Modelo marcado como não aplicável.")
+    return redirect(f"{reverse('rotinas:biblioteca_preventiva')}?condominio={condominio.pk}")
+
+
+def _dados_da_ativacao_rapida(modelo, condominio):
+    """Os valores sugeridos que bastam para criar a atividade em um toque.
+
+    É o mesmo ponto de partida da revisão — título, frequência de referência,
+    começar hoje — completado com a confirmação de frequência que o domínio
+    exige. Serve só a modelos que nada mais pede confirmar.
+    """
+    from .biblioteca import _equipamentos_compativeis, _locais_compativeis
+
+    hoje = timezone.localdate()
+    compativeis = _equipamentos_compativeis(
+        modelo, list(condominio.equipamentos.ativos().order_by("nome"))
+    )
+    locais = _locais_compativeis(
+        modelo, list(condominio.locais.ativos().order_by("nome"))
+    )
+    return {
+        "titulo": modelo.titulo,
+        "descricao": modelo.descricao or modelo.observacoes,
+        "tipo": modelo.tipo,
+        "periodicidade_tipo": modelo.periodicidade_tipo,
+        "intervalo": modelo.periodicidade_intervalo or 1,
+        "dia_semana": hoje.weekday(),
+        "dia_mes": hoje.day,
+        "mes_ano": hoje.month,
+        "data_inicio": hoje,
+        "prioridade": modelo.prioridade,
+        "equipamento": compativeis[0] if len(compativeis) == 1 else None,
+        "local": locais[0] if len(locais) == 1 else None,
+        "confirmar_frequencia": True,
+    }
+
+
+@login_required
+@require_POST
+def ativar_modelo_rapido(request, chave):
+    """Ativa um modelo simples em um toque, sem passar pela revisão.
+
+    Vale só para modelo que nada pede confirmar. O que exige condição,
+    fornecedor especializado ou validação técnica continua indo ao ajuste da
+    própria linha, onde a confirmação é lida antes de marcar.
+    """
+    condominios = condominios_para_criar(request.user)
+    condominio = _condominio_da_biblioteca(request, condominios)
+    if condominio is None:
+        raise Http404("Escolha um condomínio autorizado.")
+    modelo = get_object_or_404(
+        ModeloAtividadeProgramada.objects.ativos(), chave=chave
+    )
+    if not _permite_ativacao_rapida(modelo):
+        messages.error(
+            request, "Este modelo pede ajuste antes de ativar. Confira a frequência."
+        )
+        return redirect(
+            f"{reverse('rotinas:biblioteca_preventiva')}?condominio={condominio.pk}"
+        )
+    try:
+        ativar_modelo(
+            modelo=modelo,
+            condominio=condominio,
+            usuario=request.user,
+            dados=_dados_da_ativacao_rapida(modelo, condominio),
+        )
+    except ErroDeBiblioteca as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(request, "Atividade criada. Ajuste quando quiser.")
     return redirect(f"{reverse('rotinas:biblioteca_preventiva')}?condominio={condominio.pk}")
 
 

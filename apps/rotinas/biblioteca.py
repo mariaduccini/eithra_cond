@@ -89,6 +89,26 @@ def _evidencias(modelo, equipamentos, locais):
     return []
 
 
+def _motivo_curto(modelo, equipamentos, locais):
+    """A razão da sugestão em linguagem simples, a partir do cadastro.
+
+    É a mesma correspondência de `_evidencias`, dita como quem fala com a
+    síndica: quantos itens do condomínio batem com o modelo e quais são. Sem
+    correspondência, sobra a condição a confirmar ou o convite de revisão.
+    """
+    encontrados = _equipamentos_compativeis(modelo, equipamentos) + _locais_compativeis(
+        modelo, locais
+    )
+    nomes = [item.nome for item in encontrados]
+    if nomes:
+        return f"Você tem {len(nomes)} {modelo.categoria.lower()} ({', '.join(nomes)})"
+    if modelo.condicional and modelo.condicao_necessaria:
+        return modelo.condicao_necessaria
+    if modelo.sugerir_sempre:
+        return "Vale revisar o plano do condomínio."
+    return ""
+
+
 def _rotina_existente(modelo, rotinas):
     """Detecção conservadora por título exato; não associa por semelhança."""
     equivalentes = {_normalizar(modelo.titulo)}
@@ -141,6 +161,7 @@ def modelos_para_condominio(condominio):
             ),
             "decisao": decisao,
             "evidencias": evidencias,
+            "motivo": _motivo_curto(modelo, equipamentos, locais),
             "rotina_existente": existente,
             "sugerido": bool(evidencias),
         }
