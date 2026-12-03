@@ -40,6 +40,14 @@ TOM_POR_SITUACAO = {
 
 ROTULO_POR_SITUACAO = dict(SituacaoProposta.choices)
 
+# A ordem em que a lista se lê: a que decide vem primeiro, a referência depois.
+# A descartada não é material de decisão — é histórico, e por isso desce.
+ORDEM_DA_SITUACAO = {
+    SituacaoProposta.ESCOLHIDA: 0,
+    SituacaoProposta.RECEBIDA: 1,
+    SituacaoProposta.DESCARTADA: 2,
+}
+
 
 def _moeda(valor) -> str:
     """O valor escrito à brasileira, para a tela. Vazio continua vazio."""
@@ -276,7 +284,15 @@ def bloco_de_propostas(
     descartar_url,
     contrato_url=None,
 ) -> dict:
-    """O bloco inteiro — o envio, a lista e a comparação — para um destino."""
+    """O bloco inteiro — o envio, a lista e a comparação — para um destino.
+
+    A lista sai na ordem da decisão: a escolhida no topo, as recebidas em
+    seguida e as descartadas por último. Dentro de cada grupo, a ordem que
+    chegou — a mais recente primeiro. A descartada, na tela, é uma linha só.
+    """
+    ordenadas = sorted(
+        propostas_baixadas, key=lambda proposta: ORDEM_DA_SITUACAO.get(proposta.situacao, 9)
+    )
     itens = [
         proposta_para_tela(
             proposta,
@@ -284,7 +300,7 @@ def bloco_de_propostas(
             descartar_url=descartar_url,
             contrato_url=contrato_url,
         )
-        for proposta in propostas_baixadas
+        for proposta in ordenadas
     ]
     return {
         "condominio_pk": condominio_pk,

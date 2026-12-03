@@ -49,14 +49,17 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
               <span class="badge bg-label-{{ proposta.situacao_tom }}">{{ proposta.situacao_texto }}</span>
-              {% if proposta.atencoes %}
-                <span class="badge bg-label-warning">{{ proposta.atencoes_texto }}</span>
-              {% else %}
-                <span class="badge bg-label-success">Confere</span>
+              {% if not proposta.descartada %}
+                {% if proposta.atencoes %}
+                  <span class="badge bg-label-warning">{{ proposta.atencoes_texto }}</span>
+                {% else %}
+                  <span class="badge bg-label-success">Confere</span>
+                {% endif %}
               {% endif %}
             </div>
           </div>
 
+          {% if not proposta.descartada %}
           <ul class="list-unstyled small mt-2 mb-0">
             {% for linha in proposta.verificacao %}
               <li class="d-flex align-items-start gap-2">
@@ -148,6 +151,7 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
               <span class="eithra-proposta-perguntas visually-hidden">{{ proposta.perguntas }}</span>
             </div>
           {% endif %}
+          {% endif %}
 
           {% if bloco.pode_operar %}
             <div class="d-flex flex-wrap gap-2 mt-3">
@@ -167,7 +171,7 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
                   </button>
                 </form>
               {% endif %}
-              {% if proposta.url_contrato %}
+              {% if proposta.url_contrato and not proposta.descartada %}
                 <a class="btn btn-sm btn-label-secondary" href="{{ proposta.url_contrato }}">
                   <i class="bx bx-file me-1" aria-hidden="true"></i> Virar contrato fixo
                 </a>

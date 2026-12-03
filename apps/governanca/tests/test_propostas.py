@@ -955,3 +955,91 @@ class GeneralizacaoTests(TestCase):
         self.assertTrue(linhas)
         for linha in linhas.values():
             self.assertIn(linha["categoria"], CategoriaDoAchado.values)
+
+
+class _PropostaFalsa:
+    """Uma proposta só com o que a tela lê, para provar a ordem e o resumo."""
+
+    def __init__(self, *, situacao, nome, trecho=""):
+        self.pk = nome
+        self.fornecedor_nome = nome
+        self.fornecedor_id = "f"
+        self.cnpj = ""
+        self.valor_total_declarado = None
+        self.situacao = situacao
+        self.documento_id = None
+        self.documento = None
+        self.itens = []
+        self._trecho = trecho
+
+    def conferencias(self):
+        if not self._trecho:
+            return []
+        return [
+            {
+                "chave": "prazo",
+                "nivel": "atencao",
+                "rotulo": "Prazo global não definido",
+                "categoria": "prazo",
+                "trecho": self._trecho,
+                "secao": "9.1",
+            }
+        ]
+
+    def resumo_dos_itens(self):
+        return 0
+
+    def escopo_da_ia(self):
+        return None
+
+    def atencoes(self):
+        return len(self.conferencias())
+
+
+class ListaDePropostasTests(TestCase):
+    """A lista se lê na ordem da decisão, e a descartada vira uma linha só.
+
+    A escolhida decide; a recebida aguarda; a descartada é histórico. Mostrar o
+    corpo inteiro de uma descartada é ruído: ela volta a competir por atenção com
+    a que vale.
+    """
+
+    def _bloco(self, propostas_baixadas):
+        from apps.governanca import propostas_tela
+
+        return propostas_tela.bloco_de_propostas(
+            propostas_baixadas,
+            condominio_pk="c",
+            pode_operar=True,
+            anexar_url="/anexar",
+            comparar_url="/comparar",
+            escolher_url=lambda proposta: "",
+            descartar_url=lambda proposta: "",
+        )
+
+    def test_bloco_ordena_escolhida_recebida_descartada(self):
+        recebida = _PropostaFalsa(situacao=SituacaoProposta.RECEBIDA, nome="B")
+        escolhida = _PropostaFalsa(situacao=SituacaoProposta.ESCOLHIDA, nome="A")
+        descartada = _PropostaFalsa(situacao=SituacaoProposta.DESCARTADA, nome="C")
+        bloco = self._bloco([recebida, descartada, escolhida])
+        self.assertEqual(
+            [item["fornecedor"] for item in bloco["itens"]], ["A", "B", "C"]
+        )
+
+    def test_descartada_nao_mostra_o_corpo_na_tela(self):
+        from django.template.loader import render_to_string
+
+        escolhida = _PropostaFalsa(
+            situacao=SituacaoProposta.ESCOLHIDA, nome="A", trecho="Prazo de 60 dias."
+        )
+        descartada = _PropostaFalsa(
+            situacao=SituacaoProposta.DESCARTADA, nome="C", trecho="Prazo de 60 dias."
+        )
+        bloco = self._bloco([escolhida, descartada])
+        html = render_to_string(
+            "pages/governanca/_propostas_bloco.html", {"bloco": bloco}
+        )
+        self.assertIn("Descartada", html)
+        # O trecho do achado aparece uma vez só — o da escolhida. O corpo da
+        # descartada não vai para a tela.
+        self.assertEqual(html.count("Prazo de 60 dias."), 1)
