@@ -2230,7 +2230,11 @@ def _topo_da_manutencao(
                 "alvo": "#registrar-execucao",
             }
         )
-    if pode_concluir:
+    # Quando o aviso amarelo já oferece "Concluir a manutenção", o topo não
+    # repete o botão: uma ação, um lugar.
+    atencao = manutencao.get("atencao") or {}
+    concluir_no_aviso = atencao.get("titulo") == "Aguardando conclusão"
+    if pode_concluir and not concluir_no_aviso:
         acoes.append(
             {
                 "tipo": "modal",

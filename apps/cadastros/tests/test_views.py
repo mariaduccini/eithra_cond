@@ -773,7 +773,7 @@ class MenuTests(TestCase):
         resposta = self.client.get(reverse("core:home"))
         return resposta.context["navigation"]
 
-    def test_grupo_cadastros_traz_os_doze_itens_contextuais(self):
+    def test_grupo_cadastros_traz_so_os_cadastros(self):
         entrar_como(self.client, Papel.SINDICA, self.condominio)
         grupo = next(item for item in self._menu() if item["label"] == "Cadastros")
         self.assertEqual(
@@ -785,13 +785,16 @@ class MenuTests(TestCase):
                 "Áreas e locais",
                 "Equipamentos",
                 "Fornecedores",
-                "Vencimentos",
-                "Contratos",
-                "Garantias",
-                "Documentos",
-                "Assembleia",
                 "Tipos e categorias",
             ],
+        )
+
+    def test_grupo_governanca_traz_assembleia_atas_e_vencimentos(self):
+        entrar_como(self.client, Papel.SINDICA, self.condominio)
+        grupo = next(item for item in self._menu() if item["label"] == "Governança")
+        self.assertEqual(
+            [filho["label"] for filho in grupo["filhos"]],
+            ["Assembleia", "Atas", "Vencimentos", "Contratos", "Garantias", "Documentos"],
         )
 
     def test_grupo_abre_na_lista_de_condominios(self):

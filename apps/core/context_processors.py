@@ -100,6 +100,64 @@ NAVIGATION = [
         "visivel_para": pode_ver_governanca_em_algum,
     },
     {
+        # O que a assembleia decide e o que vem dela: a tela da reunião, as
+        # atas, e o que vence (contratos, garantias, documentos). Saiu de
+        # Cadastros, onde ninguém procurava. O menu não autoriza: a view decide.
+        "label": "Governança",
+        "icon": "bx-group",
+        "visivel_para": pode_ver_governanca_em_algum,
+        "filhos": [
+            {
+                # A tela que a síndica mostra na reunião: as contas, o plano e
+                # quanto a taxa precisa subir. É leitura de gestão — quem
+                # responde pelo condomínio e quem supervisiona. O menu não
+                # autoriza: a view é que decide.
+                "label": "Assembleia",
+                "view_name": "governanca:assembleia",
+                "icon": "bx-group",
+                "visivel_para": pode_ver_governanca_em_algum,
+            },
+            {
+                # O registro do que a assembleia decidiu, com os itens
+                # conferidos e o acompanhamento das pendências. O ícone é o da
+                # ata; o acompanhamento fica dentro dela, na aba de decisões.
+                "label": "Atas",
+                "view_name": "governanca:atas",
+                "icon": "bx-book-content",
+                "visivel_para": pode_ver_governanca_em_algum,
+                "active_view_names": {
+                    "governanca:atas",
+                    "governanca:conferir_ata",
+                    "governanca:decisoes",
+                },
+            },
+            {
+                # Tudo o que vence — contrato, garantia e documento — numa
+                # porta só, antes das listas próprias de cada um: é a pergunta
+                # que a gestão faz primeiro, e a resposta não distingue origem.
+                "label": "Vencimentos",
+                "view_name": "governanca:vencimentos",
+                "icon": "bx-calendar-exclamation",
+                "visivel_para": pode_ver_governanca_em_algum,
+            },
+            {
+                "label": "Contratos",
+                "view_name": "governanca:contratos",
+                "visivel_para": pode_ver_governanca_em_algum,
+            },
+            {
+                "label": "Garantias",
+                "view_name": "governanca:garantias",
+                "visivel_para": pode_ver_governanca_em_algum,
+            },
+            {
+                "label": "Documentos",
+                "view_name": "governanca:documentos",
+                "visivel_para": pode_ver_governanca_em_algum,
+            },
+        ],
+    },
+    {
         "label": "Comunicação",
         "view_name": "comunicacao:listagem",
         "icon": "bx-megaphone",
@@ -175,54 +233,6 @@ NAVIGATION = [
             {"label": "Áreas e locais", "view_name": "cadastros:locais"},
             {"label": "Equipamentos", "view_name": "cadastros:equipamentos"},
             {"label": "Fornecedores", "view_name": "cadastros:fornecedores"},
-            {
-                # Tudo o que vence — contrato, garantia e documento — numa
-                # porta só, antes das listas próprias de cada um: é a pergunta
-                # que a gestão faz primeiro, e a resposta não distingue origem.
-                "label": "Vencimentos",
-                "view_name": "governanca:vencimentos",
-                "icon": "bx-calendar-exclamation",
-                "visivel_para": pode_ver_governanca_em_algum,
-            },
-            {
-                "label": "Contratos",
-                "view_name": "governanca:contratos",
-                "visivel_para": pode_ver_governanca_em_algum,
-            },
-            {
-                "label": "Garantias",
-                "view_name": "governanca:garantias",
-                "visivel_para": pode_ver_governanca_em_algum,
-            },
-            {
-                "label": "Documentos",
-                "view_name": "governanca:documentos",
-                "visivel_para": pode_ver_governanca_em_algum,
-            },
-            {
-                # O registro do que a assembleia decidiu, com os itens
-                # conferidos e o acompanhamento das pendências. O ícone é o da
-                # ata; o acompanhamento fica dentro dela, na aba de decisões.
-                "label": "Atas",
-                "view_name": "governanca:atas",
-                "icon": "bx-book-content",
-                "visivel_para": pode_ver_governanca_em_algum,
-                "active_view_names": {
-                    "governanca:atas",
-                    "governanca:conferir_ata",
-                    "governanca:decisoes",
-                },
-            },
-            {
-                # A tela que a síndica mostra na reunião: as contas, o plano e
-                # quanto a taxa precisa subir. É leitura de gestão — quem
-                # responde pelo condomínio e quem supervisiona. O menu não
-                # autoriza: a view é que decide.
-                "label": "Assembleia",
-                "view_name": "governanca:assembleia",
-                "icon": "bx-group",
-                "visivel_para": pode_ver_governanca_em_algum,
-            },
             {
                 "label": "Tipos e categorias",
                 "view_name": "cadastros:tipos_e_categorias",
