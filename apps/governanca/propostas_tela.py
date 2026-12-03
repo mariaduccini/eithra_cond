@@ -72,6 +72,17 @@ def _verificacao_para_tela(proposta) -> list[dict]:
     return linhas
 
 
+def _texto_das_atencoes(quantidade: int) -> str:
+    """O rótulo das atenções, com o plural certo.
+
+    O plural de "atenção" é "atenções": o filtro ``pluralize`` do template só
+    acrescenta um "s" e escreveria "atençãos".
+    """
+    if quantidade == 1:
+        return "1 atenção"
+    return f"{quantidade} atenções"
+
+
 def _perguntas(proposta) -> str:
     """As perguntas prontas juntas num texto, para copiar e mandar ao fornecedor.
 
@@ -148,6 +159,7 @@ def proposta_para_tela(
         "escolhida": proposta.situacao == SituacaoProposta.ESCOLHIDA,
         "descartada": proposta.situacao == SituacaoProposta.DESCARTADA,
         "atencoes": proposta.atencoes(),
+        "atencoes_texto": _texto_das_atencoes(proposta.atencoes()),
         "itens": proposta.resumo_dos_itens(),
         "verificacao": _verificacao_para_tela(proposta),
         "escopo": _escopo_para_tela(proposta),

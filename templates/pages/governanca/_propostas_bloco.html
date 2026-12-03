@@ -50,7 +50,7 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
             <div class="d-flex flex-wrap align-items-center gap-2">
               <span class="badge bg-label-{{ proposta.situacao_tom }}">{{ proposta.situacao_texto }}</span>
               {% if proposta.atencoes %}
-                <span class="badge bg-label-warning">{{ proposta.atencoes }} atenção{{ proposta.atencoes|pluralize }}</span>
+                <span class="badge bg-label-warning">{{ proposta.atencoes_texto }}</span>
               {% else %}
                 <span class="badge bg-label-success">Confere</span>
               {% endif %}

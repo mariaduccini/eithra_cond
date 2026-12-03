@@ -264,3 +264,136 @@ class PermissaoDaPropostaTests(TestCase):
             reverse("projetos:propostas_item", args=[self.projeto.pk, self.item.pk])
         )
         self.assertEqual(resposta.status_code, 403)
+
+
+# Uma proposta de inspeção técnica, de preço global, com escopo detalhado. A
+# estrutura imita casos reais (vistoria de fachada com alpinistas e drone), mas
+# o texto é sintético: o que se testa é a leitura entender o documento — e não
+# um fornecedor ou um valor específico.
+PRECO_GLOBAL = (
+    "LN Engenharia de Inspeções Ltda\n"
+    f"CNPJ {CNPJ_VALIDO}\n"
+    "\n"
+    "1. OBJETO\n"
+    "Inspeção das fachadas das torres do condomínio, com alpinistas e drone termográfico.\n"
+    "\n"
+    "2. ESCOPO\n"
+    "2.1 Cobertura de 100% das fachadas, com registro fotográfico de cada trecho.\n"
+    "2.2 Limite de até 20 visitas técnicas ao condomínio.\n"
+    "3.4 A termografia cobre somente as áreas pintadas das fachadas.\n"
+    "\n"
+    "9.1 Preço global dos serviços: R$ 49.449,00.\n"
+    "Pagamento: 90% antes da entrega do laudo e 10% na aprovação.\n"
+    "Prazo de até 60 dias úteis após a última vistoria para entrega do laudo.\n"
+    "Validade da proposta: 30 dias.\n"
+    "Impostos não inclusos no preço.\n"
+)
+
+
+class AnaliseAdaptativaTests(TestCase):
+    """A conferência se adapta ao documento: preço global, natureza e divergências.
+
+    O mesmo motor lê uma inspeção de preço global, um fornecimento de material e
+    uma proposta com valor solto — sem checklist fixo e sem regra por fornecedor.
+    """
+
+    def _analisar(self, texto):
+        leitura = propostas.ler_proposta(texto)
+        return leitura, _por_chave(propostas.verificar(leitura, texto))
+
+    def test_preco_global_e_reconhecido_pelo_rotulo(self):
+        leitura, linhas = self._analisar(PRECO_GLOBAL)
+        self.assertEqual(leitura.valor_total_declarado, Decimal("49449.00"))
+        self.assertEqual(linhas["soma"]["nivel"], NivelDaVerificacao.OK)
+        self.assertIn("global", linhas["soma"]["rotulo"].lower())
+
+    def test_escopo_tecnico_nao_vira_sem_itens(self):
+        _, linhas = self._analisar(PRECO_GLOBAL)
+        rotulos = [linha["rotulo"] for linha in linhas.values()]
+        self.assertNotIn("Sem itens detalhados", rotulos)
+        # sem itens a somar, não há divergência aritmética a inventar.
+        self.assertNotIn("valores_soltos", linhas)
+
+    def test_prazo_so_condicionado_nao_vira_prazo_informado(self):
+        _, linhas = self._analisar(PRECO_GLOBAL)
+        self.assertEqual(linhas["prazo"]["nivel"], NivelDaVerificacao.ATENCAO)
+        self.assertIn("global", linhas["prazo"]["rotulo"].lower())
+
+    def test_inspecao_tecnica_nao_cobra_garantia(self):
+        _, linhas = self._analisar(PRECO_GLOBAL)
+        self.assertNotIn("garantia", linhas)
+
+    def test_compromissos_quantitativos_em_destaque(self):
+        _, linhas = self._analisar(PRECO_GLOBAL)
+        rotulo = linhas["compromissos"]["rotulo"]
+        self.assertIn("20 visitas", rotulo)
+        self.assertIn("100%", rotulo)
+
+    def test_percentuais_de_pagamento_que_somam_100(self):
+        _, linhas = self._analisar(PRECO_GLOBAL)
+        self.assertEqual(
+            linhas["pagamento_percentuais"]["nivel"], NivelDaVerificacao.OK
+        )
+        self.assertEqual(linhas["risco_pagamento"]["nivel"], NivelDaVerificacao.ATENCAO)
+
+    def test_exclusao_condicao_e_limitacao_nao_se_misturam(self):
+        texto = PRECO_GLOBAL + (
+            "A pintura interna fica a parte do valor.\n"
+            "Poderá haver acréscimo se houver retrabalho.\n"
+            "Algumas áreas inacessíveis não serão vistoriadas.\n"
+        )
+        _, linhas = self._analisar(texto)
+        self.assertEqual(linhas["exclusao_de_escopo"]["categoria"], "exclusao")
+        self.assertEqual(linhas["condicao_de_execucao"]["categoria"], "condicao")
+        self.assertEqual(linhas["limitacao_tecnica"]["categoria"], "limitacao")
+
+    def test_valores_divergentes_sao_nomeados(self):
+        texto = (
+            "Serviços Beta Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "Instalação de portão 1 UN R$ 5.000,00\n"
+            "VALOR TOTAL R$ 5.000,00\n"
+            "- R$ 300,00 (taxa de urgência)\n"
+        )
+        _, linhas = self._analisar(texto)
+        self.assertEqual(linhas["valores_soltos"]["nivel"], NivelDaVerificacao.ATENCAO)
+        self.assertIn("300,00", linhas["valores_soltos"]["pergunta"])
+
+    def test_fornecimento_nao_cobra_art(self):
+        texto = (
+            "Materiais Gama Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "Fornecimento de 20 UN de pastilha cerâmica R$ 900,00\n"
+            "VALOR TOTAL R$ 900,00\n"
+            "Garantia do fabricante: 12 meses.\n"
+            "Prazo de entrega: 15 dias.\n"
+        )
+        _, linhas = self._analisar(texto)
+        self.assertNotIn("art", linhas)
+        self.assertEqual(linhas["garantia"]["nivel"], NivelDaVerificacao.OK)
+
+    def test_total_por_extenso_e_lido(self):
+        texto = (
+            "Consultoria Delta Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "Honorários pelos serviços prestados: quarenta e nove mil, "
+            "quatrocentos e quarenta e nove reais.\n"
+            "Diagnóstico técnico das instalações do condomínio, com relatório final.\n"
+            "Prazo de execução: 45 dias.\n"
+        )
+        leitura, linhas = self._analisar(texto)
+        self.assertEqual(leitura.valor_total_declarado, Decimal("49449"))
+        self.assertEqual(linhas["soma"]["nivel"], NivelDaVerificacao.OK)
+
+    def test_documento_incompleto_ainda_aponta_sem_itens(self):
+        texto = "Fornecedor Sem Detalhe Ltda\n"
+        _, linhas = self._analisar(texto)
+        self.assertEqual(linhas["soma"]["nivel"], NivelDaVerificacao.FALTA)
+        self.assertEqual(linhas["soma"]["rotulo"], "Sem itens detalhados")
+
+    def test_rotulo_das_atencoes_no_plural_certo(self):
+        # O plural de "atenção" é "atenções" — o filtro pluralize escrevia "atençãos".
+        from apps.governanca import propostas_tela
+
+        self.assertEqual(propostas_tela._texto_das_atencoes(1), "1 atenção")
+        self.assertEqual(propostas_tela._texto_das_atencoes(5), "5 atenções")
