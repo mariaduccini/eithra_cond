@@ -124,6 +124,11 @@ urlpatterns = [
         views.descartar_proposta_demanda,
         name="descartar_proposta_demanda",
     ),
+    path(
+        "propostas/demanda/<uuid:pk>/<uuid:proposta_pk>/projeto/",
+        views.projeto_da_proposta,
+        name="projeto_da_proposta",
+    ),
     path("contratos/", views.contratos, name="contratos"),
     path("contratos/registrar/", views.criar_contrato, name="criar_contrato"),
     path("contratos/<uuid:pk>/editar/", views.editar_contrato, name="editar_contrato"),

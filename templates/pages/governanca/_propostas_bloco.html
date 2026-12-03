@@ -176,6 +176,14 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
                   <i class="bx bx-file me-1" aria-hidden="true"></i> Virar contrato fixo
                 </a>
               {% endif %}
+              {% if proposta.url_projeto and proposta.escolhida %}
+                <form method="post" action="{{ proposta.url_projeto }}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-label-secondary">
+                    <i class="bx bx-buildings me-1" aria-hidden="true"></i> Virar projeto
+                  </button>
+                </form>
+              {% endif %}
             </div>
           {% endif %}
         </li>

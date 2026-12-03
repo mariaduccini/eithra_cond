@@ -241,7 +241,7 @@ def url_do_contrato(condominio, proposta, objeto: str = "") -> str:
 
 
 def proposta_para_tela(
-    proposta, *, escolher_url, descartar_url, contrato_url=None
+    proposta, *, escolher_url, descartar_url, contrato_url=None, projeto_url=None
 ) -> dict:
     """Uma proposta como a lista a mostra, com os toques já resolvidos."""
     url_contrato = ""
@@ -270,6 +270,7 @@ def proposta_para_tela(
         "url_escolher": escolher_url(proposta),
         "url_descartar": descartar_url(proposta),
         "url_contrato": url_contrato,
+        "url_projeto": projeto_url(proposta) if projeto_url is not None else "",
     }
 
 
@@ -283,6 +284,7 @@ def bloco_de_propostas(
     escolher_url,
     descartar_url,
     contrato_url=None,
+    projeto_url=None,
 ) -> dict:
     """O bloco inteiro — o envio, a lista e a comparação — para um destino.
 
@@ -299,6 +301,7 @@ def bloco_de_propostas(
             escolher_url=escolher_url,
             descartar_url=descartar_url,
             contrato_url=contrato_url,
+            projeto_url=projeto_url,
         )
         for proposta in ordenadas
     ]
@@ -356,6 +359,9 @@ def bloco_da_demanda(request, demanda) -> dict:
         .select_related("fornecedor")
         .order_by("-criado_em")
     )
+    # A proposta escolhida na demanda pode virar projeto — mas só enquanto a
+    # demanda não tem um. Depois disso, o toque não apareceria para lugar nenhum.
+    ja_tem_projeto = demanda.projetos_vinculados.exists()
     return bloco_de_propostas(
         propostas,
         condominio_pk=demanda.condominio_id,
@@ -372,6 +378,13 @@ def bloco_da_demanda(request, demanda) -> dict:
         ),
         contrato_url=lambda proposta: url_do_contrato(
             demanda.condominio, proposta, demanda.titulo
+        ),
+        projeto_url=(
+            None
+            if ja_tem_projeto
+            else lambda proposta: reverse(
+                "governanca:projeto_da_proposta", args=[demanda.pk, proposta.pk]
+            )
         ),
     )
 

@@ -1371,6 +1371,25 @@ def descartar_proposta_demanda(request, pk, proposta_pk):
 
 @login_required
 @require_POST
+def projeto_da_proposta(request, pk, proposta_pk):
+    """Abre um projeto a partir da proposta escolhida para uma demanda."""
+    demanda = _demanda_para_propostas(request, pk)
+    proposta = _obter_ou_404(
+        PropostaFornecedor.objects.filter(demanda=demanda), proposta_pk
+    )
+    try:
+        projeto = services.abrir_projeto_da_proposta(
+            proposta=proposta, usuario=request.user
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return redirect("governanca:propostas_demanda", pk=demanda.pk)
+    messages.success(request, f"Projeto {projeto.identificacao} aberto a partir da proposta.")
+    return redirect("projetos:detalhe", pk=projeto.pk)
+
+
+@login_required
+@require_POST
 def transcrever_audio(request):
     """Transforma a fala em texto do nome do projeto — e para aí.
 

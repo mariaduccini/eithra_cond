@@ -10,6 +10,7 @@ Os dados são sintéticos: Condomínio Aurora, textos escritos à mão, sem PDF 
 Nenhum teste chama serviço pago nem sai para a rede.
 """
 from decimal import Decimal
+from types import SimpleNamespace
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -25,7 +26,12 @@ from apps.governanca.constants import (
     papel_do_achado,
     peso_da_categoria,
 )
-from apps.governanca.models import Projeto, ProjetoItem, PropostaFornecedor
+from apps.governanca.models import (
+    Projeto,
+    ProjetoDemanda,
+    ProjetoItem,
+    PropostaFornecedor,
+)
 
 # Um CNPJ de teste com os dois verificadores corretos.
 CNPJ_VALIDO = "11.222.333/0001-81"
@@ -1043,3 +1049,126 @@ class ListaDePropostasTests(TestCase):
         # O trecho do achado aparece uma vez só — o da escolhida. O corpo da
         # descartada não vai para a tela.
         self.assertEqual(html.count("Prazo de 60 dias."), 1)
+
+
+class ProjetoDaPropostaTests(TestCase):
+    """A proposta escolhida numa demanda pode virar projeto para ser acompanhada.
+
+    O projeto nasce ligado à demanda, com uma etapa de abertura já com o valor
+    contratado e o fornecedor da proposta. O que não faz sentido — proposta ainda
+    não escolhida, proposta que já responde a uma entrega, demanda que já tem
+    projeto — é recusado, em vez de duplicar a obra.
+    """
+
+    def setUp(self):
+        from apps.demandas.services import criar_demanda
+
+        self.condominio = criar_condominio("Aurora")
+        self.gestao = entrar_como(
+            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
+        )
+        self.fornecedor = criar_fornecedor(
+            self.condominio,
+            nome_razao_social="LN Engenharia Ltda.",
+            documento="11222333000181",
+        )
+        self.demanda = criar_demanda(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="Inspeção de fachadas",
+        )
+
+    def _proposta(self, *, valor="49.449,00", demanda=None):
+        texto = (
+            "LN Engenharia Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            f"Inspeção das fachadas VB R$ {valor}\n"
+            f"VALOR TOTAL R$ {valor}\n"
+        )
+        return services.registrar_proposta(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            texto=texto,
+            demanda=demanda or self.demanda,
+        )
+
+    def test_escolhida_vira_projeto_com_valor_e_fornecedor(self):
+        proposta = self._proposta()
+        services.escolher_proposta(proposta=proposta, usuario=self.gestao)
+
+        projeto = services.abrir_projeto_da_proposta(
+            proposta=proposta, usuario=self.gestao
+        )
+
+        self.assertEqual(projeto.nome, "Inspeção de fachadas")
+        self.assertTrue(
+            ProjetoDemanda.objects.filter(
+                projeto=projeto, demanda=self.demanda
+            ).exists()
+        )
+        etapa = projeto.itens.get()
+        self.assertEqual(etapa.valor_contratado, Decimal("49449.00"))
+        self.assertEqual(etapa.fornecedor_id, self.fornecedor.pk)
+
+    def test_proposta_ainda_nao_escolhida_recusa(self):
+        proposta = self._proposta()
+        with self.assertRaises(services.ErroDeGovernanca):
+            services.abrir_projeto_da_proposta(proposta=proposta, usuario=self.gestao)
+
+    def test_proposta_de_entrega_recusa(self):
+        projeto = Projeto.objects.create(
+            condominio=self.condominio, nome="Reforma", criado_por=self.gestao
+        )
+        item = ProjetoItem.objects.create(
+            projeto=projeto, tipo=TipoItemProjeto.ETAPA, nome="Execução"
+        )
+        texto = (
+            "LN Engenharia Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "Inspeção das fachadas VB R$ 1.000,00\n"
+            "VALOR TOTAL R$ 1.000,00\n"
+        )
+        proposta = services.registrar_proposta(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            texto=texto,
+            projeto_item=item,
+        )
+        services.escolher_proposta(proposta=proposta, usuario=self.gestao)
+        with self.assertRaises(services.ErroDeGovernanca):
+            services.abrir_projeto_da_proposta(proposta=proposta, usuario=self.gestao)
+
+    def test_demanda_que_ja_tem_projeto_recusa(self):
+        proposta = self._proposta()
+        services.escolher_proposta(proposta=proposta, usuario=self.gestao)
+        services.abrir_projeto_da_proposta(proposta=proposta, usuario=self.gestao)
+        with self.assertRaises(services.ErroDeGovernanca):
+            services.abrir_projeto_da_proposta(proposta=proposta, usuario=self.gestao)
+
+    def test_pela_tela_redireciona_para_o_projeto(self):
+        proposta = self._proposta()
+        services.escolher_proposta(proposta=proposta, usuario=self.gestao)
+        resposta = self.client.post(
+            reverse(
+                "governanca:projeto_da_proposta", args=[self.demanda.pk, proposta.pk]
+            )
+        )
+        self.assertEqual(resposta.status_code, 302)
+        projeto = Projeto.objects.get(condominio=self.condominio)
+        self.assertEqual(
+            resposta["Location"], reverse("projetos:detalhe", args=[projeto.pk])
+        )
+
+    def test_bloco_expoe_a_acao_so_enquanto_nao_ha_projeto(self):
+        from apps.governanca import propostas_tela
+
+        proposta = self._proposta()
+        services.escolher_proposta(proposta=proposta, usuario=self.gestao)
+        pedido = SimpleNamespace(user=self.gestao)
+
+        antes = propostas_tela.bloco_da_demanda(pedido, self.demanda)
+        self.assertTrue(antes["itens"][0]["url_projeto"])
+
+        services.abrir_projeto_da_proposta(proposta=proposta, usuario=self.gestao)
+        depois = propostas_tela.bloco_da_demanda(pedido, self.demanda)
+        self.assertFalse(depois["itens"][0]["url_projeto"])

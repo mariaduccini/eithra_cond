@@ -1583,3 +1583,49 @@ def descartar_proposta(*, proposta: PropostaFornecedor) -> PropostaFornecedor:
     proposta.situacao = SituacaoProposta.DESCARTADA
     proposta.save(update_fields=["situacao", "atualizado_em"])
     return proposta
+
+
+# O nome da primeira etapa de um projeto que nasce de uma proposta. É genérico de
+# propósito: o que se sabe é que o serviço será executado — o resto a gestão
+# renomeia e detalha como quiser.
+ETAPA_DE_ABERTURA = "Execução"
+
+
+@transaction.atomic
+def abrir_projeto_da_proposta(*, proposta: PropostaFornecedor, usuario) -> Projeto:
+    """Abre um projeto a partir da proposta já escolhida para uma demanda.
+
+    A decisão já foi tomada — a proposta escolhida diz o que fazer e por quanto.
+    Aqui o trabalho ganha onde ser acompanhado: nasce o projeto, ligado à demanda
+    de origem, com uma etapa de abertura já recebendo o valor contratado e o
+    fornecedor da proposta. Nada é recalculado: o que a proposta declarou é o que
+    entra.
+
+    Um projeto só nasce de uma proposta que responde a uma demanda: quando ela já
+    responde a uma entrega, o projeto já existe. E a demanda que já tem projeto
+    não abre outro — o toque repetido é recusado, em vez de duplicar a obra.
+    """
+    _exigir_autor(usuario)
+    if proposta.situacao != SituacaoProposta.ESCOLHIDA:
+        raise ErroDeGovernanca("Escolha a proposta antes de abrir o projeto.")
+    if proposta.demanda_id is None:
+        raise ErroDeGovernanca("Esta proposta já responde a uma entrega de projeto.")
+    demanda = proposta.demanda
+    _exigir_condominio(demanda.condominio)
+    if ProjetoDemanda.objects.filter(demanda=demanda).exists():
+        raise ErroDeGovernanca("Esta demanda já tem um projeto aberto.")
+
+    projeto = criar_projeto(
+        condominio=demanda.condominio,
+        criado_por=usuario,
+        nome=demanda.titulo,
+        descricao=f"Aberto a partir da demanda {demanda.titulo}.",
+    )
+    etapa = criar_etapa(projeto=projeto, nome=ETAPA_DE_ABERTURA)
+    if proposta.valor_total_declarado is not None:
+        etapa.valor_contratado = proposta.valor_total_declarado
+    if proposta.fornecedor_id:
+        etapa.fornecedor = proposta.fornecedor
+    etapa.save(update_fields=["valor_contratado", "fornecedor", "atualizado_em"])
+    ProjetoDemanda.objects.create(projeto=projeto, demanda=demanda)
+    return projeto
