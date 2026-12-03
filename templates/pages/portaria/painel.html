@@ -39,7 +39,13 @@
       O recado do toque que registra e avisa, guardado para sobreviver à
       recarga do painel: o JS grava antes de recarregar e mostra depois.
     {% endcomment %}
-    <div class="alert" role="status" data-eithra-portaria-recado hidden></div>
+    <div
+      class="alert"
+      role="status"
+      data-eithra-portaria-recado
+      data-url-registrar-aviso="{% url 'portaria:registrar_aviso_do_servico' %}"
+      hidden
+    ></div>
 
     {% if aba == "historico" %}
       <div class="eithra-portaria-superficie">
@@ -2509,30 +2515,121 @@
     // O recado do toque que registra e avisa sobrevive à recarga do painel por
     // um instante na sessão: o toque grava, a página recarrega, e o aviso
     // reaparece — senão o porteiro recarregaria a tela sem saber o que houve.
-    function guardarRecado(texto, tom) {
+    //
+    // Quando o link do WhatsApp só chegou depois do toque (o navegador não o
+    // deixa abrir fora do gesto), o recado leva um botão "Avisar no WhatsApp":
+    // ele fica até ser tocado ou por cinco minutos, e o toque é o que confirma
+    // o aviso no histórico do acesso.
+    var LIMITE_DO_RECADO_COM_BOTAO = 5 * 60 * 1000;
+
+    function lerRecadoGuardado() {
+      try {
+        return sessionStorage.getItem("eithra-portaria-recado");
+      } catch (erro) {
+        return null;
+      }
+    }
+
+    function limparRecadoGuardado() {
+      try {
+        sessionStorage.removeItem("eithra-portaria-recado");
+      } catch (erro) {}
+    }
+
+    function guardarRecado(texto, tom, acao) {
       try {
         sessionStorage.setItem(
           "eithra-portaria-recado",
-          JSON.stringify({ texto: texto, tom: tom })
+          JSON.stringify({
+            texto: texto,
+            tom: tom,
+            acao: acao || null,
+            em: Date.now()
+          })
         );
       } catch (erro) {}
     }
 
-    var recadoGuardado = null;
-    try {
-      recadoGuardado = sessionStorage.getItem("eithra-portaria-recado");
-      sessionStorage.removeItem("eithra-portaria-recado");
-    } catch (erro) {}
+    // Confirma, no histórico, o aviso aberto pelo botão do recado. É o toque no
+    // botão — não o registro anterior — que atesta que a conversa foi aberta.
+    function confirmarAvisoDoServico(acao) {
+      var alvo = document.querySelector("[data-eithra-portaria-recado]");
+      var url = alvo ? alvo.dataset.urlRegistrarAviso : "";
+      var token = document.querySelector("input[name='csrfmiddlewaretoken']");
+      if (!url || !token || !acao) {
+        return;
+      }
+      var dados = new FormData();
+      dados.append("acesso", acao.acesso || "");
+      dados.append("tipo", acao.tipo || "");
+      fetch(url, {
+        method: "POST",
+        headers: { "X-CSRFToken": token.value },
+        body: dados,
+        credentials: "same-origin"
+      }).catch(function () {});
+    }
+
+    function mostrarRecado(recadoLido) {
+      var alvo = document.querySelector("[data-eithra-portaria-recado]");
+      if (!alvo || !recadoLido || !recadoLido.texto) {
+        return;
+      }
+      alvo.textContent = recadoLido.texto;
+      alvo.classList.add("alert-" + (recadoLido.tom || "info"));
+      var acao = recadoLido.acao;
+      if (acao && acao.href) {
+        var botao = document.createElement("a");
+        botao.href = acao.href;
+        botao.target = "_blank";
+        botao.rel = "noopener";
+        botao.className = "btn btn-sm btn-outline-warning ms-2";
+        botao.setAttribute("data-eithra-recado-acao", "");
+        var icone = document.createElement("i");
+        icone.className = "bx bx-logo-whatsapp me-1";
+        icone.setAttribute("aria-hidden", "true");
+        botao.appendChild(icone);
+        botao.appendChild(
+          document.createTextNode(acao.rotulo || "Avisar no WhatsApp")
+        );
+        botao.addEventListener("click", function () {
+          confirmarAvisoDoServico(acao);
+          limparRecadoGuardado();
+        });
+        alvo.appendChild(botao);
+      }
+      alvo.hidden = false;
+      if (acao) {
+        var restante = Math.max(
+          0,
+          LIMITE_DO_RECADO_COM_BOTAO - (Date.now() - (recadoLido.em || 0))
+        );
+        window.setTimeout(function () {
+          limparRecadoGuardado();
+          alvo.hidden = true;
+        }, restante);
+      }
+    }
+
+    var recadoGuardado = lerRecadoGuardado();
     if (recadoGuardado) {
       try {
         var recadoLido = JSON.parse(recadoGuardado);
-        var alvoDoRecado = document.querySelector("[data-eithra-portaria-recado]");
-        if (alvoDoRecado && recadoLido && recadoLido.texto) {
-          alvoDoRecado.textContent = recadoLido.texto;
-          alvoDoRecado.classList.add("alert-" + (recadoLido.tom || "info"));
-          alvoDoRecado.hidden = false;
+        if (recadoLido && recadoLido.acao) {
+          if (
+            Date.now() - (recadoLido.em || 0) > LIMITE_DO_RECADO_COM_BOTAO
+          ) {
+            limparRecadoGuardado();
+          } else {
+            mostrarRecado(recadoLido);
+          }
+        } else {
+          limparRecadoGuardado();
+          mostrarRecado(recadoLido);
         }
-      } catch (erro) {}
+      } catch (erro) {
+        limparRecadoGuardado();
+      }
     }
 
     // Chegada e saída de um serviço agendado, num toque só: registra e, quando
@@ -2575,9 +2672,28 @@
             if (lido.link) {
               if (janela && !janela.closed) {
                 janela.location.href = lido.link;
+                var recado = lido.recado ? lido.recado + " " : "";
+                guardarRecado(
+                  recado + "Aviso aberto para " + destinatario + ".",
+                  "success"
+                );
+              } else {
+                // O link só apareceu agora: sem gesto, o navegador não abre a
+                // janela. Ele vira um botão no recado, e tocar nele abre a
+                // conversa e confirma o aviso no histórico.
+                guardarRecado(
+                  "Registrado. Toque para avisar " +
+                    (lido.destinatario || destinatario) +
+                    ".",
+                  "warning",
+                  {
+                    href: lido.link,
+                    acesso: lido.acesso || "",
+                    tipo: lido.tipo || "",
+                    rotulo: "Avisar no WhatsApp"
+                  }
+                );
               }
-              var recado = lido.recado ? lido.recado + " " : "";
-              guardarRecado(recado + "Aviso aberto para " + destinatario + ".", "success");
               window.location.reload();
               return;
             }

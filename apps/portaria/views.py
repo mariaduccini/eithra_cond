@@ -384,6 +384,8 @@ def chegou(request, pk):
                 "ok": True,
                 "recado": recado,
                 "link": link,
+                "acesso": str(acesso.pk),
+                "tipo": "entrada",
                 "destinatario": destinatario["nome"] if destinatario else "",
             }
         )
@@ -429,6 +431,8 @@ def saiu(request, pk):
                 "ok": True,
                 "recado": recado,
                 "link": link,
+                "acesso": str(acesso.pk),
+                "tipo": "saida",
                 "destinatario": destinatario["nome"] if destinatario else "",
             }
         )
@@ -480,6 +484,50 @@ def registrar_aviso(request, pk):
     return JsonResponse(
         {"ok": True, "avisado_em": timezone.localtime(evento.data_hora).strftime("%H:%M")}
     )
+
+
+# O tipo que o recado devolve vira o evento do histórico do acesso: a chegada e
+# a saída do serviço agendado, os mesmos avisos do toque de um clique só.
+_EVENTO_DO_AVISO_DE_SERVICO = {
+    "entrada": EventoAcessoPortaria.AVISO_ENTRADA,
+    "saida": EventoAcessoPortaria.AVISO_SAIDA,
+}
+
+
+@login_required
+@require_POST
+def registrar_aviso_do_servico(request):
+    """Confirma o aviso de serviço aberto depois do toque, pelo botão do recado.
+
+    Caso raro: a tela abriu sem destinatário e o servidor encontrou um, devolvendo
+    o link. Sem gesto, o navegador não deixa abrir a janela — então o link vira um
+    botão no recado, e é o toque nesse botão que confirma o aviso. Idempotente: o
+    mesmo evento já registrado no histórico não é gravado duas vezes.
+    """
+    condominio = _condominio_para_operar(request)
+    acesso = _obter_ou_404(
+        AcessoPortaria.objects.do_condominio(condominio), request.POST.get("acesso")
+    )
+    evento = _EVENTO_DO_AVISO_DE_SERVICO.get(
+        (request.POST.get("tipo") or "").strip().lower()
+    )
+    if evento is None:
+        return JsonResponse(
+            {"ok": False, "erro": "Tipo de aviso desconhecido."}, status=400
+        )
+    ja_registrado = HistoricoAcessoPortaria.objects.filter(
+        acesso=acesso, evento=evento
+    ).exists()
+    if not ja_registrado:
+        destinatario = _destinatario_do_servico_do_acesso(acesso)
+        registrar_aviso_de_servico(
+            acesso=acesso,
+            usuario=request.user,
+            nome=destinatario["nome"] if destinatario else acesso.nome_para_exibir,
+            papel=destinatario["papel"] if destinatario else "",
+            evento=evento,
+        )
+    return JsonResponse({"ok": True})
 
 
 @login_required
