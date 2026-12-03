@@ -262,15 +262,18 @@ class ListagemDeDemandasTests(TestCase):
         for fora in ("Concluir demanda", "Iniciar", "Aguardar"):
             self.assertNotIn(fora, rotulos)
         # A ordem do que fica é a da decisão: manutenção, compra, comunicado,
-        # editar, sugerir para o plano e cancelar — todos com ícone. Registrar a
-        # compra da demanda vem logo depois de criar a manutenção; sugerir para o
-        # plano acompanha o editar, porque é a ponte com a assembleia.
+        # aviso programado, editar, sugerir para o plano e cancelar — todos com
+        # ícone. Registrar a compra da demanda vem logo depois de criar a
+        # manutenção; o aviso programado acompanha o comunicado, porque é a
+        # mesma capacidade transversal com data marcada; sugerir para o plano
+        # acompanha o editar, porque é a ponte com a assembleia.
         self.assertEqual(
             rotulos,
             [
                 "Criar manutenção",
                 "Registrar compra",
                 "Gerar comunicado",
+                "Criar aviso programado",
                 "Editar demanda",
                 "Sugerir para o plano do condomínio",
                 "Cancelar",

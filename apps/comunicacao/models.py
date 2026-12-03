@@ -13,6 +13,8 @@ só existe em tempo de execução.
 """
 import uuid
 
+from datetime import timedelta
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -24,8 +26,11 @@ from apps.demandas.models import Demanda
 from apps.manutencoes.models import Manutencao
 
 from .constants import (
+    ICONES_DE_AVISO,
+    LIMITE_DAS_AREAS,
     LIMITE_DO_LOCAL,
     LIMITE_DO_PUBLICO,
+    LIMITE_DO_QUE_FAZER,
     LIMITE_DA_MENSAGEM,
     LIMITE_DO_TITULO,
     MIMES_DE_COMUNICADO,
@@ -34,7 +39,9 @@ from .constants import (
     OrientacaoDoCard,
     PublicoComunicado,
     StatusComunicacao,
+    TipoDeAvisoProgramado,
     TipoEventoComunicacao,
+    descrever_periodo,
 )
 
 
@@ -69,6 +76,21 @@ class ComunicacaoQuerySet(models.QuerySet):
     def prontas(self):
         """As que já têm card gerado."""
         return self.filter(status=StatusComunicacao.PRONTA)
+
+    def vigentes(self, agora=None):
+        """As que ainda participam da lista de ativos.
+
+        O aviso programado sai sozinho depois do fim do evento: a lista calcula
+        pela data, e não há tarefa agendada para apagá-lo ou desativá-lo. O
+        registro continua acessível pelo detalhe — ele apenas deixa de ocupar a
+        lista do que ainda vale.
+        """
+        agora = agora or timezone.now()
+        return self.exclude(
+            models.Q(modelo=ModeloComunicado.AVISO_PROGRAMADO)
+            & models.Q(evento_fim__isnull=False)
+            & models.Q(evento_fim__lt=agora)
+        )
 
 
 class Comunicacao(models.Model):
@@ -137,6 +159,43 @@ class Comunicacao(models.Model):
         blank=True,
         default="",
         help_text="Quais unidades ou qual bloco, quando o público não é todos.",
+    )
+    # O aviso programado tem recorte próprio: o que vai acontecer, quando começa
+    # e acaba, onde bate e o que o morador deve fazer. Os campos são opcionais
+    # porque só valem nesse modelo — nos demais, ficam vazios.
+    tipo_do_aviso = models.CharField(
+        "Tipo do aviso",
+        max_length=20,
+        choices=TipoDeAvisoProgramado.choices,
+        blank=True,
+        default="",
+        help_text="O que vai acontecer: falta de água, elevador, dedetização.",
+    )
+    evento_inicio = models.DateTimeField(
+        "Início do evento",
+        null=True,
+        blank=True,
+        help_text="Quando o evento que afeta o prédio começa.",
+    )
+    evento_fim = models.DateTimeField(
+        "Fim do evento",
+        null=True,
+        blank=True,
+        help_text="Quando o evento termina. Depois disso, o aviso sai dos ativos.",
+    )
+    areas_afetadas = models.CharField(
+        "Áreas afetadas",
+        max_length=LIMITE_DAS_AREAS,
+        blank=True,
+        default="",
+        help_text="Onde o evento bate: torres, blocos, áreas comuns.",
+    )
+    o_que_fazer = models.CharField(
+        "O que fazer",
+        max_length=LIMITE_DO_QUE_FAZER,
+        blank=True,
+        default="",
+        help_text="A orientação curta ao morador, quando houver.",
     )
     # A origem é referência, não cópia. Os dois vínculos são opcionais e
     # exclusivos: um comunicado aponta para uma demanda, para uma manutenção, ou
@@ -277,6 +336,16 @@ class Comunicacao(models.Model):
                 ),
                 name="comunicacao_pronta_registra_quando",
             ),
+            # O fim do evento nunca é antes do início: um evento que acaba antes
+            # de começar não descreve nada.
+            models.CheckConstraint(
+                condition=(
+                    models.Q(evento_fim__isnull=True)
+                    | models.Q(evento_inicio__isnull=True)
+                    | models.Q(evento_fim__gte=models.F("evento_inicio"))
+                ),
+                name="comunicacao_aviso_ordem",
+            ),
         ]
         indexes = [
             models.Index(
@@ -303,6 +372,15 @@ class Comunicacao(models.Model):
 
         if len((self.mensagem or "").strip()) > LIMITE_DA_MENSAGEM:
             erros["mensagem"] = "A mensagem é longa demais para o card."
+
+        # O evento não termina antes de começar — a mesma regra do banco, aqui
+        # para a recusa chegar com uma frase de gestão.
+        if (
+            self.evento_inicio is not None
+            and self.evento_fim is not None
+            and self.evento_fim < self.evento_inicio
+        ):
+            erros["evento_fim"] = "O fim do evento não pode ser antes do início."
 
         # A origem e o vínculo não podem discordar — a mesma regra do banco, aqui
         # para a recusa chegar com uma frase de gestão.
@@ -342,6 +420,8 @@ class Comunicacao(models.Model):
         self.mensagem = _texto_longo(self.mensagem)
         self.local = _texto(self.local)
         self.publico_descricao = _texto(self.publico_descricao)
+        self.areas_afetadas = _texto(self.areas_afetadas)
+        self.o_que_fazer = _texto(self.o_que_fazer)
         super().save(*args, **kwargs)
 
     @property
@@ -369,6 +449,45 @@ class Comunicacao(models.Model):
     def periodo_por_extenso(self) -> str:
         """A data do comunicado como a gestão a lê, ou a ausência dela."""
         return self.periodo.strftime("%d/%m/%Y") if self.periodo else ""
+
+    @property
+    def e_aviso_programado(self) -> bool:
+        """Diz se este comunicado é um aviso com data e hora de evento."""
+        return self.modelo == ModeloComunicado.AVISO_PROGRAMADO
+
+    @property
+    def periodo_do_evento(self) -> str:
+        """O quando do aviso na leitura curta: "qui, 05/12, 8h às 12h"."""
+        if not self.e_aviso_programado:
+            return ""
+        return descrever_periodo(self.evento_inicio, self.evento_fim)
+
+    @property
+    def selo_do_periodo(self) -> str:
+        """O selo do dia: "É hoje" no dia e "É amanhã" na véspera.
+
+        Sem tarefa agendada: a lista calcula pela data, e o selo é só a leitura
+        dela. Fora da véspera e do dia, não há selo.
+        """
+        if not self.e_aviso_programado or self.evento_inicio is None:
+            return ""
+        hoje = timezone.localdate()
+        dia = timezone.localtime(self.evento_inicio).date()
+        if dia == hoje:
+            return "É hoje"
+        if dia == hoje + timedelta(days=1):
+            return "É amanhã"
+        return ""
+
+    @property
+    def ja_passou(self) -> bool:
+        """O evento já terminou — o aviso sai da lista de ativos."""
+        return self.evento_fim is not None and timezone.now() >= self.evento_fim
+
+    @property
+    def icone_do_aviso(self) -> str:
+        """O desenho do tipo do aviso, quando ele é um aviso programado."""
+        return ICONES_DE_AVISO.get(self.tipo_do_aviso, "") if self.e_aviso_programado else ""
 
     @property
     def descricao_da_origem(self) -> str:

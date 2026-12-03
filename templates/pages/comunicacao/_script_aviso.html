@@ -1,0 +1,50 @@
+{% comment %}
+O aviso programado troca o recorte do formulário sem recarregar a página.
+
+Quando o modelo é "Aviso programado", somem a mensagem, o local e o período, e
+aparecem o tipo, o quando, o onde e o que fazer. Um atalho preenche "amanhã, 8h
+às 12h". Nada aqui decide regra: o domínio é quem valida e monta o título.
+{% endcomment %}
+<script>
+(function () {
+  document.querySelectorAll("[data-eithra-aviso-raiz]").forEach(function (raiz) {
+    var form = raiz.closest("form");
+    if (!form) return;
+    var modelo = form.querySelector("#id_modelo");
+    if (!modelo) return;
+
+    var comuns = form.querySelectorAll("[data-eithra-aviso-comum]");
+    var programados = form.querySelectorAll("[data-eithra-aviso-programado]");
+
+    function atualizar() {
+      var ehAviso = modelo.value === "aviso_programado";
+      comuns.forEach(function (el) { el.hidden = ehAviso; });
+      programados.forEach(function (el) { el.hidden = !ehAviso; });
+    }
+
+    modelo.addEventListener("change", atualizar);
+    atualizar();
+
+    var atalho = form.querySelector("[data-eithra-aviso-atalho]");
+    if (atalho) {
+      atalho.addEventListener("click", function () {
+        var inicio = form.querySelector("#id_evento_inicio");
+        var fim = form.querySelector("#id_evento_fim");
+        if (!inicio || !fim) return;
+        var base = new Date();
+        base.setDate(base.getDate() + 1);
+        function valorDaHora(hora) {
+          var d = new Date(base.getFullYear(), base.getMonth(), base.getDate(), hora, 0);
+          function doisDigitos(n) { return String(n).padStart(2, "0"); }
+          return (
+            d.getFullYear() + "-" + doisDigitos(d.getMonth() + 1) + "-" +
+            doisDigitos(d.getDate()) + "T" + doisDigitos(d.getHours()) + ":00"
+          );
+        }
+        inicio.value = valorDaHora(8);
+        fim.value = valorDaHora(12);
+      });
+    }
+  });
+})();
+</script>

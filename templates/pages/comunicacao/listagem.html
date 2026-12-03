@@ -101,9 +101,17 @@
             {% for comunicacao in comunicacoes %}
               <tr>
                 <td>
-                  <div class="fw-semibold">{{ comunicacao.titulo }}</div>
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="fw-semibold">{{ comunicacao.titulo }}</span>
+                    {% if comunicacao.aviso_programado and comunicacao.selo %}<span class="badge bg-label-primary">{{ comunicacao.selo }}</span>{% endif %}
+                  </div>
                   <div class="text-body-secondary small">
-                    {{ comunicacao.modelo }}{% if comunicacao.local %} · {{ comunicacao.local }}{% endif %}{% if comunicacao.periodo %} · {{ comunicacao.periodo }}{% endif %}
+                    {% if comunicacao.aviso_programado %}
+                      <i class="bx {{ comunicacao.icone|default:'bx-calendar' }}" aria-hidden="true"></i>
+                      {{ comunicacao.modelo }}{% if comunicacao.periodo_do_evento %} · {{ comunicacao.periodo_do_evento }}{% endif %}
+                    {% else %}
+                      {{ comunicacao.modelo }}{% if comunicacao.local %} · {{ comunicacao.local }}{% endif %}{% if comunicacao.periodo %} · {{ comunicacao.periodo }}{% endif %}
+                    {% endif %}
                   </div>
                 </td>
                 <td class="text-body-secondary">{{ comunicacao.publico }}</td>

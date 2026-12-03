@@ -2873,6 +2873,13 @@ def _mais_acoes_da_demanda(demanda, usuario, permitidos, manutencao):
                 "url": f"{reverse('comunicacao:criar')}?demanda={demanda.pk}",
             }
         )
+        acoes.append(
+            {
+                "label": "Criar aviso programado",
+                "icon": "bx-calendar-event",
+                "url": f"{reverse('comunicacao:criar')}?aviso=1&demanda={demanda.pk}",
+            }
+        )
 
     if pode_editar_demanda(usuario, demanda):
         acoes.append(

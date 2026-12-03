@@ -12,7 +12,7 @@ from PIL import Image
 from apps.condominios import cores
 
 from .. import cartao
-from ..constants import ModeloComunicado, OrientacaoDoCard
+from ..constants import ModeloComunicado, OrientacaoDoCard, TipoDeAvisoProgramado
 
 
 class _Condominio:
@@ -41,9 +41,21 @@ class _Comunicacao:
         self.mensagem = campos.get("mensagem", "O elevador para na sexta-feira.")
         self.local = campos.get("local", "Torre A")
         self.periodo = campos.get("periodo")
+        # Os campos do aviso programado, quando o duble representa um.
+        self.tipo_do_aviso = campos.get("tipo_do_aviso", "")
+        self.periodo_do_evento = campos.get("periodo_do_evento", "")
+        self.areas_afetadas = campos.get("areas_afetadas", "")
+        self.o_que_fazer = campos.get("o_que_fazer", "")
 
     def get_modelo_display(self):
         return ModeloComunicado(self.modelo).label
+
+    def get_tipo_do_aviso_display(self):
+        return TipoDeAvisoProgramado(self.tipo_do_aviso).label
+
+    @property
+    def e_aviso_programado(self):
+        return self.modelo == ModeloComunicado.AVISO_PROGRAMADO
 
     @property
     def periodo_por_extenso(self):

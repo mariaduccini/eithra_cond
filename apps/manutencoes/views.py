@@ -2200,6 +2200,13 @@ def _acoes_da_linha(manutencao, usuario):
                 "url": f"{reverse('comunicacao:criar')}?manutencao={manutencao.pk}",
             }
         )
+        acoes.append(
+            {
+                "label": "Criar aviso programado",
+                "icon": "bx-calendar-event",
+                "url": f"{reverse('comunicacao:criar')}?aviso=1&manutencao={manutencao.pk}",
+            }
+        )
     if pode_cancelar_manutencao(usuario, manutencao):
         acoes.append(
             {
@@ -2492,6 +2499,14 @@ def _topo_da_manutencao(
                     "icone": "bx-megaphone",
                     "rotulo": "Gerar comunicado",
                     "url": f"{reverse('comunicacao:criar')}?manutencao={manutencao['pk']}",
+                }
+            )
+            menu.append(
+                {
+                    "tipo": "link",
+                    "icone": "bx-calendar-event",
+                    "rotulo": "Criar aviso programado",
+                    "url": f"{reverse('comunicacao:criar')}?aviso=1&manutencao={manutencao['pk']}",
                 }
             )
         # Fora do caso "esperando peça", comprar material vive aqui.

@@ -49,12 +49,24 @@ retirada sem deixar rastro em folha de estilo nenhuma.
       {{ previa.modelo|upper }}
     </span>
 
+    {% if previa.aviso_programado and previa.periodo_do_evento %}
+      <p style="color: {{ previa.cores.destaque }}; font-size: 1.2rem; font-weight: 800; margin: 0;">
+        {{ previa.periodo_do_evento }}
+      </p>
+    {% endif %}
+
     <p style="color: {{ previa.cores.titulo }}; font-size: 1.25rem; font-weight: 700; margin: 0;">
       {{ previa.titulo }}
     </p>
 
     {% if previa.mensagem %}
       <p style="color: {{ previa.cores.texto }}; margin: 0;">{{ previa.mensagem|linebreaksbr }}</p>
+    {% endif %}
+
+    {% if previa.aviso_programado and previa.o_que_fazer %}
+      <p style="color: {{ previa.cores.texto }}; font-weight: 600; margin: 0;">
+        <i class="bx bx-check-circle" aria-hidden="true"></i> {{ previa.o_que_fazer }}
+      </p>
     {% endif %}
 
     <div
@@ -68,7 +80,11 @@ retirada sem deixar rastro em folha de estilo nenhuma.
         border-top: 3px solid {{ previa.cores.destaque }};
         padding-top: .5rem;
       ">
-      <span>{{ previa.local }}{% if previa.local and previa.periodo %} · {% endif %}{{ previa.periodo }}</span>
+      {% if previa.aviso_programado %}
+        <span>{{ previa.areas_afetadas }}</span>
+      {% else %}
+        <span>{{ previa.local }}{% if previa.local and previa.periodo %} · {% endif %}{{ previa.periodo }}</span>
+      {% endif %}
       <span>Eithra · Comunicação</span>
     </div>
   </div>

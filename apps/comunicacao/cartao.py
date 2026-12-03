@@ -129,14 +129,35 @@ def desenhar_cartao(*, comunicacao, logo_bytes: bytes | None = None) -> bytes:
 
     topo = altura_da_faixa + int(altura * 0.06)
 
+    # No aviso programado, o rótulo é o tipo do evento — "FALTA DE ÁGUA" —, e a
+    # data e a hora viram a linha mais forte do card.
+    rotulo = (
+        comunicacao.get_tipo_do_aviso_display()
+        if comunicacao.e_aviso_programado and comunicacao.tipo_do_aviso
+        else comunicacao.get_modelo_display()
+    )
     topo = _desenhar_rotulo(
         desenho,
-        rotulo=comunicacao.get_modelo_display(),
+        rotulo=rotulo,
         paleta=paleta,
         x=margem,
         y=topo,
         escala=altura,
     )
+
+    if comunicacao.e_aviso_programado and comunicacao.periodo_do_evento:
+        topo += int(altura * 0.035)
+        topo = _desenhar_paragrafo(
+            desenho,
+            texto=comunicacao.periodo_do_evento,
+            fonte=_fonte(int(altura * 0.058)),
+            x=margem,
+            y=topo,
+            largura_max=largura - 2 * margem,
+            cor=_rgb(paleta["destaque"]),
+            altura_linha=int(altura * 0.070),
+            max_linhas=2,
+        )
 
     topo += int(altura * 0.045)
     topo = _desenhar_paragrafo(
@@ -269,7 +290,13 @@ def _desenhar_rodape(imagem, desenho, *, paleta, largura, altura, margem, detalh
 
 
 def _detalhe_do_rodape(comunicacao) -> str:
-    """A linha de contexto do pé do card: o local e a data, quando existirem."""
+    """A linha de contexto do pé do card: onde bate e o que fazer, ou local e data."""
+    if comunicacao.e_aviso_programado:
+        partes = [
+            parte for parte in (comunicacao.areas_afetadas, comunicacao.o_que_fazer) if parte
+        ]
+        if partes:
+            return " · ".join(partes)
     partes = [parte for parte in (comunicacao.local, comunicacao.periodo_por_extenso) if parte]
     return " · ".join(partes)
 

@@ -46,7 +46,7 @@ aviso), quando existe, chega resolvida pela view e viaja escondida no envio: ela
               {% include "pages/cadastros/_campo.html" with campo=formulario.condominio %}
             {% endif %}
 
-            <div class="row g-3">
+            <div class="row g-3" data-eithra-aviso-raiz>
               <div class="col-12 col-lg-6">
                 {% include "pages/cadastros/_campo.html" with campo=formulario.modelo classe="mb-0" %}
               </div>
@@ -57,16 +57,48 @@ aviso), quando existe, chega resolvida pela view e viaja escondida no envio: ela
 
             <div class="mt-3">
               {% include "pages/cadastros/_campo.html" with campo=formulario.titulo %}
+            </div>
+
+            <div class="mt-3" data-eithra-aviso-comum>
               {% include "pages/cadastros/_campo.html" with campo=formulario.mensagem %}
             </div>
 
-            <div class="row g-3">
+            <div class="row g-3" data-eithra-aviso-comum>
               <div class="col-12 col-lg-6">
                 {% include "pages/cadastros/_campo.html" with campo=formulario.local classe="mb-0" %}
               </div>
               <div class="col-12 col-lg-6">
                 {% include "pages/cadastros/_campo.html" with campo=formulario.periodo classe="mb-0" %}
               </div>
+            </div>
+
+            <div class="row g-3" data-eithra-aviso-programado hidden>
+              <div class="col-12 col-lg-6">
+                {% include "pages/cadastros/_campo.html" with campo=formulario.tipo_do_aviso classe="mb-0" %}
+              </div>
+              <div class="col-12 col-lg-6">
+                <div class="d-flex align-items-end gap-2">
+                  <div class="flex-grow-1">
+                    {% include "pages/cadastros/_campo.html" with campo=formulario.evento_inicio classe="mb-0" %}
+                  </div>
+                  <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-aviso-atalho>
+                    Amanhã 8h–12h
+                  </button>
+                </div>
+              </div>
+              <div class="col-12 col-lg-6">
+                {% include "pages/cadastros/_campo.html" with campo=formulario.evento_fim classe="mb-0" %}
+              </div>
+              <div class="col-12 col-lg-6">
+                {% include "pages/cadastros/_campo.html" with campo=formulario.areas_afetadas classe="mb-0" %}
+              </div>
+            </div>
+
+            <div class="mt-3" data-eithra-aviso-programado hidden>
+              {% include "pages/cadastros/_campo.html" with campo=formulario.o_que_fazer %}
+            </div>
+
+            <div class="row g-3">
               <div class="col-12 col-lg-6">
                 {% include "pages/cadastros/_campo.html" with campo=formulario.publico classe="mb-0" %}
               </div>
@@ -97,4 +129,9 @@ aviso), quando existe, chega resolvida pela view e viaja escondida no envio: ela
       </div>
     </div>
   </form>
+
+  <datalist id="sugestoes-de-aviso">
+    {% for sugestao in sugestoes_de_aviso %}<option value="{{ sugestao }}"></option>{% endfor %}
+  </datalist>
+  {% include "pages/comunicacao/_script_aviso.html" %}
 {% endblock %}

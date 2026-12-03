@@ -25,6 +25,50 @@ class ModeloComunicado(models.TextChoices):
     URGENTE = "urgente", "Urgente"
     INFORMATIVO = "informativo", "Informativo"
     ALERTA = "alerta", "Alerta"
+    # Aviso programado: um evento com data e hora que afeta o uso do prédio —
+    # falta d'água, elevador parado, dedetização, obra. Ele não é um tom a mais
+    # no mesmo card: tem campos próprios (quando começa, quando acaba, onde e o
+    # que fazer) e um ciclo de vida que a data calcula sozinha.
+    AVISO_PROGRAMADO = "aviso_programado", "Aviso programado"
+
+
+class TipoDeAvisoProgramado(models.TextChoices):
+    """O que vai acontecer, na linguagem de quem mora no prédio.
+
+    O tipo é o que a síndica escolhe num toque, e é dele que saem o ícone na
+    tela, a sugestão do que fazer e o começo do título. Não é um campo do
+    morador: ninguém precisa ler "categoria" para entender o aviso.
+    """
+
+    FALTA_DE_AGUA = "falta_de_agua", "Falta de água"
+    ELEVADOR = "elevador", "Elevador parado"
+    DEDETIZACAO = "dedetizacao", "Dedetização"
+    OBRA = "obra", "Obra/barulho"
+    ENERGIA = "energia", "Energia"
+    OUTRO = "outro", "Outro"
+
+
+# O ícone de cada tipo na tela. Ícone sem borda, como o resto da casa — o que
+# muda de tipo para tipo é só o desenho, nunca a cor de alerta.
+ICONES_DE_AVISO = {
+    TipoDeAvisoProgramado.FALTA_DE_AGUA: "bx-water",
+    TipoDeAvisoProgramado.ELEVADOR: "bx-buildings",
+    TipoDeAvisoProgramado.DEDETIZACAO: "bx-spray-can",
+    TipoDeAvisoProgramado.OBRA: "bx-hammer",
+    TipoDeAvisoProgramado.ENERGIA: "bx-bolt-circle",
+    TipoDeAvisoProgramado.OUTRO: "bx-info-circle",
+}
+
+# A sugestão pronta do que fazer, por tipo. É ponto de partida, não texto final:
+# quem escreve edita à vontade. "Outro" não sugere nada.
+SUGESTOES_DE_AVISO = {
+    TipoDeAvisoProgramado.FALTA_DE_AGUA: "Guarde água",
+    TipoDeAvisoProgramado.ELEVADOR: "Use o elevador de serviço",
+    TipoDeAvisoProgramado.DEDETIZACAO: "Libere o apartamento no horário",
+    TipoDeAvisoProgramado.OBRA: "Evite barulho no horário",
+    TipoDeAvisoProgramado.ENERGIA: "Desligue os equipamentos sensíveis",
+    TipoDeAvisoProgramado.OUTRO: "",
+}
 
 
 class OrientacaoDoCard(models.TextChoices):
@@ -108,3 +152,61 @@ LIMITE_DO_TITULO = 120
 LIMITE_DA_MENSAGEM = 600
 LIMITE_DO_LOCAL = 150
 LIMITE_DO_PUBLICO = 200
+LIMITE_DAS_AREAS = 200
+LIMITE_DO_QUE_FAZER = 200
+
+
+# Como um serviço vira um aviso: a pista está no que a manutenção descreve. É
+# uma leitura de conveniência — quem escreve confirma ou troca o tipo na tela.
+PALAVRAS_POR_TIPO = {
+    TipoDeAvisoProgramado.FALTA_DE_AGUA: ("água", "agua", "bomba", "hidrô", "hidro", "reservat"),
+    TipoDeAvisoProgramado.ELEVADOR: ("elevador",),
+    TipoDeAvisoProgramado.DEDETIZACAO: ("dedetiz", "praga", "desinset", "cupim"),
+    TipoDeAvisoProgramado.OBRA: ("obra", "reforma", "barulho"),
+    TipoDeAvisoProgramado.ENERGIA: ("energ", "gerador", "elétric", "eletric", "luz"),
+}
+
+# A abreviação de cada dia da semana, de segunda a domingo — a leitura curta que
+# cabe no título do aviso e na linha de data do card.
+DIAS_DA_SEMANA_CURTOS = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
+
+
+def tipo_do_aviso_pela_descricao(texto: str) -> str:
+    """O tipo de aviso mais provável a partir do que a manutenção descreve."""
+    alvo = (texto or "").lower()
+    for tipo, palavras in PALAVRAS_POR_TIPO.items():
+        if any(palavra in alvo for palavra in palavras):
+            return tipo
+    return TipoDeAvisoProgramado.OUTRO
+
+
+def hora_curta(momento) -> str:
+    """A hora como o morador lê: "8h" e "8h30", sem zero à toa."""
+    if momento is None:
+        return ""
+    if momento.minute:
+        return f"{momento.hour}h{momento.minute:02d}"
+    return f"{momento.hour}h"
+
+
+def descrever_periodo(inicio, fim) -> str:
+    """O quando do evento na leitura curta: "qui, 05/12, 8h às 12h"."""
+    if inicio is None:
+        return ""
+    texto = (
+        f"{DIAS_DA_SEMANA_CURTOS[inicio.weekday()]}, "
+        f"{inicio:%d/%m}, {hora_curta(inicio)}"
+    )
+    if fim is not None:
+        texto += f" às {hora_curta(fim)}"
+    return texto
+
+
+def montar_titulo_do_aviso(tipo, inicio, fim) -> str:
+    """O título que a síndica vê pronto: o que acontece e quando, editável."""
+    try:
+        rotulo = TipoDeAvisoProgramado(tipo).label if tipo else "Aviso programado"
+    except (ValueError, TypeError):
+        rotulo = "Aviso programado"
+    periodo = descrever_periodo(inicio, fim)
+    return f"{rotulo} · {periodo}" if periodo else rotulo

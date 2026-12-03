@@ -25,6 +25,7 @@ from .constants import (
     OrientacaoDoCard,
     PublicoComunicado,
     StatusComunicacao,
+    TipoDeAvisoProgramado,
     TipoEventoComunicacao,
 )
 from .models import Comunicacao, HistoricoComunicacao
@@ -48,6 +49,11 @@ ROTULOS_DOS_CAMPOS = {
     "publico_descricao": "detalhe do público",
     "modelo": "modelo",
     "orientacao": "orientação",
+    "tipo_do_aviso": "tipo do aviso",
+    "evento_inicio": "início do evento",
+    "evento_fim": "fim do evento",
+    "areas_afetadas": "áreas afetadas",
+    "o_que_fazer": "o que fazer",
 }
 
 
@@ -115,6 +121,11 @@ def criar_comunicacao(
     publico_descricao: str = "",
     modelo: str = ModeloComunicado.AVISO,
     orientacao: str = OrientacaoDoCard.VERTICAL,
+    tipo_do_aviso: str = "",
+    evento_inicio=None,
+    evento_fim=None,
+    areas_afetadas: str = "",
+    o_que_fazer: str = "",
     origem_tipo: str = OrigemComunicado.AVULSO,
     origem_demanda=None,
     origem_manutencao=None,
@@ -135,6 +146,11 @@ def criar_comunicacao(
         periodo=periodo,
         publico=publico,
         publico_descricao=publico_descricao,
+        tipo_do_aviso=tipo_do_aviso,
+        evento_inicio=evento_inicio,
+        evento_fim=evento_fim,
+        areas_afetadas=areas_afetadas,
+        o_que_fazer=o_que_fazer,
         origem_tipo=origem_tipo,
         origem_demanda=origem_demanda,
         origem_manutencao=origem_manutencao,
@@ -160,6 +176,11 @@ def editar_comunicacao(
     publico_descricao=_NAO_INFORMADO,
     modelo=_NAO_INFORMADO,
     orientacao=_NAO_INFORMADO,
+    tipo_do_aviso=_NAO_INFORMADO,
+    evento_inicio=_NAO_INFORMADO,
+    evento_fim=_NAO_INFORMADO,
+    areas_afetadas=_NAO_INFORMADO,
+    o_que_fazer=_NAO_INFORMADO,
 ) -> Comunicacao:
     """Revisa o comunicado e registra, no histórico, o que mudou de verdade.
 
@@ -175,6 +196,11 @@ def editar_comunicacao(
         "publico_descricao": publico_descricao,
         "modelo": modelo,
         "orientacao": orientacao,
+        "tipo_do_aviso": tipo_do_aviso,
+        "evento_inicio": evento_inicio,
+        "evento_fim": evento_fim,
+        "areas_afetadas": areas_afetadas,
+        "o_que_fazer": o_que_fazer,
     }
 
     anteriores: dict[str, str] = {}
@@ -282,10 +308,14 @@ def _como_texto(campo: str, valor) -> str:
         return ""
     if campo == "periodo":
         return _periodo_por_extenso(valor)
+    if campo in ("evento_inicio", "evento_fim"):
+        return valor.strftime("%d/%m/%Y %H:%M") if valor else ""
     if campo == "modelo":
         return ModeloComunicado(valor).label if valor else ""
     if campo == "orientacao":
         return OrientacaoDoCard(valor).label if valor else ""
     if campo == "publico":
         return PublicoComunicado(valor).label if valor else ""
+    if campo == "tipo_do_aviso":
+        return TipoDeAvisoProgramado(valor).label if valor else ""
     return str(valor)

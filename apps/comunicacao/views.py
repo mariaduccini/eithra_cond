@@ -8,12 +8,16 @@ registra.
 Toda ação que muda algo chega por POST. Só a leitura do card gerado é um GET: ela
 não muda nada, apenas entrega o arquivo a quem pode ver o comunicado.
 """
+from datetime import datetime, time
+from urllib.parse import quote
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.core import filtros as filtros_da_lista
@@ -23,7 +27,13 @@ from apps.demandas.models import Demanda
 from apps.manutencoes.models import Manutencao
 
 from . import cartao
-from .constants import ModeloComunicado, OrigemComunicado, StatusComunicacao
+from .constants import (
+    SUGESTOES_DE_AVISO,
+    ModeloComunicado,
+    OrigemComunicado,
+    StatusComunicacao,
+    tipo_do_aviso_pela_descricao,
+)
 from .forms import ComunicacaoForm, FiltroDeComunicacoesForm
 from .models import Comunicacao
 from .permissoes import (
@@ -98,6 +108,11 @@ def criar(request):
         publico_descricao=dados["publico_descricao"],
         modelo=dados["modelo"],
         orientacao=dados["orientacao"],
+        tipo_do_aviso=dados["tipo_do_aviso"],
+        evento_inicio=dados["evento_inicio"],
+        evento_fim=dados["evento_fim"],
+        areas_afetadas=dados["areas_afetadas"],
+        o_que_fazer=dados["o_que_fazer"],
         origem_tipo=origem["origem_tipo"] if origem else OrigemComunicado.AVULSO,
         origem_demanda=origem.get("origem_demanda") if origem else None,
         origem_manutencao=origem.get("origem_manutencao") if origem else None,
@@ -136,6 +151,11 @@ def editar(request, pk):
         publico_descricao=dados["publico_descricao"],
         modelo=dados["modelo"],
         orientacao=dados["orientacao"],
+        tipo_do_aviso=dados["tipo_do_aviso"],
+        evento_inicio=dados["evento_inicio"],
+        evento_fim=dados["evento_fim"],
+        areas_afetadas=dados["areas_afetadas"],
+        o_que_fazer=dados["o_que_fazer"],
     )
     messages.success(request, "Comunicado revisado. Gere o card para atualizar a arte.")
     return redirect("comunicacao:detalhe", pk=comunicacao.pk)
@@ -226,6 +246,10 @@ def _origem_do_pedido(request, condominios):
     pertence a eles é recusado com 404: quem não pode comunicar naquele
     condomínio não descobre que o registro de origem existe.
     """
+    # O pedido pode chegar já pedindo um aviso programado: é o que a manutenção
+    # que gera parada oferece com um toque.
+    quer_aviso = bool(request.GET.get("aviso") or request.POST.get("aviso"))
+
     demanda_id = request.GET.get("demanda") or request.POST.get("demanda")
     if demanda_id:
         demanda = get_object_or_404(
@@ -237,6 +261,7 @@ def _origem_do_pedido(request, condominios):
             "condominio": demanda.condominio,
             "rotulo": f"Demanda · {demanda.titulo}",
             "titulo_sugerido": demanda.titulo,
+            "aviso": quer_aviso,
         }
 
     manutencao_id = request.GET.get("manutencao") or request.POST.get("manutencao")
@@ -250,6 +275,7 @@ def _origem_do_pedido(request, condominios):
             "condominio": manutencao.condominio,
             "rotulo": f"Manutenção · {manutencao.titulo}",
             "titulo_sugerido": manutencao.titulo,
+            "aviso": quer_aviso,
         }
 
     return None
@@ -292,6 +318,7 @@ def _render_formulario(request, *, condominios, origem=None, formulario=None, st
         "formulario": formulario,
         "origem": origem,
         "previa": _previa_do_formulario(formulario),
+        "sugestoes_de_aviso": _sugestoes_de_aviso(),
     }
     return render(request, "pages/comunicacao/novo.html", contexto, status=status)
 
@@ -302,8 +329,10 @@ def _render_detalhe(request, comunicacao, *, formulario=None, status=200):
     contexto = {
         "comunicacao": comunicacao,
         "previa": _previa_da_comunicacao(comunicacao),
+        "compartilhar": _compartilhamento(comunicacao),
         "historico": _historico_para_tela(comunicacao),
         "pode_editar": pode_editar,
+        "sugestoes_de_aviso": _sugestoes_de_aviso(),
         "formulario": formulario
         or ComunicacaoForm(
             condominio=comunicacao.condominio,
@@ -321,7 +350,54 @@ def _iniciais_da_origem(origem) -> dict:
     """O que a tela já deve trazer quando o comunicado parte de uma origem."""
     if not origem:
         return {}
+    if origem.get("aviso"):
+        return _iniciais_do_aviso(origem)
     return {"titulo": origem.get("titulo_sugerido", "")}
+
+
+def _iniciais_do_aviso(origem) -> dict:
+    """O aviso programado já preenchido a partir de quem o motivou.
+
+    O tipo sai do que a origem descreve, a data da previsão dela e o local do
+    lugar apontado. Tudo é ponto de partida — quem escreve confirma ou troca.
+    Vale tanto para a manutenção quanto para a demanda que gera parada.
+    """
+    iniciais = {"modelo": ModeloComunicado.AVISO_PROGRAMADO, "titulo": ""}
+    referencia = origem.get("origem_manutencao") or origem.get("origem_demanda")
+    if referencia is None:
+        return iniciais
+
+    local = getattr(referencia, "local", None)
+    nome_local = getattr(local, "nome", "") if local is not None else ""
+    equipamento = getattr(referencia, "equipamento", None)
+    pistas = " ".join(
+        filter(
+            None,
+            [
+                getattr(referencia, "titulo", ""),
+                getattr(referencia, "descricao", ""),
+                getattr(equipamento, "nome", "") if equipamento is not None else "",
+                nome_local,
+            ],
+        )
+    )
+    tipo = tipo_do_aviso_pela_descricao(pistas)
+
+    iniciais.update(
+        {
+            "tipo_do_aviso": tipo,
+            "local": nome_local,
+            "areas_afetadas": nome_local,
+            "o_que_fazer": SUGESTOES_DE_AVISO.get(tipo, ""),
+        }
+    )
+
+    data_prevista = getattr(referencia, "data_prevista", None)
+    if data_prevista is not None:
+        iniciais["evento_inicio"] = timezone.make_aware(
+            datetime.combine(data_prevista, time(8, 0))
+        )
+    return iniciais
 
 
 def _iniciais_da_comunicacao(comunicacao) -> dict:
@@ -336,6 +412,11 @@ def _iniciais_da_comunicacao(comunicacao) -> dict:
         "periodo": comunicacao.periodo,
         "publico": comunicacao.publico,
         "publico_descricao": comunicacao.publico_descricao,
+        "tipo_do_aviso": comunicacao.tipo_do_aviso,
+        "evento_inicio": comunicacao.evento_inicio,
+        "evento_fim": comunicacao.evento_fim,
+        "areas_afetadas": comunicacao.areas_afetadas,
+        "o_que_fazer": comunicacao.o_que_fazer,
     }
 
 
@@ -358,6 +439,10 @@ def _previa_do_formulario(formulario) -> dict:
         "periodo": formulario["periodo"].value() or "",
         "modelo": ModeloComunicado(modelo).label,
         "orientacao": formulario["orientacao"].value() or "",
+        "aviso_programado": modelo == ModeloComunicado.AVISO_PROGRAMADO,
+        "periodo_do_evento": formulario["evento_inicio"].value() or "",
+        "areas_afetadas": formulario["areas_afetadas"].value() or "",
+        "o_que_fazer": formulario["o_que_fazer"].value() or "",
     }
 
 
@@ -374,6 +459,10 @@ def _previa_da_comunicacao(comunicacao) -> dict:
         "periodo": comunicacao.periodo_por_extenso,
         "modelo": comunicacao.get_modelo_display(),
         "orientacao": comunicacao.orientacao,
+        "aviso_programado": comunicacao.e_aviso_programado,
+        "periodo_do_evento": comunicacao.periodo_do_evento,
+        "areas_afetadas": comunicacao.areas_afetadas,
+        "o_que_fazer": comunicacao.o_que_fazer,
     }
 
 
@@ -390,6 +479,35 @@ def _comunicacao_para_lista(comunicacao) -> dict:
         "status": comunicacao.get_status_display(),
         "status_tom": TOM_POR_STATUS.get(comunicacao.status, "secondary"),
         "pronta": comunicacao.esta_pronta,
+        "aviso_programado": comunicacao.e_aviso_programado,
+        "periodo_do_evento": comunicacao.periodo_do_evento,
+        "selo": comunicacao.selo_do_periodo,
+        "icone": comunicacao.icone_do_aviso,
+    }
+
+
+def _sugestoes_de_aviso() -> list[str]:
+    """As sugestões prontas do "o que fazer", sem repetição e sem vazias."""
+    vistas: list[str] = []
+    for sugestao in SUGESTOES_DE_AVISO.values():
+        if sugestao and sugestao not in vistas:
+            vistas.append(sugestao)
+    return vistas
+
+
+def _compartilhamento(comunicacao) -> dict:
+    """O texto e o endereço para levar o comunicado ao grupo de moradores.
+
+    O ``wa.me`` vai sem número de propósito: quem escolhe o grupo é a síndica.
+    A imagem é compartilhada pelo próprio aparelho, e o botão só aparece quando
+    o card já existe.
+    """
+    texto = comunicacao.titulo
+    if comunicacao.mensagem:
+        texto = f"{texto}\n\n{comunicacao.mensagem}"
+    return {
+        "texto": texto,
+        "whatsapp": f"https://wa.me/?text={quote(texto)}",
     }
 
 
@@ -435,9 +553,13 @@ def _indicadores_da_listagem(condominios) -> list[dict]:
 
 def _comunicacoes_filtradas(condominios, filtros):
     """Aplica os filtros essenciais e devolve a lista mais recente primeiro."""
-    queryset = Comunicacao.objects.filter(
-        condominio__in=condominios, ativo=True
-    ).select_related("condominio", "criado_por", "origem_demanda", "origem_manutencao")
+    # Um aviso programado que já terminou sai sozinho da lista de ativos: a
+    # lista calcula pela data, sem tarefa agendada.
+    queryset = (
+        Comunicacao.objects.filter(condominio__in=condominios, ativo=True)
+        .vigentes()
+        .select_related("condominio", "criado_por", "origem_demanda", "origem_manutencao")
+    )
 
     if not filtros.is_valid():
         return queryset.order_by("-criado_em")

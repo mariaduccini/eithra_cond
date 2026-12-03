@@ -14,14 +14,18 @@ from django import forms
 from apps.condominios.models import Condominio
 
 from .constants import (
+    LIMITE_DAS_AREAS,
     LIMITE_DA_MENSAGEM,
     LIMITE_DO_LOCAL,
     LIMITE_DO_PUBLICO,
+    LIMITE_DO_QUE_FAZER,
     LIMITE_DO_TITULO,
     ModeloComunicado,
     OrientacaoDoCard,
     PublicoComunicado,
     StatusComunicacao,
+    TipoDeAvisoProgramado,
+    montar_titulo_do_aviso,
 )
 
 
@@ -56,10 +60,13 @@ class ComunicacaoForm(forms.Form):
         initial=OrientacaoDoCard.VERTICAL,
         widget=forms.Select(attrs={"class": "form-select"}),
     )
+    # O título é exigido para todo comunicado, menos para o aviso programado, em
+    # que ele é montado sozinho a partir do tipo e do horário. A exigência viva
+    # em ``clean`` cobre os dois casos com a mesma frase.
     titulo = forms.CharField(
         label="Título",
         max_length=LIMITE_DO_TITULO,
-        error_messages={"required": "Escreva o título do comunicado."},
+        required=False,
         widget=forms.TextInput(
             attrs={
                 "class": "form-control",
@@ -119,6 +126,57 @@ class ComunicacaoForm(forms.Form):
             }
         ),
     )
+    # Os campos do aviso programado. Só valem quando o modelo é "Aviso
+    # programado"; nos demais, ficam em branco e não aparecem na tela.
+    tipo_do_aviso = forms.ChoiceField(
+        label="O que vai acontecer",
+        choices=TipoDeAvisoProgramado.choices,
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    evento_inicio = forms.DateTimeField(
+        label="Começa",
+        required=False,
+        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M"],
+        widget=forms.DateTimeInput(
+            attrs={"class": "form-control", "type": "datetime-local"},
+            format="%Y-%m-%dT%H:%M",
+        ),
+    )
+    evento_fim = forms.DateTimeField(
+        label="Termina",
+        required=False,
+        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M"],
+        widget=forms.DateTimeInput(
+            attrs={"class": "form-control", "type": "datetime-local"},
+            format="%Y-%m-%dT%H:%M",
+        ),
+    )
+    areas_afetadas = forms.CharField(
+        label="Onde",
+        max_length=LIMITE_DAS_AREAS,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "Torres, blocos, áreas comuns",
+                "autocomplete": "off",
+            }
+        ),
+    )
+    o_que_fazer = forms.CharField(
+        label="O que fazer",
+        max_length=LIMITE_DO_QUE_FAZER,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "Guarde água, use o elevador de serviço",
+                "autocomplete": "off",
+                "list": "sugestoes-de-aviso",
+            }
+        ),
+    )
 
     def __init__(self, *args, condominios=None, condominio=None, instancia=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -175,9 +233,33 @@ class ComunicacaoForm(forms.Form):
     def clean_publico_descricao(self):
         return _linha(self.cleaned_data["publico_descricao"])
 
+    def clean_areas_afetadas(self):
+        return _linha(self.cleaned_data["areas_afetadas"])
+
+    def clean_o_que_fazer(self):
+        return _linha(self.cleaned_data["o_que_fazer"])
+
     def clean(self):
-        """Recusa um comunicado sem título antes que ele chegue ao domínio."""
+        """Recusa o comunicado incoerente antes que ele chegue ao domínio.
+
+        O aviso programado precisa de um começo, e o fim nunca vem antes dele.
+        O título, quando não foi escrito, é montado a partir do tipo e do
+        horário — a síndica pode sempre trocá-lo.
+        """
         dados = super().clean()
+
+        if dados.get("modelo") == ModeloComunicado.AVISO_PROGRAMADO:
+            inicio = dados.get("evento_inicio")
+            fim = dados.get("evento_fim")
+            if inicio is None:
+                self.add_error("evento_inicio", "Informe quando o evento começa.")
+            if inicio is not None and fim is not None and fim < inicio:
+                self.add_error("evento_fim", "O fim não pode ser antes do início.")
+            if not dados.get("titulo") and inicio is not None:
+                dados["titulo"] = montar_titulo_do_aviso(
+                    dados.get("tipo_do_aviso"), inicio, fim
+                )
+
         if not dados.get("titulo"):
             self.add_error("titulo", "Escreva o título do comunicado.")
         return dados

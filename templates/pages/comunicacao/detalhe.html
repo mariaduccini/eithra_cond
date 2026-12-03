@@ -22,14 +22,20 @@ manda a decisão ao domínio, sempre por POST.
       <div class="d-flex flex-wrap align-items-center gap-2">
         <span class="badge bg-label-secondary">{{ comunicacao.get_modelo_display }}</span>
         <span class="badge bg-label-{% if comunicacao.esta_pronta %}success{% else %}warning{% endif %}">{{ comunicacao.get_status_display }}</span>
+        {% if comunicacao.selo_do_periodo %}<span class="badge bg-label-primary">{{ comunicacao.selo_do_periodo }}</span>{% endif %}
         <span class="text-body-secondary small">{{ comunicacao.condominio }}</span>
       </div>
       {% comment %}A origem é referência lida, não cópia: quem responde pelos dados
       continua sendo a demanda ou a manutenção apontada.{% endcomment %}
       <div class="text-body-secondary small mt-2">
         <span><i class="bx bx-link" aria-hidden="true"></i> {{ comunicacao.descricao_da_origem }}</span>
-        {% if comunicacao.local %}<span class="ms-3"><i class="bx bx-map-pin" aria-hidden="true"></i> {{ comunicacao.local }}</span>{% endif %}
-        {% if comunicacao.periodo %}<span class="ms-3"><i class="bx bx-calendar" aria-hidden="true"></i> {{ comunicacao.periodo_por_extenso }}</span>{% endif %}
+        {% if comunicacao.e_aviso_programado %}
+          {% if comunicacao.periodo_do_evento %}<span class="ms-3"><i class="bx {{ comunicacao.icone_do_aviso|default:'bx-calendar' }}" aria-hidden="true"></i> {{ comunicacao.periodo_do_evento }}</span>{% endif %}
+          {% if comunicacao.areas_afetadas %}<span class="ms-3"><i class="bx bx-map-pin" aria-hidden="true"></i> {{ comunicacao.areas_afetadas }}</span>{% endif %}
+        {% else %}
+          {% if comunicacao.local %}<span class="ms-3"><i class="bx bx-map-pin" aria-hidden="true"></i> {{ comunicacao.local }}</span>{% endif %}
+          {% if comunicacao.periodo %}<span class="ms-3"><i class="bx bx-calendar" aria-hidden="true"></i> {{ comunicacao.periodo_por_extenso }}</span>{% endif %}
+        {% endif %}
         <span class="ms-3"><i class="bx bx-group" aria-hidden="true"></i> {{ comunicacao.publico_para_exibir }}</span>
       </div>
     </div>
@@ -58,6 +64,18 @@ manda a decisão ao domínio, sempre por POST.
               <a href="{% url 'comunicacao:arquivo' comunicacao.pk %}" class="btn btn-label-secondary" target="_blank" rel="noopener">
                 <i class="bx bx-download me-1" aria-hidden="true"></i> Abrir card
               </a>
+              <a href="{{ compartilhar.whatsapp }}" class="btn btn-label-secondary" target="_blank" rel="noopener">
+                <i class="bx bxl-whatsapp me-1" aria-hidden="true"></i> Enviar no grupo
+              </a>
+              <button
+                type="button"
+                class="btn btn-label-secondary"
+                data-eithra-compartilhar-imagem
+                data-url="{% url 'comunicacao:arquivo' comunicacao.pk %}"
+                data-nome="{{ comunicacao.titulo|slugify }}.png"
+                data-texto="{{ compartilhar.texto }}">
+                <i class="bx bx-share-alt me-1" aria-hidden="true"></i> Compartilhar imagem
+              </button>
             {% endif %}
           </div>
 
@@ -82,7 +100,7 @@ manda a decisão ao domínio, sempre por POST.
             <form method="post" action="{% url 'comunicacao:editar' comunicacao.pk %}" novalidate>
               {% csrf_token %}
               {{ formulario.condominio }}
-              <div class="row g-3">
+              <div class="row g-3" data-eithra-aviso-raiz>
                 <div class="col-12 col-lg-6">
                   {% include "pages/cadastros/_campo.html" with campo=formulario.modelo classe="mb-0" %}
                 </div>
@@ -92,15 +110,43 @@ manda a decisão ao domínio, sempre por POST.
               </div>
               <div class="mt-3">
                 {% include "pages/cadastros/_campo.html" with campo=formulario.titulo %}
+              </div>
+              <div class="mt-3" data-eithra-aviso-comum>
                 {% include "pages/cadastros/_campo.html" with campo=formulario.mensagem %}
               </div>
-              <div class="row g-3">
+              <div class="row g-3" data-eithra-aviso-comum>
                 <div class="col-12 col-lg-6">
                   {% include "pages/cadastros/_campo.html" with campo=formulario.local classe="mb-0" %}
                 </div>
                 <div class="col-12 col-lg-6">
                   {% include "pages/cadastros/_campo.html" with campo=formulario.periodo classe="mb-0" %}
                 </div>
+              </div>
+              <div class="row g-3" data-eithra-aviso-programado hidden>
+                <div class="col-12 col-lg-6">
+                  {% include "pages/cadastros/_campo.html" with campo=formulario.tipo_do_aviso classe="mb-0" %}
+                </div>
+                <div class="col-12 col-lg-6">
+                  <div class="d-flex align-items-end gap-2">
+                    <div class="flex-grow-1">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario.evento_inicio classe="mb-0" %}
+                    </div>
+                    <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-aviso-atalho>
+                      Amanhã 8h–12h
+                    </button>
+                  </div>
+                </div>
+                <div class="col-12 col-lg-6">
+                  {% include "pages/cadastros/_campo.html" with campo=formulario.evento_fim classe="mb-0" %}
+                </div>
+                <div class="col-12 col-lg-6">
+                  {% include "pages/cadastros/_campo.html" with campo=formulario.areas_afetadas classe="mb-0" %}
+                </div>
+              </div>
+              <div class="mt-3" data-eithra-aviso-programado hidden>
+                {% include "pages/cadastros/_campo.html" with campo=formulario.o_que_fazer %}
+              </div>
+              <div class="row g-3">
                 <div class="col-12 col-lg-6">
                   {% include "pages/cadastros/_campo.html" with campo=formulario.publico classe="mb-0" %}
                 </div>
@@ -160,4 +206,9 @@ manda a decisão ao domínio, sempre por POST.
       </div>
     </div>
   </div>
+
+  <datalist id="sugestoes-de-aviso">
+    {% for sugestao in sugestoes_de_aviso %}<option value="{{ sugestao }}"></option>{% endfor %}
+  </datalist>
+  {% include "pages/comunicacao/_script_aviso.html" %}
 {% endblock %}
