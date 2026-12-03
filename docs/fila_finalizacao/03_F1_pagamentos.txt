@@ -1,0 +1,51 @@
+PAGAMENTOS DO BALANÇO LIGADOS AO QUE FOI FEITO: MANUTENÇÃO, DEMANDA, ENTREGA DE PROJETO E ITEM DE ATA
+(rodar depois do A4 com commit; antes do D1)
+
+Problema
+O balancete traz o pagamento ("Serviço Hidráulico – fulano 1.800,00"), mas nada no sistema liga esse pagamento ao serviço. O custo real da manutenção, o "pago" do projeto e o "pago" do item de ata dependem de digitação; a demanda nem tem custo. PagamentoItemAta (governanca) já faz isso só para atas.
+
+Decisões
+1. Um vínculo só para todos: modelo novo em apps/balancos, VinculoDePagamento, com:
+   balanco (FK BalancoMensal), linha_id, competencia (date), descricao (texto da linha), descricao_normalizada, valor (Decimal);
+   alvo: exatamente UM entre manutencao (FK), demanda (FK), projeto_item (FK ProjetoItem, entrega ou etapa) e item_ata (FK ItemAta) — CheckConstraint "exatamente um";
+   criado_por, criado_em, origem ("sugestão aceita" | "manual").
+   UniqueConstraint: a mesma linha do mesmo balanço não liga duas vezes ao mesmo alvo. Uma linha pode ser dividida entre alvos com campo valor_atribuido (default = valor da linha; soma dos atribuídos <= valor da linha).
+   Migre os registros de PagamentoItemAta para VinculoDePagamento (migração de dados) e faça atas.py ler do modelo novo. PagamentoItemAta fica sem uso (não apague a tabela nesta entrega; marque como obsoleta no docstring).
+2. Sobreviver à releitura: reler_balancos_atual e a confirmação de versão nova levam os vínculos para a versão nova pelo mesmo critério das correções (descrição normalizada + valor; se não achar, mantém o vínculo marcado "linha não encontrada na versão N" e mostra na conferência). Teste obrigatório.
+3. Custo calculado:
+   - Manutenção: "Pago" = soma dos vínculos. Se houver vínculo, custo_real exibido = soma (e o campo manual vira só leitura com a nota "calculado dos balanços"); sem vínculo, vale o digitado.
+   - Demanda: novo quadrinho "Pago" no detalhe = soma dos vínculos (sem campo manual). Se a demanda gerou manutenção, não somar duas vezes: o pagamento liga a um ou ao outro, e o detalhe da demanda mostra também "pago na manutenção X".
+   - Projeto: coluna/KPI "Pago" (entrega e total) = soma dos vínculos das entregas e etapas.
+   - Item de ata: "Pago" como hoje, agora pelo modelo novo.
+4. Sugestões (nunca liga sozinho):
+   Ao confirmar um balanço e numa tela "Pagamentos sem destino" (menu Balanços), para cada linha de despesa sem vínculo, sugerir até 3 alvos EM ABERTO ou concluídos nos últimos 90 dias, com pontuação e o motivo em texto:
+   - mesmo fornecedor (o fornecedor do alvo bate com o texto da linha: compare pelas 2 primeiras palavras que distinguem o nome, sem acento, ignorando ltda/me/s.a./comércio/serviços; use também o nome fantasia);
+   - valor igual ao custo previsto (±5%) ou à parcela prevista da entrega;
+   - data: competência entre a criação e 60 dias depois da execução/conclusão;
+   - palavra do local/equipamento na descrição.
+   Ações por linha: "Ligar" (aceita a sugestão), "Escolher outro" (busca por título), "Não é de nada" (marca a linha como sem destino, some da lista; reversível), "Criar manutenção com este pagamento" (abre o Completar já com fornecedor, custo real e data).
+   Excluir da lista: tributos/retenções, tarifas bancárias, mão de obra/administração (natureza recorrente_fixa), contas de consumo.
+5. No detalhe da manutenção, da demanda, da entrega do projeto e do item de ata: seção "Pagamentos" com as linhas ligadas (mês, descrição, valor) e o ícone "Ligar pagamento" (busca nas linhas dos balanços por fornecedor/valor/mês). Desligar = ícone na linha, com confirmação.
+6. Nada de IA nesta entrega: só regras. Telas no padrão atual (sem campo aberto; formulário só no ícone; vazio não aparece).
+
+Testes (arquivo novo em apps/balancos/tests/test_vinculos.py e um em cada app tocado)
+- constraint "exatamente um alvo"; soma atribuída <= valor da linha;
+- custo da manutenção = soma dos vínculos; demanda sem dupla contagem com a manutenção gerada;
+- releitura leva o vínculo para a versão nova; linha sumida fica sinalizada;
+- sugestão encontra o fornecedor "Gilmar da Silva - Inox" na linha "Serviço de Serralheiro - Gilmar da Silva" e não sugere tributo;
+- migração de dados de PagamentoItemAta.
+Rode só os arquivos novos com --keepdb --failfast; uma rodada final de apps.balancos, apps.manutencoes, apps.demandas, apps.governanca. Pare após 2 falhas sem progresso.
+
+Regras
+- Migração nova (modelo + dados): explique; não rode migrate com outro trabalho em andamento.
+- Commit com caminhos explícitos; nada de .env*, local_data, logs, PDFs.
+- Não mexa em templates de detalhe além de acrescentar a seção "Pagamentos" (o visual está sendo refeito à parte).
+
+Relatório final
+Modelo e migrações, telas tocadas, exemplo real: sugestões para out/2026, testes, commit.
+
+REGRAS DE ENTREGA (valem para este prompt)
+- git add só com caminhos explícitos dos arquivos alterados e dos testes novos. Nunca git add -A ou ".". Nada de .env*, backups, *.bak, logs/, local_data, manage-local.ps1, acesso-remoto.ps1 ou PDFs reais.
+- Migração: crie e explique, mas só rode migrate se nenhum outro prompt estiver em andamento.
+- Não rode a suíte inteira. Só os testes indicados acima.
+- Relatório final curto: o que mudou (até 5 linhas), resultado dos testes, migração criada (sim/não) e hash do commit.

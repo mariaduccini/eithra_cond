@@ -1,0 +1,21 @@
+2q3 — Portaria: aviso que volta com link mas sem janela aberta
+
+CONTEXTO
+No toque de chegada/saída de prestador agendado (painel da portaria, bloco [data-eithra-aviso-servico]), a janela do WhatsApp só é aberta no clique quando o botão já tem data-destinatario. Caso raro: o botão não tinha destinatário no momento do clique, mas o servidor encontrou um (ex.: a síndica cadastrou o WhatsApp depois que a tela foi aberta) e devolve "link". Hoje o link se perde: o navegador bloqueia window.open fora do clique e o painel recarrega.
+
+O QUE FAZER (decidido)
+1. Quando a resposta trouxer link e não houver janela aberta, NÃO tente window.open. Guarde no recado do painel (guardarRecado, tom "warning") o texto "Registrado. Toque para avisar <destinatario>" e um botão "Avisar no WhatsApp" (ícone bx-logo-whatsapp, sem borda) com href = link, target _blank, rel noopener.
+2. O recado com botão sobrevive ao recarregamento do painel (mesmo mecanismo de recado guardado já usado) e some sozinho depois de 5 minutos ou quando tocado.
+3. Ao tocar no botão do recado, grave o evento de aviso que já existe (AVISO_ENTRADA ou AVISO_SAIDA) por um POST curto para uma view nova portaria:registrar_aviso (acesso_id, tipo). Sem link não há evento.
+4. Não mude nada no caminho normal (destinatário conhecido no clique).
+
+TESTES
+- Crie só apps/portaria/tests/test_aviso_sem_janela.py:
+  - a view chegou com Accept JSON e destinatário descoberto no servidor devolve link (já existe; confirme);
+  - registrar_aviso grava AVISO_ENTRADA uma vez; segundo POST igual não duplica;
+  - registrar_aviso de usuário sem acesso à portaria: 403/404;
+  - o template do painel contém o marcador do recado com botão (data-eithra-recado-acao).
+- Rode só esse arquivo; no fim, UMA rodada de apps.portaria.
+
+COMMIT: "fix(portaria): aviso com link e sem janela vira botao no recado"
+RELATÓRIO: até 4 linhas + hash.

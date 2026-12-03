@@ -1,0 +1,28 @@
+V4 — Implantação contínua do Vision (sobe sozinho e se recupera)
+
+DEPENDE DE: V1. Fazer junto ou logo depois do N1 (colocar o Eithra no ar), porque usa o mesmo registrar_tarefas.ps1.
+
+ANTES: leia scripts/vision/instalar_tarefa_worker.ps1, remover_tarefa_worker.ps1 e docs/vision/worker.md. Eles existem e nunca foram executados.
+
+O QUE FAZER (decidido)
+1. Worker como tarefa do Agendador "Eithra - Vision worker", ao fazer logon no MSI, reinício a cada 5 min se cair (máx. 3), rodando com a trava atual (trava.py) para nunca haver dois. Registrado pelo mesmo scripts/registrar_tarefas.ps1 do N1 (se o N1 ainda não existir, crie a parte do Vision nele já no formato idempotente).
+2. Batida de coração: o worker grava a última rodada; o Inspetor (madrugada) cria achado "Checagem das câmeras parada desde <hora>" se passar de 30 min, e a visão geral mostra a faixa vermelha (V3).
+3. Recuperação após reinício do PC da portaria: o worker tenta reconectar com espera crescente (1, 2, 5, 10 min), sem gerar aviso de câmera durante os primeiros 15 min depois da volta do Tailscale (registrar como "rede indisponível", não como câmera sem imagem).
+4. Checklist operacional em docs/vision/implantacao.md, para a Maria (sem código):
+   - PC da portaria: desligar suspensão, adiar reinício do Windows Update, Tailscale iniciando com o Windows;
+   - MSI: idem, e "não suspender com a tampa fechada" na tomada;
+   - mover o Tailscale para uma conta do condomínio (passo a passo), mantendo a política atual;
+   - conta do DVR só com visualização ao vivo (confirmar);
+   - comunicado aos moradores e funcionários sobre a finalidade (texto pronto curto: operação e manutenção, sem reconhecimento facial, imagens não saem do prédio, nada é gravado pelo Eithra além do recorte de referência do portão).
+5. DVR 02: deixar pronto, sem ativar. Documente os 3 passos que a Maria faz (anunciar a rota 192.168.0.28/32 na portaria, aprovar no console, acrescentar o grant tcp:554 para rve-dvr02 na política) e o comando de descoberta que o Trae roda depois. Não alterar a política do Tailscale neste prompt.
+
+TESTES
+- Crie só apps/vision/tests/test_implantacao.py:
+  - achado do Inspetor quando a última rodada tem mais de 30 min;
+  - nos 15 min após a volta da rede, falha vira "rede indisponível" e não aviso de câmera;
+  - espera crescente na reconexão.
+- Rode só esse arquivo; no fim, UMA rodada de apps.vision e apps.inspecao.
+- Os .ps1: rode uma vez e cole a saída.
+
+COMMIT: "feat(vision): worker com inicio automatico, batida de coracao no Inspetor e recuperacao apos queda de rede"
+RELATÓRIO: até 6 linhas + hash + saída do registro das tarefas + o que a Maria precisa fazer da checklist.

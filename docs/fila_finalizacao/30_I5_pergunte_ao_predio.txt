@@ -1,0 +1,23 @@
+I5 — "Pergunte ao prédio" (por último)
+
+OBJETIVO
+A síndica pergunta em voz ou texto ("quanto gastamos com a piscina em 2025?", "quando foi a última limpeza da caixa d'água?", "o que a AGE decidiu sobre a fachada?") e recebe a resposta com os links de onde ela veio.
+
+O QUE FAZER (decidido)
+1. A IA NÃO responde de cabeça. Ela só escolhe a CONSULTA certa num catálogo fechado de funções do sistema e preenche os parâmetros; o sistema executa e monta a resposta com os números reais. Catálogo inicial (funções Python já testáveis):
+   - gasto_por_assunto(termo, periodo) — linhas de despesa dos balanços (F1/2t);
+   - ultima_vez(servico_ou_equipamento) — manutenções/rotinas concluídas;
+   - decisoes_sobre(termo) — itens de ata (G1, busca);
+   - situacao_de(termo) — demandas e manutenções abertas;
+   - vencimentos(periodo) — documentos, contratos, garantias;
+   - caixa_em(mes) — saldo conferido.
+2. IA SÓ LOCAL (Ollama do inspetor) para escolher a função e os parâmetros (JSON). Pergunta fora do catálogo: "Ainda não sei responder isso. Posso procurar por: <lista>".
+3. Resposta: 1–3 frases montadas por modelo de texto fixo por função + a lista de fontes clicáveis (balanço de mês X, ata Y item Z, manutenção W). Nenhum número que não venha da consulta.
+4. Tela: ícone de busca com microfone no topo (ao lado da busca global), só para síndica, administradora e supervisão. Histórico das últimas 20 perguntas da própria pessoa.
+5. Registro: pergunta, função escolhida, parâmetros e tempo (sem a resposta inteira), para melhorar o catálogo.
+
+TESTES
+- Crie só apps/core/tests/test_pergunte.py com a IA simulada: cada função do catálogo é chamada com os parâmetros certos; função inventada pela IA é recusada; resposta só tem números da consulta; pergunta fora do catálogo dá a mensagem certa; morador recebe 403.
+- Rode só esse arquivo; no fim, UMA rodada de apps.core.
+
+COMMIT: "feat(core): pergunte ao predio com consultas do sistema escolhidas pela IA local"

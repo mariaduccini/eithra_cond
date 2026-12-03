@@ -1,0 +1,12 @@
+REGRAS DO VISION (cole junto com cada prompt V*; somam-se às regras comuns)
+- Não alterar o SIM Next, a configuração dos DVRs nem a política do Tailscale. Não abrir porta pública. Não acessar o DVR 02 antes do V5.
+- Nenhum processamento de IA no PC da portaria. Processamento só no MSI.
+- Nenhuma imagem sai da máquina. Nada de API externa de IA. Nenhum modelo AGPL (Ultralytics). Só MIT/Apache/BSD, com a licença anotada em docs/vision/ia_local.md.
+- Sem reconhecimento facial, sem identificar pessoa, sem medir funcionário, sem indicador de fila/presença da portaria.
+- Imagem não é guardada, com UMA exceção autorizada no V2: o recorte da região de interesse usado como referência (sem pessoas), com retenção definida.
+- Credencial do DVR só por referência (.env.local / cofre do Windows). Nunca em código, log, print, commit ou documento.
+- Testes automatizados nunca usam imagem real das câmeras: só quadros sintéticos gerados no teste.
+- Detecção nunca vira demanda sozinha: evento visual → confirmação humana → demanda/manutenção.
+- Toda regra nova nasce DESLIGADA.
+- Atualize docs/vision/STATUS.md, BACKLOG.md e CHANGELOG.md no fim de cada prompt.
+- Push no main ao final (a regra antiga de "sem push" do Ciclo 02 acabou).

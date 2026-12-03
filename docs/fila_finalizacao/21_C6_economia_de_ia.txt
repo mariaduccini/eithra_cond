@@ -1,0 +1,16 @@
+C6 — Economia de IA paga
+
+ANTES: confira se a parte 2 das propostas (09) já criou EITHRA_AUDIO_BASE_URL / EITHRA_AUDIO_API_KEY. Se sim, pule o item 1.
+
+O QUE FAZER (decidido)
+1. Provedores separados: EITHRA_AUDIO_BASE_URL e EITHRA_AUDIO_API_KEY em config/settings/base.py (vazias = usam as de LLM). apps/core/audio.py usa as de áudio. Texto pode ir ao Ollama e áudio à OpenAI. Atualize .env.example (sem valores reais).
+2. Limite de gravação: static/js/eithra-ditar.js para sozinho em EITHRA_AUDIO_MAX_SEGUNDOS (padrão 90, vindo do template), com contador visível e aviso aos 75 s.
+3. Cache: resultado de llm.pedir_json guardado 30 dias por hash(texto enviado + modelo). Mesmo pedido não chama a API de novo. Nunca guardar áudio. Tabela nova CacheDeLeitura (hash, modelo, resposta JSON, criado_em) com migração; limpeza no comando de manutenção que já existir (ou vision_limpar como referência de padrão).
+4. Gmail: antes da IA em apps/core/email_interpretacao.py, descartar por regra no-reply, newsletters (List-Unsubscribe) e promoções; lista de remetentes confiáveis por condomínio. Só esses vão à IA quando as regras não bastarem.
+5. Contador: cada chamada paga gravada (tipo áudio/texto, módulo, condomínio, segundos ou caracteres, data), SEM conteúdo. Bloco "Uso de IA este mês" para administradora e síndica (no Painel), com totais por tipo e por módulo.
+
+TESTES
+- Crie só apps/core/tests/test_economia_ia.py: áudio usa as variáveis próprias; segunda chamada igual vem do cache; e-mail de newsletter não chama IA; contador grava sem conteúdo; bloco aparece só para administradora e síndica.
+- Rode só esse arquivo; no fim, UMA rodada de apps.core.
+
+COMMIT: "feat(core): economia de IA com provedores separados, limite de gravacao, cache, filtro do Gmail e contador"

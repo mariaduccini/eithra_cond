@@ -1,0 +1,32 @@
+6b — Manutenção registrada pelo relato (falar e o sistema preencher)
+
+ANTES: o microfone de manutenções já transcreve (apps/manutencoes/views.transcrever_audio). Demandas já tem leitura do relato (apps/demandas/interpretacao.interpretar → derivacao.Leitura, com local, prioridade e sugestões em chips). Liste em 3 linhas o que existe. Reaproveite; não crie um segundo leitor.
+
+OBJETIVO
+No modal "Registrar manutenção", a pessoa fala ou digita uma frase ("trocar a bomba 2 da casa de bombas, a PS Eletro vem quinta, deu 1.800") e o formulário vem preenchido; ela só confere e salva.
+
+O QUE FAZER (decidido)
+1. Leitor: crie apps/manutencoes/interpretacao.py com interpretar(relato, condominio, hoje) que CHAMA apps.demandas.interpretacao para local e prioridade e acrescenta o que é de manutenção:
+   - tipo: corretiva (trocar, consertar, quebrou, vazando, parou), preventiva (revisão, limpeza programada, preventiva), melhoria (instalar, novo, melhorar);
+   - equipamento: casar com Equipamento do condomínio (nome, tipo, local; "bomba 2" casa "Bomba de recalque 2");
+   - fornecedor: casar com Fornecedor ativo (nome e fantasia, 1 erro aceito em 5+ letras);
+   - data prevista: "hoje", "amanhã", dia da semana (próxima ocorrência), "dia 12", "12/12";
+   - custo previsto: só valor dito com "R$", "reais", "deu", "custa", "orçamento de"; nunca número de andar/apto/equipamento;
+   - título curto: verbo + objeto ("Trocar bomba 2"), sem local, sem fornecedor, sem valor.
+2. Modal: o campo "Problema" ganha o botão de microfone (já existe) e, ao terminar de falar ou ao sair do campo, chama uma view nova manutencoes:interpretar (POST, JSON). O formulário é preenchido com o que foi lido; cada campo preenchido pela leitura ganha um ponto lilás discreto com tooltip "Lido da sua fala"; o que não foi lido continua vazio, e o que é importante e faltou aparece como chip âmbar (+ equipamento, + data, + fornecedor).
+   - Candidatos ambíguos (2 equipamentos/fornecedores) aparecem em botões acima do campo.
+   - O bloco "+ Mais detalhes" abre sozinho se a leitura preencheu algo de dentro dele.
+3. IA: só se a regra deixar tipo ou equipamento vazios, chame a leitura semântica que demandas já usa (mesma configuração e mesmas travas). Números (valor, data) da IA só entram se aparecerem no texto.
+4. Nada é salvo sem o "Salvar" da pessoa.
+
+TESTES
+- Crie só apps/manutencoes/tests/test_relato.py:
+  - frase completa acima → tipo corretiva, equipamento Bomba 2, fornecedor PS Eletro, data = próxima quinta, custo 1800, título "Trocar bomba 2";
+  - "revisão do gerador mês que vem" → preventiva, equipamento gerador, sem custo;
+  - "vazamento no 7º andar" → custo vazio (7 não é valor);
+  - dois equipamentos parecidos → candidatos;
+  - view interpretar: 403 para quem não pode criar manutenção.
+- Rode só esse arquivo; no fim, UMA rodada de apps.manutencoes.
+
+COMMIT: "feat(manutencoes): registrar pelo relato, com campos preenchidos e o que falta em destaque"
+RELATÓRIO: até 5 linhas + hash + 3 frases reais testadas e o resultado.

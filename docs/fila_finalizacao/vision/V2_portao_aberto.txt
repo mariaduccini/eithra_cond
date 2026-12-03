@@ -1,0 +1,31 @@
+V2 — Portão de veículos aberto por tempo excessivo (primeira análise de imagem) e retirada do HOG
+
+DEPENDE DE: V1 (câmera do portão mapeada e estável).
+
+POR QUE ESTE CASO
+É útil, não envolve pessoa e dá para fazer sem modelo de IA: comparar a região do portão com a imagem dele fechado.
+
+O QUE FAZER (decidido)
+1. Retirar o HOG: DetectorDePessoasHOG sai do registro padrão de detectores (DETECTORES) e da tela. O código pode ficar só se algum teste depender; senão, apagar. Nenhuma regra nova pode usar "pessoa".
+2. Detector novo "estado_da_regiao" (sem modelo, só OpenCV/NumPy):
+   - Referência: a Maria, na tela da câmera, clica "Usar esta imagem como portão fechado" com o portão fechado. Grava SÓ o recorte da região de interesse (ROI já existe), em tons de cinza, redimensionado (no máx. 320 px no lado maior), em MEDIA/vision/referencias/<camera_id>.png. Pode haver até 3 referências (dia, noite, chuva). Sem referência: a análise não roda e a tela mostra chip âmbar "+ referência do portão fechado".
+   - Comparação: a cada amostra, recorte da ROI vs a referência mais parecida em luminosidade, por SSIM (implementar com NumPy; nada de dependência nova) ou diferença média normalizada. Resultado: "fechado" (parecido), "aberto" (diferente acima do limiar), "indeterminado" (imagem degradada, escura ou clara demais).
+   - Limiar padrão 0,25 de diferença, ajustável por câmera; calibrado na homologação.
+3. Regra operacional nova (nasce DESLIGADA): "Portão aberto por mais de N minutos" (N padrão 5), com janela de horário (padrão 24 h), só nas câmeras com finalidade "portão". Persistência: precisa de 3 amostras seguidas "aberto" e duração ≥ N. Fecha o evento sozinho quando voltar a "fechado".
+4. Evento visual: aparece em Atenção como "Portão da garagem aberto há 12 min" com a hora de início. Ações: "Confirmar" (vira demanda de portaria/manutenção pelo fluxo que já existe em confirmar_sugestao) e "Descartar" com motivo em botões (portão em uso, reflexo/luz, câmera mexida, outro). O motivo alimenta o indicador de falsos alarmes.
+5. Retenção: a referência é apagada quando a câmera é desativada ou a referência trocada. Nenhum outro quadro é salvo. Documente em docs/vision/seguranca.md.
+6. Medição: comando vision_portao_calibrar que, por 1 h, registra só os números (diferença e estado por amostra, sem imagem) para a Maria ajustar o limiar; mostra o resumo no fim.
+
+TESTES
+- Crie só apps/vision/tests/test_portao.py com quadros sintéticos (NumPy):
+  - quadro igual à referência → fechado; com retângulo diferente na ROI → aberto; quadro escuro → indeterminado;
+  - 3 amostras "aberto" + 5 min → evento; 2 amostras → nada;
+  - volta a "fechado" → evento encerrado;
+  - regra nasce desligada; desligada não gera evento;
+  - sem referência → nada analisado e chip na tela;
+  - HOG não está mais em DETECTORES;
+  - descartar exige motivo.
+- Rode só esse arquivo; no fim, UMA rodada de apps.vision.
+
+COMMIT: "feat(vision): portao aberto por tempo excessivo por comparacao com referencia; HOG retirado"
+RELATÓRIO: até 6 linhas + hash + resultado de 1 h de vision_portao_calibrar no portão real (números, sem imagem).

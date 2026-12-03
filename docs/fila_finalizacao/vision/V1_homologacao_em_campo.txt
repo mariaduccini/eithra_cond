@@ -1,0 +1,24 @@
+V1 — Homologação real em campo (sem código novo)
+
+OBJETIVO
+Provar na máquina real que o que o Ciclo 02 entregou funciona com o DVR 01: checagem de disponibilidade, congelada/degradada, worker, trava e recuperação depois de reiniciar. Hoje só há testes simulados (151 OK).
+
+PRÉ-REQUISITO (a Maria confirma antes)
+- Conta do DVR usada pelo Eithra com permissão SÓ de visualização ao vivo (sem reprodução, exportação ou configuração).
+
+O QUE FAZER (decidido)
+1. Siga docs/vision/homologacao.md, passos 1 a 7, NA ORDEM, na máquina real (MSI + DVR 01 pelo Tailscale). Não pule passo.
+2. Para cada passo, registre em docs/vision/homologacao_resultado_<data>.md: o que foi feito, comando, saída (SEM credencial e SEM endereço completo com usuário), resultado (passou / falhou / não se aplica), tempo.
+3. Mapeamento: rode a descoberta dos canais do DVR 01 e preencha, com a Maria, nome e local de cada câmera que tem imagem. Canal sem imagem fica "sem câmera física" (não é falha). Marque como críticas: portaria, portões e garagens.
+4. Teste de 24 h: worker rodando em primeiro plano por 24 h com checagem a cada 10 min. No fim, mostre: rodadas, rodadas parciais, câmeras online/offline, avisos gerados, uso médio de CPU e memória do processo.
+5. Recuperação: reinicie (a) o MSI, (b) o PC da portaria, (c) derrube a internet 10 min. Registre quanto tempo levou para voltar sozinho e se gerou aviso falso.
+6. Bug achado: só corrija se for pequeno e com teste novo; senão, registre no BACKLOG como PENDENTE e siga.
+7. Nada de IA neste prompt.
+
+ENTREGA
+- Arquivo de resultado + STATUS/BACKLOG atualizados.
+- Lista de câmeras mapeadas (nome, local, crítica sim/não) — SEM link RTSP.
+- Decisão recomendada: "pronto para V2" ou o que bloqueia.
+
+COMMIT: "docs(vision): homologacao em campo do DVR 01 com resultados"
+RELATÓRIO: até 8 linhas: passos que passaram, falhas, números do teste de 24 h e da recuperação.

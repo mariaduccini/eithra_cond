@@ -1,0 +1,11 @@
+REGRAS COMUNS (valem para TODOS os prompts desta fila; cole junto se o Trae perder o contexto)
+- Um prompt de cada vez. Commit e push ao final de cada um. Relatório curto.
+- ANTES de codar: leia o que já existe sobre o assunto (models, services, views, templates, testes) e escreva em 3 linhas o que já está pronto. Faça só o que falta. Não refaça o que existe.
+- git add só com caminhos explícitos. Nunca git add -A ou ".". Nunca adicionar .env*, backups, *.bak, logs/, local_data/, .screenshots/, manage-local.ps1, acesso-remoto.ps1 ou PDFs/fotos reais.
+- Testes: durante o trabalho, só o arquivo de teste novo da entrega, com --keepdb --failfast. No fim, UMA rodada do(s) app(s) tocado(s) com --keepdb --failfast. Nunca a suíte inteira. Mesmo teste falhando 2 vezes seguidas sem progresso: PARE e escreva o que falhou.
+- Falha de teste fora do escopo e que já existia antes: não corrija, só registre no relatório.
+- Migração: crie e explique. Só rode migrate se nenhum outro prompt estiver em andamento.
+- CSS alterado: rode collectstatic --noinput no fim.
+- Visual: sem cards grandes, ícones sem borda (boxicons) com tooltip e aria-label, área de toque de 44px, o que falta aparece como chip âmbar (eithra-falta-chip), uma ação aparece uma vez só na tela, poucos cliques.
+- Privacidade: morador nunca vê unidade de outro, salário, nota interna ou nome de funcionário. Portaria, atas e fotos: IA SÓ LOCAL (Ollama em EITHRA_INSPETOR_BASE_URL); nunca o serviço externo.
+- Nada de chave, senha ou token no código, em print ou no GitHub.

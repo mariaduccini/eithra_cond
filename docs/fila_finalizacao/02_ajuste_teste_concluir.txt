@@ -1,0 +1,10 @@
+AJUSTE — teste do botão Concluir (depois do patch ux9)
+
+O patch ux9 tirou o botão "Concluir" duplicado do topo do detalhe da manutenção quando o aviso amarelo "Aguardando conclusão" já oferece o botão. Você tinha mudado o teste para aceitar 2.
+
+FAZER
+1. Em apps/manutencoes/tests/test_ciclo_operacional_ux.py, volte a contagem de data-bs-target="#concluir-manutencao" para 1. Não altere mais nada no arquivo.
+2. Rode só esse arquivo: python manage.py test apps.manutencoes.tests.test_ciclo_operacional_ux --keepdb --failfast
+3. Commit com os arquivos do ux9 que ainda não estiverem commitados (apps/core/context_processors.py, apps/cadastros/tests/test_views.py, apps/manutencoes/views.py) + o teste.
+   Mensagem: "ux(menu): grupo Governanca; Concluir uma vez so no detalhe da manutencao"
+4. Push. Relatório: 2 linhas + hash.

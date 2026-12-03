@@ -1,0 +1,31 @@
+N1 — Colocar no ar de forma estável (servidor, túnel fixo, tarefas e backup)
+
+ANTES: já existem acesso-remoto-seguro.ps1 (waitress + túnel Cloudflare, config.settings.remoto), docs/agendador.md (tarefa do Inspetor), scripts/backup.ps1 e restaurar_backup.ps1, comando backup_rve. Leia tudo e liste em 5 linhas o que já funciona e o que é manual. Faça só o que falta.
+
+OBJETIVO
+O Eithra sobe sozinho quando o computador liga, fica acessível por um endereço fixo e seguro, roda as tarefas do dia sem ninguém lembrar e guarda backup testado. Sem porta aberta no roteador.
+
+O QUE FAZER (decidido)
+1. Servidor: script novo scripts/iniciar_eithra.ps1 que sobe o waitress em 127.0.0.1:8000 com config.settings.remoto (nunca 0.0.0.0, nunca DEBUG), escreve log em logs/servidor_<data>.log (logs/ fora do git) e reinicia o waitress se ele cair (laço com espera de 10 s, no máximo 5 reinícios por hora; depois para e grava o motivo).
+2. Túnel fixo: script scripts/iniciar_tunel.ps1 que usa um túnel NOMEADO da Cloudflare (cloudflared tunnel run <nome>), lendo o nome do túnel de EITHRA_TUNEL_NOME no .env.local. Nunca grave token ou credencial do túnel no repositório; o arquivo de credencial fica em %USERPROFILE%\.cloudflared, como a Cloudflare faz. Se EITHRA_TUNEL_NOME estiver vazio, o script para e mostra o passo a passo do docs/colocar_no_ar.md.
+3. Início automático: duas tarefas no Agendador do Windows, "Eithra - Servidor" e "Eithra - Túnel", gatilho "Ao fazer logon", com reinício a cada 5 min se falhar (máx. 3). Script scripts/registrar_tarefas.ps1 registra todas as tarefas de uma vez e é idempotente (rodar 2 vezes não duplica).
+4. Tarefas do dia (no mesmo registrar_tarefas.ps1):
+   - "Eithra - Inspetor" 03:00 (já documentada; só registrar);
+   - "Eithra - Backup" 02:00: backup do banco + media, criptografado com EITHRA_BACKUP_SENHA (já existe), mantendo 14 diários e 8 semanais; copia para a pasta em EITHRA_BACKUP_DESTINO (ex.: OneDrive/HD externo);
+   - "Eithra - Preventivas" 05:00: gera as ocorrências de manutenção preventiva e rotinas do dia (use o comando que já existir; se não existir, crie gerar_programadas que chama os services atuais);
+   - "Eithra - Fotos pendentes" a cada 30 min: ler_fotos_pendentes (do 6c), só se o comando existir.
+5. Teste do backup: comando novo verificar_backup que restaura o último backup num banco temporário, conta registros de 5 tabelas principais e apaga o banco temporário. Tarefa "Eithra - Verificar backup" todo domingo 04:00. Resultado aparece no Inspetor (achado "Backup não verificado há mais de 8 dias").
+6. Saúde: URL /saude/ (sem login) que responde {"ok": true, "banco": true, "versao": "<hash curto>"} e nada mais. Nenhum dado do condomínio.
+7. Documento docs/colocar_no_ar.md, em português simples, com: criar a conta Cloudflare e o domínio (passo da Maria), criar o túnel nomeado, rodar registrar_tarefas.ps1, como ver se está no ar, como restaurar um backup, o que fazer se o computador ficar sem energia.
+8. Segurança: settings remoto com ALLOWED_HOSTS e CSRF_TRUSTED_ORIGINS vindos do .env.local (domínio do túnel), cookies seguros, HSTS curto (1 dia) até a Maria confirmar o domínio. Conferir que nenhum .env* está no git (git ls-files).
+
+TESTES
+- Crie só apps/core/tests/test_saude_e_backup.py:
+  - /saude/ responde 200 com as 3 chaves e sem dados de condomínio;
+  - verificar_backup com um backup de teste restaura e conta (pode usar banco de teste);
+  - achado do Inspetor aparece quando o último backup verificado tem mais de 8 dias.
+- Rode só esse arquivo; no fim, UMA rodada de apps.core e apps.inspecao.
+- Os .ps1 não têm teste automático: rode cada um uma vez na máquina e cole a saída no relatório.
+
+COMMIT: "feat(infra): servidor e tunel fixos com inicio automatico, tarefas do dia e backup verificado"
+RELATÓRIO: até 6 linhas + hash + saída de registrar_tarefas.ps1 + o que a Maria precisa fazer na Cloudflare.

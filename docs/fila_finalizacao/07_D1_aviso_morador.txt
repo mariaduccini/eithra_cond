@@ -1,0 +1,41 @@
+DEMANDAS — AVISAR O MORADOR (OU O GRUPO) AO REGISTRAR ATUALIZAÇÃO
+(rodar depois do A4 e do P1, cada um com seu commit)
+
+O que já existe (não refazer)
+- _aviso_ao_morador em apps/demandas/views.py: link wa.me para o solicitante, só com WhatsApp cadastrado e aceita_avisos_whatsapp; mensagens apenas para "aberta" e "concluída".
+- AcompanhamentoMorador: link com token, sem nome de funcionário, custo ou nota interna.
+- Comunicacao (apps/comunicacao): card de aviso com origem DEMANDA e público TODOS/BLOCO.
+- apps/portaria/avisos.py e o aviso de encomenda: padrão já usado (mensagem pronta, só quem está no balcão envia, "Avisado às HH:MM"). Reaproveite essas funções (primeiro_nome, montagem do link, quem tem número E autorização) em vez de criar outras; se precisar, mova para um módulo comum.
+
+Decisões
+1. Texto para o morador é CAMPO SEPARADO na atualização ("O que o morador vai ler"), opcional, já preenchido com uma sugestão gerada por regra a partir da mudança de situação (ex.: "O conserto do elevador social começou." / "Aguardando a peça do fornecedor." / "Concluído. Ficou resolvido?"). A gestão ajusta. O texto interno da atualização NUNCA vai ao morador nem ao grupo.
+2. Quando oferecer: automaticamente só quando a SITUAÇÃO muda (em andamento, aguardando, concluída, cancelada). Nas outras atualizações, um botão discreto "Avisar agora". Nada é enviado sem clique.
+3. Destinatários, depois de salvar a atualização, num painel "Avisar":
+   a) Morador(es): o solicitante e toda pessoa com AcompanhamentoMorador na demanda. Com WhatsApp e aceita_avisos_whatsapp → botão WhatsApp (wa.me com o texto + link de acompanhamento). Sem autorização ou sem número → só "Copiar texto".
+   b) Grupo do condomínio, oferecido SÓ quando a demanda é operacional, de área comum (local não é unidade), visivel_para_morador=True e não é tipo administrativo de cobrança/pessoa. Duas opções lado a lado: "WhatsApp (escolher o grupo)" = https://wa.me/?text=<texto> e "Gerar card" = cria Comunicacao rascunho com origem DEMANDA, título e mensagem do texto, público TODOS, e abre a tela dela. Opção do grupo vem desligada; o texto aparece para revisão antes.
+   c) Se não houver morador vinculado e a demanda não puder ir ao grupo: o painel diz por quê, em uma linha, e não oferece nada.
+4. Histórico: cada clique registra no histórico da demanda "Aviso aberto no WhatsApp para <morador | grupo> em dd/mm hh:mm por <usuário>" ou "Card de comunicação criado". Não afirmar "enviado".
+5. Texto ao morador: sem nome de funcionário, sem valor, sem fornecedor, sem número de apartamento de outra pessoa, sem CPF. Validar no salvar (CPF e "R$" bloqueiam com mensagem clara).
+6. Simplicidade: painel com no máximo 3 botões, ícones sem borda, sem tela nova.
+
+Testes (um arquivo novo)
+- mudança de situação oferece aviso; anotação sem mudança não oferece (só "Avisar agora");
+- morador sem autorização → só copiar;
+- demanda de unidade ou administrativa → grupo não oferecido;
+- texto interno nunca aparece no link;
+- histórico registra o clique.
+Rode só o arquivo novo com --keepdb --failfast e uma rodada final de apps.demandas. Pare após 2 falhas sem progresso.
+
+Regras
+- Antes de começar, trate num commit separado o trabalho pendente de apps/demandas e a migração 0021 (já aplicada no banco local): confira, teste, commit. Depois este pedido.
+- Migração nova só para o campo do texto ao morador (explique). Não rode migrate enquanto outro trabalho estiver em andamento.
+- Commit com caminhos explícitos; nada de .env*, local_data, logs.
+
+Relatório final
+Arquivos, como fica a tela (descrição curta), testes, commits.
+
+REGRAS DE ENTREGA (valem para este prompt)
+- git add só com caminhos explícitos dos arquivos alterados e dos testes novos. Nunca git add -A ou ".". Nada de .env*, backups, *.bak, logs/, local_data, manage-local.ps1, acesso-remoto.ps1 ou PDFs reais.
+- Migração: crie e explique, mas só rode migrate se nenhum outro prompt estiver em andamento.
+- Não rode a suíte inteira. Só os testes indicados acima.
+- Relatório final curto: o que mudou (até 5 linhas), resultado dos testes, migração criada (sim/não) e hash do commit.

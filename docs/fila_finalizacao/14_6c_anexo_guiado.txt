@@ -1,0 +1,28 @@
+6c — Anexo guiado: a foto é lida pela IA local
+
+DEPENDE DE: 6d (foto de referência).
+
+OBJETIVO
+Ao anexar foto numa manutenção ou demanda, o sistema diz o que a foto mostra e sugere a legenda e a etapa (antes, durante, depois), para a pessoa só confirmar. Com equipamento ligado, compara com a foto de referência.
+
+O QUE FAZER (decidido)
+1. IA SÓ LOCAL: Ollama com modelo de visão (EITHRA_INSPETOR_MODEL, hoje gemma3:4b, aceita imagem) em EITHRA_INSPETOR_BASE_URL, via apps.core.llm.pedir_json_para. Endereço que não seja localhost/127.0.0.1/rede local: a leitura não roda. A foto nunca vai para serviço externo.
+2. Leitura assíncrona: a foto é salva na hora (como hoje) e a leitura roda em seguida, sem travar o envio. Use o mecanismo de tarefa em segundo plano que o projeto já tiver; se não houver, rode na própria requisição com timeout de 20 s e, estourando, deixe a leitura para um comando de management "ler_fotos_pendentes" chamado pelo Agendador.
+3. A IA devolve JSON: {descricao (até 120 caracteres), etapa: antes|durante|depois|indefinida, problemas_visiveis [até 3], parece_com_referencia: sim|nao|sem_referencia, observacao_referencia (até 120)}. Guardar em leitura_ia (JSONField) da evidência (manutenção e demanda). Migração.
+4. Tela: a evidência mostra a legenda sugerida em cinza com ícones ✓ (aceitar → vira a legenda) e ✎ (editar). Etapa sugerida como chip clicável. Se parece_com_referencia = nao, chip âmbar "Diferente da referência" com a observação no tooltip.
+5. Concluir manutenção: se não houver nenhuma foto com etapa "depois", o modal de concluir mostra o chip âmbar "+ foto do depois" (não bloqueia).
+6. Privacidade: rosto ou placa de carro na descrição → a IA é instruída a não descrever pessoas nem placas; se vier, o texto é descartado.
+
+TESTES
+- Crie só apps/manutencoes/tests/test_anexo_guiado.py com o cliente de IA simulado:
+  - JSON válido grava leitura_ia e mostra a sugestão;
+  - endereço não local → IA não é chamada e nada quebra;
+  - timeout → evidência salva e fica pendente para o comando;
+  - aceitar legenda grava a legenda;
+  - "Diferente da referência" aparece quando nao;
+  - concluir sem foto do depois mostra o chip;
+  - descrição com "placa" ou "pessoa" é descartada.
+- Rode só esse arquivo; no fim, UMA rodada de apps.manutencoes (e do arquivo de evidências de apps.demandas, se tocado).
+
+COMMIT: "feat(evidencias): foto lida pela IA local com legenda, etapa e comparacao com a referencia"
+RELATÓRIO: até 5 linhas + hash + tempo médio de leitura de 3 fotos reais na sua máquina.

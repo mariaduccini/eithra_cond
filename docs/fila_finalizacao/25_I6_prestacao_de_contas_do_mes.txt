@@ -1,0 +1,24 @@
+I6 — Prestação de contas do mês (relatório pronto para enviar)
+
+DEPENDE DE: 2t (saldo conferido) e F1 (pagamentos ligados).
+
+OBJETIVO
+Com um clique, a síndica gera o relatório do mês para o conselho (e, depois do M1, para os moradores): números, o que foi feito, para onde foi o dinheiro e o que vem.
+
+O QUE FAZER (decidido)
+1. Botão "Prestação de contas" no balanço conferido de cada mês. Gera uma página imprimível (CSS de impressão; "Salvar como PDF" do navegador) com:
+   - os 4 números do mês (entrou, saiu, resultado, saldo conferido) e o mesmo do mês anterior;
+   - para onde foi o dinheiro por categoria (barras), com o mês × média de 12 meses;
+   - o que foi feito: manutenções e demandas concluídas no mês com custo ligado pelo F1 (título, local, valor), as 10 maiores;
+   - taxa extra: aprovado × arrecadado × pago (das atas), se houver;
+   - o que vem: manutenções previstas e vencimentos dos próximos 30 dias;
+   - rodapé: fonte (balanço conferido em dd/mm, por quem) e "valores conferidos com a administradora: sim/não (diferença R$ X)".
+2. Duas versões: "Conselho" (com fornecedor e descrição) e "Moradores" (sem fornecedor, sem salário, sem unidade, sem nome de funcionário). A versão moradores só aparece depois do M1.
+3. Texto de abertura em 3 frases, montado por regra a partir dos números ("Em outubro entrou R$ X e saiu R$ Y; o mês fechou com falta de R$ Z, por causa de <maior categoria acima da média>."). IA local pode reescrever em tom mais simples, mas números e nomes vêm só da regra; resposta com número diferente é descartada.
+4. Guardar cada relatório gerado (mês, versão, quem, quando) para não refazer; regenerar se o balanço mudar de versão.
+
+TESTES
+- Crie só apps/balancos/tests/test_prestacao_de_contas.py: números batem com o 2t; versão moradores não contém fornecedor nem salário; texto de abertura com os números certos; IA com número diferente é descartada; nova versão do balanço invalida o relatório guardado.
+- Rode só esse arquivo; no fim, UMA rodada de apps.balancos.
+
+COMMIT: "feat(balancos): prestacao de contas do mes em pagina imprimivel, versoes conselho e moradores"

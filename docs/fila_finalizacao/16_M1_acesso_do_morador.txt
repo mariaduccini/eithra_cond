@@ -1,0 +1,27 @@
+M1 — Acesso do morador (SÓ quando a síndica decidir abrir)
+
+DECISÃO PRÉVIA DA SÍNDICA: este prompt só roda quando ela disser "vamos abrir para os moradores".
+
+OBJETIVO
+O morador entra no app e vê: o balanço que a síndica publicou, as demandas dele, os comunicados e as encomendas dele. Nada além disso.
+
+O QUE FAZER (decidido)
+1. Publicar balanço: botão "Publicar aos moradores" no balanço conferido (VALIDADO → PUBLICADO), só para síndica e administradora, com confirmação que mostra entrou, saiu e saldo do mês. Grava publicado_em e publicado_por (migração) e uma linha no histórico. "Despublicar" volta para VALIDADO, com motivo obrigatório e histórico. Nova versão de um mês publicado nasce VALIDADA e mostra para a gestão "A versão publicada é a anterior: publicar esta?".
+2. Transparência do morador: usa a mesma tela, com a versão enxuta: 3 números (entrou, saiu, saldo), para onde foi o dinheiro por categoria, comparação com o mês anterior, evolução de 12 meses. Sem "já comprometido", sem natureza, sem fornecedor, sem lançamentos. Bloco vazio não aparece.
+3. Login do morador: convite por WhatsApp (wa.me com link de primeiro acesso, válido 72 h, uso único) gerado pela síndica na ficha da pessoa. A pessoa cria a própria senha; ninguém vê nem digita a senha por ela. Sem e-mail obrigatório.
+4. Menu do morador: Início, Minhas solicitações, Comunicados, Encomendas, Transparência. Nada de Governança, Projetos, Balanços, Portaria, Cadastros.
+5. "Minhas solicitações": as demandas em que ele é solicitante, com a situação em linguagem simples e as atualizações marcadas como visíveis ao morador (D1). Botão "Nova solicitação" com microfone, que cria demanda de origem Morador.
+6. Auditoria: tentativa de morador abrir URL de gestão → 403 e linha no log de acesso.
+
+TESTES
+- Crie só apps/core/tests/test_acesso_morador.py:
+  - morador não vê balanço VALIDADO e vê o PUBLICADO;
+  - publicar grava quem e quando; despublicar exige motivo;
+  - convite expira em 72 h e é de uso único;
+  - menu do morador tem só os 5 itens;
+  - morador abrindo /governanca/, /balancos/, /portaria/, /projetos/ recebe 403;
+  - transparência do morador não contém nome de fornecedor nem descrição de lançamento.
+- Rode só esse arquivo; no fim, UMA rodada de apps.core, apps.balancos e apps.comunidade.
+
+COMMIT: "feat(morador): publicar balanco, convite de acesso e area do morador"
+RELATÓRIO: até 6 linhas + hash.

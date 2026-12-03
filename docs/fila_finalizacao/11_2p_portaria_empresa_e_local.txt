@@ -1,0 +1,33 @@
+2p — Portaria: empresa não é pessoa, e o local da ocorrência
+
+ANTES: confira o que o P1 (dad805b) e a interpretação atual (apps/portaria/interpretacao.py: _empresa_da_fala, _empresa_do_acesso, _empresa_conhecida, _pessoa_da_fala; apps/portaria/views.py: _dados_da_ocorrencia) já fazem. Liste em 3 linhas. Faça só o que falta abaixo.
+
+PROBLEMAS
+1. Fala "chegou o técnico da Atlas" vira pessoa chamada "Atlas" ou "técnico da Atlas". O certo: empresa = Atlas (casada com o cadastro de Fornecedores quando existir), pessoa = vazia ("Técnico da Atlas" só como rótulo de exibição).
+2. Relato de ocorrência ("vazamento no hall do 7º", "lâmpada queimada na garagem G2") cria a demanda sem local, ou com o local no título.
+
+O QUE FAZER (decidido)
+1. Empresa × pessoa:
+   - Padrões "técnico/funcionário/entregador/motoboy/rapaz/moça/equipe da|do|de <X>" → empresa = X, pessoa = vazia, papel = técnico/entregador etc.
+   - <X> é procurado primeiro em Fornecedor (nome_razao_social e nome_fantasia, sem acento, sem maiúsculas, aceitando 1 erro de digitação em nomes com 5+ letras), depois em empresas já usadas em AcessoPortaria/AutorizacaoPortaria do condomínio. Sem match: empresa como dito, com chip âmbar "+ cadastrar fornecedor".
+   - Nunca grava nome de empresa no campo de pessoa. Se só houver empresa, a tela de confirmação mostra "Pessoa: não informado" com chip âmbar "+ nome".
+2. Local da ocorrência:
+   - Antes de criar a demanda pela portaria, ler o local com apps.demandas.interpretacao (já usado em _dados_da_ocorrencia) e também casar andar/área com LocalOperacional do condomínio ("hall do 7º" → local cujo nome contém "Hall" e andar 7; "garagem G2" → "Garagem G2").
+   - Local achado entra no campo local da demanda e SAI do título. Título = o problema ("Vazamento", "Lâmpada queimada").
+   - Local ambíguo (2+ candidatos): a tela de confirmação mostra os candidatos em botões; nenhum: chip âmbar "+ local".
+   - Unidade citada ("apto 104") nunca vai para o título da demanda; vai para o campo de unidade quando existir, senão para a descrição interna.
+3. IA: se a regra não resolver, pode pedir ajuda ao Ollama LOCAL (EITHRA_INSPETOR_BASE_URL) com JSON {empresa, pessoa, local_texto, problema}. Se o endereço não for local, não chama. Nome de visitante nunca sai da máquina.
+
+TESTES
+- Crie só apps/portaria/tests/test_empresa_e_local.py (frases sintéticas, cadastro de teste):
+  - "chegou o técnico da Atlas" → empresa Atlas (fornecedor casado), pessoa vazia;
+  - "chegou o técnico da Atlass" (erro) → casa com Atlas;
+  - "chegou João da Atlas" → pessoa João, empresa Atlas;
+  - "vazamento no hall do 7º" → local Hall 7º andar, título "Vazamento";
+  - "lâmpada queimada na garagem" com 2 garagens → candidatos em botões;
+  - "barulho no apto 104" → "104" não aparece no título;
+  - IA com endereço não local não é chamada.
+- Rode só esse arquivo; no fim, UMA rodada de apps.portaria e do arquivo de interpretação de apps.demandas, se tocado.
+
+COMMIT: "feat(portaria): empresa separada da pessoa e local da ocorrencia fora do titulo"
+RELATÓRIO: até 5 linhas + hash + 3 exemplos reais de fala e o que virou.

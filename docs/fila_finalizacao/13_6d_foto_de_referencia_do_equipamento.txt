@@ -1,0 +1,25 @@
+6d — Foto de referência do equipamento
+
+OBJETIVO
+Cada equipamento pode ter 1 foto de referência (como ele é quando está bom: placa, etiqueta, estado). Ela aparece no detalhe do equipamento, na manutenção ligada a ele e serve de comparação no anexo guiado (6c).
+
+O QUE FAZER (decidido)
+1. Campo novo em cadastros.Equipamento: foto_referencia (mesmo armazenamento e mesma validação das evidências de manutenção: apps/manutencoes/evidencias.validar_foto, HEIC convertido para JPG, limite_da_foto), foto_referencia_em (DateTimeField null), foto_referencia_por (FK user null). Migração.
+2. Detalhe do equipamento: miniatura no topo (clique amplia). Sem foto: chip âmbar "+ foto de referência" que abre a câmera no celular (input accept="image/*" capture="environment").
+3. Trocar a foto: menu ⋮ "Trocar foto de referência". A anterior não é apagada: vira uma evidência no histórico do equipamento (se não houver histórico de equipamento, guarde só a atual e registre a troca no log de auditoria existente).
+4. Detalhe da manutenção com equipamento: a foto de referência aparece pequena ao lado do nome do equipamento ("Como deve estar").
+5. Lista de equipamentos: coluna estreita com a miniatura ou o ícone do tipo; filtro rápido "Sem foto (N)".
+6. Permissão: quem edita equipamento troca a foto; operação só vê. Morador: nada.
+
+TESTES
+- Crie só apps/cadastros/tests/test_foto_referencia.py:
+  - envio de JPG grava e mostra miniatura;
+  - HEIC vira JPG;
+  - arquivo que não é imagem é recusado;
+  - trocar mantém a anterior acessível (histórico ou auditoria);
+  - filtro "Sem foto" conta certo;
+  - quem não pode editar recebe 403.
+- Rode só esse arquivo; no fim, UMA rodada de apps.cadastros.
+
+COMMIT: "feat(cadastros): foto de referencia do equipamento"
+RELATÓRIO: até 4 linhas + hash.

@@ -1,0 +1,17 @@
+DOC1 — Ler a validade do documento ao anexar (AVCB, seguro, laudos, contratos)
+
+OBJETIVO
+Ao anexar o PDF de um documento, contrato ou garantia, o sistema sugere tipo, emissor, número e data de validade, para a síndica só confirmar. Assim os Vencimentos e o Inspetor ficam certos sem digitação.
+
+O QUE FAZER (decidido)
+1. Texto: camada do PDF; sem texto, o OCR local existente (o mesmo usado em balanços/compras). Nada de biblioteca nova.
+2. Regras primeiro: datas após "válido até", "validade", "vigência", "vencimento", "até"; números após "nº", "apólice", "certificado"; CNPJ; tipo por palavras-chave (AVCB/Corpo de Bombeiros, apólice/seguradora, SPDA/para-raios, estanqueidade/gás, inspeção predial/NBR 16747, extintor, contrato). Mais de uma data candidata: botões para escolher.
+3. IA SÓ LOCAL (Ollama do inspetor), opcional, quando a regra não achar a validade: JSON {tipo, emissor, numero, validade}. Data da IA só entra se aparecer literalmente no texto (mesmo dia/mês/ano). Senão, chip âmbar "+ validade".
+4. Tela: no cadastro de documento/contrato/garantia, ao escolher o arquivo, os campos são preenchidos e marcados com o ponto lilás "Lido do arquivo"; nada salva sem o botão.
+5. Documento já cadastrado sem validade: no Inspetor e em Vencimentos, ação "Ler do arquivo" que roda a leitura no arquivo guardado.
+
+TESTES
+- Crie só apps/governanca/tests/test_leitura_validade.py (texto sintético): "Válido até 15/03/2027" → validade; duas datas → candidatos; tipo AVCB reconhecido; data da IA ausente do texto é descartada; endereço de IA não local → IA não chamada.
+- Rode só esse arquivo; no fim, UMA rodada de apps.governanca.
+
+COMMIT: "feat(governanca): validade, tipo e numero lidos do arquivo ao anexar documento"

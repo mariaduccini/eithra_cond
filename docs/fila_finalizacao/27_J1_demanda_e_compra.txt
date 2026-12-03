@@ -1,0 +1,16 @@
+J1 — Jornada demanda → compra → estoque
+
+ANTES: Compra tem itens, reembolso e origem; a movimentação de estoque já tem FK para demanda. Liste em 3 linhas como hoje uma compra se liga a uma demanda/manutenção.
+
+O QUE FAZER (decidido)
+1. Na demanda e na manutenção, ação "Comprar material" (menu ⋮ e chip quando a situação for "Esperando peça"): abre o modal curto de compra (o do ux5) já ligado àquela demanda/manutenção e com o local. Ao salvar, a demanda/manutenção mostra o bloco "Compras" com valor, fornecedor e situação, e o custo entra no custo real quando a compra é confirmada.
+2. Campo novo Compra.demanda (FK null) e Compra.manutencao (FK null), com migração; a compra mostra o vínculo de volta.
+3. Compra confirmada ligada a manutenção com situação "Esperando peça" sugere "A peça chegou: voltar para Em andamento?" (um toque).
+4. Material que vai para o estoque e depois sai para a demanda continua pelo fluxo atual de movimentação (não duplicar).
+5. F1: a linha do balanço ligada à compra aparece também na demanda/manutenção (pago).
+
+TESTES
+- Crie só apps/estoque/tests/test_compra_da_demanda.py: comprar a partir da demanda liga os dois; custo entra no custo real ao confirmar; "A peça chegou" muda a situação; permissões iguais às de compra.
+- Rode só esse arquivo; no fim, UMA rodada de apps.estoque e do arquivo de detalhe de apps.demandas.
+
+COMMIT: "feat(estoque): compra criada a partir da demanda ou manutencao, com custo e situacao ligados"

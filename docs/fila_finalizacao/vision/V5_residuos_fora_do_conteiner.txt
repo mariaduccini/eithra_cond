@@ -1,0 +1,18 @@
+V5 — Resíduos fora do contêiner (segunda análise; só depois do V2 validado)
+
+DEPENDE DE: V2 com taxa de falso alarme aceita pela Maria (indicador confirmados × descartados do V3).
+
+O QUE FAZER (decidido)
+1. Mesmo princípio do V2, sem modelo de IA: ROI do chão em volta dos contêineres + referência "área limpa" (até 3: dia, noite, dia de coleta).
+2. Diferença acima do limiar por 3 amostras e por mais de 60 min (padrão) → evento "Possível lixo fora do contêiner na área de resíduos". Regra nasce DESLIGADA, horário padrão 7h–22h.
+3. Ignorar a diferença enquanto houver movimento grande na ROI (pessoa passando/coleta): só conta quadro "estável" (duas amostras seguidas parecidas entre si).
+4. Confirmar → demanda de limpeza; descartar com motivo.
+5. Se a taxa de descarte passar de 50% em 2 semanas, a tela sugere "Desligar esta regra" (não desliga sozinha).
+6. Modelo de detecção de objetos (YOLOX/OpenVINO, licença Apache) NÃO entra aqui. Só considerar num prompt futuro, com benchmark no MSI e decisão da Maria.
+
+TESTES
+- Crie só apps/vision/tests/test_residuos.py com quadros sintéticos: diferença estável por 60 min → evento; movimento → não conta; regra desligada → nada; sugestão de desligar com >50% descartes.
+- Rode só esse arquivo; no fim, UMA rodada de apps.vision.
+
+COMMIT: "feat(vision): residuos fora do conteiner por comparacao com area limpa"
+RELATÓRIO: até 5 linhas + hash.

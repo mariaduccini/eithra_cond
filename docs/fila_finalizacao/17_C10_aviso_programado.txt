@@ -1,0 +1,25 @@
+C10 — Aviso programado aos moradores (falta d'água, elevador, dedetização, obra)
+
+ANTES: leia apps/comunicacao (ModeloComunicado, OrientacaoDoCard, PublicoComunicado, cartao.py, fluxo de publicação). Liste em 3 linhas. Reaproveite tudo.
+
+OBJETIVO
+Avisar com antecedência o que vai afetar o uso do prédio, com data e hora em destaque, e deixar o aviso sumir sozinho quando o evento acabar.
+
+O QUE FAZER (decidido)
+1. Novo modelo de comunicado "Aviso programado" (valor novo em ModeloComunicado). Campos novos em Comunicacao (migração): evento_inicio (DateTimeField null), evento_fim (DateTimeField null), areas_afetadas (CharField 200, blank) e o_que_fazer (CharField 200, blank: "Use o elevador de serviço", "Guarde água").
+2. Formulário: quando o modelo é "Aviso programado", aparecem só: o que vai acontecer (botões: Falta de água · Elevador parado · Dedetização · Obra/barulho · Energia · Outro), quando (início e fim, com atalhos "Amanhã 8h–12h"), onde (áreas afetadas, com sugestões dos Locais), o que fazer (sugestão pronta por tipo, editável). Título montado sozinho ("Falta de água · qui, 05/12, 8h às 12h"), editável.
+3. Card: usa o gerador de card atual (cartao.py), com a data/hora como a linha mais forte, ícone por tipo, área e o que fazer. Não mudar o estilo geral do card nesta entrega (o redesenho do card é outra decisão da síndica).
+4. Ciclo de vida: aparece nos comunicados desde a publicação; na véspera ganha o selo "É amanhã" e no dia "É hoje"; sai sozinho da lista de ativos depois de evento_fim (fica no histórico). Sem tarefa agendada: a lista calcula pela data.
+5. Compartilhar: ícone sem borda bxl-whatsapp "Enviar no grupo" (wa.me SEM número, só com o texto, para a síndica escolher o grupo) e "Compartilhar imagem" (navigator.share com o PNG do card; sem suporte, baixa o PNG).
+6. Demanda/manutenção que gera parada (ex.: manutenção do elevador com data prevista) oferece "Criar aviso programado" já preenchido (tipo, data, local).
+
+TESTES
+- Crie só apps/comunicacao/tests/test_aviso_programado.py:
+  - título montado com tipo e horário; fim antes do início é recusado;
+  - selo "É amanhã" na véspera e "É hoje" no dia; some dos ativos depois do fim;
+  - link wa.me sem número e com o texto certo;
+  - "Criar aviso programado" a partir de manutenção vem preenchido;
+  - permissões iguais às de criar comunicado.
+- Rode só esse arquivo; no fim, UMA rodada de apps.comunicacao.
+
+COMMIT: "feat(comunicacao): aviso programado com data em destaque, selo de vespera e saida automatica"

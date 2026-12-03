@@ -1,0 +1,52 @@
+G1 — Importar ata (PDF ou foto) e o sistema interpretar
+
+OBJETIVO
+Em Governança → Atas, a síndica anexa o PDF (ou fotos) da ata e recebe a ata já montada para conferir: tipo, data, assunto, presentes, e cada item com tipo, resumo, valor, parcelas e responsável. Ela só corrige o que estiver errado e grava. Hoje isso é feito por script; o script deixa de ser necessário.
+
+DECISÕES (não discutir)
+1. Entrada: botão único "Importar ata" na lista de atas (substitui o "Registrar ata" como ação principal; o registro manual vira link "ou registrar sem arquivo" dentro do modal). Aceita PDF, JPG e PNG, até 20 MB. O arquivo é guardado como DocumentoOperacional e ligado em Ata.documento.
+2. Texto: camada de texto do PDF; sem texto, o OCR local que já existe (reaproveite apps/balancos/extrator_legado._texto_por_ocr ou apps/estoque/leitura_compra._texto_por_ocr, o que já servir). Nada de biblioteca nova.
+3. Interpretação em duas camadas, nesta ordem:
+   a) Regras (sempre rodam): tipo (AGO/AGE pelo título), data da reunião (primeira data por extenso ou dd/mm/aaaa depois de "aos" / "realizada em"), presentes ("presentes N" / lista de assinaturas: só contar, nunca guardar nomes), itens de pauta numerados ("1)", "Item 1", "1º"), valores em R$, "em N parcelas", "a partir de mês/ano".
+   b) IA SOMENTE LOCAL: usar o Ollama configurado em EITHRA_INSPETOR_BASE_URL/EITHRA_INSPETOR_MODEL via apps.core.llm.pedir_json_para. Ata tem dado pessoal: é proibido enviar o texto para EITHRA_LLM_BASE_URL ou qualquer serviço externo. Se o endereço do inspetor não for localhost/127.0.0.1/rede local, a camada de IA não roda.
+   A IA devolve JSON com itens: {tipo: decisao|regra|financeira|encaminhamento|pedido|discutido|referencia, resumo (até 160 caracteres), trecho (citação curta da ata), pauta_numero, votacao (aprovado|rejeitado|unanimidade|maioria|""), valor_aprovado, parcelas, primeira_competencia, responsavel_ata}.
+   Números (valor, parcelas, datas) da IA só entram se o mesmo número aparecer literalmente no texto; senão ficam vazios e viram pendência. A IA nunca inventa valor.
+4. Tela de conferência (nova, na rota da ata em rascunho):
+   - Topo: tipo, data, assunto e presentes como chips editáveis; arquivo original ao lado (abre em nova aba).
+   - Itens em grade, um por linha: tipo (chip colorido), resumo, valor, parcelas, votação. Clique na linha abre o trecho original e permite editar ali mesmo.
+   - O que faltar aparece como chip âmbar ("+ valor", "+ parcelas", "+ tipo"), no padrão eithra-falta-chip já existente.
+   - Ações: "Gravar ata" (primária) e "Descartar". Linha pode ser removida ou dividida em duas.
+   - Ata com mesmo condomínio + tipo + data já existente: aviso no topo "Esta ata já foi registrada" com link, e "Gravar" fica bloqueado.
+5. Gravação: usa services.criar_ata e services.adicionar_item (não duplicar regra). Itens regra/discutido nascem concluídos, como hoje. Item financeiro sem chave_receita recebe sugestão "TAXA EXTRA" quando o texto falar em taxa extra/rateio extra, editável.
+6. Estado: enquanto não gravada, a importação fica como rascunho (modelo novo ImportacaoAta: condominio, documento, texto_extraido, leitura (JSON), situacao: lendo|para_conferir|gravada|descartada, criado_por, criado_em). Listagem de atas mostra rascunhos em cima, com "Continuar conferência".
+7. Permissão: só quem pode operar governança no condomínio. Morador: 403. Supervisão: lê, não grava.
+
+ATAS ANTIGAS E EM LOTE (faz parte deste prompt)
+8. Lote: o modal aceita vários arquivos de uma vez. Cada arquivo vira uma ImportacaoAta própria; a lista mostra a fila "Lendo / Para conferir" e a síndica confere uma por uma, na ordem da data da reunião (mais antiga primeiro).
+9. Ata antiga: se a data da reunião for anterior a 12 meses, os itens nascem com situacao concluída ("histórico"), exceto os que a síndica marcar como "ainda vale" na conferência (ex.: regra de uso de áreas comuns, decisão nunca executada). Ata antiga não entra no "O que já foi decidido e ainda falta" da Assembleia, mas entra na busca.
+10. Origem rastreável: cada ItemAta grava pagina (número da página do PDF onde o trecho foi achado) e trecho (citação curta). No detalhe do item há o link "Ver na ata", que abre o PDF na página certa (#page=N).
+11. Decisão que muda outra: quando a IA ou as regras acharem referência a ata anterior ("conforme assembleia de ..."), preencher ata_citada (se a ata já estiver no sistema) ou ata_citada_texto. Na conferência a síndica pode marcar "substitui o item X" (campo substitui já existe).
+12. Busca nas atas: campo de busca na lista de atas que procura em resumo e trecho de todos os itens, de todos os anos, e mostra o resultado como "AGE 06/11/2025 · item 3 · Piscina: R$ 25.405,33 aprovado" com link para o item.
+Teste extra no mesmo arquivo: ata com data de 2019 → itens nascem concluídos e não aparecem em decisões pendentes; busca por "piscina" encontra item de ata antiga.
+
+TESTES (limite rígido)
+- Crie SÓ apps/governanca/tests/test_importar_ata.py, com texto de ata sintético (sem PDF real, sem nomes reais) e o cliente de IA simulado:
+  - regras sozinhas acham tipo, data, presentes e 3 itens numerados;
+  - valor da IA que não está no texto é descartado e vira chip "+ valor";
+  - endereço de IA não local → camada de IA não é chamada;
+  - ata duplicada bloqueia gravar;
+  - gravar cria Ata + ItemAta pelos services e marca a importação como gravada;
+  - morador recebe 403.
+- Rode só esse arquivo com --keepdb --failfast. No fim, UMA rodada de apps.governanca --keepdb --failfast. Duas falhas seguidas sem progresso: pare e me mostre o erro. Não rode a suíte inteira.
+
+REGRAS DE ENTREGA
+- Migração nova (ImportacaoAta): crie e explique; só rode migrate se nenhum outro prompt estiver em andamento.
+- git add só com caminhos explícitos. Nunca git add -A ou ".". Nada de .env*, backups, *.bak, logs/, local_data, manage-local.ps1, acesso-remoto.ps1 ou PDFs reais.
+- Commit: "feat(governanca): importar ata em PDF ou foto com leitura por regras e IA local, e conferência antes de gravar"
+
+RELATÓRIO FINAL (curto)
+1. O que foi criado (até 5 linhas).
+2. Resultado dos testes.
+3. Migração criada.
+4. Hash do commit.
+5. Teste manual: importe a AGE de 06/11/2025 (arquivo real, só na sua máquina) e diga quantos itens vieram e quantos ficaram com chip âmbar. Não grave: eu confiro antes.

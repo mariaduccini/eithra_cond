@@ -1,0 +1,31 @@
+2t — Transparência: saldo conferido, 12 meses e conferência com a administradora
+
+DEPENDE DE: A4b (saldo de junho) e F1.
+QUEM USA AGORA: a síndica (o morador ainda não tem acesso; a versão do morador entra no M1).
+
+CONTEXTO
+A tela core:transparencia mostra um mês por vez. O caixa de out/2026 dá R$ 31.483,75 pelo sistema e R$ 35.660,70 pela prestação de contas do Grupo Solução: R$ 4.176,95 de diferença sem explicação na tela. Saldos finais gravados de alguns meses estavam errados (mai e jun/2026). O painel tem 10 blocos e conta a mesma despesa de 4 jeitos.
+
+O QUE FAZER (decidido)
+1. Saldo confiável: saldo_final_conferido(balanco) em apps/balancos/services.py = saldo_anterior + receitas_total − despesas_total. A transparência e a home usam ESSE valor.
+   - Se diferir do saldo_final gravado em mais de R$ 1,00: aviso para a gestão "O balancete diz R$ X; pela conta do mês dá R$ Y" com link para corrigir o balanço.
+   - Se o saldo_anterior de um mês diferir do saldo final conferido do mês anterior em mais de R$ 0,50: aviso "Saldo inicial de <mês> não bate com o final de <mês anterior>: diferença de R$ Z".
+2. Conferência com a administradora: campo novo BalancoMensal.saldo_administradora (Decimal null, "Saldo informado pela administradora") com migração, editável na conferência do balanço. Quando preenchido e diferente do conferido em mais de R$ 1,00, a transparência mostra a diferença em âmbar, com os 3 lugares onde procurar: meses com aviso de cadeia (item 1), linhas não identificadas (F1) e movimentação entre contas.
+3. Topo da transparência (gestão): "Visão geral" acima do mês: caixa no fim do último mês, resultado dos últimos 12 meses (entrou, saiu, ±), gráfico de linha do saldo conferido de TODOS os meses (SVG no template, sem biblioteca nova; mês sem balanço é vazio, nunca zero), e a lista de avisos dos itens 1 e 2.
+4. Enxugar o mês: 4 números (entrou, saiu, resultado, saldo). "Já comprometido" sai do topo e vira nota pequena. Uma forma principal de fatiar a despesa (categoria, com o mês × média de 12 meses); natureza e fornecedor recolhidos em "Ver por natureza / por fornecedor". Lançamentos recolhidos, abrindo ao clicar na categoria. Bloco sem dado não aparece.
+5. _evolucao_financeira passa de 6 para 12 meses e não repete versões substituídas do mesmo mês.
+6. Privacidade: tudo isso é da gestão. A regra de leitura do morador (só PUBLICADO) não muda aqui.
+
+TESTES
+- Crie só apps/core/tests/test_transparencia_2t.py:
+  - saldo conferido corrige saldo gravado errado e a gestão vê o aviso;
+  - quebra de cadeia entre dois meses gera aviso;
+  - saldo_administradora diferente mostra a diferença em âmbar; igual não mostra;
+  - mês faltando não vira zero na linha;
+  - evolução com 2 versões do mesmo mês usa só a vigente;
+  - bloco sem dado não aparece;
+  - morador continua sem ver balanço não publicado.
+- Rode só esse arquivo; no fim, UMA rodada dos testes de transparência de apps.core e do arquivo de services de apps.balancos.
+
+COMMIT: "feat(transparencia): saldo conferido, conferencia com a administradora, 12 meses e painel enxuto"
+RELATÓRIO: até 6 linhas + hash + o saldo conferido de out/2026 e a diferença com os R$ 35.660,70 depois da entrega.

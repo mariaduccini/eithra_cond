@@ -1,0 +1,11 @@
+AJ — AJUSTES — Pequenos pendentes antigos (um commit só)
+
+1. Upload do balancete: o PDF de 77 MB passou do limite de 50 MB. Antes de recusar, tentar reduzir o PDF (pypdf: remover duplicatas e comprimir streams; pypdfium2 para reamostrar imagens a 150 dpi) e, se ainda passar, recusar com a mensagem "O arquivo tem 77 MB. O limite é 50 MB. Envie o PDF compactado ou só as páginas do balancete." Não aumentar o limite.
+2. Teste antigo que falha (pré-existente): apps/cadastros ou core test_predio "test_a_tela_nao_multiplica_consultas_por_local" (33 > 31). Achar a consulta repetida (provavelmente por local no template do prédio) e resolver com select_related/prefetch. Não aumentar o limite do teste.
+3. Repositório: confirmar com git ls-files que nenhum .env*, backup, log ou PDF real está versionado; se estiver, remover do índice (git rm --cached) e acrescentar ao .gitignore. Relatar.
+
+TESTES
+- Crie só apps/balancos/tests/test_upload_grande.py para o item 1 (PDF sintético grande).
+- Rode esse arquivo e o test_predio; no fim, UMA rodada de apps.balancos.
+
+COMMIT: "fix: balancete grande reduzido antes de recusar, consultas do predio e arquivos que nao deviam estar no git"

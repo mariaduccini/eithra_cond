@@ -1,0 +1,46 @@
+A4b — Saldo final lido errado no balanço de junho/2026 (pega "ajuste de saldo")
+
+CONTEXTO
+Depois do A4, as despesas dos meses da GS batem com os totais. Falta um defeito: no balanço de junho/2026 o saldo final aparece como R$ 649,46, que é o valor de uma linha de AJUSTE DE SALDO. O saldo final correto é R$ 22.558,00.
+Causa: em apps/balancos/extrator_legado.py, _contem_rotulo(... _ROTULOS["saldo_final"]) aceita a primeira linha que contém "saldo" + um dos rótulos, e _guardar_saldo nunca sobrescreve o primeiro valor lido. A linha de ajuste vem antes do saldo final verdadeiro e ganha.
+
+O QUE FAZER (decidido, sem alternativas)
+1. Rótulos de exclusão: crie _ROTULOS_QUE_NAO_SAO_SALDO = ("ajuste", "ajustes", "acerto", "estorno", "diferenca"). Uma linha cujo texto normalizado contém qualquer um deles NUNCA é saldo anterior nem saldo final. Aplique a checagem antes de _contem_rotulo para os dois saldos.
+2. Vários candidatos: troque o "primeiro valor ganha" do saldo final por uma lista de candidatos (varredura.candidatos_saldo_final). No fechamento da varredura, escolha:
+   a) o candidato que fecha a identidade saldo_anterior + receitas_total − despesas_total, com tolerância LIMITE_DO_SUBTOTAL;
+   b) se nenhum fechar, o ÚLTIMO candidato do documento (o saldo final vem depois dos ajustes);
+   c) com um candidato só, ele.
+   O saldo anterior continua "primeiro valor ganha".
+3. A linha de ajuste não é descartada: se o extrator já registra linhas avulsas do resumo, ela continua como linha informativa; se não registra, não crie nada novo para isso.
+4. Não mude rótulos de receitas/despesas, nem a lógica do A4 (números de NF não são valores).
+
+TESTES (limite rígido)
+- Crie SÓ o arquivo apps/balancos/tests/test_saldo_final_com_ajuste.py, com texto sintético (não use PDF real, não copie dados de morador):
+  - linha "AJUSTE DE SALDO 649,46" antes de "SALDO FINAL 22.558,00" → saldo_final 22558.00;
+  - dois candidatos "saldo atual" em que só o segundo fecha a identidade → escolhe o segundo;
+  - nenhum fecha → escolhe o último;
+  - "ESTORNO SALDO ANTERIOR 10,00" não vira saldo anterior.
+- Rode só: python manage.py test apps.balancos.tests.test_saldo_final_com_ajuste --keepdb --failfast
+- No final, UMA rodada de apps.balancos --keepdb --failfast. Se falhar duas vezes seguidas sem progresso, pare e me mostre o erro. Não rode a suíte inteira.
+
+DEPOIS DO CÓDIGO
+- Releia junho/2026 com o mesmo comando de reler usado no A4: primeiro sem gravar (mostre saldo anterior, receitas, despesas e saldo final lidos), depois com --gravar.
+- Confira também maio e julho/2026 sem gravar e me diga se algum saldo final mudou. Se mudou, NÃO grave esses meses: só me mostre antes e depois.
+
+REGRAS
+- Não rode migrate. Este ajuste não deve criar migração; se criar, pare e me avise.
+- git add só com caminhos explícitos (os arquivos alterados e o teste novo). Nunca git add -A ou ".". Nada de .env, backups, *.bak, logs/, local_data ou PDFs reais.
+- Commit: "fix(balancos): saldo final ignora linha de ajuste e escolhe o candidato que fecha a conta"
+
+RELATÓRIO FINAL (curto)
+1. O que mudou no extrator, em 3 linhas.
+2. Resultado dos testes (o arquivo novo + a rodada de apps.balancos).
+3. Junho antes e depois; maio e julho: mudou ou não.
+4. Hash do commit.
+
+CORREÇÃO (vale sobre o texto acima)
+A causa descrita acima estava errada. Junho/2026 é layout atual_canonico, e o v1 estava certo (22.558,00); o 649,46 surgiu depois do A4 (c6e1456). Trate como regressão do A4:
+- Corrija no extrator atual, no ponto em que o A4 passou a aceitar a linha "Ajuste de Saldo" como saldo final. Não mexa no extrator_legado só por causa disso.
+- Mantenha as regras: linha com ajuste/acerto/estorno/diferença nunca é saldo; entre vários candidatos vence o que fecha saldo anterior + receitas − despesas, senão o último.
+- O teste novo usa texto sintético no formato atual_canonico, incluindo o caso de junho.
+- Reler junho sem gravar, depois com --gravar; maio e julho só sem gravar, e mostre se mudou.

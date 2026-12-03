@@ -1,0 +1,46 @@
+A5 — Tela da Assembleia: visual novo, pedidos só quando marcados, detalhes ao clicar
+
+ANEXO: assembleia.png (mockup aprovado). Siga a estrutura dele; os números das seções 2 a 5 no mockup são exemplo.
+
+PROBLEMAS DA TELA ATUAL (vistos em produção)
+- Seção 1 são 7 frases soltas; nada se destaca.
+- Seção 2 mostra blocos vazios ("Nada nesta categoria") e projeto sem classe cai em "Melhorias gerais" (o AVCB 2ª etapa apareceu como melhoria).
+- Seção 3 lista QUALQUER demanda aberta de morador, com o texto da demanda como título. Isso expõe unidade ("moradora do apto 104") e traz assunto de rotina (torneira). É violação da regra de privacidade: Assembleia nunca mostra unidade, nome de morador nem texto livre da demanda.
+
+O QUE FAZER (decidido)
+1. Privacidade e ruído na seção 3 (primeiro, antes do visual):
+   - Novo campo em Demanda: sugestao_para_plano (bool, default False) + assunto_do_plano (CharField 80, opcional). Migração.
+   - Na demanda (detalhe e modal de atualizar), ação "Sugerir para o plano do condomínio" para quem opera: pede só o assunto curto (ex.: "Academia"), com sugestão automática pela categoria da demanda.
+   - pedidos_sem_plano passa a trazer SÓ demandas com sugestao_para_plano=True e sem projeto, AGRUPADAS por assunto_do_plano (ou nome da categoria quando vazio): {assunto, quantidade, ids}. Nunca o título nem a descrição.
+   - "Levar ao plano" age no grupo: cria um projeto (classe Pedido, em estudo, nome = assunto) e vincula todas as demandas do grupo.
+2. Seção 1 – Contas: 4 números (entra/mês, sai/mês, resultado/mês em vermelho se negativo, caixa hoje com barra contra a reserva mínima) e, ao lado, gráfico de barras "De onde vem a falta": dia a dia, taxa extra (+), obras e extraordinários (−), resultado. Aviso âmbar quando a taxa extra termina em até 6 meses: "Em <mês/ano> a taxa extra acaba: sem reajuste, a falta do dia a dia (R$ X/mês) fica descoberta." Valores de base_financeira(); nada recalculado na view.
+3. Seção 2 – O que fazer: uma grade só (Projeto | Classe chip | Falta pagar | Fonte do valor chip | Pedidos), ordenada por classe (crítica, necessária, melhoria, pedido) e valor. Borda vermelha em crítica, âmbar em necessária (classes eithra-linha-destaque já existentes). Sem valor → chip âmbar "+ valor" que abre a edição do projeto no campo previsto. Sem blocos vazios. Rodapé: total com valor e "N sem valor".
+   - Projeto sem classe preenchida: chip "+ classe" (não cair em Melhoria em silêncio).
+4. Seção 4 – Já decidido: grade por item de ata pendente (Item | Aprovado | Arrecadado | Pago | barra). Pago > aprovado → borda âmbar; pagamento ligado a item que não está em ata → chip "Ratificar". Itens de atas com mais de 12 meses não entram (ver G1).
+5. Seção 5 – Taxa: tabela de degraus (Degrau | Reajuste | boleto por tipo de unidade | Cobre). Degrau que não pode ser calculado mostra na linha o que falta ("Falta o valor do AVCB 2ª etapa").
+6. Detalhes ao clicar (offcanvas lateral, sem sair da tela, inclusive no modo Apresentar):
+   - número da seção 1 → os 12 balanços usados (mês, receita, despesa, link do balanço);
+   - projeto → previsto, contratado, fonte do valor e documento/proposta de origem;
+   - item de ata → trecho, página e "Ver na ata" (PDF #page=N), ata citada/substituída;
+   - aprovado/arrecadado/pago → lista mês a mês das receitas e despesas ligadas, com fornecedor e balanço.
+7. Topo: atalhos 1·Contas … 5·Taxa (âncoras), "Exportar PDF" (print CSS da própria página) e "Apresentar" (já existe).
+8. Visual: cards brancos, números tabulares, chips no padrão existente (eithra-falta-chip, eithra-chip). Nada de fundo único, nada de texto corrido.
+
+TESTES (limite rígido)
+- Crie SÓ apps/governanca/tests/test_assembleia_a5.py:
+  - demanda de morador sem sugestao_para_plano NÃO aparece; com a marca aparece agrupada por assunto;
+  - a página não contém o título nem a descrição da demanda nem "apto";
+  - levar grupo ao plano cria 1 projeto e vincula todas as demandas do grupo;
+  - projeto sem classe mostra "+ classe";
+  - offcanvas de item de ata traz o link com #page=;
+  - morador recebe 403.
+- Ajuste em test_assembleia.py só o que contradizer o novo comportamento de pedidos_sem_plano (explique cada ajuste).
+- Rode só os dois arquivos com --keepdb --failfast. No fim, UMA rodada de apps.governanca. Duas falhas seguidas sem progresso: pare e mostre o erro.
+
+REGRAS DE ENTREGA
+- Migração: crie e explique; só rode migrate sem outro prompt em andamento.
+- git add só com caminhos explícitos. Nunca -A ou ".". Nada de .env*, backups, *.bak, logs/, local_data, PDFs reais.
+- collectstatic no fim, se mexer em CSS.
+- Commit: "feat(governanca): assembleia com contas em números, plano em grade, pedidos agrupados sem dado pessoal e detalhes ao clicar"
+
+RELATÓRIO FINAL (curto): o que mudou (até 5 linhas), testes, migração, hash, e um print da tela.

@@ -1,0 +1,15 @@
+J2 — Atividade programada × plano preventivo: diagnóstico antes de unificar
+
+POR QUE SÓ DIAGNÓSTICO
+Rotina (apps/rotinas) e Plano preventivo (apps/manutencoes) fazem coisas parecidas e confundem quem usa ("onde cadastro a limpeza da caixa d'água?"). Unificar mexe em modelo, dados reais e muitos testes. Primeiro medir.
+
+O QUE FAZER
+1. Relatório docs/diagnostico_rotina_x_plano.md: campos de cada modelo lado a lado; o que só um tem; quantos registros reais de cada (contagem, sem dados pessoais); telas e comandos que usam cada um; o que o Inspetor e a biblioteca preventiva usam.
+2. Proposta com 2 caminhos e o custo de cada (arquivos, migração, risco):
+   A) Só unificar a ENTRADA: uma tela "Atividades programadas" que cria rotina ou plano por trás, conforme a pessoa escolhe "é manutenção de equipamento?" (sim → plano; não → rotina). Sem migração.
+   B) Unificar o modelo (migração de dados).
+3. Recomendação do agente com justificativa.
+4. NÃO implementar nada. Nenhuma migração. Nenhum teste novo.
+
+COMMIT: "docs: diagnostico rotina x plano preventivo"
+RELATÓRIO: a recomendação em 5 linhas. A Maria decide antes de qualquer código.

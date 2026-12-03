@@ -1,0 +1,28 @@
+C11 — Passagem de turno da portaria
+
+OBJETIVO
+O porteiro que sai entrega o turno com um resumo automático e um recado falado; o que entra vê tudo no topo até marcar "Li".
+
+O QUE FAZER (decidido)
+1. Modelo novo PassagemDeTurno (apps/portaria, migração): condominio, entregue_por (user), entregue_em, recebido_por (user null), recebido_em (null), resumo (JSON gerado), recado (TextField blank), pendencias_confirmadas (bool).
+2. Botão "Encerrar turno" (ícone sem borda bx-log-out, no topo do painel da portaria) abre um modal com o RESUMO AUTOMÁTICO do turno (desde a última passagem ou, sem passagem, desde 12 h atrás):
+   - encomendas que chegaram e ainda não foram retiradas (unidade e transportadora);
+   - visitantes/prestadores que entraram e não têm saída;
+   - esperados de hoje que ainda não chegaram;
+   - ocorrências registradas no turno (título e situação);
+   - avisos de WhatsApp abertos no turno (quantidade).
+   Cada bloco vazio some. Abaixo: "Recado para o próximo turno" com microfone (transcrição da portaria) e o botão "Entregar turno".
+3. Quem entra: ao abrir a portaria, se houver passagem não recebida, card no topo "Recado do turno anterior (<primeiro nome>, até HH:MM)" com o resumo e o recado, e o botão "Li". Ao tocar "Li", grava recebido_por/recebido_em e o card some. Itens do resumo que ainda estão em aberto ganham link para a linha correspondente do painel.
+4. Histórico: tela simples "Passagens de turno" (para síndica e supervisão), lista por data com quem entregou, quem recebeu e o tempo entre os dois. Nada de avaliação de porteiro (sem tempo médio por pessoa, sem ranking).
+5. Privacidade: o recado é interno; morador nunca vê.
+
+TESTES
+- Crie só apps/portaria/tests/test_passagem_de_turno.py:
+  - resumo traz encomenda não retirada, acesso sem saída e esperado não chegado; não traz o que é de outro turno;
+  - bloco vazio não aparece;
+  - "Li" grava quem e quando e esconde o card;
+  - segunda passagem usa a anterior como início;
+  - morador/usuário sem portaria: 403.
+- Rode só esse arquivo; no fim, UMA rodada de apps.portaria.
+
+COMMIT: "feat(portaria): passagem de turno com resumo automatico, recado falado e confirmacao de leitura"

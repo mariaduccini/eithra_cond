@@ -1,0 +1,20 @@
+C15 — "Sugestões de atividades" (modelos preventivos) simples, com ativação em um toque
+
+ANTES: a tela atual é /rotinas/modelos-preventivos/ (views.biblioteca_preventiva, revisar_modelo_preventivo, dispensar_modelo_preventivo, reabrir; regras em apps/rotinas/biblioteca.py). Liste em 3 linhas. NÃO mude as regras de segurança de biblioteca.py.
+
+O QUE FAZER (decidido)
+1. Título "Sugestões de atividades"; subtítulo "Baseadas nos equipamentos e locais do condomínio. Ative com um toque; ajuste só se precisar." Sai o eyebrow e a frase "A compatibilidade é uma sugestão, não uma ativação".
+2. Abas com contador: "Para ativar" (padrão) · "Já ativas" · "Não se aplicam". Ativada sai da lista principal.
+3. Uma coluna de linhas compactas (padrão de lista do Eithra, sem cards grandes), agrupadas pelo grupo (Ar-condicionado, Áreas comuns, Drenagem…) como título de seção. O grupo não se repete dentro da linha.
+4. Cada linha: título; abaixo "Frequência · motivo curto" gerado das evidências ("Você tem 3 ar-condicionados (Espaço gourmet, Portaria, Salão de festas)"). Selos só quando existirem: "Fornecedor especializado", "Validação técnica", "Depende de condição". Checklist recolhido ("Ver checklist (5)").
+5. Ações como ícones sem borda (44 px): bx-check-circle "Ativar", bx-pencil "Ajustar antes", bx-x "Não se aplica". Em "Já ativas": bx-chevron-right "Abrir atividade". Em "Não se aplicam": bx-undo "Reabrir".
+6. ATIVAR EM UM TOQUE: modelo que não é condicional, não exige fornecedor especializado e não exige validação técnica → POST para rota nova rotinas:ativar_modelo_rapido (modelos-preventivos/<slug:chave>/ativar/) que chama ativar_modelo com os valores sugeridos e confirmar_frequencia=True; volta com "Atividade criada. Ajuste quando quiser". Se exige confirmação, o ícone abre o ajuste do item 7.
+7. AJUSTAR NA PRÓPRIA LINHA: a linha expande com frequência em botões (Toda semana · Todo mês · A cada 3 meses · A cada 6 meses · Todo ano), "Começa em", fornecedor (quando pedido) e UMA caixa de confirmação com o texto montado só com o que se aplica. Marcar envia todos os confirmar_* aplicáveis. Botão "Ativar" e link "Cancelar". A página revisar_modelo_preventivo continua existindo, mas a tela não leva mais até ela.
+8. "Não se aplica": observação opcional inline e confirmação com um toque.
+
+TESTES
+- Crie só apps/rotinas/tests/test_sugestoes_layout.py: contadores das abas; ativada some de "Para ativar"; ativar rápido funciona em modelo simples e é recusado em modelo condicional/fornecedor/validação; a caixa única envia os confirmar_* e ativa; "Não se aplica" e "Reabrir" funcionam; motivo em linguagem simples aparece.
+- Ajuste testes de layout antigos da biblioteca que contradigam (explique cada um).
+- Rode só esse arquivo e apps.rotinas.tests.test_biblioteca_preventiva; no fim, UMA rodada de apps.rotinas.
+
+COMMIT: "feat(rotinas): sugestoes de atividades simples e ativacao rapida"

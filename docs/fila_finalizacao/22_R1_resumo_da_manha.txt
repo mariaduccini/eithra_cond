@@ -1,0 +1,17 @@
+R1 — Resumo da manhã para a síndica e a supervisão
+
+OBJETIVO
+Às 7h, cada uma recebe um resumo curto do que pede ação hoje, sem precisar abrir o sistema.
+
+O QUE FAZER (decidido)
+1. Conteúdo, por regra (nada de IA): urgentes do Inspetor (até 3), demandas atrasadas (quantas + 3 mais antigas), manutenções previstas para hoje, vencimentos em até 7 dias, encomendas paradas há mais de 3 dias, câmeras críticas sem imagem (se o Vision estiver ativo), avaliações "Não resolvido" de ontem. Bloco vazio não aparece. Tudo vazio: "Nada urgente hoje."
+2. Canal: e-mail (Django send_mail com SMTP do .env.local; sem senha no código). Assunto "Rio Vermelho · hoje: 2 urgentes, 5 atrasadas". Corpo em HTML simples + texto puro, com links para o sistema pelo endereço do túnel (EITHRA_URL_PUBLICA). Sem dado de morador além de "apto" quando inevitável (encomenda).
+3. Destinatários: síndica e supervisão do condomínio, cada uma pode desligar em "Meu perfil".
+4. Comando enviar_resumo_da_manha [--condominio] [--simular] (simular imprime e não envia). Tarefa "Eithra - Resumo da manhã" 07:00 no registrar_tarefas.ps1 (N1).
+5. Prévia: em Meu dia, link "Ver o resumo de hoje" que mostra o mesmo conteúdo na tela.
+
+TESTES
+- Crie só apps/core/tests/test_resumo_da_manha.py: blocos vazios somem; tudo vazio dá a frase certa; pessoa que desligou não recebe; --simular não envia; assunto com os números certos.
+- Rode só esse arquivo; no fim, UMA rodada de apps.core.
+
+COMMIT: "feat(core): resumo da manha por e-mail para sindica e supervisao"

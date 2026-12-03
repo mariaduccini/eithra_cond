@@ -1,0 +1,27 @@
+U7 — Modais de criar e editar no padrão curto (os que ainda faltam)
+
+ANTES: alguns modais já foram refeitos (manutenção com "+ Mais detalhes", compra curta, "Completar" da manutenção só com o que falta). Componentes existentes: templates/pages/cadastros/_campo.html e _campo_botoes.html. Faça uma tabela: modal | já no padrão? | o que falta. Faça só os que faltam.
+
+PADRÃO (decidido)
+1. Só o essencial à vista; o resto em "+ Mais detalhes (<lista curta>)" que abre sozinho se um campo de dentro tiver erro. Campo obrigatório nunca fica escondido.
+2. Escolha com até 6 opções = botões (_campo_botoes). Mais de 6 = lista suspensa.
+3. Componente novo templates/components/_repete.html para periodicidade: botões "Todo dia · Toda semana · Todo mês · A cada 3 meses · A cada 6 meses · Todo ano · Outra"; aparece SÓ o detalhe do caso (dias da semana em botões; "no dia" número; dia e mês; "a cada [n] [dias/semanas/meses]"); prévia em linguagem simples ("Toda quarta · próximas: 02/12, 09/12, 16/12"). Campos escondidos vão com valores coerentes (diária → dia_semana/dia_mes/mes_ano vazios). Mesmos names de RotinaForm; em PlanoPreventivoForm, mapear para frequencia/frequencia_intervalo_personalizado/frequencia_unidade_personalizada.
+4. Texto longo (descrição, observação) com o microfone padrão quando a voz estiver disponível.
+5. Rodapé: "Cancelar" link discreto + botão com verbo. Sem rolagem no estado inicial em 1366×768.
+6. "Retirar da operação" → "Desativar"; "Devolver à operação" → "Ativar".
+
+ESSENCIAIS POR FORMULÁRIO (o resto em Mais detalhes)
+- Atividade programada (RotinaForm): título, Repete, responsável, local. Início assume hoje.
+- Plano preventivo: título, Repete, equipamento ou local, próxima data.
+- Fornecedor: nome, telefone/WhatsApp, especialidades (botões).
+- Equipamento e Local: nome, local/tipo.
+- Contrato, Garantia, Documento: título/objeto, fornecedor ou emissor, fim/validade, arquivo.
+- Pessoa: nome, unidade e vínculo, WhatsApp, aceita avisos por WhatsApp.
+- Demanda (editar): título, local, responsável; o "Completar" da demanda mostra SÓ os campos vazios (mesmo padrão da manutenção).
+
+TESTES
+- Um arquivo novo por módulo tocado (test_modal_curto.py): essenciais visíveis, demais dentro de Mais detalhes, botões com o mesmo name; para _repete: Todo dia, Toda quarta, Todo dia 18, A cada 6 meses, Todo ano em 18/11, Outra a cada 15 dias — cada um salva igual ao formulário antigo.
+- Ajuste testes de layout antigos que contradigam.
+- Um commit por módulo; rode só os testes do módulo daquele commit.
+
+COMMIT (por módulo): "ux(<modulo>): modais curtos com o essencial, escolhas em botoes e mais detalhes"

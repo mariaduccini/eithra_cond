@@ -1,0 +1,35 @@
+V3 — Telas do Vision no padrão do Eithra e tratamento por exceção
+
+ANTES: liste as telas atuais (visao_geral, cameras, camera, atencao, historico, indicadores, regras) e o que cada uma mostra. Faça só o que falta abaixo.
+
+OBJETIVO
+A síndica abre o Vision e vê em 3 segundos se está tudo bem. Só o que pede ação aparece em destaque. Nenhuma grade de vídeo.
+
+O QUE FAZER (decidido)
+1. Um item de menu "Câmeras" (já existe) abre a VISÃO GERAL, que tem:
+   - Frase do topo: "Tudo funcionando" (verde) ou "2 câmeras sem imagem · 1 portão aberto" (âmbar/vermelho), com a hora da última checagem. Worker parado há mais de 30 min: faixa vermelha "A checagem parou às 14:20" — é o aviso mais importante da tela.
+   - 4 números: câmeras online, sem imagem, em manutenção, eventos para confirmar.
+   - "Precisa de você": lista curta (no máx. 5) de eventos e falhas abertos, com ação direta (Confirmar, Descartar, Pôr em manutenção). Borda vermelha nas críticas (eithra-linha-destaque).
+   - "Por área": portaria, portões, garagens, piscina, resíduos, áreas comuns — cada área uma linha com ícone de situação e quantas câmeras. Clique abre a lista filtrada.
+2. Lista de câmeras: grade (Câmera | Local | Situação chip | Desde | Finalidade | Ações). Ordenada por: críticas com problema, outras com problema, em manutenção, ok. Câmera sem local ou sem finalidade: chip âmbar "+ local" / "+ finalidade". Filtros em chips com contador. Paginação discreta (componente já existente).
+3. Detalhe da câmera: padrão de detalhe do Eithra (topo com chips, frase-resumo "Sem imagem desde 13:05 — 3 checagens seguidas", dados uma vez cada, linha do tempo de disponibilidade das últimas 48 h como faixa colorida). Configuração (ROI, finalidade, criticidade, referência do portão) num modal curto "Configurar", com só os campos que fazem sentido para a finalidade.
+4. Ver imagem SOB DEMANDA (decidido agora): botão "Ver agora" no detalhe, só para síndica/supervisão, que busca UM quadro do stream secundário, mostra na tela e NÃO guarda. Cada visualização grava auditoria (quem, quando, qual câmera). Sem vídeo contínuo. Serve para calibrar ROI e conferir alarme.
+5. Tratamento: Confirmar evento → escolhe em botões "Abrir demanda" / "Abrir manutenção" / "Só registrar"; a demanda nasce com local da câmera, título curto ("Portão da garagem aberto 12 min") e o link do evento. Descartar → motivo em botões. Nada vira demanda sem esse toque.
+6. Aviso: falha de câmera crítica confirmada (3 checagens) e evento confirmado oferecem "Avisar no WhatsApp" (wa.me, mesmo padrão da portaria: abre a conversa com o texto pronto para a supervisão; se não houver, a síndica). Sem envio automático.
+7. Indicadores: manter os existentes, com a regra "sem avaliação ≠ disponível". Acrescentar: eventos confirmados × descartados por regra (qualidade do alarme) e tempo entre evento e tratamento. Nada sobre pessoas ou funcionários.
+8. Mobile: visão geral e "Precisa de você" usáveis no celular (toque de 44 px).
+
+TESTES
+- Crie só apps/vision/tests/test_telas_v3.py:
+  - worker parado há 31 min → faixa vermelha; 29 min → não;
+  - ordem da lista (crítica com problema primeiro);
+  - câmera sem local mostra "+ local";
+  - "Ver agora" grava auditoria e não grava arquivo de imagem (fonte simulada);
+  - "Ver agora" negado para quem não é síndica/supervisão;
+  - confirmar com "Abrir demanda" cria demanda com local e link; "Só registrar" não cria;
+  - descartar exige motivo;
+  - indicador confirmados × descartados conta certo.
+- Rode só esse arquivo; no fim, UMA rodada de apps.vision.
+
+COMMIT: "feat(vision): visao geral por excecao, lista e detalhe no padrao Eithra, ver agora auditado e tratamento com um toque"
+RELATÓRIO: até 6 linhas + hash + print da visão geral real.

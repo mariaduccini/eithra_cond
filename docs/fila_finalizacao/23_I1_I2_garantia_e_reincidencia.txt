@@ -1,0 +1,14 @@
+I1 + I2 — Garantia/contrato e reincidência na hora de abrir o serviço
+
+ANTES: apps/cadastros/memoria.py já tem _reincidencia; Garantia e ContratoFornecedor existem em governança. Liste em 3 linhas o que já aparece hoje e onde.
+
+O QUE FAZER (decidido)
+1. I1 Garantia/contrato: ao criar ou abrir uma manutenção (ou demanda) com equipamento ou local, se houver Garantia ativa ou ContratoFornecedor ativo que cubra aquele equipamento/local/tipo, mostrar no topo um aviso âmbar: "Em garantia com <fornecedor> até dd/mm/aaaa — acione antes de pagar" (ou "Coberto pelo contrato de manutenção de <fornecedor>"), com link para a garantia/contrato e ação "Chamar <fornecedor>" (wa.me se o fornecedor tiver WhatsApp). No modal de concluir, se houver custo real e garantia ativa, pergunta em botões: "Foi coberto pela garantia?" Sim/Não.
+2. I2 Reincidência: no detalhe da demanda/manutenção, se o mesmo equipamento ou local teve 2+ serviços do mesmo tipo de problema nos últimos 6 meses, aviso "3ª vez em 6 meses (última: 12/10, troca de selo)" com os links. Na lista, chip pequeno "Reincidente". No Inspetor, achado de atenção "Reincidência: <equipamento>" quando passar de 3 em 6 meses.
+3. Nada de IA: casamento por equipamento, local e categoria/tipo já cadastrados.
+
+TESTES
+- Crie só apps/manutencoes/tests/test_garantia_reincidencia.py: garantia ativa mostra aviso; vencida não; contrato do tipo cobre; concluir com custo pergunta da garantia; 3 serviços em 6 meses mostram reincidência e geram achado; 2 em 8 meses não.
+- Rode só esse arquivo; no fim, UMA rodada de apps.manutencoes e apps.inspecao.
+
+COMMIT: "feat(manutencoes): aviso de garantia ou contrato e de reincidencia ao abrir o servico"

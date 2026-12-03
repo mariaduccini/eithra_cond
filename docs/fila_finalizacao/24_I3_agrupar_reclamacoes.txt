@@ -1,0 +1,17 @@
+I3 — Juntar reclamações sobre a mesma coisa
+
+OBJETIVO
+Quando 3 moradores reclamam do mesmo vazamento, vira UMA demanda com 3 pedidos, e todos recebem o retorno.
+
+O QUE FAZER (decidido)
+1. Ao registrar uma demanda (qualquer origem), procurar demandas ABERTAS do mesmo condomínio com mesmo local (ou local pai/filho) e mesma categoria, dos últimos 30 dias. Achou: aviso no modal "Parece com: <título> (aberta há 3 dias)" com botões "É a mesma" / "É outra".
+2. "É a mesma": a nova vira PEDIDO ligado à existente (modelo novo PedidoAgrupado: demanda_principal, demanda_ou_relato original, solicitante, criado_em; migração) — não cria demanda nova. A principal mostra "Pedido por 3 moradores" e a lista de quem pediu só para a gestão.
+3. Retorno: o aviso ao morador do D1, quando a principal muda, oferece avisar TODOS os solicitantes ligados (um toque por pessoa, wa.me).
+4. Sem IA nesta entrega: casamento por local + categoria + palavras-chave do título (normalizadas). Similaridade de texto (difflib) só como desempate.
+5. Assembleia (A5): pedidos agrupados contam como 1 assunto com N pedidos.
+
+TESTES
+- Crie só apps/demandas/tests/test_agrupar.py: mesma categoria e local sugerem; local diferente não; "É a mesma" não cria demanda e liga o pedido; contagem "Pedido por N"; aviso oferece todos os solicitantes; morador nunca vê nome dos outros.
+- Rode só esse arquivo; no fim, UMA rodada de apps.demandas.
+
+COMMIT: "feat(demandas): juntar reclamacoes iguais numa demanda com varios pedidos"

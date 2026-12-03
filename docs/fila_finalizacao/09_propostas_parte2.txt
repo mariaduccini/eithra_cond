@@ -1,0 +1,19 @@
+Leitor de propostas, parte 2 (com IA local, opcional)
+
+OBJETIVO: usar a IA (Ollama local, pelo formato OpenAI que apps/core/llm.py já usa) para organizar os itens e checar o escopo da proposta, sem quebrar a voz e sem a IA nunca decidir números.
+
+DECISÕES (não discutir):
+1. Configuração separada da voz: novas variáveis EITHRA_AUDIO_BASE_URL e EITHRA_AUDIO_API_KEY (se vazias, usam as de LLM como hoje) em config/settings/base.py e apps/core/audio.py; e EITHRA_LLM_TIMEOUT_DOCUMENTO (padrão 60 s) para leituras longas. Assim dá para apontar a leitura para o Ollama (http://localhost:11434/v1) e manter a voz onde está.
+2. Na PropostaFornecedor, quando llm.disponivel(): pedir à IA, com o texto da proposta e a lista de entregas da etapa (ProjetoItem filhos), um JSON com: itens normalizados (descrição curta), quais entregas da etapa a proposta cobre e quais não cobre, e até 5 perguntas extras. Validar o JSON; descartar qualquer número vindo da IA (valores e quantidades continuam os da extração por regras); guardar em verificacao["ia"] com o modelo usado. Sem IA ou com falha, a tela funciona igual à parte 1.
+3. Na tela: bloco "Escopo" com "Cobre" e "Não cobre" (entregas da etapa) e as perguntas da IA marcadas como "sugestão", junto das perguntas por regra no "Copiar perguntas".
+
+TESTES: testes curtos em apps.governanca e apps.core com o cliente LLM simulado: JSON válido preenche escopo e perguntas; número vindo da IA é ignorado; JSON inválido não quebra e não grava ia; sem IA configurada nada muda; voz usa EITHRA_AUDIO_BASE_URL quando definida. Rode só os arquivos de teste novos desta parte, com --keepdb --failfast; se o mesmo teste falhar 2 vezes seguidas sem progresso, PARE e escreva o que falhou.
+No fim: commit "feat(propostas): escopo e perguntas com IA local, voz com endereco proprio", push na main, resumo de até 5 linhas.
+
+Depois desse commit, para usar o Ollama: no `.env.local`, `EITHRA_LLM_BASE_URL=http://localhost:11434/v1`, `EITHRA_LLM_MODEL=qwen2.5:7b` (ou o modelo que você já usa), `EITHRA_LLM_API_KEY=ollama`, e mantenha `EITHRA_AUDIO_BASE_URL` e `EITHRA_AUDIO_API_KEY` apontando para o serviço de voz atual.
+
+REGRAS DE ENTREGA (valem para este prompt)
+- git add só com caminhos explícitos dos arquivos alterados e dos testes novos. Nunca git add -A ou ".". Nada de .env*, backups, *.bak, logs/, local_data, manage-local.ps1, acesso-remoto.ps1 ou PDFs reais.
+- Migração: crie e explique, mas só rode migrate se nenhum outro prompt estiver em andamento.
+- Não rode a suíte inteira. Só os testes indicados acima.
+- Relatório final curto: o que mudou (até 5 linhas), resultado dos testes, migração criada (sim/não) e hash do commit.
