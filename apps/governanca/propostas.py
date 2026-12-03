@@ -47,13 +47,13 @@ _TOTAL = re.compile(
 )
 # Um percentual solto no texto: parcela de pagamento, desconto, retenção.
 _PERCENTUAL = re.compile(r"\b(\d{1,3})(?:[.,]\d+)?\s*%")
-# Um compromisso com número: "até 20 visitas", "100% das fachadas". São o que a
-# proposta promete entregar em quantidade — e merecem destaque na leitura.
+# Um compromisso com número: o que a proposta promete entregar em quantidade.
+# Não é uma lista de substantivos de um caso — é a estrutura: um limite ("até N
+# <coisa>") ou uma fração de algo ("N% de <coisa>"). Preso à forma, vale para
+# qualquer objeto, e não só para uma vistoria de fachada.
 _COMPROMISSO = re.compile(
-    r"at[ée]\s+\d{1,4}\s+(?:visitas?|vistorias?|dias?\s+[uú]teis?|dias?|meses?|"
-    r"horas?|medi[cç][õo]es|parcelas?)"
-    r"|\d{1,3}\s*%\s*(?:d[aeo]s?\s+)?(?:fachadas?|cobertura|[aá]reas?|pastilhas?|"
-    r"pintura|revestimento|[aá]rea)",
+    r"at[ée]\s+\d{1,4}\s+[a-zà-ú]{4,}"
+    r"|\d{1,3}\s*%\s+(?:d[aeo]s?\s+)[a-zà-ú]{4,}",
     re.IGNORECASE,
 )
 _CNPJ = re.compile(r"\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}")

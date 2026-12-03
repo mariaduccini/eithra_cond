@@ -846,3 +846,112 @@ class MensagemAoFornecedorTests(TestCase):
             corpo.index("Pode vincular as parcelas?"),
             corpo.index("Pode enviar o CNPJ?"),
         )
+
+
+class GeneralizacaoTests(TestCase):
+    """O mesmo motor lê naturezas diferentes sem código feito para um caso.
+
+    Uma obra, um serviço continuado, um fornecimento e uma inspeção técnica
+    passam pelo mesmo motor: o que muda são as palavras do documento, nunca uma
+    regra escrita para um fornecedor, um valor ou um objeto específico.
+    """
+
+    # (rótulo, documento, natureza esperada, total esperado)
+    PROPOSTAS = (
+        (
+            "obra",
+            "Construtora Alfa Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "1. OBJETO\n"
+            "Reforma completa do salão de festas, com troca de piso e pintura.\n"
+            "2. ITENS\n"
+            "2.1 Demolição do piso existente 40 M2 R$ 3.200,00\n"
+            "2.2 Assentamento de porcelanato 40 M2 R$ 6.800,00\n"
+            "9.1 Preço global da obra: R$ 10.000,00\n"
+            "Prazo de execução: 90 dias.\n",
+            "obra",
+            Decimal("10000.00"),
+        ),
+        (
+            "servico continuado",
+            "Limpeza Beta Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "1. OBJETO\n"
+            "Limpeza mensal das áreas comuns, com equipe fixa e materiais.\n"
+            "2. COBERTURA\n"
+            "Cobertura de 100% das áreas comuns, todos os dias úteis.\n"
+            "9.1 Valor global mensal: R$ 8.500,00\n"
+            "Vigência do contrato: 12 meses.\n",
+            "servico_continuado",
+            Decimal("8500.00"),
+        ),
+        (
+            "fornecimento",
+            "Materiais Gama Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "1. OBJETO\n"
+            "Fornecimento e aquisição de material elétrico para os quadros.\n"
+            "2. ITENS\n"
+            "2.1 Disjuntor 20 UN R$ 35,00\n"
+            "2.2 Cabo flexível 100 M R$ 12,00\n"
+            "9.1 Valor total: R$ 1.900,00\n"
+            "Garantia do fabricante: 12 meses.\n"
+            "Prazo de entrega: 15 dias.\n",
+            "fornecimento",
+            Decimal("1900.00"),
+        ),
+        (
+            "inspecao tecnica",
+            "Vistoria Delta Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "1. OBJETO\n"
+            "Inspeção predial com laudo técnico e diagnóstico das instalações.\n"
+            "2. ESCOPO\n"
+            "2.1 Limite de até 30 unidades vistoriadas por visita.\n"
+            "9.1 Preço global dos serviços: R$ 4.500,00\n"
+            "Prazo de execução: 45 dias.\n",
+            "inspecao_tecnica",
+            Decimal("4500.00"),
+        ),
+    )
+
+    def test_o_total_e_lido_em_toda_natureza(self):
+        for rotulo, texto, _, total in self.PROPOSTAS:
+            with self.subTest(rotulo):
+                leitura = propostas.ler_proposta(texto)
+                self.assertEqual(leitura.valor_total_declarado, total)
+
+    def test_a_natureza_e_deduzida_do_documento(self):
+        for rotulo, texto, natureza, _ in self.PROPOSTAS:
+            with self.subTest(rotulo):
+                leitura = propostas.ler_proposta(texto)
+                self.assertEqual(
+                    propostas._natureza_do_documento(propostas._sem_acento(texto)),
+                    natureza,
+                )
+                self.assertTrue(leitura.itens or leitura.valor_total_declarado)
+
+    def test_compromisso_com_qualquer_objeto_e_reconhecido(self):
+        # "unidades" e "áreas comuns" não estão em lista alguma: o que reconhece
+        # o compromisso é a forma ("até N X", "N% de X"), não o substantivo.
+        leitura = propostas.ler_proposta(self.PROPOSTAS[3][1])
+        linhas = _por_chave(propostas.verificar(leitura, self.PROPOSTAS[3][1]))
+        self.assertIn("30 unidades", linhas["compromissos"]["rotulo"])
+        leitura = propostas.ler_proposta(self.PROPOSTAS[1][1])
+        linhas = _por_chave(propostas.verificar(leitura, self.PROPOSTAS[1][1]))
+        self.assertIn("100% das áreas", linhas["compromissos"]["rotulo"])
+
+    def test_pagamento_em_percentual_nao_vira_compromisso(self):
+        texto = self.PROPOSTAS[0][1] + (
+            "Pagamento: 50% antes do início e 50% na entrega.\n"
+        )
+        linhas = _por_chave(propostas.verificar(propostas.ler_proposta(texto), texto))
+        self.assertNotIn("50%", linhas.get("compromissos", {}).get("rotulo", ""))
+
+    def test_documento_de_natureza_desconhecida_nao_quebra(self):
+        texto = "Fornecedor Genérico Ltda\nCNPJ 11.222.333/0001-99\nSem objeto claro.\n"
+        leitura = propostas.ler_proposta(texto)
+        linhas = _por_chave(propostas.verificar(leitura, texto))
+        self.assertTrue(linhas)
+        for linha in linhas.values():
+            self.assertIn(linha["categoria"], CategoriaDoAchado.values)
