@@ -18,6 +18,7 @@ garantia que precisa dizer o que cobre é do domínio, e a tela apenas mostra, e
 linguagem humana, o motivo da recusa.
 """
 import uuid
+import json
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -41,7 +42,7 @@ from apps.core.storage import ErroDeStorage
 from apps.demandas.constants import StatusDemanda
 from apps.demandas.models import Demanda
 
-from . import arquivos, assembleia, atas, services
+from . import arquivos, assembleia, atas, importacao, services
 from .constants import (
     TOM_POR_SITUACAO_ITEM,
     ClasseProjeto,
@@ -49,6 +50,8 @@ from .constants import (
     FonteDoValor,
     OrigemDoPrazo,
     RateioItemAta,
+    SituacaoAta,
+    SituacaoImportacaoAta,
     SituacaoItemAta,
     SituacaoVigencia,
     StatusProjeto,
@@ -74,6 +77,7 @@ from .models import (
     DocumentoOperacional,
     Garantia,
     HistoricoItemAta,
+    ImportacaoAta,
     ItemAta,
     PagamentoItemAta,
     Projeto,
@@ -2478,6 +2482,80 @@ def adicionar_item(request, pk):
 
 
 @login_required
+@require_POST
+def importar_ata(request):
+    """Lê as atas que chegaram em arquivo e abre a primeira para conferência.
+
+    O modal aceita vários arquivos de uma vez; cada um vira uma importação
+    própria. Um arquivo recusado não derruba os outros — cada um é lido por si.
+    """
+    atual = _condominio_para_editar_atas(request)
+    enviados = request.FILES.getlist("arquivos")
+    if not enviados:
+        messages.error(request, "Escolha pelo menos um arquivo de ata.")
+        return _render_atas(request, modal="importar", status=400)
+
+    criadas = []
+    for arquivo in enviados:
+        try:
+            criadas.append(
+                services.importar_ata_do_arquivo(
+                    condominio=atual, criado_por=request.user, arquivo=arquivo
+                )
+            )
+        except (
+            arquivos.ErroDeArquivo,
+            ErroDeStorage,
+            services.ErroDeGovernanca,
+        ) as erro:
+            messages.error(request, f"{getattr(arquivo, 'name', 'arquivo')}: {erro}")
+    if not criadas:
+        return _render_atas(request, modal="importar", status=400)
+
+    messages.success(request, _frase_das_importacoes(criadas))
+    return redirect(_destino_da_importacao(criadas[0]))
+
+
+@login_required
+def conferir_importacao(request, pk):
+    """A ata lida do arquivo, aberta para a síndica conferir e corrigir."""
+    return _render_importacao(request, _importacao_para_ver(request, pk))
+
+
+@login_required
+@require_POST
+def gravar_importacao(request, pk):
+    """Grava a ata com o que a síndica conferiu — pelos serviços de sempre."""
+    atual = _condominio_para_editar_atas(request)
+    importacao_em_vista = _importacao_para_editar(request, pk, atual)
+    dados = _dados_da_importacao(request.POST)
+    itens = _itens_do_formulario(request.POST.get("itens"), condominio=atual)
+    try:
+        ata = services.gravar_importacao(
+            importacao=importacao_em_vista,
+            usuario=request.user,
+            dados=dados,
+            itens=itens,
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return _render_importacao(request, importacao_em_vista, status=400)
+    messages.success(request, "Ata gravada.")
+    return redirect(_destino_da_ata(ata))
+
+
+@login_required
+@require_POST
+def descartar_importacao(request, pk):
+    """Descarta o rascunho: ele não vira ata."""
+    atual = _condominio_para_editar_atas(request)
+    importacao_em_vista = _importacao_para_editar(request, pk, atual)
+    services.descartar_importacao(importacao=importacao_em_vista)
+    messages.success(request, "Importação descartada.")
+    return redirect(_destino("governanca:atas", atual))
+
+
+@login_required
 def decisoes(request):
     """As decisões registradas nas atas, para acompanhar o que ficou em aberto."""
     visiveis = _condominios_para_ver(request)
@@ -2597,6 +2675,7 @@ def _render_atas(request, *, formulario_ata=None, modal=None, status=200):
     if tipo not in dict(TipoAta.choices):
         tipo = ""
     ano = (request.GET.get("ano") or "").strip()
+    termo = base["termo"]
 
     consulta = Ata.objects.filter(condominio=atual)
     if tipo:
@@ -2621,10 +2700,266 @@ def _render_atas(request, *, formulario_ata=None, modal=None, status=200):
         "filtro_tipo": tipo,
         "filtro_ano": ano,
         "anos": anos,
+        "rascunhos": _rascunhos_do_condominio(atual) if editavel else [],
+        "resultados": _buscar_nas_atas(atual, termo),
+        "termo": termo,
+        "limite_arquivo": arquivos.limite_legivel(),
         "formulario_ata": formulario_ata or AtaForm(condominio=atual),
         "modal_aberto": modal,
     }
     return render(request, "pages/governanca/atas.html", contexto, status=status)
+
+
+def _render_importacao(request, importacao_em_vista, *, status=200):
+    """A conferência da ata importada: cabeçalho, arquivo e itens em grade."""
+    base = _base_da_pagina(request)
+    leitura = importacao_em_vista.leitura or {}
+    itens = [
+        _item_importado_para_tela(bruto, indice)
+        for indice, bruto in enumerate(leitura.get("itens") or [])
+    ]
+    duplicada = services.ata_duplicada(
+        condominio=importacao_em_vista.condominio,
+        tipo=leitura.get("tipo") or TipoAta.AGO,
+        data=_data_iso(leitura.get("data")),
+    )
+    contexto = {
+        **base,
+        "condominio_atual": importacao_em_vista.condominio,
+        "logo_do_condominio": logo.endereco(importacao_em_vista.condominio),
+        "pode_editar": pode_editar_atas(
+            request.user, importacao_em_vista.condominio
+        ),
+        "importacao": _importacao_para_tela(importacao_em_vista),
+        "leitura": leitura,
+        "itens": itens,
+        "duplicada": duplicada,
+        "tipos_item": TipoItemAta.choices,
+        "votacoes": VotacaoItemAta.choices,
+        "tipos_ata": TipoAta.choices,
+    }
+    return render(
+        request, "pages/governanca/importar_ata.html", contexto, status=status
+    )
+
+
+# -- Ata importada: tradução para a tela ----------------------------------------
+
+
+def _frase_das_importacoes(importacoes) -> str:
+    """O que dizer depois de ler os arquivos, no singular ou no plural."""
+    if len(importacoes) == 1:
+        return "Ata lida. Confira antes de gravar."
+    return f"{len(importacoes)} atas lidas. Confira uma por uma antes de gravar."
+
+
+def _importacao_para_tela(importacao_em_vista) -> dict:
+    """A importação como a lista de rascunhos e o cabeçalho a leem."""
+    leitura = importacao_em_vista.leitura or {}
+    data = _data_iso(leitura.get("data"))
+    arquivo = (
+        importacao_em_vista.documento.arquivos.filter(ativo=True).first()
+        if importacao_em_vista.documento_id
+        else None
+    )
+    return {
+        "pk": importacao_em_vista.pk,
+        "situacao": importacao_em_vista.situacao,
+        "situacao_texto": importacao_em_vista.get_situacao_display(),
+        "arquivo_nome": importacao_em_vista.nome_do_arquivo,
+        "arquivo": arquivos.resumo_do_arquivo(arquivo) if arquivo else None,
+        "tem_texto": bool((importacao_em_vista.texto_extraido or "").strip()),
+        "tipo": leitura.get("tipo") or "",
+        "tipo_texto": dict(TipoAta.choices).get(leitura.get("tipo") or "", ""),
+        "data": data.isoformat() if data else "",
+        "data_texto": data.strftime("%d/%m/%Y") if data else "Data não identificada",
+        "data_para_campo": data.isoformat() if data else "",
+        "assunto": leitura.get("assunto") or "",
+        "presentes": leitura.get("presentes") or "",
+        "itens_total": len(leitura.get("itens") or []),
+        "usou_ia": bool(leitura.get("usou_ia")),
+        "avisos": leitura.get("avisos") or [],
+    }
+
+
+def _item_importado_para_tela(bruto: dict, indice: int) -> dict:
+    """O item proposto pela leitura, com os chips do que ainda falta."""
+    tipo = str(bruto.get("tipo") or "")
+    valor = str(bruto.get("valor_aprovado") or "")
+    parcelas = str(bruto.get("parcelas") or "")
+    faltando = []
+    if not tipo:
+        faltando.append("+ tipo")
+    if tipo == TipoItemAta.FINANCEIRA:
+        if not valor:
+            faltando.append("+ valor")
+        if not parcelas:
+            faltando.append("+ parcelas")
+    votacao = str(bruto.get("votacao") or "")
+    return {
+        "indice": indice,
+        "tipo": tipo,
+        "tipo_texto": dict(TipoItemAta.choices).get(tipo, "A confirmar"),
+        "resumo": bruto.get("resumo") or "",
+        "trecho": bruto.get("trecho") or "",
+        "pagina": bruto.get("pagina") or "",
+        "pauta_numero": bruto.get("pauta_numero") or "",
+        "votacao": votacao,
+        "votacao_texto": dict(VotacaoItemAta.choices).get(votacao, ""),
+        "valor": valor,
+        "parcelas": parcelas,
+        "primeira_competencia": bruto.get("primeira_competencia") or "",
+        "responsavel_ata": bruto.get("responsavel_ata") or "",
+        "chave_receita": bruto.get("chave_receita") or "",
+        "ata_citada_texto": bruto.get("ata_citada_texto") or "",
+        "faltando": faltando,
+    }
+
+
+def _rascunhos_do_condominio(condominio) -> list[dict]:
+    """As importações ainda em andamento, da reunião mais antiga para a mais nova."""
+    pendentes = ImportacaoAta.objects.filter(
+        condominio=condominio,
+        situacao__in=(
+            SituacaoImportacaoAta.LENDO,
+            SituacaoImportacaoAta.PARA_CONFERIR,
+        ),
+    )
+    rascunhos = [_importacao_para_tela(imp) for imp in pendentes]
+    rascunhos.sort(key=lambda rascunho: rascunho["data"] or "9999-12-31")
+    return rascunhos
+
+
+def _buscar_nas_atas(condominio, termo: str) -> list[dict]:
+    """Os itens de todas as atas que casam com a busca, de todos os anos.
+
+    A busca olha o resumo e o trecho do item — o que a ata disse e como ela
+    disse. Ata antiga entra como qualquer outra.
+    """
+    if not termo or not condominio:
+        return []
+    itens = (
+        ItemAta.objects.filter(ata__condominio=condominio)
+        .filter(Q(resumo__icontains=termo) | Q(trecho__icontains=termo))
+        .select_related("ata")
+        .order_by("-ata__data", "numero")
+    )
+    return [
+        {
+            "pk": item.pk,
+            "rotulo": f"{item.ata.get_tipo_display()} {item.ata.data:%d/%m/%Y} · item {item.numero}",
+            "resumo": item.resumo,
+            "valor": _moeda(item.valor_aprovado) if item.valor_aprovado is not None else "",
+            "votacao": item.get_votacao_display() if item.votacao else "",
+            "situacao_texto": item.get_situacao_display(),
+            "destino": _destino_da_ata(item.ata),
+        }
+        for item in itens
+    ]
+
+
+def _dados_da_importacao(post) -> dict:
+    """O cabeçalho da ata como a síndica o deixou na conferência."""
+    return {
+        "tipo": post.get("tipo") or TipoAta.AGO,
+        "data": _data_do_post(post.get("data")),
+        "assunto": (post.get("assunto") or "").strip(),
+        "presentes": _inteiro_do_post(post.get("presentes")),
+    }
+
+
+def _itens_do_formulario(texto, *, condominio):
+    """Os itens que a conferência enviou, já no formato que o serviço espera."""
+    if not texto:
+        return []
+    try:
+        bruto = json.loads(texto)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(bruto, list):
+        return []
+    itens = []
+    for item in bruto:
+        if not isinstance(item, dict):
+            continue
+        campos = _item_importado_do_formulario(item)
+        campos["substitui"] = _item_substituido(item.get("substitui"), condominio)
+        itens.append(campos)
+    return itens
+
+
+def _item_importado_do_formulario(bruto: dict) -> dict:
+    """Um item conferido, com os tipos certos para virar item de ata."""
+    tipo = bruto.get("tipo") or TipoItemAta.DECISAO
+    trecho = (bruto.get("trecho") or "").strip()[:300]
+    campos = {
+        "tipo": tipo,
+        "resumo": (bruto.get("resumo") or "").strip()[:300],
+        "trecho": trecho,
+        "pagina": _inteiro_do_post(bruto.get("pagina")),
+        "pauta_numero": _inteiro_do_post(bruto.get("pauta_numero")),
+        "votacao": bruto.get("votacao") or VotacaoItemAta.NAO_INFORMADO,
+        "responsavel_ata": (bruto.get("responsavel_ata") or "").strip()[:120],
+        "valor_aprovado": _decimal_do_post(bruto.get("valor_aprovado")),
+        "parcelas": _inteiro_do_post(bruto.get("parcelas")),
+        "primeira_competencia": _data_do_post(bruto.get("primeira_competencia")),
+        "chave_receita": (bruto.get("chave_receita") or "").strip()[:120],
+        "fonte": bruto.get("fonte") or "",
+        "rateio": bruto.get("rateio") or "",
+        "ainda_vale": bool(bruto.get("ainda_vale")),
+    }
+    if tipo == TipoItemAta.REFERENCIA and not bruto.get("ata_citada_texto"):
+        campos["ata_citada_texto"] = trecho[:200]
+    else:
+        campos["ata_citada_texto"] = (bruto.get("ata_citada_texto") or "").strip()[:200]
+    return campos
+
+
+def _item_substituido(valor, condominio):
+    """O item que este substitui, quando ele é deste condomínio."""
+    if not valor or not _eh_uuid(valor):
+        return None
+    return ItemAta.objects.filter(ata__condominio=condominio, pk=valor).first()
+
+
+def _data_do_post(valor):
+    """A data de um campo do formulário, ou nada quando vier vazia ou torta."""
+    texto = str(valor or "").strip()
+    if not texto:
+        return None
+    try:
+        return date.fromisoformat(texto)
+    except ValueError:
+        return None
+
+
+def _data_iso(valor):
+    """A data guardada na leitura (``AAAA-MM-DD``), ou nada."""
+    return _data_do_post(valor)
+
+
+def _inteiro_do_post(valor):
+    """Um inteiro de um campo do formulário, ou nada quando não houver."""
+    texto = str(valor or "").strip()
+    if not texto:
+        return None
+    try:
+        return int(texto)
+    except (TypeError, ValueError):
+        return None
+
+
+def _decimal_do_post(valor):
+    """Um valor em reais de um campo do formulário, ou nada quando não houver."""
+    texto = str(valor or "").strip()
+    if not texto:
+        return None
+    if "," in texto:
+        texto = texto.replace(".", "").replace(",", ".")
+    try:
+        return Decimal(texto)
+    except InvalidOperation:
+        return None
 
 
 def _render_conferir_ata(request, pk, *, formulario_item=None, status=200):
@@ -2934,11 +3269,16 @@ def _nome_do_usuario(usuario) -> str:
 def _condominio_para_editar_atas(request):
     """O condomínio em que esta pessoa mantém atas agora, ou a recusa devida.
 
-    Quem não enxerga a governança recebe 404 — não descobre que a tela existe.
-    Quem enxerga e não responde pelo condomínio (a supervisão) recebe 403: a
-    ata é legitima para essa pessoa, mexer nela não é.
+    Quem não acessa condomínio nenhum recebe 404 — não descobre que a tela
+    existe. Quem acessa o condomínio, mas não responde pela governança (o
+    morador) nem escreve a ata (a supervisão), recebe 403: a ata é legítima para
+    essa pessoa, mexer nela não é.
     """
-    visualizaveis = _condominios_para_ver(request)
+    if not condominios_do_usuario(request.user).exists():
+        raise Http404("Nenhum condomínio disponível.")
+    visualizaveis = condominios_para_ver(request.user)
+    if not visualizaveis.exists():
+        raise PermissionDenied("Esta pessoa não mantém as atas deste condomínio.")
     atual = _condominio_atual(request, visualizaveis)
     if not pode_editar_atas(request.user, atual):
         raise PermissionDenied("Esta pessoa não mantém as atas deste condomínio.")
@@ -2971,6 +3311,31 @@ def _destino_da_ata(ata) -> str:
     return (
         f"{reverse('governanca:conferir_ata', args=[ata.pk])}"
         f"?condominio={ata.condominio_id}"
+    )
+
+
+def _importacao_para_ver(request, pk):
+    """A importação de ata que esta pessoa enxerga agora."""
+    visiveis = _condominios_para_ver(request)
+    return _obter_ou_404(
+        ImportacaoAta.objects.filter(condominio__in=visiveis).select_related("documento"),
+        pk,
+    )
+
+
+def _importacao_para_editar(request, pk, condominio):
+    """A importação de ata que esta pessoa mantém no condomínio em vista."""
+    return _obter_ou_404(
+        ImportacaoAta.objects.filter(condominio=condominio).select_related("documento"),
+        pk,
+    )
+
+
+def _destino_da_importacao(importacao_em_vista) -> str:
+    """Abre a conferência da importação recém-lida."""
+    return (
+        f"{reverse('governanca:conferir_importacao', args=[importacao_em_vista.pk])}"
+        f"?condominio={importacao_em_vista.condominio_id}"
     )
 
 

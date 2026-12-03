@@ -23,7 +23,9 @@ hora. E o valor do contrato é informação operacional — diz quanto se paga, 
 substitui a contabilidade.
 """
 import re
+from datetime import timedelta
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -37,9 +39,11 @@ from apps.core.models import ItemImportacaoHistorica, VinculoImportacaoHistorica
 from apps.demandas.models import Demanda
 from apps.estoque.models import ItemCompra
 
+from . import arquivos, importacao
 from .constants import (
     OrigemDoPrazo,
     SituacaoAta,
+    SituacaoImportacaoAta,
     SituacaoItemAta,
     StatusProjeto,
     TipoItemAta,
@@ -61,6 +65,7 @@ from .models import (
     GarantiaItemCompra,
     GarantiaManutencao,
     HistoricoItemAta,
+    ImportacaoAta,
     ItemAta,
     PagamentoItemAta,
     Projeto,
@@ -1201,3 +1206,159 @@ def ligar_pagamentos(*, item: ItemAta, selecionados, usuario) -> list:
             item, usuario, f"{len(criados)} pagamento(s) ligado(s) do balanço."
         )
     return criados
+
+
+# -- Importação de ata ----------------------------------------------------------
+#
+# A síndica anexa o arquivo e recebe a ata montada para conferir. A importação é
+# o rascunho dessa ata: guarda o texto lido e o que a leitura propôs, e não vira
+# nada até a síndica gravar. Gravar usa as mesmas operações de sempre —
+# ``criar_ata`` e ``adicionar_item`` —, para não haver duas regras para a mesma
+# ata.
+
+
+# Uma ata é antiga quando a reunião foi há mais de doze meses. A importação de
+# ata antiga nasce como histórico: os itens já aconteceram, salvo o que a
+# síndica marcar como "ainda vale".
+DIAS_DE_ATA_ANTIGA = 365
+
+
+def ata_e_antiga(data, *, referencia=None) -> bool:
+    """Diz se a reunião foi há mais de doze meses."""
+    if data is None:
+        return False
+    hoje = referencia or timezone.localdate()
+    return data < hoje - timedelta(days=DIAS_DE_ATA_ANTIGA)
+
+
+def ata_duplicada(*, condominio, tipo, data):
+    """A ata já registrada com o mesmo condomínio, tipo e data, se houver."""
+    if condominio is None or data is None:
+        return None
+    return Ata.objects.filter(condominio=condominio, tipo=tipo, data=data).first()
+
+
+def _tipo_de_documento_da_ata(condominio, criado_por) -> TipoDocumento:
+    """O tipo de documento "Ata" do condomínio, criado na primeira importação."""
+    tipo, _ = TipoDocumento.objects.get_or_create(
+        condominio=condominio,
+        nome="Ata",
+        defaults={"criado_por": criado_por},
+    )
+    return tipo
+
+
+@transaction.atomic
+def importar_ata_do_arquivo(*, condominio, criado_por, arquivo) -> ImportacaoAta:
+    """Lê uma ata que chegou em arquivo e guarda o rascunho para conferência.
+
+    O arquivo vira um documento do condomínio e o texto é lido dele: da camada
+    textual do PDF, ou do OCR local quando não houver. As regras sempre rodam; a
+    IA local só entra se o Inspetor estiver configurado em endereço local. Nada
+    é gravado como ata — a síndica confere antes.
+    """
+    _exigir_condominio(condominio)
+    _exigir_autor(criado_por)
+
+    arquivo.seek(0)
+    conteudo = arquivo.read()
+    arquivo.seek(0)
+    detectado = arquivos.tipo_do_arquivo(conteudo)
+    mime = detectado[0] if detectado else ""
+
+    documento = criar_documento(
+        condominio=condominio,
+        criado_por=criado_por,
+        dados={
+            "tipo_documento": _tipo_de_documento_da_ata(condominio, criado_por),
+            "titulo": (getattr(arquivo, "name", "") or "Ata importada")[:180],
+        },
+    )
+    anexo = arquivos.anexar_arquivo(
+        documento=documento, arquivo=arquivo, usuario=criado_por
+    )
+
+    texto = importacao.texto_do_arquivo(conteudo, mime or anexo.mime_type)
+    leitura = importacao.interpretar(
+        texto,
+        base_url=getattr(settings, "EITHRA_INSPETOR_BASE_URL", ""),
+        modelo=getattr(settings, "EITHRA_INSPETOR_MODEL", ""),
+        api_key=getattr(settings, "EITHRA_INSPETOR_API_KEY", ""),
+        timeout=getattr(settings, "EITHRA_INSPETOR_TIMEOUT", None),
+    )
+    return ImportacaoAta.objects.create(
+        condominio=condominio,
+        criado_por=criado_por,
+        documento=documento,
+        nome_do_arquivo=(getattr(arquivo, "name", "") or "")[:255],
+        texto_extraido=texto,
+        leitura=leitura.como_dicionario(),
+        situacao=SituacaoImportacaoAta.PARA_CONFERIR,
+    )
+
+
+@transaction.atomic
+def registrar_importacao(
+    *,
+    condominio,
+    criado_por,
+    leitura: dict,
+    documento=None,
+    nome_do_arquivo: str = "",
+    texto_extraido: str = "",
+) -> ImportacaoAta:
+    """Guarda o rascunho da ata, logo depois de ler o arquivo."""
+    _exigir_condominio(condominio)
+    _exigir_autor(criado_por)
+    return ImportacaoAta.objects.create(
+        condominio=condominio,
+        criado_por=criado_por,
+        documento=documento,
+        nome_do_arquivo=nome_do_arquivo,
+        texto_extraido=texto_extraido,
+        leitura=leitura or {},
+        situacao=SituacaoImportacaoAta.PARA_CONFERIR,
+    )
+
+
+@transaction.atomic
+def gravar_importacao(*, importacao, usuario, dados: dict, itens) -> Ata:
+    """Grava a ata a partir do que a síndica conferiu.
+
+    Uma ata com o mesmo condomínio, tipo e data não é gravada de novo — quem
+    registra é avisada. Os itens entram pelas operações de sempre; em ata
+    antiga, nascem como histórico, salvo os marcados como "ainda vale".
+    """
+    if importacao.situacao == SituacaoImportacaoAta.GRAVADA:
+        raise ErroDeGovernanca("Esta importação já foi gravada.")
+    existente = ata_duplicada(
+        condominio=importacao.condominio,
+        tipo=dados.get("tipo"),
+        data=dados.get("data"),
+    )
+    if existente is not None:
+        raise ErroDeGovernanca("Esta ata já foi registrada.")
+
+    if importacao.documento_id and not dados.get("documento"):
+        # A ata gravada aponta para o arquivo que a originou.
+        dados = {**dados, "documento": importacao.documento}
+    ata = criar_ata(condominio=importacao.condominio, criado_por=usuario, dados=dados)
+    antiga = ata_e_antiga(ata.data)
+    for item in itens:
+        campos = dict(item)
+        ainda_vale = campos.pop("ainda_vale", False)
+        if antiga and not ainda_vale:
+            campos["situacao"] = SituacaoItemAta.CONCLUIDO
+        adicionar_item(ata=ata, dados=campos, usuario=usuario)
+
+    importacao.situacao = SituacaoImportacaoAta.GRAVADA
+    importacao.save(update_fields=["situacao", "atualizado_em"])
+    return ata
+
+
+@transaction.atomic
+def descartar_importacao(*, importacao) -> ImportacaoAta:
+    """Descarta o rascunho: ele não vira ata."""
+    importacao.situacao = SituacaoImportacaoAta.DESCARTADA
+    importacao.save(update_fields=["situacao", "atualizado_em"])
+    return importacao

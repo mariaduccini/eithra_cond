@@ -130,6 +130,15 @@
                     <blockquote class="blockquote small mb-0 mt-1">{{ item.trecho|linebreaksbr }}</blockquote>
                   </div>
                 {% endif %}
+                {% if pdf_acesso and item.pagina %}
+                  <a
+                    class="small text-decoration-none d-inline-block mt-1 ms-2"
+                    href="{{ pdf_acesso }}#page={{ item.pagina }}"
+                    target="_blank"
+                    rel="noopener">
+                    Ver na ata (p. {{ item.pagina }})
+                  </a>
+                {% endif %}
               </div>
             </li>
           {% endfor %}

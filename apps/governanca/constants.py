@@ -215,3 +215,17 @@ TOM_POR_SITUACAO_ITEM = {
 # As situações em que um item nasce concluído: uma regra vale desde que foi
 # aprovada e um assunto discutido não pede mais nada.
 TIPOS_QUE_NASCEM_CONCLUIDOS = (TipoItemAta.REGRA, TipoItemAta.DISCUTIDO)
+
+
+class SituacaoImportacaoAta(models.TextChoices):
+    """Em que ponto está a leitura de uma ata que chegou de arquivo.
+
+    A importação nasce "lendo" o texto do arquivo; passa a "para conferir"
+    quando a leitura terminou e há o que a síndica revisar; e fecha como
+    "gravada" (virou ata) ou "descartada" (não serviu).
+    """
+
+    LENDO = "lendo", "Lendo"
+    PARA_CONFERIR = "para_conferir", "Para conferir"
+    GRAVADA = "gravada", "Gravada"
+    DESCARTADA = "descartada", "Descartada"

@@ -21,7 +21,23 @@ urlpatterns = [
         name="levar_para_o_plano",
     ),
     path("atas/", views.tela_atas, name="atas"),
+    path("atas/importar/", views.importar_ata, name="importar_ata"),
     path("atas/registrar/", views.criar_ata, name="criar_ata"),
+    path(
+        "atas/importacoes/<uuid:pk>/",
+        views.conferir_importacao,
+        name="conferir_importacao",
+    ),
+    path(
+        "atas/importacoes/<uuid:pk>/gravar/",
+        views.gravar_importacao,
+        name="gravar_importacao",
+    ),
+    path(
+        "atas/importacoes/<uuid:pk>/descartar/",
+        views.descartar_importacao,
+        name="descartar_importacao",
+    ),
     path("atas/<uuid:pk>/", views.conferir_ata, name="conferir_ata"),
     path(
         "atas/<uuid:pk>/conferida/",

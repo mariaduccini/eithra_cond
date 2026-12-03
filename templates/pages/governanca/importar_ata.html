@@ -1,0 +1,207 @@
+{% extends "layouts/app.html" %}
+
+{# A ata que chegou em arquivo, lida pelas regras e pela IA local, aberta para a
+   síndica conferir. O que a leitura acertou fica; o que faltou aparece em chip
+   âmbar; o que errou a síndica corrige na linha. Nada é gravado antes do aceite. #}
+
+{% block title %}Conferir ata importada · Eithra{% endblock %}
+
+{% block content %}
+  <header class="eithra-pagina-topo">
+    <div class="eithra-pagina-topo-texto">
+      <span class="eithra-eyebrow">Governança · Importar ata</span>
+      <h1 class="eithra-pagina-titulo">
+        {{ importacao.tipo_texto|default:"Ata" }}{% if importacao.data_texto %} de {{ importacao.data_texto }}{% endif %}
+      </h1>
+      <p class="eithra-pagina-sub">
+        {{ importacao.itens_total }} item(ns) lido(s)
+        {% if importacao.usou_ia %} · leitura com IA local{% else %} · leitura por regras{% endif %}
+      </p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+      <a class="btn btn-label-secondary" href="{% url 'governanca:atas' %}?condominio={{ condominio_atual.pk }}">
+        <i class="bx bx-chevron-left me-1" aria-hidden="true"></i> Atas
+      </a>
+    </div>
+  </header>
+
+  {% if duplicada %}
+    <div class="alert alert-warning d-flex align-items-center gap-2" role="alert">
+      <i class="bx bx-error-circle" aria-hidden="true"></i>
+      <span>
+        Esta ata já foi registrada —
+        <a href="{% url 'governanca:conferir_ata' duplicada.pk %}?condominio={{ condominio_atual.pk }}">
+          {{ duplicada.get_tipo_display }} de {{ duplicada.data|date:"d/m/Y" }}
+        </a>.
+        Gravar fica bloqueado.
+      </span>
+    </div>
+  {% endif %}
+
+  <form
+    method="post"
+    action="{% url 'governanca:gravar_importacao' importacao.pk %}?condominio={{ condominio_atual.pk }}"
+    data-eithra-importar-ata>
+    {% csrf_token %}
+    <input type="hidden" name="itens" value="">
+
+    <div class="card mb-3">
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-sm-6 col-lg-3">
+            <label class="form-label" for="importar-tipo">Tipo</label>
+            <select class="form-select" id="importar-tipo" name="tipo">
+              {% for chave, rotulo in tipos_ata %}
+                <option value="{{ chave }}" {% if leitura.tipo == chave %}selected{% endif %}>{{ rotulo }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-sm-6 col-lg-3">
+            <label class="form-label" for="importar-data">Data da reunião</label>
+            <input type="date" class="form-control" id="importar-data" name="data" value="{{ importacao.data_para_campo }}">
+          </div>
+          <div class="col-sm-6 col-lg-3">
+            <label class="form-label" for="importar-presentes">Presentes</label>
+            <input type="number" min="0" class="form-control" id="importar-presentes" name="presentes" value="{{ importacao.presentes }}">
+          </div>
+          <div class="col-sm-6 col-lg-3">
+            <label class="form-label" for="importar-assunto">Assunto</label>
+            <input type="text" class="form-control" id="importar-assunto" name="assunto" value="{{ importacao.assunto }}">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {% if importacao.arquivo and importacao.arquivo.acesso %}
+      <p class="mb-3">
+        <a class="text-decoration-none" href="{{ importacao.arquivo.acesso }}" target="_blank" rel="noopener">
+          <i class="bx bx-file me-1" aria-hidden="true"></i>
+          Ver o arquivo original ({{ importacao.arquivo.tipo }})
+        </a>
+      </p>
+    {% elif importacao.arquivo_nome %}
+      <p class="text-body-secondary small mb-3">Arquivo: {{ importacao.arquivo_nome }}</p>
+    {% endif %}
+
+    <div class="card eithra-operational-table-shell mb-3">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <h2 class="h6 mb-0">Itens lidos</h2>
+          <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-adicionar-linha>
+            <i class="bx bx-plus me-1" aria-hidden="true"></i> Adicionar linha
+          </button>
+        </div>
+
+        {% if not itens %}
+          <p class="text-body-secondary mb-0">A leitura não encontrou itens. Registre à mão e grave.</p>
+        {% endif %}
+
+        <div data-eithra-linhas>
+          {% for item in itens %}
+            {% include "pages/governanca/_linha_importada.html" with item=item %}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    {% if importacao.avisos %}
+      <div class="alert alert-secondary" role="alert">
+        <ul class="mb-0 small">
+          {% for aviso in importacao.avisos %}<li>{{ aviso }}</li>{% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+
+    <div class="d-flex flex-wrap gap-2">
+      <button type="submit" class="btn btn-primary" {% if duplicada %}disabled{% endif %}>
+        <i class="bx bx-check me-1" aria-hidden="true"></i> Gravar ata
+      </button>
+    </div>
+  </form>
+
+  <form
+    class="mt-2"
+    method="post"
+    action="{% url 'governanca:descartar_importacao' importacao.pk %}?condominio={{ condominio_atual.pk }}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-label-secondary">Descartar</button>
+  </form>
+
+  <template data-eithra-modelo-linha>
+    {% include "pages/governanca/_linha_importada.html" with item=item_vazio %}
+  </template>
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <script>
+    (function () {
+      var form = document.querySelector("[data-eithra-importar-ata]");
+      if (!form) return;
+      var container = form.querySelector("[data-eithra-linhas]");
+      var modelo = document.querySelector("[data-eithra-modelo-linha]");
+      var campoItens = form.querySelector('input[name="itens"]');
+
+      function linhas() {
+        return Array.prototype.slice.call(form.querySelectorAll("[data-eithra-linha]"));
+      }
+
+      function lerLinha(linha) {
+        function valor(nome) {
+          var campo = linha.querySelector('[data-campo="' + nome + '"]');
+          return campo ? campo.value.trim() : "";
+        }
+        function marcado(nome) {
+          var campo = linha.querySelector('[data-campo="' + nome + '"]');
+          return campo ? campo.checked : false;
+        }
+        return {
+          tipo: valor("tipo"),
+          resumo: valor("resumo"),
+          trecho: valor("trecho"),
+          pagina: valor("pagina"),
+          pauta_numero: valor("pauta_numero"),
+          votacao: valor("votacao"),
+          valor_aprovado: valor("valor_aprovado"),
+          parcelas: valor("parcelas"),
+          primeira_competencia: valor("primeira_competencia"),
+          responsavel_ata: valor("responsavel_ata"),
+          chave_receita: valor("chave_receita"),
+          ata_citada_texto: valor("ata_citada_texto"),
+          ainda_vale: marcado("ainda_vale")
+        };
+      }
+
+      function aoEnviar() {
+        var dados = linhas().map(lerLinha);
+        campoItens.value = JSON.stringify(dados);
+      }
+
+      form.addEventListener("submit", aoEnviar);
+      form.addEventListener("click", function (evento) {
+        var remover = evento.target.closest("[data-eithra-remover-linha]");
+        if (remover) {
+          evento.preventDefault();
+          remover.closest("[data-eithra-linha]").remove();
+          return;
+        }
+        var dividir = evento.target.closest("[data-eithra-dividir-linha]");
+        if (dividir) {
+          evento.preventDefault();
+          var linha = dividir.closest("[data-eithra-linha]");
+          var nova = linha.cloneNode(true);
+          linha.after(nova);
+        }
+      });
+
+      var adicionar = form.querySelector("[data-eithra-adicionar-linha]");
+      if (adicionar && modelo) {
+        adicionar.addEventListener("click", function () {
+          var novo = modelo.content.firstElementChild.cloneNode(true);
+          container.appendChild(novo);
+        });
+      }
+    })();
+  </script>
+{% endblock %}

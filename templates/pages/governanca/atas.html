@@ -2,7 +2,8 @@
 
 {# As atas do condomínio, com o que cada uma decidiu já conferido à mão. A lista
    é curta de propósito: uma linha por reunião, os números do que ficou pendente
-   no topo, e o caminho para o acompanhamento das decisões ao lado. #}
+   no topo, e o caminho para o acompanhamento das decisões ao lado. A ata também
+   chega em arquivo: "Importar ata" lê o PDF ou a foto e abre a conferência. #}
 
 {% block title %}Atas · Eithra{% endblock %}
 
@@ -23,8 +24,8 @@
           type="button"
           class="btn btn-primary"
           data-bs-toggle="modal"
-          data-bs-target="#nova-ata">
-          <i class="bx bx-plus-circle me-1" aria-hidden="true"></i> Adicionar ata
+          data-bs-target="#importar-ata">
+          <i class="bx bx-upload me-1" aria-hidden="true"></i> Importar ata
         </button>
       {% endif %}
     </div>
@@ -38,6 +39,65 @@
       Atas citadas e não localizadas <strong>{{ contadores.citadas_nao_localizadas }}</strong>
     </span>
   </div>
+
+  <form class="mb-3" method="get" action="{% url 'governanca:atas' %}" role="search">
+    <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+    <div class="input-group">
+      <input
+        type="search"
+        class="form-control"
+        name="q"
+        value="{{ termo }}"
+        placeholder="Buscar nas atas por assunto, decisão ou trecho"
+        aria-label="Buscar nas atas">
+      <button class="btn btn-label-secondary" type="submit">
+        <i class="bx bx-search" aria-hidden="true"></i> Buscar
+      </button>
+    </div>
+  </form>
+
+  {% if rascunhos %}
+    <div class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-2">Atas lidas de arquivo, esperando conferência</h2>
+        <ul class="list-unstyled mb-0">
+          {% for rascunho in rascunhos %}
+            <li class="d-flex justify-content-between align-items-center gap-2 border-bottom py-2">
+              <span>
+                <span class="fw-medium">{{ rascunho.tipo_texto|default:"Ata" }}</span>
+                · {{ rascunho.data_texto }} · {{ rascunho.itens_total }} item(ns)
+                <span class="badge bg-label-warning ms-1">{{ rascunho.situacao_texto }}</span>
+              </span>
+              <a class="btn btn-sm btn-label-primary" href="{% url 'governanca:conferir_importacao' rascunho.pk %}?condominio={{ condominio_atual.pk }}">
+                Continuar conferência
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if termo %}
+    <div class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-2">Resultados da busca por "{{ termo }}"</h2>
+        {% if resultados %}
+          <ul class="list-unstyled mb-0">
+            {% for resultado in resultados %}
+              <li class="border-bottom py-2">
+                <a class="text-decoration-none" href="{{ resultado.destino }}">
+                  {{ resultado.rotulo }} · {{ resultado.resumo }}{% if resultado.valor %}: R$ {{ resultado.valor }}{% endif %}{% if resultado.votacao %} {{ resultado.votacao }}{% endif %}
+                </a>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="text-body-secondary mb-0">Nenhum item encontrado.</p>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
 
   <div class="eithra-chips-filtro mb-2" role="group" aria-label="Filtrar por tipo de reunião">
     <a
@@ -136,55 +196,73 @@
         {% endfor %}
       </div>
     {% else %}
-      {% include "components/state.html" with state_icon="bx-book-content" state_title="Nenhuma ata registrada" state_message="Registre a ata de uma reunião e depois confira os itens que ela decidiu, olhando o PDF." %}
+      {% include "components/state.html" with state_icon="bx-book-content" state_title="Nenhuma ata registrada" state_message="Importe o PDF (ou a foto) da reunião e o sistema monta a ata para você conferir." %}
     {% endif %}
   </div>
 
   {% if pode_editar %}
     <div
-      class="modal fade{% if modal_aberto == 'criar' %} show{% endif %}"
-      id="nova-ata"
+      class="modal fade{% if modal_aberto %} show{% endif %}"
+      id="importar-ata"
       tabindex="-1"
       role="dialog"
-      aria-labelledby="nova-ata-titulo"
-      aria-hidden="{% if modal_aberto == 'criar' %}false{% else %}true{% endif %}"
-      {% if modal_aberto == 'criar' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
+      aria-labelledby="importar-ata-titulo"
+      aria-hidden="{% if modal_aberto %}false{% else %}true{% endif %}"
+      {% if modal_aberto %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-        <form class="modal-content" method="post" action="{% url 'governanca:criar_ata' %}" novalidate>
-          {% csrf_token %}
-          <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+        <div class="modal-content">
           <div class="modal-header">
-            <h5 class="modal-title" id="nova-ata-titulo">Adicionar ata</h5>
+            <h5 class="modal-title" id="importar-ata-titulo">Importar ata</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
           </div>
-          <div class="modal-body">
-            {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_ata.tipo classe="mb-4" %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_ata.data classe="mb-4" %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_ata.assunto classe="mb-4" %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_ata.documento classe="mb-4" %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_ata.registrada %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_ata.registro_cartorio %}
-
-            <a
-              class="small text-decoration-none d-inline-block mt-2"
-              data-bs-toggle="collapse"
-              href="#mais-detalhes-ata"
-              role="button"
-              aria-expanded="false"
-              aria-controls="mais-detalhes-ata">
-              Mais detalhes
-            </a>
-            <div class="collapse mt-3" id="mais-detalhes-ata">
-              {% include "pages/cadastros/_campo.html" with campo=formulario_ata.pauta classe="mb-4" %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_ata.presentes classe="mb-4" %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_ata.observacao %}
+          <form method="post" action="{% url 'governanca:importar_ata' %}?condominio={{ condominio_atual.pk }}" enctype="multipart/form-data" novalidate>
+            {% csrf_token %}
+            <div class="modal-body">
+              <p class="text-body-secondary small">
+                Anexe o PDF ou as fotos da ata{% if limite_arquivo %} (até {{ limite_arquivo }} cada){% endif %}.
+                O sistema lê o texto, monta a ata e abre a conferência — você só corrige o que estiver errado.
+                Pode enviar vários arquivos de uma vez.
+              </p>
+              <input
+                class="form-control"
+                type="file"
+                name="arquivos"
+                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                multiple
+                required>
+              <a
+                class="small text-decoration-none d-inline-block mt-3"
+                data-bs-toggle="collapse"
+                href="#registrar-sem-arquivo"
+                role="button"
+                aria-expanded="{% if modal_aberto == 'criar' %}true{% else %}false{% endif %}"
+                aria-controls="registrar-sem-arquivo">
+                ou registrar sem arquivo
+              </a>
             </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+              <button type="submit" class="btn btn-primary">Ler arquivo</button>
+            </div>
+          </form>
+
+          <div class="collapse{% if modal_aberto == 'criar' %} show{% endif %}" id="registrar-sem-arquivo">
+            <form class="border-top p-3" method="post" action="{% url 'governanca:criar_ata' %}" novalidate>
+              {% csrf_token %}
+              <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+              <h6 class="mb-3">Registrar ata sem arquivo</h6>
+              {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_ata.tipo classe="mb-3" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_ata.data classe="mb-3" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_ata.assunto classe="mb-3" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_ata.documento classe="mb-3" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_ata.registrada %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_ata.registro_cartorio %}
+              <div class="mt-3 text-end">
+                <button type="submit" class="btn btn-label-primary">Registrar</button>
+              </div>
+            </form>
           </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
-            <button type="submit" class="btn btn-primary">Registrar</button>
-          </div>
-        </form>
+        </div>
       </div>
     </div>
   {% endif %}

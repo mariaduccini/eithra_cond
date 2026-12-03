@@ -55,6 +55,7 @@ from .constants import (
     PeriodicidadeCobranca,
     RateioItemAta,
     SituacaoAta,
+    SituacaoImportacaoAta,
     SituacaoItemAta,
     SituacaoVigencia,
     StatusProjeto,
@@ -2739,3 +2740,86 @@ class PagamentoItemAta(models.Model):
 
     def __str__(self) -> str:
         return f"{self.descricao} · {self.valor}"
+
+
+class ImportacaoAta(models.Model):
+    """A ata que chegou em arquivo, entre a leitura e a conferência.
+
+    A importação é o rascunho da ata: guarda o texto lido do arquivo e o que a
+    leitura propôs (o JSON em ``leitura``), para a síndica conferir antes de
+    gravar. Enquanto não é gravada, nada dela existe como ata — e o que a IA
+    propôs fica guardado como proposta, nunca como fato.
+
+    O documento é o arquivo original, que sustenta a ata depois de gravada.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="importacoes_de_ata",
+        verbose_name="Condomínio",
+    )
+    documento = models.ForeignKey(
+        DocumentoOperacional,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="importacoes_de_ata",
+        verbose_name="Documento",
+        help_text="O arquivo original da ata, no armazenamento dos documentos.",
+    )
+    nome_do_arquivo = models.CharField(
+        "Nome do arquivo",
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="O nome que a pessoa deu ao arquivo, só para reconhecê-lo.",
+    )
+    texto_extraido = models.TextField(
+        "Texto extraído",
+        blank=True,
+        default="",
+        help_text="O texto lido do PDF ou reconhecido por OCR na imagem.",
+    )
+    leitura = models.JSONField(
+        "Leitura",
+        default=dict,
+        blank=True,
+        help_text="O que as regras e a IA local propuseram, como rascunho.",
+    )
+    situacao = models.CharField(
+        "Situação",
+        max_length=20,
+        choices=SituacaoImportacaoAta.choices,
+        default=SituacaoImportacaoAta.LENDO,
+    )
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="importacoes_de_ata",
+        verbose_name="Importada por",
+    )
+    criado_em = models.DateTimeField("Importada em", auto_now_add=True)
+    atualizado_em = models.DateTimeField("Atualizada em", auto_now=True)
+
+    class Meta:
+        verbose_name = "Importação de ata"
+        verbose_name_plural = "Importações de ata"
+        ordering = ["criado_em", "id"]
+        indexes = [
+            models.Index(
+                fields=["condominio", "situacao"], name="importacao_cond_sit_idx"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.nome_do_arquivo or f"Importação de {self.criado_em:%d/%m/%Y}"
+
+    @property
+    def em_andamento(self) -> bool:
+        """Diz se a importação ainda espera conferência."""
+        return self.situacao in (
+            SituacaoImportacaoAta.LENDO,
+            SituacaoImportacaoAta.PARA_CONFERIR,
+        )

@@ -1,0 +1,117 @@
+{# Uma linha da conferência: o item lido, editável ali mesmo. O que a leitura
+   não preencheu aparece como chip âmbar; o trecho original fica a um clique. #}
+<div class="eithra-importar-linha border rounded p-3 mb-2" data-eithra-linha>
+  <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+    <span class="badge bg-label-secondary">item {{ forloop.counter }}</span>
+    <div class="d-flex gap-1">
+      <button
+        type="button"
+        class="eithra-acao-icone"
+        data-eithra-dividir-linha
+        title="Dividir em dois"
+        aria-label="Dividir a linha em dois itens">
+        <i class="bx bx-split-vertical" aria-hidden="true"></i>
+      </button>
+      <button
+        type="button"
+        class="eithra-acao-icone"
+        data-eithra-remover-linha
+        title="Remover linha"
+        aria-label="Remover esta linha">
+        <i class="bx bx-trash" aria-hidden="true"></i>
+      </button>
+    </div>
+  </div>
+
+  {% if item.faltando %}
+    <div class="d-flex flex-wrap gap-1 mb-2">
+      {% for falta in item.faltando %}
+        <span class="eithra-falta-chip">{{ falta }}</span>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <div class="row g-2">
+    <div class="col-sm-4 col-lg-2">
+      <label class="form-label small">Tipo</label>
+      <select class="form-select form-select-sm" data-campo="tipo">
+        {% for chave, rotulo in tipos_item %}
+          <option value="{{ chave }}" {% if item.tipo == chave %}selected{% endif %}>{{ rotulo }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-sm-8 col-lg-6">
+      <label class="form-label small">Resumo</label>
+      <input type="text" class="form-control form-control-sm" data-campo="resumo" maxlength="300" value="{{ item.resumo|default:'' }}">
+    </div>
+    <div class="col-sm-6 col-lg-2">
+      <label class="form-label small">Valor (R$)</label>
+      <input type="text" class="form-control form-control-sm" data-campo="valor_aprovado" value="{{ item.valor|default:'' }}">
+    </div>
+    <div class="col-sm-6 col-lg-2">
+      <label class="form-label small">Parcelas</label>
+      <input type="number" min="1" class="form-control form-control-sm" data-campo="parcelas" value="{{ item.parcelas|default:'' }}">
+    </div>
+  </div>
+
+  <div class="row g-2 mt-1 align-items-end">
+    <div class="col-sm-6 col-lg-4">
+      <label class="form-label small">Votação</label>
+      <select class="form-select form-select-sm" data-campo="votacao">
+        <option value="">Não informado</option>
+        {% for chave, rotulo in votacoes %}
+          <option value="{{ chave }}" {% if item.votacao == chave %}selected{% endif %}>{{ rotulo }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-sm-6 col-lg-4">
+      <div class="form-check mt-4">
+        <input class="form-check-input" type="checkbox" data-campo="ainda_vale" id="ainda-vale-{{ item.indice|default:'novo' }}">
+        <label class="form-check-label small" for="ainda-vale-{{ item.indice|default:'novo' }}">Ainda vale (ata antiga)</label>
+      </div>
+    </div>
+    <div class="col-lg-4 text-lg-end">
+      <button
+        type="button"
+        class="btn btn-sm btn-label-secondary"
+        data-bs-toggle="collapse"
+        data-bs-target="#importar-detalhe-{{ item.indice|default:'novo' }}"
+        aria-expanded="false">
+        Ver trecho e ajustar
+      </button>
+    </div>
+  </div>
+
+  <div class="collapse mt-2" id="importar-detalhe-{{ item.indice|default:'novo' }}">
+    <div class="row g-2">
+      <div class="col-12">
+        <label class="form-label small">Trecho original</label>
+        <textarea class="form-control form-control-sm" rows="2" data-campo="trecho">{{ item.trecho|default:'' }}</textarea>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label small">Página</label>
+        <input type="number" min="1" class="form-control form-control-sm" data-campo="pagina" value="{{ item.pagina|default:'' }}">
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label small">Pauta</label>
+        <input type="number" min="1" class="form-control form-control-sm" data-campo="pauta_numero" value="{{ item.pauta_numero|default:'' }}">
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label small">Primeira competência</label>
+        <input type="date" class="form-control form-control-sm" data-campo="primeira_competencia" value="{{ item.primeira_competencia|default:'' }}">
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label small">Chave de receita</label>
+        <input type="text" class="form-control form-control-sm" data-campo="chave_receita" value="{{ item.chave_receita|default:'' }}">
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label small">Responsável (na ata)</label>
+        <input type="text" class="form-control form-control-sm" data-campo="responsavel_ata" value="{{ item.responsavel_ata|default:'' }}">
+      </div>
+      <div class="col-sm-6 col-lg-9">
+        <label class="form-label small">Cita outra ata</label>
+        <input type="text" class="form-control form-control-sm" data-campo="ata_citada_texto" value="{{ item.ata_citada_texto|default:'' }}">
+      </div>
+    </div>
+  </div>
+</div>
