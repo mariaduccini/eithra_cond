@@ -1430,6 +1430,20 @@ def _entregas_da_proposta(projeto_item) -> list[str]:
     return filhos or [projeto_item.nome]
 
 
+def _objeto_pedido(projeto_item, demanda) -> str:
+    """O que a instituição pediu neste destino, para confrontar com a proposta.
+
+    É o contexto institucional da conferência: numa etapa ou entrega, o nome das
+    entregas; numa demanda, o título. Sem destino, fica vazio — e a conferência
+    não inventa um objeto que ninguém pediu.
+    """
+    if projeto_item is not None:
+        return " ".join(_entregas_da_proposta(projeto_item))
+    if demanda is not None:
+        return (demanda.titulo or "").strip()
+    return ""
+
+
 @transaction.atomic
 def registrar_proposta(
     *, condominio, criado_por, texto: str, documento=None, projeto_item=None, demanda=None
@@ -1446,7 +1460,9 @@ def registrar_proposta(
     projeto_item, demanda = _destino_da_proposta(projeto_item, demanda)
     leitura = propostas.ler_proposta(texto)
     fornecedor = _fornecedor_por_cnpj(condominio, leitura.cnpj)
-    conferencias = propostas.verificar(leitura, texto, fornecedor=fornecedor)
+    conferencias = propostas.verificar(
+        leitura, texto, fornecedor=fornecedor, objeto=_objeto_pedido(projeto_item, demanda)
+    )
     escopo = propostas.escopo_com_ia(texto, _entregas_da_proposta(projeto_item))
     return PropostaFornecedor.objects.create(
         condominio=condominio,

@@ -573,6 +573,30 @@ def _palavras_aplicaveis(natureza: str) -> list[str]:
     return chaves
 
 
+# O que a proposta deve cobrir: as palavras do objeto pedido. As de ligação e as
+# genéricas ficam de fora — "de", "e" ou "serviço" sozinho não identificam o que
+# foi pedido, e dariam uma conferência sem sentido.
+_VAZIAS_DO_OBJETO = frozenset(
+    {
+        "de", "da", "do", "das", "dos", "e", "para", "com", "em", "a", "o", "os",
+        "as", "no", "na", "nos", "nas", "por", "ao", "servico", "servicos",
+        "obra", "obras",
+    }
+)
+
+
+def _palavras_do_objeto(objeto: str) -> list[str]:
+    """As palavras que identificam o objeto pedido, sem as de ligação.
+
+    O contexto institucional é o que o sistema já sabe daquele destino: o nome
+    da entrega, o título da demanda. São as palavras desse pedido — e não uma
+    lista fixa — que a conferência confronta com o texto da proposta.
+    """
+    baixo = _sem_acento(objeto)
+    palavras = re.findall(r"[a-z0-9]{4,}", baixo)
+    return [palavra for palavra in palavras if palavra not in _VAZIAS_DO_OBJETO]
+
+
 def _eh_linha_de_prazo(linha: str) -> bool:
     """Diz se a linha traz um prazo: fala de prazo e dá um tempo em dias ou meses."""
     return bool(_MENCAO_DE_PRAZO.search(linha) and _UNIDADE_DE_TEMPO.search(linha))
@@ -671,13 +695,19 @@ def _compromissos_quantitativos(texto: str) -> list[str]:
     return vistos
 
 
-def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[dict]:
+def verificar(
+    leitura: LeituraProposta, texto: str, *, fornecedor=None, objeto: str = ""
+) -> list[dict]:
     """As conferências automáticas, na ordem em que importam.
 
     A conferência se adapta à proposta: o que importa numa inspeção técnica não é
     o mesmo que importa numa obra, num serviço continuado ou numa compra. Nada
     aqui inventa — só confronta o que a leitura achou com o que aquela natureza
     de contratação costuma exigir.
+
+    O ``objeto`` é o contexto institucional: o que a instituição pediu para
+    aquele destino (o nome da entrega, o título da demanda). Com ele, a
+    conferência confronta a proposta com o pedido — e não só consigo mesma.
     """
     baixo = _sem_acento(texto)
     resultado: list[dict] = []
@@ -901,6 +931,23 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     categoria,
                 )
             )
+
+    # 3b. O objeto pedido: a proposta responde ao que a instituição pediu? O
+    #     contexto institucional é o que o sistema já sabe daquele destino — o
+    #     nome da entrega ou o título da demanda. Quando nada desse pedido
+    #     aparece no documento, a proposta pode estar respondendo a outro objeto.
+    palavras_objeto = _palavras_do_objeto(objeto)
+    if palavras_objeto and not any(palavra in baixo for palavra in palavras_objeto):
+        resultado.append(
+            _linha(
+                "cobertura",
+                NivelDaVerificacao.ATENCAO,
+                "Não menciona o objeto pedido",
+                f"A proposta não menciona o que foi pedido ({objeto[:120].strip()}). "
+                "Ela responde a este pedido?",
+                CategoriaDoAchado.COBERTURA,
+            )
+        )
 
     # 4. Verba (VB) sem quantidade: não se sabe o quanto está incluso.
     for item in leitura.itens:

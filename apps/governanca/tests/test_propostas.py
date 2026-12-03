@@ -666,3 +666,79 @@ class PerguntasFundamentadasTests(TestCase):
         # A mesma pergunta entra uma vez só, mesmo repetida pela IA.
         self.assertEqual(linhas.count("Pode enviar o CNPJ?"), 1)
         self.assertEqual(linhas.count("Pode vincular as parcelas?"), 1)
+
+
+class ContextoInstitucionalTests(TestCase):
+    """A conferência confronta a proposta com o que a instituição pediu.
+
+    O sistema já sabe qual é o objeto daquele destino — o nome da entrega, o
+    título da demanda. Essa é a régua institucional: quando nada do pedido
+    aparece na proposta, a gestão precisa saber que talvez ela responda a outro
+    objeto. Sem pedido conhecido, a conferência não inventa um objeto.
+    """
+
+    def _conferencias(self, texto, objeto=""):
+        leitura = propostas.ler_proposta(texto)
+        return propostas.verificar(leitura, texto, objeto=objeto)
+
+    def test_proposta_que_nao_menciona_o_objeto_gera_atencao(self):
+        texto = (
+            "Serviços Beta Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "Instalação de portão 1 UN R$ 5.000,00\n"
+            "VALOR TOTAL R$ 5.000,00\n"
+        )
+        linha = _por_chave(self._conferencias(texto, objeto="Inspeção de fachadas"))[
+            "cobertura"
+        ]
+        self.assertEqual(linha["nivel"], NivelDaVerificacao.ATENCAO)
+        self.assertEqual(linha["categoria"], CategoriaDoAchado.COBERTURA)
+        self.assertIn("Inspeção de fachadas", linha["pergunta"])
+
+    def test_proposta_que_cobre_o_objeto_nao_gera_ruido(self):
+        texto = (
+            "Serviços Beta Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "Instalação de portão 1 UN R$ 5.000,00\n"
+            "VALOR TOTAL R$ 5.000,00\n"
+        )
+        linhas = _por_chave(self._conferencias(texto, objeto="Instalação de portão"))
+        self.assertNotIn("cobertura", linhas)
+
+    def test_sem_objeto_conhecido_nao_ha_cobertura(self):
+        texto = (
+            "Serviços Beta Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "Instalação de portão 1 UN R$ 5.000,00\n"
+            "VALOR TOTAL R$ 5.000,00\n"
+        )
+        self.assertNotIn("cobertura", _por_chave(self._conferencias(texto)))
+
+    def test_objeto_pedido_vem_da_entrega_ou_da_demanda(self):
+        class FilhosFalsos:
+            def __init__(self, nomes):
+                self._nomes = nomes
+
+            def all(self):
+                return [type("Filho", (), {"nome": nome})() for nome in self._nomes]
+
+        class ItemFalso:
+            nome = "Inspeção predial"
+
+            def __init__(self, nomes=None):
+                self.filhos = FilhosFalsos(nomes or [])
+
+        class DemandaFalsa:
+            titulo = "Troca do elevador da torre A"
+
+        self.assertEqual(
+            services._objeto_pedido(ItemFalso(), None), "Inspeção predial"
+        )
+        self.assertEqual(
+            services._objeto_pedido(ItemFalso(["Laudo", "Art"]), None), "Laudo Art"
+        )
+        self.assertEqual(
+            services._objeto_pedido(None, DemandaFalsa()),
+            "Troca do elevador da torre A",
+        )
+        self.assertEqual(services._objeto_pedido(None, None), "")

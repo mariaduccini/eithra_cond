@@ -289,6 +289,7 @@ class CategoriaDoAchado(models.TextChoices):
     LIMITACAO = "limitacao", "Limitação técnica"
     RISCO_COMERCIAL = "risco_comercial", "Risco comercial"
     COMPROMISSO = "compromisso", "Compromisso quantitativo"
+    COBERTURA = "cobertura", "Cobertura do objeto"
     CADASTRO = "cadastro", "Cadastro"
 
 
@@ -300,16 +301,17 @@ PRIORIDADE_DA_CATEGORIA = {
     CategoriaDoAchado.CUSTO_EM_ABERTO: 1,
     CategoriaDoAchado.PRECO: 2,
     CategoriaDoAchado.PAGAMENTO: 3,
-    CategoriaDoAchado.EXCLUSAO: 4,
-    CategoriaDoAchado.CONDICAO: 5,
-    CategoriaDoAchado.LIMITACAO: 6,
-    CategoriaDoAchado.PRAZO: 7,
-    CategoriaDoAchado.GARANTIA: 8,
-    CategoriaDoAchado.RESPONSABILIDADE_TECNICA: 9,
-    CategoriaDoAchado.IMPOSTOS: 10,
-    CategoriaDoAchado.VALIDADE: 11,
-    CategoriaDoAchado.COMPROMISSO: 12,
-    CategoriaDoAchado.CADASTRO: 13,
+    CategoriaDoAchado.COBERTURA: 4,
+    CategoriaDoAchado.EXCLUSAO: 5,
+    CategoriaDoAchado.CONDICAO: 6,
+    CategoriaDoAchado.LIMITACAO: 7,
+    CategoriaDoAchado.PRAZO: 8,
+    CategoriaDoAchado.GARANTIA: 9,
+    CategoriaDoAchado.RESPONSABILIDADE_TECNICA: 10,
+    CategoriaDoAchado.IMPOSTOS: 11,
+    CategoriaDoAchado.VALIDADE: 12,
+    CategoriaDoAchado.COMPROMISSO: 13,
+    CategoriaDoAchado.CADASTRO: 14,
 }
 
 # As categorias que, pela própria natureza, pedem mais que esclarecimento: são
