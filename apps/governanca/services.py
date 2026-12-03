@@ -24,6 +24,7 @@ substitui a contabilidade.
 """
 import re
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -1523,6 +1524,48 @@ def importar_proposta_do_arquivo(
     )
 
 
+def _valor_lido(texto) -> Decimal | None:
+    """O valor de uma linha lida, de volta a número. Vazio continua vazio."""
+    if not texto:
+        return None
+    try:
+        return Decimal(str(texto))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _levar_itens_para_as_entregas(*, proposta, projeto, etapa) -> list[ProjetoItem]:
+    """Leva os itens lidos na proposta para as entregas da etapa do projeto.
+
+    A proposta diz o que o serviço compreende; o projeto acompanha isso entrega
+    a entrega. Só cria quando a etapa ainda está sem entregas: onde a gestão já
+    detalhou o escopo, o que ela escreveu é que vale. O valor lido entra como
+    previsão, nunca como contratado — o contratado é a decisão de escolher.
+    """
+    if etapa is None or etapa.tipo != TipoItemProjeto.ETAPA:
+        return []
+    if etapa.filhos.exists():
+        return []
+    criadas: list[ProjetoItem] = []
+    ordem = _proxima_ordem(projeto, parent=etapa)
+    for linha in proposta.itens or []:
+        nome = (linha.get("descricao") or "").strip()
+        if not nome:
+            continue
+        entrega = ProjetoItem(
+            projeto=projeto,
+            parent=etapa,
+            tipo=TipoItemProjeto.ENTREGA,
+            nome=nome[:200],
+            valor_previsto=_valor_lido(linha.get("valor")),
+            ordem=ordem,
+        )
+        entrega.save()
+        criadas.append(entrega)
+        ordem += 1
+    return criadas
+
+
 @transaction.atomic
 def escolher_proposta(*, proposta: PropostaFornecedor, usuario) -> PropostaFornecedor:
     """Adota a proposta para a entrega e descarta as demais do mesmo destino.
@@ -1572,6 +1615,13 @@ def escolher_proposta(*, proposta: PropostaFornecedor, usuario) -> PropostaForne
                 "atualizado_em",
             ]
         )
+        # A etapa ganha as entregas do que a proposta detalhou, para o projeto
+        # acompanhar item a item. Onde já há entregas escritas pela gestão, nada
+        # é tocado.
+        if item.tipo == TipoItemProjeto.ETAPA:
+            _levar_itens_para_as_entregas(
+                proposta=proposta, projeto=item.projeto, etapa=item
+            )
     return proposta
 
 
@@ -1627,5 +1677,8 @@ def abrir_projeto_da_proposta(*, proposta: PropostaFornecedor, usuario) -> Proje
     if proposta.fornecedor_id:
         etapa.fornecedor = proposta.fornecedor
     etapa.save(update_fields=["valor_contratado", "fornecedor", "atualizado_em"])
+    # O que a proposta detalhou passa a ser o escopo acompanhado: as entregas
+    # da etapa de abertura nascem dos itens lidos.
+    _levar_itens_para_as_entregas(proposta=proposta, projeto=projeto, etapa=etapa)
     ProjetoDemanda.objects.create(projeto=projeto, demanda=demanda)
     return projeto

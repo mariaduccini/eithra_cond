@@ -249,6 +249,48 @@ class EscolherPropostaTests(TestCase):
         escolhida.refresh_from_db()
         self.assertEqual(escolhida.situacao, SituacaoProposta.ESCOLHIDA)
 
+    def test_escolher_leva_itens_lidos_para_as_entregas(self):
+        texto = (
+            "Elevadores Silva Ltda.\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "Troca do rolamento 2 UN R$ 600,00\n"
+            "Mão de obra 1 VB R$ 400,00\n"
+            "VALOR TOTAL R$ 1.000,00\n"
+        )
+        proposta = services.registrar_proposta(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            texto=texto,
+            projeto_item=self.item,
+        )
+
+        services.escolher_proposta(proposta=proposta, usuario=self.gestao)
+
+        entregas = list(
+            self.projeto.itens.filter(tipo=TipoItemProjeto.ENTREGA).order_by("ordem")
+        )
+        self.assertEqual(
+            [entrega.nome for entrega in entregas],
+            ["Troca do rolamento", "Mão de obra"],
+        )
+        self.assertEqual(entregas[0].valor_previsto, Decimal("600.00"))
+        self.assertTrue(all(e.parent_id == self.item.pk for e in entregas))
+
+    def test_escolher_nao_sobrescreve_entregas_ja_planejadas(self):
+        ProjetoItem.objects.create(
+            projeto=self.projeto,
+            parent=self.item,
+            tipo=TipoItemProjeto.ENTREGA,
+            nome="Entrega planejada",
+        )
+        escolhida = self._registrar("Elevadores Silva Ltda.", CNPJ_VALIDO, "1.000,00")
+
+        services.escolher_proposta(proposta=escolhida, usuario=self.gestao)
+
+        entregas = self.projeto.itens.filter(tipo=TipoItemProjeto.ENTREGA)
+        self.assertEqual(entregas.count(), 1)
+        self.assertEqual(entregas.get().nome, "Entrega planejada")
+
 
 class PermissaoDaPropostaTests(TestCase):
     """Quem não acompanha os projetos não vê as propostas."""
@@ -1106,9 +1148,13 @@ class ProjetoDaPropostaTests(TestCase):
                 projeto=projeto, demanda=self.demanda
             ).exists()
         )
-        etapa = projeto.itens.get()
+        etapa = projeto.itens.get(tipo=TipoItemProjeto.ETAPA)
         self.assertEqual(etapa.valor_contratado, Decimal("49449.00"))
         self.assertEqual(etapa.fornecedor_id, self.fornecedor.pk)
+        # O que a proposta detalhou vira entrega da etapa de abertura.
+        entrega = projeto.itens.get(tipo=TipoItemProjeto.ENTREGA)
+        self.assertEqual(entrega.nome, "Inspeção das fachadas VB")
+        self.assertEqual(entrega.parent_id, etapa.pk)
 
     def test_proposta_ainda_nao_escolhida_recusa(self):
         proposta = self._proposta()
