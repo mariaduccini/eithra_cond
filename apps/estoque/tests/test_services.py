@@ -324,13 +324,12 @@ class CancelamentoTests(BaseDeServicos):
         self.assertEqual(MovimentacaoEstoque.objects.count(), 1)
 
 
-class CustoNaoEhTocadoTests(BaseDeServicos):
-    """Ligar compra a uma manutenção não altera o custo dela."""
+class CustoDaCompraNaManutencaoTests(BaseDeServicos):
+    """Confirmar a compra do serviço soma o total ao custo real dele."""
 
-    def test_confirmar_compra_nao_mexe_no_custo_da_manutencao(self):
+    def test_confirmar_compra_soma_o_total_ao_custo_da_manutencao(self):
         item = self._item()
         manutencao = criar_manutencao_do_condominio(self.condominio, self.gestao)
-        antes = manutencao.custo_real
 
         compra = self._compra(manutencao_origem=manutencao)
         self._linha(
@@ -343,4 +342,4 @@ class CustoNaoEhTocadoTests(BaseDeServicos):
         confirmar_compra(compra=compra, usuario=self.gestao)
 
         manutencao.refresh_from_db()
-        self.assertEqual(manutencao.custo_real, antes)
+        self.assertEqual(manutencao.custo_real, Decimal("40.00"))

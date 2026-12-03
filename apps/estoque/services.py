@@ -1116,6 +1116,14 @@ def confirmar_compra(*, compra: Compra, usuario) -> Compra:
     compra.status = StatusCompra.CONFIRMADA
     compra.confirmada_em = timezone.now()
     compra.save(update_fields=["status", "confirmada_em", "atualizado_em"])
+
+    # O que foi comprado para um serviço é custo do serviço: confirmar a compra
+    # ligada a uma manutenção soma o total dela ao custo real. Somar preserva o
+    # que já havia; uma compra sem manutenção não toca em custo nenhum.
+    if compra.manutencao_origem_id:
+        manutencao = compra.manutencao_origem
+        manutencao.custo_real = (manutencao.custo_real or Decimal("0")) + compra.total_calculado()
+        manutencao.save(update_fields=["custo_real", "atualizado_em"])
     return compra
 
 

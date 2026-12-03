@@ -364,7 +364,7 @@
 
             {% if origem_da_compra %}
               <div class="mb-4">
-                <span class="eithra-chip eithra-chip--teal"><i class="bx bx-link" aria-hidden="true"></i>Para a demanda: {{ origem_da_compra }}</span>
+                <span class="eithra-chip eithra-chip--teal"><i class="bx bx-link" aria-hidden="true"></i>{% if origem_da_compra_tipo == "manutencao" %}Para a manutenção{% else %}Para a demanda{% endif %}: {{ origem_da_compra }}</span>
               </div>
             {% endif %}
 

@@ -42,7 +42,8 @@ from apps.core.filtros import quantos_filtros, tem_filtros
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
 from apps.demandas.models import Demanda
-from apps.estoque.permissoes import pode_ver_estoque
+from apps.estoque.constants import StatusCompra
+from apps.estoque.permissoes import pode_criar_compra, pode_ver_estoque
 from apps.estoque.services import material_da_manutencao
 
 from . import interpretacao
@@ -1509,6 +1510,11 @@ def _render_detalhe(
     # Reabrir é só para o que já terminou e pode voltar: a tela não oferece o
     # retorno a quem ainda está na operação.
     pode_reabrir = manutencao.esta_encerrada and StatusManutencao.ABERTA in permitidos
+    # Comprar material para o serviço é a mesma autoridade de registrar compras
+    # no condomínio; o que já terminou não compra mais.
+    pode_comprar = not manutencao.esta_encerrada and pode_criar_compra(
+        request.user, manutencao.condominio
+    )
 
     if (
         (modal == "editar" and not pode_editar)
@@ -1536,6 +1542,7 @@ def _render_detalhe(
         pode_editar=pode_editar,
         pode_cancelar=pode_cancelar_agora,
         pode_gerar_comunicado=pode_gerar_comunicado,
+        pode_comprar=pode_comprar,
     )
 
     dados = _dados_da_manutencao(detalhe)
@@ -2354,6 +2361,7 @@ def _topo_da_manutencao(
     pode_editar,
     pode_cancelar,
     pode_gerar_comunicado,
+    pode_comprar,
 ):
     """O topo do detalhe: chips do contexto e as ações como ícones.
 
@@ -2439,6 +2447,23 @@ def _topo_da_manutencao(
             }
         )
 
+    # Comprar material nasce do serviço: o caminho é o mesmo modal curto de
+    # compra, já ligado a esta manutenção. Enquanto a peça é esperada, a ação
+    # fica à vista; nos outros casos, vive no menu ⋮ — uma ação, um lugar.
+    comprar_material = None
+    if pode_comprar and not manutencao["encerrada"]:
+        comprar_material = {
+            "tipo": "link",
+            "icone": "bx-cart-add",
+            "rotulo": "Comprar material",
+            "url": (
+                f"{reverse('compras:listagem')}?abrir=manual"
+                f"&manutencao={manutencao['pk']}"
+            ),
+        }
+        if manutencao["status_valor"] == StatusManutencao.AGUARDANDO:
+            acoes.append(comprar_material)
+
     menu = []
     if manutencao["encerrada"]:
         if pode_reabrir:
@@ -2469,6 +2494,12 @@ def _topo_da_manutencao(
                     "url": f"{reverse('comunicacao:criar')}?manutencao={manutencao['pk']}",
                 }
             )
+        # Fora do caso "esperando peça", comprar material vive aqui.
+        if (
+            comprar_material is not None
+            and manutencao["status_valor"] != StatusManutencao.AGUARDANDO
+        ):
+            menu.append(comprar_material)
         if pode_cancelar and manutencao["status_valor"] != StatusManutencao.CANCELADA:
             menu.append(
                 {
@@ -2553,6 +2584,25 @@ def _frase_da_manutencao(manutencao, historico) -> str:
     return f"Ninguém registrou novidade desde {manutencao['criada_em']}."
 
 
+def _compras_da_manutencao_para_tela(manutencao) -> list[dict]:
+    """As compras ligadas a esta manutenção, da mais recente para a mais antiga."""
+    return [
+        {
+            "pk": compra.pk,
+            "valor": _dinheiro(compra.total_calculado()),
+            "fornecedor": (
+                compra.fornecedor.nome_razao_social if compra.fornecedor_id else ""
+            ),
+            "status": compra.get_status_display(),
+            "confirmada": compra.esta_confirmada,
+            "url": reverse("compras:detalhe", args=[compra.pk]),
+        }
+        for compra in manutencao.compras_originadas.select_related("fornecedor").order_by(
+            "-criado_em"
+        )
+    ]
+
+
 def _manutencao_para_detalhe(manutencao) -> dict:
     """A manutenção como a página dela precisa: os dados e o que dá para fazer."""
     dados = _manutencao_para_tela(manutencao)
@@ -2576,6 +2626,17 @@ def _manutencao_para_detalhe(manutencao) -> dict:
             "custo_real_calculado": custo_real_calculado,
             "pago": _dinheiro(pago),
             "pagamentos": vinculos.pagamentos_para_tela(manutencao, "manutencao"),
+            # As compras que nasceram deste serviço, para a tela mostrar valor,
+            # fornecedor e situação sem sair da manutenção.
+            "compras": _compras_da_manutencao_para_tela(manutencao),
+            # A peça esperada chegou: a compra ligada foi confirmada e a
+            # manutenção ainda está parada aguardando — hora de voltar a andar.
+            "peca_chegou": (
+                manutencao.status == StatusManutencao.AGUARDANDO
+                and manutencao.compras_originadas.filter(
+                    status=StatusCompra.CONFIRMADA
+                ).exists()
+            ),
             "inicio": _momento_por_extenso(manutencao.data_inicio),
             "conclusao": _momento_por_extenso(manutencao.data_conclusao),
             "execucao": _momento_por_extenso(manutencao.data_execucao),

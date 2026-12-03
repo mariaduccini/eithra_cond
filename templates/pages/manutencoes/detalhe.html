@@ -92,6 +92,26 @@
     </div>
   {% endif %}
 
+  {% comment %}A peça que se esperava chegou: a compra ligada a esta manutenção
+  foi confirmada e o serviço ainda está parado aguardando. Um toque devolve a
+  manutenção para "Em andamento".{% endcomment %}
+  {% if manutencao.peca_chegou and pode_alterar_status %}
+    <div class="alert alert-warning d-flex align-items-start gap-2" role="alert">
+      <i class="bx bx-package mt-1" aria-hidden="true"></i>
+      <div>
+        <div class="fw-medium">A peça chegou</div>
+        <div class="small mb-2">A compra desta manutenção foi confirmada. Voltar para "Em andamento"?</div>
+        <form method="post" action="{% url 'manutencoes:mudar_status' manutencao.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="acao" value="em_andamento">
+          <button type="submit" class="btn btn-sm btn-warning">
+            <i class="bx bx-play-circle me-1" aria-hidden="true"></i>Voltar para Em andamento
+          </button>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+
   {% if not manutencao.ativo %}
     <div class="alert alert-secondary d-flex align-items-start gap-2" role="alert">
       <i class="bx bx-block mt-1" aria-hidden="true"></i>
@@ -345,6 +365,29 @@
           <p class="text-body-secondary mb-0">Nenhum pagamento do balanço ligado ainda.</p>
         {% endif %}
       </section>
+
+      {% if manutencao.compras %}
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Compras" %}
+          <p class="text-body-secondary small mb-2">O material comprado para este serviço, com valor e situação.</p>
+          <ul class="eithra-doc-lista">
+            {% for compra in manutencao.compras %}
+              <li class="eithra-doc-lista-item">
+                <div>
+                  <div class="eithra-doc-lista-titulo">{{ compra.fornecedor|default:"Sem fornecedor" }}</div>
+                  <div class="eithra-doc-lista-nota">{{ compra.status }}</div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <span class="fw-medium text-nowrap">R$ {{ compra.valor }}</span>
+                  <a class="eithra-acao-icone" href="{{ compra.url }}" title="Abrir compra" aria-label="Abrir a compra">
+                    <i class="bx bx-link-external" aria-hidden="true"></i>
+                  </a>
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
 
       {% if pode_administrar and manutencao.criada_por %}
         <section class="eithra-doc-secao d-flex justify-content-end">

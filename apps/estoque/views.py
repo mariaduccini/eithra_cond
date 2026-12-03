@@ -41,6 +41,7 @@ from apps.core.filtros import tem_filtros
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage, obter_provider
 from apps.demandas.models import Demanda
+from apps.manutencoes.models import Manutencao
 
 from .constants import (
     DestinoDoItem,
@@ -1556,32 +1557,35 @@ def _render_importar_compra(request, condominios, *, formulario=None, status=200
     )
 
 
-def _iniciais_compra_da_demanda(request):
-    """O formulário de compra já aberto a partir do menu de uma demanda.
+def _iniciais_compra_da_origem(request):
+    """O formulário de compra já aberto a partir de uma demanda ou manutenção.
 
-    Quando o pedido vem de ``?demanda=<pk>``, o condomínio, a observação e a
-    demanda de origem chegam preenchidos — a compra nasce sabendo de onde veio.
-    A demanda só vale se esta pessoa pode registrar compras no condomínio dela.
+    Quando o pedido vem de ``?demanda=<pk>`` ou ``?manutencao=<pk>``, o
+    condomínio, a observação e a origem chegam preenchidos — a compra nasce
+    sabendo de onde veio. O alvo só vale se esta pessoa pode registrar compras
+    no condomínio dele; qualquer outra coisa é ignorada.
     """
-    bruto = request.GET.get("demanda")
-    if not bruto:
-        return None
-    try:
-        chave = uuid.UUID(str(bruto))
-    except (ValueError, TypeError, AttributeError):
-        return None
-
-    demanda = Demanda.objects.filter(
-        pk=chave, condominio__in=condominios_para_criar_compras(request.user)
-    ).first()
-    if demanda is None:
-        return None
-
-    return {
-        "condominio": demanda.condominio_id,
-        "observacao": demanda.titulo,
-        "demanda_origem": demanda.pk,
-    }
+    permitidos = condominios_para_criar_compras(request.user)
+    for parametro, modelo, campo in (
+        ("demanda", Demanda, "demanda_origem"),
+        ("manutencao", Manutencao, "manutencao_origem"),
+    ):
+        bruto = request.GET.get(parametro)
+        if not bruto:
+            continue
+        try:
+            chave = uuid.UUID(str(bruto))
+        except (ValueError, TypeError, AttributeError):
+            continue
+        alvo = modelo.objects.filter(pk=chave, condominio__in=permitidos).first()
+        if alvo is None:
+            continue
+        return {
+            "condominio": alvo.condominio_id,
+            "observacao": alvo.titulo,
+            campo: alvo.pk,
+        }
+    return None
 
 
 def _render_compras(request, condominios, *, formulario=None, modal=None, status=200):
@@ -1598,21 +1602,33 @@ def _render_compras(request, condominios, *, formulario=None, modal=None, status
 
     if formulario is None and pode_criar:
         iniciais = {"data_compra": timezone.localdate()}
-        iniciais.update(_iniciais_compra_da_demanda(request) or {})
+        iniciais.update(_iniciais_compra_da_origem(request) or {})
         formulario = CompraForm(
             condominios=condominios_para_criar_compras(request.user),
             initial=iniciais,
         )
     # A origem aparece como etiqueta no modal, não como campo para escolher.
     origem_da_compra = None
+    origem_da_compra_tipo = ""
     if formulario is not None:
         demanda_pk = formulario.initial.get("demanda_origem") or (
             formulario.data.get("demanda_origem") if formulario.is_bound else None
+        )
+        manutencao_pk = formulario.initial.get("manutencao_origem") or (
+            formulario.data.get("manutencao_origem") if formulario.is_bound else None
         )
         if demanda_pk:
             origem_da_compra = (
                 Demanda.objects.filter(pk=demanda_pk).values_list("titulo", flat=True).first()
             )
+            origem_da_compra_tipo = "demanda"
+        elif manutencao_pk:
+            origem_da_compra = (
+                Manutencao.objects.filter(pk=manutencao_pk)
+                .values_list("titulo", flat=True)
+                .first()
+            )
+            origem_da_compra_tipo = "manutencao"
     # Os fornecedores que mais aparecem nas compras: um toque para escolher.
     fornecedores_frequentes = list(
         Fornecedor.objects.filter(
@@ -1624,6 +1640,7 @@ def _render_compras(request, condominios, *, formulario=None, modal=None, status
 
     contexto = {
         "origem_da_compra": origem_da_compra,
+        "origem_da_compra_tipo": origem_da_compra_tipo,
         "fornecedores_frequentes": fornecedores_frequentes,
         "compras": [
             _compra_para_linha(compra, request.user) for compra in pagina_compras
