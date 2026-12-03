@@ -2,9 +2,19 @@
 
 Este documento é o passo a passo de quem deixa o Eithra funcionando no
 computador do condomínio. O Eithra sobe sozinho quando o computador liga, fica
-acessível por um endereço fixo e seguro, roda as tarefas do dia sem ninguém
-lembrar e guarda um backup conferido. Nada disso exige abrir porta no roteador:
-quem leva o Eithra até a internet é o túnel da Cloudflare.
+acessível de fora de casa, roda as tarefas do dia sem ninguém lembrar e guarda
+um backup conferido. Nada disso exige abrir porta no roteador: quem leva o
+Eithra até a internet é o túnel da Cloudflare.
+
+O acesso de fora tem dois modos:
+
+- **Quick Tunnel (padrão, grátis, sem domínio).** A Cloudflare entrega de graça
+  um endereço `https://algo-aleatorio.trycloudflare.com`. Funciona sem conta e
+  sem domínio, mas o endereço **muda a cada reinício** do túnel. O endereço em
+  vigor fica sempre em `logs\tunel_atual.txt`.
+- **Túnel nomeado (opcional, com domínio).** Dá um endereço **fixo**, como
+  `https://eithra.seudominio.com.br`, mas exige uma conta na Cloudflare e um
+  domínio. É a seção 1-B.
 
 Nenhum segredo mora neste documento. As senhas ficam no `.env.local`, que não vai
 para o Git; aqui só se explica o que fazer.
@@ -13,25 +23,32 @@ para o Git; aqui só se explica o que fazer.
 
 - O computador onde o Eithra roda precisa ficar ligado. O acesso de fora funciona
   enquanto ele estiver de pé.
-- Tenha à mão o e-mail que vai criar a conta na Cloudflare e o domínio que será
-  usado (por exemplo `eithra.seudominio.com.br`).
+- Para o modo padrão (Quick Tunnel), não é preciso nada além da máquina.
+- Só para o endereço fixo (seção 1-B) são necessários uma conta na Cloudflare e
+  um domínio.
 
-## 1. O que a Maria faz na Cloudflare (uma vez só)
+## 1-A. Instalar o `cloudflared` (uma vez só)
 
-Estes passos criam a "porta" fixa do Eithra. São feitos uma vez; depois disso, o
-computador cuida do resto sozinho.
+Nos dois modos, o programa que abre o túnel precisa estar instalado no
+computador do Eithra:
+
+```
+winget install --id Cloudflare.cloudflared
+```
+
+Depois disso, o modo padrão (Quick Tunnel) já funciona: basta rodar o
+`registrar_tarefas.ps1` (seção 3). O endereço grátis aparece em
+`logs\tunel_atual.txt` e muda a cada reinício.
+
+## 1-B. (Opcional) Endereço fixo com um domínio
+
+Faça esta parte só se quiser um endereço que não muda. Ela troca o Quick Tunnel
+por um **túnel nomeado**.
 
 1. **Criar a conta.** Acesse <https://dash.cloudflare.com> e crie a conta. Se
    ainda não tiver um domínio, registre um ou traga um que já exista e adicione-o
    à Cloudflare (a Cloudflare mostra como fazer).
-2. **Instalar o `cloudflared`.** No computador do Eithra, instale o programa que
-   abre o túnel:
-
-   ```
-   winget install --id Cloudflare.cloudflared
-   ```
-
-3. **Entrar na conta pelo programa.** No PowerShell:
+2. **Entrar na conta pelo programa.** No PowerShell:
 
    ```
    cloudflared tunnel login
@@ -40,20 +57,20 @@ computador cuida do resto sozinho.
    Uma página abre no navegador; escolha o domínio. A credencial é gravada em
    `%USERPROFILE%\.cloudflared` — ela **não** vai para o repositório do projeto.
 
-4. **Criar o túnel nomeado.** Dê a ele o nome `eithra`:
+3. **Criar o túnel nomeado.** Dê a ele o nome `eithra`:
 
    ```
    cloudflared tunnel create eithra
    ```
 
-5. **Apontar o endereço.** Escolha o subdomínio que será o endereço fixo do
+4. **Apontar o endereço.** Escolha o subdomínio que será o endereço fixo do
    Eithra e ligue-o ao túnel:
 
    ```
    cloudflared tunnel route dns eithra eithra.seudominio.com.br
    ```
 
-6. **Dizer ao túnel para onde levar.** Crie (ou edite) o arquivo
+5. **Dizer ao túnel para onde levar.** Crie (ou edite) o arquivo
    `%USERPROFILE%\.cloudflared\config.yml` com o trecho abaixo, trocando o nome
    do túnel e o subdomínio pelos seus:
 
@@ -66,20 +83,21 @@ computador cuida do resto sozinho.
      - service: http_status:404
    ```
 
-   O `credentials-file` é o arquivo que o passo 4 criou (o nome dele tem o
+   O `credentials-file` é o arquivo que o passo 3 criou (o nome dele tem o
    identificador do túnel).
 
-## 2. Dizer o nome do túnel ao projeto
+## 2. Dizer o nome do túnel ao projeto (só no modo com domínio)
 
-No arquivo `.env.local` (que não vai para o Git), acrescente uma linha com o
-nome do túnel criado no passo 4:
+No modo padrão (Quick Tunnel), pule esta seção. No modo com domínio, acrescente
+no arquivo `.env.local` (que não vai para o Git) uma linha com o nome do túnel
+criado no passo 3:
 
 ```
 EITHRA_TUNEL_NOME=eithra
 ```
 
-Sem essa linha, o script do túnel para e repete este passo a passo, em vez de
-abrir um túnel errado.
+Com essa linha, o `scripts\iniciar_tunel.ps1` abre o túnel nomeado e o endereço
+passa a ser o domínio fixo. Sem ela, ele abre o Quick Tunnel grátis.
 
 ## 3. Registrar as tarefas do dia
 
@@ -95,7 +113,7 @@ Isso registra, de uma vez, tudo o que o Eithra precisa fazer sozinho:
 | Tarefa | Quando | O que faz |
 | --- | --- | --- |
 | Eithra - Servidor | ao fazer logon | sobe o servidor (waitress) em 127.0.0.1:8000 |
-| Eithra - Túnel | ao fazer logon | abre o túnel fixo da Cloudflare |
+| Eithra - Túnel | ao fazer logon | abre o túnel da Cloudflare (Quick Tunnel ou nomeado) |
 | Eithra - Backup | 02:00, todo dia | backup do banco e dos arquivos, criptografado |
 | Eithra - Inspetor | 03:00, todo dia | confere o que está vencido e sem documento |
 | Eithra - Verificar backup | 04:00, domingo | restaura o último backup num banco descartável e confere |
@@ -115,10 +133,13 @@ entrar.
 
 - **No próprio computador.** Abra <http://127.0.0.1:8000/>. A página de entrada
   do Eithra deve aparecer.
-- **Pelo endereço fixo.** Abra o subdomínio escolhido no passo 1.5 (por exemplo
-  `https://eithra.seudominio.com.br/`).
-- **Pela saúde do sistema.** Abra `https://eithra.seudominio.com.br/saude/`. Ele
-  responde um texto curto, sempre assim, sem mostrar nenhum dado do condomínio:
+- **Pelo endereço de fora.** No modo padrão, o endereço atual está em
+  `logs\tunel_atual.txt` (ele muda a cada reinício do túnel). No modo com
+  domínio, é o subdomínio fixo escolhido no passo 1-B. Abra esse endereço no
+  celular, fora de casa.
+- **Pela saúde do sistema.** Acrescente `/saude/` ao endereço (por exemplo
+  `https://algo-aleatorio.trycloudflare.com/saude/`). Ele responde um texto
+  curto, sempre assim, sem mostrar nenhum dado do condomínio:
 
   ```json
   {"ok": true, "banco": true, "versao": "df6704e"}
@@ -185,7 +206,8 @@ Para conferir o último backup sem restaurar nada à mão:
 
 1. `.\scripts\registrar_tarefas.ps1` roda sem erro e lista as tarefas.
 2. `http://127.0.0.1:8000/saude/` responde `"ok": true`.
-3. O endereço fixo abre no celular, fora de casa.
+3. O endereço de fora (em `logs\tunel_atual.txt`, ou o domínio fixo) abre no
+   celular, fora de casa.
 4. A pasta `D:\backups_eithra` tem um `.zip` recente.
 5. O "Agendador de Tarefas" mostra a última execução de cada tarefa como
    bem-sucedida.

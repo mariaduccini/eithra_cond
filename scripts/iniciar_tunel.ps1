@@ -1,22 +1,26 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Mantem o tunel fixo (nomeado) da Cloudflare apontando para o Eithra local.
+    Mantem o tunel da Cloudflare levando o Eithra local ate a internet.
 
 .DESCRIPTION
-    Abre o tunel NOMEADO da Cloudflare, que da ao Eithra um endereco estavel sem
-    abrir porta no roteador. O nome do tunel vem de EITHRA_TUNEL_NOME, lido de
-    ".env.local" (que nao e versionado).
+    Abre o tunel da Cloudflare que da ao Eithra um endereco na internet SEM abrir
+    porta no roteador. Ha dois modos:
 
-    A credencial do tunel NAO vive no repositorio nem neste arquivo: ela fica em
-    %USERPROFILE%\.cloudflared, como a propria Cloudflare grava, e e o
-    "cloudflared tunnel run" que a encontra pelo nome. Nenhum valor e impresso.
+      - Quick Tunnel (padrao, sem dominio): a Cloudflare entrega de graca um
+        endereco *.trycloudflare.com. Ele MUDA a cada reinicio, por isso o
+        endereco em vigor fica gravado em logs\tunel_atual.txt, para consulta.
+      - Tunel nomeado (opcional): se EITHRA_TUNEL_NOME estiver definida no
+        .env.local, o script abre cloudflared tunnel run <nome> e o endereco
+        passa a ser o dominio fixo roteado para esse tunel.
 
-    Sem EITHRA_TUNEL_NOME declarada, este script para e mostra o passo a passo
-    do docs\colocar_no_ar.md: sem o nome, nao ha tunel a abrir.
+    A credencial de um tunel nomeado NAO vive no repositorio: fica em
+    %USERPROFILE%\.cloudflared, como a propria Cloudflare grava. Nenhum valor e
+    impresso.
 
-    O servidor local precisa estar de pe (scripts\iniciar_eithra.ps1) antes de
-    o tunel servir alguma coisa: o tunel apenas leva ate ele.
+    O servidor precisa estar de pe (scripts\iniciar_eithra.ps1) antes de o tunel
+    servir alguma coisa: o tunel apenas leva ate ele. Se o tunel cair, este
+    script o reabre apos 10 segundos.
 
 .EXAMPLE
     .\scripts\iniciar_tunel.ps1
@@ -26,40 +30,25 @@ $ErrorActionPreference = 'Stop'
 $raiz = Split-Path -Parent $PSScriptRoot
 $arquivoDeAmbiente = '.env.local'
 $caminhoDoAmbiente = Join-Path $raiz $arquivoDeAmbiente
-$documento = Join-Path $raiz 'docs\colocar_no_ar.md'
+$pastaLogs = Join-Path $raiz 'logs'
+$alvoLocal = 'http://127.0.0.1:8000'
 $cloudflaredPadrao = 'C:\Program Files (x86)\cloudflared\cloudflared.exe'
+$esperaReinicioSegundos = 10
 
-Write-Host ''
-Write-Host 'Eithra - tunel fixo da Cloudflare' -ForegroundColor Cyan
-Write-Host ''
-
-if (-not (Test-Path -LiteralPath $caminhoDoAmbiente)) {
-    Write-Host "Nao encontrei o arquivo $arquivoDeAmbiente." -ForegroundColor Yellow
-    Write-Host "Copie .env.local.example para .env.local e siga $documento."
-    exit 1
+if (-not (Test-Path -LiteralPath $pastaLogs)) {
+    New-Item -ItemType Directory -Path $pastaLogs -Force | Out-Null
 }
 
-# O nome do tunel vem so do arquivo de ambiente; nenhum valor e impresso.
-$linha = Get-Content -LiteralPath $caminhoDoAmbiente |
-    Where-Object { $_ -match '^\s*EITHRA_TUNEL_NOME\s*=' } | Select-Object -First 1
-$nome = ''
-if ($linha) { $nome = ($linha -split '=', 2)[1].Trim().Trim('"') }
+$data = Get-Date -Format 'yyyy-MM-dd'
+$log = Join-Path $pastaLogs "tunel_$data.log"
+$logSaida = Join-Path $pastaLogs "tunel_$data.out.log"
+$arquivoDoEndereco = Join-Path $pastaLogs 'tunel_atual.txt'
 
-if ([string]::IsNullOrWhiteSpace($nome)) {
-    Write-Host 'EITHRA_TUNEL_NOME nao esta definida em .env.local.' -ForegroundColor Yellow
-    Write-Host ''
-    Write-Host 'O passo a passo para criar o tunel fixo esta em:' -ForegroundColor Gray
-    Write-Host "    $documento"
-    Write-Host ''
-    Write-Host 'Em resumo:' -ForegroundColor Gray
-    Write-Host '  1. Crie a conta na Cloudflare e ajuste o "cloudflared tunnel login".' -ForegroundColor Gray
-    Write-Host '  2. Crie o tunel nomeado: cloudflared tunnel create eithra' -ForegroundColor Gray
-    Write-Host '  3. Aponte o DNS: cloudflared tunnel route dns eithra eithra.SeuDominio' -ForegroundColor Gray
-    Write-Host '  4. Escreva em .env.local: EITHRA_TUNEL_NOME=eithra' -ForegroundColor Gray
-    Write-Host '  5. Rode de novo este script.' -ForegroundColor Gray
-    exit 1
-}
+Write-Host ''
+Write-Host 'Eithra - tunel da Cloudflare' -ForegroundColor Cyan
+Write-Host ''
 
+# --- cloudflared ------------------------------------------------------------
 $exeTunel = $cloudflaredPadrao
 if (-not (Test-Path -LiteralPath $exeTunel)) {
     $encontrado = Get-Command cloudflared -ErrorAction SilentlyContinue
@@ -71,10 +60,68 @@ if (-not $exeTunel -or -not (Test-Path -LiteralPath $exeTunel)) {
     exit 1
 }
 
-Write-Host "Abrindo o tunel '$nome'..." -ForegroundColor Gray
-Write-Host 'Feche esta janela (Ctrl+C) para encerrar o tunel.' -ForegroundColor Gray
-Write-Host ''
+# --- nome do tunel, se houver (opcional) ------------------------------------
+$nome = ''
+if (Test-Path -LiteralPath $caminhoDoAmbiente) {
+    $linha = Get-Content -LiteralPath $caminhoDoAmbiente |
+        Where-Object { $_ -match '^\s*EITHRA_TUNEL_NOME\s*=' } | Select-Object -First 1
+    if ($linha) { $nome = ($linha -split '=', 2)[1].Trim().Trim('"') }
+}
 
-# O servidor continua sendo o scripts\iniciar_eithra.ps1; aqui apenas se abre a
-# porta de entrada. O endereco fixo e o que estiver roteado para este tunel.
-& $exeTunel tunnel --no-autoupdate run $nome
+$processo = $null
+try {
+    if (-not [string]::IsNullOrWhiteSpace($nome)) {
+        # Modo nomeado: endereco fixo roteado no DNS desse tunel.
+        Write-Host "Tunel nomeado '$nome'. O endereco fixo e o dominio roteado para ele." -ForegroundColor Green
+        while ($true) {
+            & $exeTunel tunnel --no-autoupdate run $nome *>> $log
+            Write-Host "O tunel nomeado encerrou. Reabrindo em $esperaReinicioSegundos s." -ForegroundColor Yellow
+            Start-Sleep -Seconds $esperaReinicioSegundos
+        }
+    }
+
+    # Modo padrao: Quick Tunnel, sem dominio. O endereco muda a cada reinicio.
+    Write-Host 'Quick Tunnel: sem dominio, o endereco muda a cada reinicio.' -ForegroundColor Gray
+    while ($true) {
+        $processo = Start-Process -FilePath $exeTunel `
+            -ArgumentList @('tunnel', '--url', $alvoLocal, '--no-autoupdate') `
+            -RedirectStandardError $log -RedirectStandardOutput $logSaida `
+            -NoNewWindow -PassThru
+
+        $endereco = $null
+        for ($tentativa = 0; $tentativa -lt 60 -and -not $endereco; $tentativa++) {
+            Start-Sleep -Milliseconds 500
+            $texto = ''
+            foreach ($origem in @($log, $logSaida)) {
+                if (Test-Path -LiteralPath $origem) {
+                    $texto += (Get-Content -LiteralPath $origem -Raw -ErrorAction SilentlyContinue)
+                }
+            }
+            $achado = [regex]::Match($texto, 'https://[A-Za-z0-9-]+\.trycloudflare\.com')
+            if ($achado.Success) { $endereco = $achado.Value }
+        }
+
+        if ($endereco) {
+            Set-Content -LiteralPath $arquivoDoEndereco -Value $endereco -Encoding UTF8
+            Write-Host ''
+            Write-Host '============================================================' -ForegroundColor Green
+            Write-Host '  Eithra disponivel em:' -ForegroundColor Green
+            Write-Host ''
+            Write-Host "    $endereco" -ForegroundColor Green
+            Write-Host ''
+            Write-Host "  (guardado em $arquivoDoEndereco)" -ForegroundColor Gray
+            Write-Host '============================================================' -ForegroundColor Green
+        } else {
+            Write-Host 'O tunel ainda nao entregou um endereco; veja o log em logs\.' -ForegroundColor Yellow
+        }
+
+        Wait-Process -Id $processo.Id -ErrorAction SilentlyContinue
+        Write-Host "O tunel encerrou. Reabrindo em $esperaReinicioSegundos s." -ForegroundColor Yellow
+        Start-Sleep -Seconds $esperaReinicioSegundos
+    }
+} finally {
+    # Ao encerrar esta janela, o cloudflared filho nao fica orfao.
+    if ($processo -and -not $processo.HasExited) {
+        Stop-Process -Id $processo.Id -Force -ErrorAction SilentlyContinue
+    }
+}
