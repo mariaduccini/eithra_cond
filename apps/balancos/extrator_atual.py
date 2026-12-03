@@ -238,6 +238,20 @@ _PALAVRAS_DE_SALDO = frozenset({"saldo", "saldos"})
 _PALAVRAS_DE_ABERTURA = ("anterior", "inicial")
 _PALAVRAS_DE_FECHAMENTO = ("atual", "final")
 
+# Uma linha que fala em ajuste, acerto, estorno ou diferença de saldo não declara
+# o saldo do período: é a correção que a gestão lançou para adequar a conta. Ela
+# nunca alimenta o saldo anterior nem o saldo final, por vir antes do fechamento
+# verdadeiro no documento.
+_ROTULOS_QUE_NAO_SAO_SALDO = ("ajuste", "ajustes", "acerto", "estorno", "diferenca")
+
+# Tolerância da conferência entre o saldo que fecha a conta e o saldo declarado.
+LIMITE_DO_SUBTOTAL = Decimal("1.00")
+
+
+def _e_linha_de_ajuste(chave_desc: str) -> bool:
+    """Diz se a linha corrige o saldo, e não declara o saldo do período."""
+    return any(rotulo in chave_desc for rotulo in _ROTULOS_QUE_NAO_SAO_SALDO)
+
 
 def _anuncia_saldo(chave: str) -> bool:
     """Diz se a linha é um título de bloco de saldo.
@@ -802,6 +816,10 @@ class _Varredura:
     saldos: list[SaldoExtraido] = field(default_factory=list)
     saldo_anterior: str | None = None
     saldo_final: str | None = None
+    # Candidatos a saldo final, na ordem do documento. O fechamento escolhe
+    # entre eles — o que fecha a conta é o saldo do período; sem nenhum que
+    # feche, vale o último, que é o que o documento imprime por fim.
+    candidatos_saldo_final: list[str] = field(default_factory=list)
     receitas_total: str | None = None
     despesas_total: str | None = None
     # Subtotal declarado de cada agrupamento, pelo rótulo do documento. É o que
@@ -1060,8 +1078,42 @@ def _varrer(linhas: list[tuple[int, int, str]]) -> _Varredura:
         varredura.despesas.append(despesa)
         depois_de_lancamento = True
 
+    _fechar_saldo_final(varredura)
     _aplicar_precedencia(varredura)
     return varredura
+
+
+def _fechar_saldo_final(varredura: _Varredura) -> None:
+    """Escolhe o saldo final entre os candidatos lidos, na ordem do documento.
+
+    O documento traz mais de um número com cara de saldo — o resumo abre cada
+    grupo com o saldo atual, e o fechamento do período repete o total. O
+    primeiro nem sempre é o saldo do mês: a linha de ajuste vem antes e é o que
+    o fechamento desfaz. Por isso o fechamento não fica com o primeiro valor:
+
+    * fecha a conta o candidato igual a saldo anterior + receitas − despesas,
+      com a tolerância do subtotal — é o saldo do período;
+    * sem nenhum que feche, vale o último do documento, que é o que o
+      fechamento imprime;
+    * havendo um só candidato, ele é o saldo final.
+    """
+    candidatos = varredura.candidatos_saldo_final
+    if not candidatos:
+        return
+    if len(candidatos) == 1:
+        varredura.saldo_final = candidatos[0]
+        return
+    anterior = texto_para_decimal(varredura.saldo_anterior or "")
+    receitas = texto_para_decimal(varredura.receitas_total or "")
+    despesas = texto_para_decimal(varredura.despesas_total or "")
+    if anterior is not None and receitas is not None and despesas is not None:
+        esperado = anterior + receitas - despesas
+        for candidato in candidatos:
+            valor = texto_para_decimal(candidato)
+            if valor is not None and abs(valor - esperado) <= LIMITE_DO_SUBTOTAL:
+                varredura.saldo_final = candidato
+                return
+    varredura.saldo_final = candidatos[-1]
 
 
 def _aplicar_precedencia(varredura: _Varredura) -> None:
@@ -1256,8 +1308,9 @@ def _registrar_saldo(
 
     O saldo entra na lista com a identificação que o documento escreveu — sem
     inventar nome de banco. Quando a linha declara ser o saldo anterior (ou
-    inicial), ele alimenta também o campo de abertura; caso contrário, é o
-    saldo final do período.
+    inicial), ele alimenta o campo de abertura; caso contrário, vira candidato a
+    saldo final, escolhido no fechamento da varredura. Uma linha de ajuste fica
+    só na lista, sem alimentar a abertura nem o fechamento.
     """
     valor = texto_para_decimal(token)
     if valor is None:
@@ -1270,10 +1323,19 @@ def _registrar_saldo(
             procedencia=procedencia,
         )
     )
+    if _e_linha_de_ajuste(chave_desc):
+        # Ajuste, acerto, estorno ou diferença corrigem a conta. Continuam como
+        # linha informativa, mas não são o saldo do período: não viram abertura
+        # nem candidato a fechamento.
+        return
     if "anterior" in chave_desc or "inicial" in chave_desc:
-        varredura.saldo_anterior = texto
+        # O saldo anterior é o primeiro valor lido: é de onde a conta partiu.
+        if varredura.saldo_anterior is None:
+            varredura.saldo_anterior = texto
     else:
-        varredura.saldo_final = texto
+        # O saldo final é escolhido no fechamento: entre os candidatos, vale o
+        # que fecha a conta.
+        varredura.candidatos_saldo_final.append(texto)
 
 
 def _registrar_saldo_do_bloco(
@@ -1325,7 +1387,9 @@ def _registrar_saldo_do_bloco(
         return
 
     if _RE_TEM_TOTAL.search(chave_desc):
-        _registrar_total_do_bloco(varredura, valores, colunas_de_movimento)
+        _registrar_total_do_bloco(
+            varredura, chave_desc, valores, colunas_de_movimento
+        )
         return
 
     if _datas_completas(descricao):
@@ -1365,7 +1429,10 @@ def _registrar_saldo_do_bloco(
 
 
 def _registrar_total_do_bloco(
-    varredura: _Varredura, valores: list[str], colunas_de_movimento: bool
+    varredura: _Varredura,
+    chave_desc: str,
+    valores: list[str],
+    colunas_de_movimento: bool,
 ) -> None:
     """Guarda o saldo do documento a partir do total do bloco.
 
@@ -1375,14 +1442,19 @@ def _registrar_total_do_bloco(
     descreve o documento, e a conferência se cala em vez de acusar uma
     divergência que não existe.
     """
+    if _e_linha_de_ajuste(chave_desc):
+        return
     if not colunas_de_movimento or len(valores) < 3:
         return
     abertura = texto_para_decimal(valores[0])
     fechamento = texto_para_decimal(valores[-1])
     if abertura is None or fechamento is None:
         return
-    varredura.saldo_anterior = decimal_para_texto(abertura)
-    varredura.saldo_final = decimal_para_texto(fechamento)
+    # A abertura do bloco é o primeiro saldo anterior lido; o fechamento entra
+    # como candidato a saldo final e é escolhido no fechamento da varredura.
+    if varredura.saldo_anterior is None:
+        varredura.saldo_anterior = decimal_para_texto(abertura)
+    varredura.candidatos_saldo_final.append(decimal_para_texto(fechamento))
 
 
 def _registrar_inadimplencia(
