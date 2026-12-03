@@ -61,7 +61,10 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
             {% for linha in proposta.verificacao %}
               <li class="d-flex align-items-start gap-2">
                 <i class="bx {{ linha.icone }} text-{{ linha.tom }} mt-1" aria-hidden="true"></i>
-                <span class="{% if linha.ok %}text-body-secondary{% endif %}">{{ linha.rotulo }}{% if linha.pergunta %} — {{ linha.pergunta }}{% endif %}</span>
+                <span class="{% if linha.ok %}text-body-secondary{% endif %}">
+                  {% if linha.categoria_rotulo and not linha.ok %}<span class="badge bg-label-secondary me-1">{{ linha.categoria_rotulo }}</span>{% endif %}
+                  {{ linha.rotulo }}{% if linha.pergunta %} — {{ linha.pergunta }}{% endif %}
+                </span>
               </li>
             {% endfor %}
           </ul>

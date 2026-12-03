@@ -18,9 +18,12 @@ from apps.cadastros.tests.apoio import criar_condominio, criar_fornecedor, entra
 from apps.condominios.constants import Papel
 from apps.governanca import propostas, services
 from apps.governanca.constants import (
+    CategoriaDoAchado,
     NivelDaVerificacao,
     SituacaoProposta,
     TipoItemProjeto,
+    papel_do_achado,
+    peso_da_categoria,
 )
 from apps.governanca.models import Projeto, ProjetoItem, PropostaFornecedor
 
@@ -397,3 +400,79 @@ class AnaliseAdaptativaTests(TestCase):
 
         self.assertEqual(propostas_tela._texto_das_atencoes(1), "1 atenção")
         self.assertEqual(propostas_tela._texto_das_atencoes(5), "5 atenções")
+
+
+class TaxonomiaDosAchadosTests(TestCase):
+    """Cada achado recebe a sua natureza — e a natureza decide o peso na decisão.
+
+    A conferência não pode tratar um cadastro pendente como um risco comercial: o
+    peso vem da natureza do achado, não só do nível (confere/atenção/falta).
+    """
+
+    def _analisar(self, texto):
+        leitura = propostas.ler_proposta(texto)
+        return _por_chave(propostas.verificar(leitura, texto))
+
+    def test_toda_conferencia_tem_natureza(self):
+        linhas = self._analisar(PRECO_GLOBAL)
+        self.assertTrue(linhas)
+        for linha in linhas.values():
+            self.assertIn(linha["categoria"], CategoriaDoAchado.values, msg=linha["chave"])
+
+    def test_cnpj_ausente_e_achado_cadastral(self):
+        linhas = self._analisar("Fornecedor Sem Cadastro Ltda\nSem CNPJ aqui.\n")
+        linha = linhas["cnpj"]
+        self.assertEqual(linha["nivel"], NivelDaVerificacao.FALTA)
+        self.assertEqual(linha["categoria"], CategoriaDoAchado.CADASTRO)
+        self.assertEqual(papel_do_achado(linha["nivel"], linha["categoria"]), "cadastral")
+
+    def test_pagamento_adiantado_e_achado_critico(self):
+        linhas = self._analisar(PRECO_GLOBAL)
+        linha = linhas["risco_pagamento"]
+        self.assertEqual(linha["categoria"], CategoriaDoAchado.RISCO_COMERCIAL)
+        self.assertEqual(papel_do_achado(linha["nivel"], linha["categoria"]), "critico")
+
+    def test_exclusao_de_escopo_e_achado_critico(self):
+        texto = PRECO_GLOBAL + "A pintura interna fica a parte do valor.\n"
+        linha = self._analisar(texto)["exclusao_de_escopo"]
+        self.assertEqual(linha["categoria"], CategoriaDoAchado.EXCLUSAO)
+        self.assertEqual(papel_do_achado(linha["nivel"], linha["categoria"]), "critico")
+
+    def test_o_que_confere_nao_e_critico(self):
+        linha = self._analisar(PRECO_GLOBAL)["soma"]
+        self.assertEqual(papel_do_achado(linha["nivel"], linha["categoria"]), "confere")
+
+    def test_peso_de_natureza_desconhecida_vai_ao_fim(self):
+        self.assertEqual(peso_da_categoria("nao_existe"), 99)
+
+    def test_tela_ordena_por_relevancia(self):
+        # O risco vem antes do cadastro; o que já confere vem por último.
+        from apps.governanca import propostas_tela
+
+        class PropostaFalsa:
+            def conferencias(self):
+                return [
+                    {
+                        "chave": "cnpj",
+                        "nivel": "falta",
+                        "rotulo": "CNPJ não encontrado",
+                        "categoria": "cadastro",
+                    },
+                    {
+                        "chave": "risco_pagamento",
+                        "nivel": "atencao",
+                        "rotulo": "Pagamento concentrado",
+                        "categoria": "risco_comercial",
+                    },
+                    {
+                        "chave": "soma",
+                        "nivel": "ok",
+                        "rotulo": "Soma confere",
+                        "categoria": "preco",
+                    },
+                ]
+
+        linhas = propostas_tela._verificacao_para_tela(PropostaFalsa())
+        self.assertEqual(
+            [linha["chave"] for linha in linhas], ["risco_pagamento", "cnpj", "soma"]
+        )

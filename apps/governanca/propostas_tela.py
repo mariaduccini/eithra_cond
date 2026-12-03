@@ -9,7 +9,13 @@ Nada aqui decide nada: o que pode e o que não pode já foi decidido no serviço
 Esta camada só escreve, em linguagem de tela, o que a leitura guardou.
 """
 from . import propostas as regras
-from .constants import NivelDaVerificacao, SituacaoProposta
+from .constants import (
+    CategoriaDoAchado,
+    NivelDaVerificacao,
+    SituacaoProposta,
+    papel_do_achado,
+    peso_da_categoria,
+)
 
 TOM_POR_NIVEL = {
     NivelDaVerificacao.OK: "success",
@@ -22,6 +28,9 @@ ICONE_POR_NIVEL = {
     NivelDaVerificacao.ATENCAO: "bx-error-circle",
     NivelDaVerificacao.FALTA: "bx-x-circle",
 }
+
+# O nome humano de cada natureza. O que não tiver natureza fica sem etiqueta.
+ROTULO_DA_CATEGORIA = dict(CategoriaDoAchado.choices)
 
 TOM_POR_SITUACAO = {
     SituacaoProposta.RECEBIDA: "secondary",
@@ -54,21 +63,31 @@ def _cnpj_texto(cnpj: str) -> str:
 
 
 def _verificacao_para_tela(proposta) -> list[dict]:
-    """Cada conferência com o ícone, o tom e a pergunta que ela levanta."""
+    """Cada conferência com o ícone, o tom, a natureza e a pergunta que levanta.
+
+    A ordem é a da relevância para a decisão: o que pesa contra a contratação vem
+    primeiro, e o que já confere vem por último. É o que impede tratar um cadastro
+    pendente com o mesmo peso de um pagamento concentrado antes da entrega.
+    """
     linhas = []
     for linha in proposta.conferencias():
         nivel = linha.get("nivel", "")
+        categoria = linha.get("categoria", "")
         linhas.append(
             {
                 "chave": linha.get("chave", ""),
                 "rotulo": linha.get("rotulo", ""),
                 "pergunta": linha.get("pergunta", ""),
                 "nivel": nivel,
+                "categoria": categoria,
+                "categoria_rotulo": ROTULO_DA_CATEGORIA.get(categoria, ""),
+                "papel": papel_do_achado(nivel, categoria),
                 "tom": TOM_POR_NIVEL.get(nivel, "secondary"),
                 "icone": ICONE_POR_NIVEL.get(nivel, "bx-circle"),
                 "ok": nivel == NivelDaVerificacao.OK,
             }
         )
+    linhas.sort(key=lambda item: (item["ok"], peso_da_categoria(item["categoria"])))
     return linhas
 
 

@@ -16,7 +16,7 @@ from django.conf import settings
 
 from apps.condominios.models import somente_digitos
 
-from .constants import NivelDaVerificacao
+from .constants import CategoriaDoAchado, NivelDaVerificacao
 
 # O resumo de uma linha não precisa ser longo: é o bastante para reconhecer o
 # item na comparação.
@@ -97,6 +97,18 @@ _PALAVRAS = {
     "garantia": (r"garantia", "garantia"),
     "art": (r"\bart\b|\brrt\b|responsabilidade tecnica|responsabilidade técnica", "ART/RRT"),
     "impostos": (r"imposto|tributo|\biss\b|\bicms\b|\bissqn\b", "menção a impostos"),
+}
+
+# A que natureza pertence cada conferência do checklist. A natureza (a categoria)
+# decide o peso do achado na decisão — e não muda com a proposta: o que muda é se
+# ela se aplica (ver _palavras_aplicaveis).
+_CATEGORIA_DA_PALAVRA = {
+    "validade": CategoriaDoAchado.VALIDADE,
+    "pagamento": CategoriaDoAchado.PAGAMENTO,
+    "prazo": CategoriaDoAchado.PRAZO,
+    "garantia": CategoriaDoAchado.GARANTIA,
+    "art": CategoriaDoAchado.RESPONSABILIDADE_TECNICA,
+    "impostos": CategoriaDoAchado.IMPOSTOS,
 }
 
 # A natureza do objeto muda o que faz sentido cobrar. Uma inspeção técnica não
@@ -578,7 +590,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     NivelDaVerificacao.ATENCAO,
                     "Sem total declarado",
                     "A proposta não traz o valor total. Pode confirmar o total?",
-                    "soma",
+                    CategoriaDoAchado.PRECO,
                 )
             )
         elif abs(soma - total) > TOLERANCIA_DA_SOMA:
@@ -589,16 +601,18 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     "Soma não bate com o total",
                     f"A soma dos {len(itens_com_valor)} itens (R$ {_moeda(soma)}) não "
                     f"bate com o total declarado (R$ {_moeda(total)}). Pode revisar?",
-                    "soma",
+                    CategoriaDoAchado.PRECO,
                 )
             )
         else:
-            resultado.append(_linha("soma", NivelDaVerificacao.OK, "Soma confere", "", "soma"))
+            resultado.append(
+                _linha("soma", NivelDaVerificacao.OK, "Soma confere", "", CategoriaDoAchado.PRECO)
+            )
     elif total is not None:
         # Preço global: não há item a somar, e isso não é falta. O escopo técnico
         # faz o papel do detalhamento quando não há composição de preço.
         rotulo = "Preço global declarado" if modelo == "global" else "Total declarado"
-        resultado.append(_linha("soma", NivelDaVerificacao.OK, rotulo, "", "soma"))
+        resultado.append(_linha("soma", NivelDaVerificacao.OK, rotulo, "", CategoriaDoAchado.PRECO))
     elif tem_escopo:
         resultado.append(
             _linha(
@@ -606,7 +620,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 NivelDaVerificacao.ATENCAO,
                 "Sem total declarado",
                 "A proposta detalha o escopo, mas não traz o valor total. Pode confirmar?",
-                "soma",
+                CategoriaDoAchado.PRECO,
             )
         )
     else:
@@ -616,7 +630,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 NivelDaVerificacao.FALTA,
                 "Sem itens detalhados",
                 "A proposta não detalha os itens. Pode enviar o orçamento item a item?",
-                "soma",
+                CategoriaDoAchado.PRECO,
             )
         )
 
@@ -630,7 +644,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 NivelDaVerificacao.OK,
                 "Compromissos: " + " · ".join(compromissos),
                 "",
-                "compromisso",
+                CategoriaDoAchado.COMPROMISSO,
             )
         )
 
@@ -642,6 +656,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 NivelDaVerificacao.FALTA,
                 "CNPJ não encontrado",
                 "Não encontrei o CNPJ na proposta. Pode enviar o CNPJ do fornecedor?",
+                CategoriaDoAchado.CADASTRO,
             )
         )
     elif not cnpj_valido(leitura.cnpj):
@@ -651,6 +666,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 NivelDaVerificacao.FALTA,
                 "CNPJ inválido",
                 "O CNPJ da proposta não é válido. Pode confirmar o CNPJ?",
+                CategoriaDoAchado.CADASTRO,
             )
         )
     elif (
@@ -665,19 +681,29 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 "CNPJ diferente do cadastro",
                 "O CNPJ da proposta é diferente do cadastro do fornecedor. "
                 "Pode confirmar qual está certo?",
+                CategoriaDoAchado.CADASTRO,
             )
         )
     else:
-        resultado.append(_linha("cnpj", NivelDaVerificacao.OK, "CNPJ confere"))
+        resultado.append(
+            _linha("cnpj", NivelDaVerificacao.OK, "CNPJ confere", "", CategoriaDoAchado.CADASTRO)
+        )
 
     # 3. O que a proposta precisa dizer — conforme a natureza do objeto.
     for chave in _palavras_aplicaveis(natureza):
         padrao, assunto = _PALAVRAS[chave]
+        categoria = _CATEGORIA_DA_PALAVRA[chave]
         if chave == "prazo":
             tem_global, tem_parcial = _tem_prazo_global(baixo)
             if tem_global:
                 resultado.append(
-                    _linha("prazo", NivelDaVerificacao.OK, "Prazo de execução informado", "", "prazo")
+                    _linha(
+                        "prazo",
+                        NivelDaVerificacao.OK,
+                        "Prazo de execução informado",
+                        "",
+                        categoria,
+                    )
                 )
             elif tem_parcial:
                 resultado.append(
@@ -687,7 +713,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                         "Prazo global não definido",
                         "A proposta traz prazo só para uma etapa, condicionado a um "
                         "marco. Qual é o prazo global do serviço?",
-                        "prazo",
+                        categoria,
                     )
                 )
             else:
@@ -697,11 +723,13 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                         NivelDaVerificacao.FALTA,
                         "Sem prazo de execução",
                         "A proposta não informa o prazo. Qual é o prazo de execução?",
-                        "prazo",
+                        categoria,
                     )
                 )
         elif re.search(padrao, baixo):
-            resultado.append(_linha(chave, NivelDaVerificacao.OK, f"{assunto} informado"))
+            resultado.append(
+                _linha(chave, NivelDaVerificacao.OK, f"{assunto} informado", "", categoria)
+            )
         else:
             resultado.append(
                 _linha(
@@ -709,6 +737,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     NivelDaVerificacao.FALTA,
                     f"Sem {assunto}",
                     f"A proposta não informa {assunto}. Pode esclarecer?",
+                    categoria,
                 )
             )
 
@@ -722,6 +751,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     "Verba sem quantidade",
                     f"O item \"{item.descricao}\" está como verba (VB) sem "
                     "quantidade. O que exatamente está incluso?",
+                    CategoriaDoAchado.PRECO,
                 )
             )
 
@@ -755,7 +785,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     "Limitação técnica",
                     f'A proposta registra uma limitação ("{frase}"). Isso reduz a '
                     "cobertura do serviço. Vale esclarecer o alcance?",
-                    "limitacao",
+                    CategoriaDoAchado.LIMITACAO,
                 )
             )
 
@@ -764,7 +794,13 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
     if percentuais:
         if sum(percentuais) == 100:
             resultado.append(
-                _linha("pagamento_percentuais", NivelDaVerificacao.OK, "Percentuais de pagamento somam 100%")
+                _linha(
+                    "pagamento_percentuais",
+                    NivelDaVerificacao.OK,
+                    "Percentuais de pagamento somam 100%",
+                    "",
+                    CategoriaDoAchado.PAGAMENTO,
+                )
             )
         else:
             lista = ", ".join(f"{valor}%" for valor in percentuais)
@@ -775,7 +811,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     "Percentuais de pagamento não somam 100%",
                     f"Os percentuais de pagamento ({lista}) somam {sum(percentuais)}%. "
                     "Pode ajustar as parcelas?",
-                    "pagamento",
+                    CategoriaDoAchado.PAGAMENTO,
                 )
             )
     adiantado = _pagamento_adiantado(baixo)
@@ -787,7 +823,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 "Pagamento concentrado antes da entrega",
                 f"A proposta paga {adiantado}% antes da entrega. Pode vincular as "
                 "parcelas às etapas efetivamente entregues?",
-                "risco_comercial",
+                CategoriaDoAchado.RISCO_COMERCIAL,
             )
         )
 
@@ -797,7 +833,13 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
         soma_soltos = sum(leitura.valores_soltos, Decimal("0"))
         if total is not None and abs(soma_soltos - total) <= TOLERANCIA_DA_SOMA:
             resultado.append(
-                _linha("valores_soltos", NivelDaVerificacao.OK, "Parcelas do pagamento conferem")
+                _linha(
+                    "valores_soltos",
+                    NivelDaVerificacao.OK,
+                    "Parcelas do pagamento conferem",
+                    "",
+                    CategoriaDoAchado.PRECO,
+                )
             )
         else:
             rotulo = _rotulos_dos_valores(leitura.valores_soltos)
@@ -808,7 +850,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     "Valores que não fecham",
                     f"Estes valores não entram no total nem nos itens: {rotulo}. "
                     "Pode esclarecer a que se referem?",
-                    "valores",
+                    CategoriaDoAchado.PRECO,
                 )
             )
     return resultado

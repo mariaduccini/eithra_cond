@@ -264,6 +264,85 @@ class NivelDaVerificacao(models.TextChoices):
     FALTA = "falta", "Falta"
 
 
+# -- Análise de propostas: a natureza de cada achado ----------------------------
+#
+# Toda conferência de proposta diz o que encontrou e a que natureza aquilo
+# pertence. A natureza responde "isto é o quê?": um preço, uma condição de
+# execução, um risco comercial, um dado de cadastro. É ela que decide o peso do
+# achado na decisão — um cadastro pendente não vale o mesmo que um pagamento
+# concentrado antes da entrega.
+
+
+class CategoriaDoAchado(models.TextChoices):
+    """A natureza de cada achado da conferência de propostas."""
+
+    PRECO = "preco", "Preço"
+    CUSTO_EM_ABERTO = "custo_em_aberto", "Custo em aberto"
+    PAGAMENTO = "pagamento", "Pagamento"
+    IMPOSTOS = "impostos", "Tributos"
+    PRAZO = "prazo", "Prazo"
+    VALIDADE = "validade", "Validade"
+    GARANTIA = "garantia", "Garantia"
+    RESPONSABILIDADE_TECNICA = "responsabilidade_tecnica", "Responsabilidade técnica"
+    EXCLUSAO = "exclusao", "Exclusão de escopo"
+    CONDICAO = "condicao", "Condição de execução"
+    LIMITACAO = "limitacao", "Limitação técnica"
+    RISCO_COMERCIAL = "risco_comercial", "Risco comercial"
+    COMPROMISSO = "compromisso", "Compromisso quantitativo"
+    CADASTRO = "cadastro", "Cadastro"
+
+
+# O que pesa mais na decisão da gestão, do mais alto para o mais baixo. O risco
+# pago antes da entrega vem antes do preço; o cadastro — que é só conferência de
+# dado — vem por último. Não é o nível (confere/atenção/falta): é a natureza.
+PRIORIDADE_DA_CATEGORIA = {
+    CategoriaDoAchado.RISCO_COMERCIAL: 0,
+    CategoriaDoAchado.CUSTO_EM_ABERTO: 1,
+    CategoriaDoAchado.PRECO: 2,
+    CategoriaDoAchado.PAGAMENTO: 3,
+    CategoriaDoAchado.EXCLUSAO: 4,
+    CategoriaDoAchado.CONDICAO: 5,
+    CategoriaDoAchado.LIMITACAO: 6,
+    CategoriaDoAchado.PRAZO: 7,
+    CategoriaDoAchado.GARANTIA: 8,
+    CategoriaDoAchado.RESPONSABILIDADE_TECNICA: 9,
+    CategoriaDoAchado.IMPOSTOS: 10,
+    CategoriaDoAchado.VALIDADE: 11,
+    CategoriaDoAchado.COMPROMISSO: 12,
+    CategoriaDoAchado.CADASTRO: 13,
+}
+
+# As categorias que, pela própria natureza, pedem mais que esclarecimento: são
+# risco para a decisão do condomínio, mesmo quando o nível é só "atenção".
+CATEGORIAS_CRITICAS = frozenset(
+    {
+        CategoriaDoAchado.RISCO_COMERCIAL,
+        CategoriaDoAchado.CUSTO_EM_ABERTO,
+        CategoriaDoAchado.EXCLUSAO,
+    }
+)
+
+
+def peso_da_categoria(categoria: str) -> int:
+    """A posição de uma categoria na ordem de relevância. Desconhecida vai ao fim."""
+    return PRIORIDADE_DA_CATEGORIA.get(categoria, 99)
+
+
+def papel_do_achado(nivel: str, categoria: str) -> str:
+    """Resume o que o achado representa para a decisão.
+
+    ``confere`` é o que está certo; ``cadastral`` é dado a completar; ``critico``
+    é o que pesa contra a contratação; ``esclarecimento`` é o que se pergunta.
+    """
+    if nivel == NivelDaVerificacao.OK:
+        return "confere"
+    if categoria == CategoriaDoAchado.CADASTRO:
+        return "cadastral"
+    if nivel == NivelDaVerificacao.FALTA or categoria in CATEGORIAS_CRITICAS:
+        return "critico"
+    return "esclarecimento"
+
+
 # -- Convenção e regimento ------------------------------------------------------
 #
 # A convenção diz quem aprova cada gasto e como a assembleia se convoca; o
