@@ -24,6 +24,25 @@
       {% endif %}
       <span class="text-body-secondary small">{{ condominio_atual.nome }}</span>
     </div>
+    {% comment %}A foto de referência: como o equipamento é quando está bom. Sem
+    foto, o chip âmbar abre a câmera no celular; com foto, o clique amplia.{% endcomment %}
+    <div class="eithra-foto-referencia-bloco">
+      {% if tem_foto_referencia %}
+        <a href="{{ foto_referencia }}" target="_blank" rel="noopener" class="eithra-foto-referencia-link" title="Ampliar a foto de referência">
+          <img src="{{ foto_referencia }}" alt="Foto de referência de {{ memoria.ativo.nome }}" class="eithra-foto-referencia">
+        </a>
+        <span class="eithra-foto-referencia-rotulo">Como deve estar</span>
+      {% elif pode_gerenciar %}
+        <form method="post" enctype="multipart/form-data" action="{% url 'cadastros:foto_referencia' memoria.ativo.pk %}" class="d-inline">
+          {% csrf_token %}
+          <label class="eithra-foto-referencia-vazia">
+            <i class="bx bx-camera" aria-hidden="true"></i>
+            <span>+ foto de referência</span>
+            <input type="file" name="foto" accept="image/*" capture="environment" hidden onchange="this.form.submit()">
+          </label>
+        </form>
+      {% endif %}
+    </div>
     {% if pode_gerenciar %}
       <div class="d-flex flex-wrap gap-2 mt-3">
         <a
@@ -31,6 +50,15 @@
           href="{% url 'cadastros:equipamentos' %}?condominio={{ condominio_atual.pk }}&abrir=editar&item={{ memoria.ativo.pk }}">
           <i class="bx bx-pencil me-1" aria-hidden="true"></i>Editar cadastro
         </a>
+        {% if tem_foto_referencia %}
+          <form method="post" enctype="multipart/form-data" action="{% url 'cadastros:foto_referencia' memoria.ativo.pk %}">
+            {% csrf_token %}
+            <label class="btn btn-label-secondary mb-0">
+              <i class="bx bx-refresh me-1" aria-hidden="true"></i>Trocar foto de referência
+              <input type="file" name="foto" accept="image/*" capture="environment" hidden onchange="this.form.submit()">
+            </label>
+          </form>
+        {% endif %}
       </div>
     {% endif %}
   </div>

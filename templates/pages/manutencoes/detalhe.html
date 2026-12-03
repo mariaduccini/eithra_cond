@@ -81,6 +81,16 @@
         {% else %}
           {% include "components/_dados.html" with itens=dados faltam=dados_faltam %}
         {% endif %}
+        {% if foto_referencia_equipamento %}
+          {% comment %}Como o equipamento deve estar quando está bom — ao lado
+          do nome dele, para comparar com o que a falha mostrou.{% endcomment %}
+          <div class="eithra-foto-referencia-bloco">
+            <a href="{{ foto_referencia_equipamento }}" target="_blank" rel="noopener" class="eithra-foto-referencia-link" title="Ampliar a foto de referência">
+              <img src="{{ foto_referencia_equipamento }}" alt="Foto de referência do equipamento" class="eithra-foto-referencia">
+            </a>
+            <span class="eithra-foto-referencia-rotulo">Como deve estar</span>
+          </div>
+        {% endif %}
         {% if manutencao.demanda_origem %}
           <p class="small text-body-secondary mt-3 mb-0">
             Veio da demanda

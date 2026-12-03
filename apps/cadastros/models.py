@@ -477,6 +477,10 @@ class EquipamentoQuerySet(models.QuerySet):
             return self.none()
         return self.filter(local_id=local.pk)
 
+    def sem_foto_de_referencia(self):
+        """Equipamentos que ainda não têm foto de referência guardada."""
+        return self.filter(foto_referencia_storage_key="")
+
     def buscar(self, termo):
         """Equipamentos cujo nome, tipo, marca, modelo ou série contém o termo."""
         termo = (termo or "").strip()
@@ -572,6 +576,33 @@ class Equipamento(models.Model):
         default=True,
         help_text="Desativar retira o equipamento da operação sem apagar o cadastro.",
     )
+    # A foto de referência é como o equipamento é quando está bom: placa,
+    # etiqueta, estado. Guarda-se apenas a referência do objeto no armazenamento
+    # privado — nunca o arquivo em disco local nem um endereço público.
+    foto_referencia_storage_provider = models.CharField(
+        "Provedor da foto de referência", max_length=40, blank=True, default=""
+    )
+    foto_referencia_storage_bucket = models.CharField(
+        "Bucket da foto de referência", max_length=120, blank=True, default=""
+    )
+    foto_referencia_storage_key = models.CharField(
+        "Chave da foto de referência", max_length=255, blank=True, default=""
+    )
+    foto_referencia_em = models.DateTimeField(
+        "Foto de referência em",
+        null=True,
+        blank=True,
+        help_text="Quando a foto de referência foi guardada pela última vez.",
+    )
+    foto_referencia_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="fotos_de_referencia",
+        verbose_name="Foto de referência por",
+        help_text="Quem guardou a foto de referência. Preservado para rastreabilidade.",
+    )
     criado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -609,6 +640,11 @@ class Equipamento(models.Model):
 
     def __str__(self) -> str:
         return self.nome
+
+    @property
+    def tem_foto_referencia(self) -> bool:
+        """Diz se o equipamento já tem uma foto de referência guardada."""
+        return bool((self.foto_referencia_storage_key or "").strip())
 
     def save(self, *args, **kwargs):
         """Guarda o cadastro já normalizado, venha ele do formulário ou não."""

@@ -33,6 +33,7 @@ from django.views.decorators.http import require_POST
 
 from apps.balancos import vinculos
 from apps.balancos.permissoes import pode_corrigir_balanco
+from apps.cadastros import foto_referencia
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.core import audio
@@ -1515,6 +1516,13 @@ def _render_detalhe(
     contexto = {
         "manutencao": detalhe,
         "historico": historico,
+        # Como o equipamento deve estar quando está bom: a foto de referência
+        # dele, ao lado do nome, para comparar com o que a falha mostrou.
+        "foto_referencia_equipamento": (
+            foto_referencia.endereco(manutencao.equipamento)
+            if manutencao.equipamento_id
+            else ""
+        ),
         # O topo e a frase de estado: o que a página diz antes de qualquer
         # detalhe — chips do contexto, ações como ícones e a manchete do agora.
         "topo_chips": topo["chips"],

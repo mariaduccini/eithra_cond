@@ -90,6 +90,11 @@ urlpatterns = [
         name="alternar_equipamento",
     ),
     path(
+        "equipamentos/<uuid:pk>/foto/",
+        views.definir_foto_referencia,
+        name="foto_referencia",
+    ),
+    path(
         "equipamentos/tipos/",
         views.tipos_de_equipamento,
         name="tipos_de_equipamento",

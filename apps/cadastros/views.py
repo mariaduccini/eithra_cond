@@ -48,7 +48,7 @@ from apps.governanca.permissoes import (
     pode_ver_governanca,
 )
 
-from . import memoria, services
+from . import foto_referencia, memoria, services
 from .forms import (
     AdicionarAcessoForm,
     CondominioForm,
@@ -1135,8 +1135,41 @@ def equipamento(request, pk):
         **_base_da_memoria(base, registro),
         "pode_gerenciar": pode_gerenciar_cadastros(request.user, registro.condominio),
         "memoria": memoria.memoria_do_equipamento(registro, request.user),
+        "foto_referencia": foto_referencia.endereco(registro),
+        "tem_foto_referencia": foto_referencia.tem_foto(registro),
     }
     return render(request, "pages/cadastros/equipamento.html", contexto)
+
+
+@login_required
+@require_POST
+def definir_foto_referencia(request, pk):
+    """Guarda ou troca a foto de referência de um equipamento do condomínio.
+
+    Quem edita o equipamento troca a foto; quem não responde pelo condomínio é
+    recusado com 403. A foto anterior não é apagada — a troca apenas passa a
+    apontar para a nova.
+    """
+    atual = _condominio_para_gestao(request)
+    equipamento = _obter_ou_404(Equipamento.objects.filter(condominio=atual), pk)
+
+    try:
+        foto_referencia.definir_foto(
+            equipamento=equipamento,
+            arquivo=request.FILES.get("foto"),
+            usuario=request.user,
+        )
+    except foto_referencia.ErroDeFotoReferencia as erro:
+        messages.error(request, str(erro))
+    except ErroDeStorage:
+        messages.error(request, "Não foi possível guardar a foto agora. Tente de novo.")
+    else:
+        messages.success(request, "Foto de referência atualizada.")
+
+    return redirect(
+        reverse("cadastros:equipamento", args=[equipamento.pk])
+        + f"?condominio={atual.pk}"
+    )
 
 
 def _render_equipamentos(
@@ -1161,8 +1194,12 @@ def _render_equipamentos(
     elif modal is None:
         modal = "editar"
 
+    somente_sem_foto = (request.GET.get("sem_foto") or "").strip() in {"1", "true"}
     pagina_equipamentos = _equipamentos_para_tela(
-        atual, base["termo"], request.GET
+        atual, base["termo"], request.GET, somente_sem_foto=somente_sem_foto
+    )
+    total_sem_foto = (
+        Equipamento.objects.filter(condominio=atual).sem_foto_de_referencia().count()
     )
 
     contexto = {
@@ -1170,6 +1207,8 @@ def _render_equipamentos(
         "pode_gerenciar": pode_gerenciar,
         "equipamentos": pagina_equipamentos.itens,
         "pagina_equipamentos": pagina_equipamentos,
+        "somente_sem_foto": somente_sem_foto,
+        "total_sem_foto": total_sem_foto,
         "formulario_equipamento": formulario_criacao
         or EquipamentoForm(condominio=atual),
         "formulario_edicao": formulario_edicao
@@ -1905,11 +1944,12 @@ def _locais_para_tela(condominio, termo="", pedido=None):
     return pagina
 
 
-def _equipamentos_para_tela(condominio, termo="", pedido=None):
+def _equipamentos_para_tela(condominio, termo="", pedido=None, somente_sem_foto=False):
     """A página de equipamentos do condomínio, como a lista precisa dela.
 
     Como no local, a classificação nova vem primeiro e o texto antigo só
-    permanece enquanto o equipamento não for classificado.
+    permanece enquanto o equipamento não for classificado. O filtro "sem foto"
+    recorta os que ainda não têm a foto de referência guardada.
     """
     equipamentos = (
         Equipamento.objects.filter(condominio=condominio)
@@ -1917,6 +1957,8 @@ def _equipamentos_para_tela(condominio, termo="", pedido=None):
         .select_related("local", "tipo_equipamento")
         .order_by("nome")
     )
+    if somente_sem_foto:
+        equipamentos = equipamentos.sem_foto_de_referencia()
     pagina = paginar_do_pedido(equipamentos, pedido)
     pagina.itens = [
         {
@@ -1930,6 +1972,8 @@ def _equipamentos_para_tela(condominio, termo="", pedido=None):
             "local": equipamento.local.nome if equipamento.local else "",
             "fabricante": equipamento.fabricante,
             "modelo": equipamento.modelo,
+            "tem_foto": equipamento.tem_foto_referencia,
+            "foto": foto_referencia.endereco(equipamento),
             **_situacao_do_cadastro(equipamento.ativo),
         }
         for equipamento in pagina

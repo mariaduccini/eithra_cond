@@ -17,6 +17,13 @@
     <div class="d-flex flex-wrap align-items-center gap-2">
       {% include "pages/cadastros/_seletor_condominio.html" %}
       {% include "components/busca.html" with busca_id="busca-equipamentos" busca_rotulo="Buscar equipamento" busca_exemplo="Nome, tipo, fabricante, modelo, série ou patrimônio" %}
+      {% comment %}Filtro rápido: só os equipamentos que ainda não têm a foto de
+      referência. O número diz quantos faltam neste condomínio.{% endcomment %}
+      <a
+        class="btn btn-sm {% if somente_sem_foto %}btn-primary{% else %}btn-label-secondary{% endif %}"
+        href="{% if somente_sem_foto %}{% querystring sem_foto=None page=None %}{% else %}{% querystring sem_foto=1 page=None %}{% endif %}">
+        <i class="bx bx-image me-1" aria-hidden="true"></i>Sem foto ({{ total_sem_foto }})
+      </a>
       {% if pode_gerenciar %}
         <button
           type="button"
@@ -36,6 +43,7 @@
           <caption class="visually-hidden">Equipamentos deste condomínio</caption>
           <thead>
             <tr>
+              <th scope="col" class="eithra-col-foto"><span class="visually-hidden">Foto</span></th>
               <th scope="col">Equipamento</th>
               <th scope="col">Local</th>
               <th scope="col">Situação</th>
@@ -45,6 +53,15 @@
           <tbody>
             {% for equipamento in equipamentos %}
               <tr>
+                <td class="eithra-col-foto">
+                  <a href="{% url 'cadastros:equipamento' equipamento.pk %}?condominio={{ condominio_atual.pk }}" class="eithra-foto-referencia-celula" aria-label="Abrir {{ equipamento.nome }}">
+                    {% if equipamento.tem_foto %}
+                      <img src="{{ equipamento.foto }}" alt="" class="eithra-foto-referencia-thumb">
+                    {% else %}
+                      <i class="bx bx-cog" aria-hidden="true"></i>
+                    {% endif %}
+                  </a>
+                </td>
                 <td>
                   <a class="fw-medium text-decoration-none" href="{% url 'cadastros:equipamento' equipamento.pk %}?condominio={{ condominio_atual.pk }}">{{ equipamento.nome }}</a>
                   {% if equipamento.tipo %}
@@ -94,37 +111,48 @@
       <div class="list-group list-group-flush d-lg-none">
         {% for equipamento in equipamentos %}
           <div class="list-group-item">
-            <div class="d-flex justify-content-between align-items-start gap-2">
-              <a class="fw-medium text-decoration-none" href="{% url 'cadastros:equipamento' equipamento.pk %}?condominio={{ condominio_atual.pk }}">{{ equipamento.nome }}</a>
-              <span class="badge bg-label-{{ equipamento.tom }} flex-shrink-0">{{ equipamento.texto }}</span>
-            </div>
-            {% if equipamento.tipo %}
-              <div class="text-body-secondary small mt-1">{{ equipamento.tipo }}</div>
-            {% endif %}
-            <div class="text-body-secondary small mt-1">
-              {{ equipamento.local|default:"Sem local definido" }}
-              {% if equipamento.fabricante %} · {{ equipamento.fabricante }}{% endif %}
-              {% if equipamento.modelo %} {{ equipamento.modelo }}{% endif %}
-            </div>
-            {% if pode_gerenciar %}
-              <div class="d-flex align-items-center gap-2 mt-2">
-                <a
-                  class="btn btn-sm btn-label-secondary"
-                  href="?condominio={{ condominio_atual.pk }}&abrir=editar&item={{ equipamento.pk }}">
-                  <i class="bx bx-edit me-1" aria-hidden="true"></i> Editar
-                </a>
-                <form
-                  class="d-inline"
-                  method="post"
-                  action="{% url 'cadastros:alternar_equipamento' equipamento.pk %}">
-                  {% csrf_token %}
-                  <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
-                  <button type="submit" class="btn btn-sm btn-label-secondary">
-                    {% if equipamento.ativo %}Desativar{% else %}Ativar{% endif %}
-                  </button>
-                </form>
+            <div class="d-flex align-items-start gap-2">
+              <a href="{% url 'cadastros:equipamento' equipamento.pk %}?condominio={{ condominio_atual.pk }}" class="eithra-foto-referencia-celula flex-shrink-0" aria-label="Abrir {{ equipamento.nome }}">
+                {% if equipamento.tem_foto %}
+                  <img src="{{ equipamento.foto }}" alt="" class="eithra-foto-referencia-thumb">
+                {% else %}
+                  <i class="bx bx-cog" aria-hidden="true"></i>
+                {% endif %}
+              </a>
+              <div class="flex-grow-1">
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                  <a class="fw-medium text-decoration-none" href="{% url 'cadastros:equipamento' equipamento.pk %}?condominio={{ condominio_atual.pk }}">{{ equipamento.nome }}</a>
+                  <span class="badge bg-label-{{ equipamento.tom }} flex-shrink-0">{{ equipamento.texto }}</span>
+                </div>
+                {% if equipamento.tipo %}
+                  <div class="text-body-secondary small mt-1">{{ equipamento.tipo }}</div>
+                {% endif %}
+                <div class="text-body-secondary small mt-1">
+                  {{ equipamento.local|default:"Sem local definido" }}
+                  {% if equipamento.fabricante %} · {{ equipamento.fabricante }}{% endif %}
+                  {% if equipamento.modelo %} {{ equipamento.modelo }}{% endif %}
+                </div>
+                {% if pode_gerenciar %}
+                  <div class="d-flex align-items-center gap-2 mt-2">
+                    <a
+                      class="btn btn-sm btn-label-secondary"
+                      href="?condominio={{ condominio_atual.pk }}&abrir=editar&item={{ equipamento.pk }}">
+                      <i class="bx bx-edit me-1" aria-hidden="true"></i> Editar
+                    </a>
+                    <form
+                      class="d-inline"
+                      method="post"
+                      action="{% url 'cadastros:alternar_equipamento' equipamento.pk %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                      <button type="submit" class="btn btn-sm btn-label-secondary">
+                        {% if equipamento.ativo %}Desativar{% else %}Ativar{% endif %}
+                      </button>
+                    </form>
+                  </div>
+                {% endif %}
               </div>
-            {% endif %}
+            </div>
           </div>
         {% endfor %}
       </div>
