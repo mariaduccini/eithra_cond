@@ -37,6 +37,7 @@ from apps.cadastros import foto_referencia
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.core import audio
+from apps.core import leitura_foto
 from apps.core.filtros import quantos_filtros, tem_filtros
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
@@ -813,6 +814,36 @@ def evidencia_arquivo(request, pk, evidencia_id):
     return redirect(destino)
 
 
+@login_required
+@require_POST
+def ajustar_evidencia(request, pk, evidencia_id):
+    """Confirma ou corrige a legenda e a etapa que a IA sugeriu para a foto.
+
+    A leitura da IA é sugestão: quem acompanha a manutenção aceita a legenda,
+    reescreve ou troca a etapa com um toque. Só se grava o que a pessoa
+    confirmou — a legenda vira texto da evidência, e a etapa roda a ordem da
+    tela. A IA continua propondo, nunca decidindo.
+    """
+    manutencao = _manutencao_para_anexar_evidencia(request, pk)
+    evidencia = get_object_or_404(
+        EvidenciaManutencao, pk=evidencia_id, manutencao=manutencao
+    )
+
+    campos = []
+    if "legenda" in request.POST:
+        evidencia.legenda = leitura_foto.limpar_legenda(request.POST.get("legenda", ""))
+        campos.append("legenda")
+    if "etapa" in request.POST:
+        leitura = dict(_leitura_da_evidencia(evidencia))
+        leitura["etapa"] = leitura_foto.proxima_etapa(leitura.get("etapa"))
+        evidencia.leitura_ia = leitura
+        campos.append("leitura_ia")
+    if campos:
+        evidencia.save(update_fields=campos)
+
+    return redirect("manutencoes:detalhe", pk=manutencao.pk)
+
+
 # -- Planos preventivos ---------------------------------------------------------
 #
 # A preventiva que volta sempre é uma regra, e a tela de cadastro pergunta só o
@@ -1523,6 +1554,9 @@ def _render_detalhe(
             if manutencao.equipamento_id
             else ""
         ),
+        # O aviso do modal de conclusão: sem nenhuma foto lida como "depois", a
+        # tela lembra que ela costuma fazer falta — sem bloquear quem conclui.
+        "tem_foto_do_depois": leitura_foto.tem_etapa_depois(manutencao.evidencias.all()),
         # O topo e a frase de estado: o que a página diz antes de qualquer
         # detalhe — chips do contexto, ações como ícones e a manchete do agora.
         "topo_chips": topo["chips"],
@@ -2155,28 +2189,68 @@ def _referencia_da_manutencao(manutencao) -> str:
     return str(manutencao.pk).split("-")[0].upper()
 
 
+# Como a etapa sugerida pela IA aparece no chip clicável.
+ROTULO_DA_ETAPA = {
+    "antes": "Antes",
+    "durante": "Durante",
+    "depois": "Depois",
+    "indefinida": "Indefinida",
+}
+
+
+def _leitura_da_evidencia(evidencia) -> dict:
+    """O que a IA local leu da foto, quando há leitura — senão, um dicionário vazio."""
+    leitura = evidencia.leitura_ia
+    return leitura if isinstance(leitura, dict) else {}
+
+
+def _sugestao_da_evidencia(evidencia) -> str:
+    """A legenda que a IA sugeriu, só enquanto não há legenda confirmada."""
+    if evidencia.legenda:
+        return ""
+    return str(_leitura_da_evidencia(evidencia).get("descricao") or "")
+
+
 def _evidencias_para_tela(manutencao) -> list[dict]:
     """As provas anexadas, como a lista compacta precisa delas.
 
     Tipo, nome e data bastam para reconhecer o arquivo; o endereço é o da
-    própria evidência, que gera um acesso curto na hora de abrir. Nada aqui
-    afirma nada sobre a conferência: a evidência é prova, não decisão.
+    própria evidência, que gera um acesso curto na hora de abrir. A leitura da
+    IA local entra como sugestão: a descrição, a etapa e a comparação com a foto
+    de referência ficam à mão para a pessoa confirmar — nunca como verdade já
+    decidida. Nada aqui afirma nada sobre a conferência: a evidência é prova,
+    não decisão.
     """
-    return [
-        {
-            "pk": evidencia.pk,
-            "tipo": evidencia.get_tipo_midia_display(),
-            "nome": evidencia.nome_original or "Arquivo",
-            "momento": _momento_por_extenso(evidencia.enviada_em),
-            "enviada_por": _nome_de(evidencia.enviada_por),
-            "url": reverse(
-                "manutencoes:evidencia_arquivo", args=[manutencao.pk, evidencia.pk]
-            ),
-        }
-        for evidencia in manutencao.evidencias.select_related("enviada_por").order_by(
-            "enviada_em"
+    itens = []
+    for evidencia in manutencao.evidencias.select_related("enviada_por").order_by(
+        "enviada_em"
+    ):
+        leitura = _leitura_da_evidencia(evidencia)
+        etapa = str(leitura.get("etapa") or "indefinida")
+        itens.append(
+            {
+                "pk": evidencia.pk,
+                "tipo": evidencia.get_tipo_midia_display(),
+                "nome": evidencia.nome_original or "Arquivo",
+                "momento": _momento_por_extenso(evidencia.enviada_em),
+                "enviada_por": _nome_de(evidencia.enviada_por),
+                "url": reverse(
+                    "manutencoes:evidencia_arquivo", args=[manutencao.pk, evidencia.pk]
+                ),
+                "tem_leitura": bool(leitura),
+                "legenda": evidencia.legenda,
+                "sugestao": _sugestao_da_evidencia(evidencia),
+                "etapa": etapa,
+                "etapa_rotulo": ROTULO_DA_ETAPA.get(etapa, ""),
+                "diferente_da_referencia": (
+                    leitura.get("parece_com_referencia") == "nao"
+                ),
+                "observacao_referencia": str(
+                    leitura.get("observacao_referencia") or ""
+                ),
+            }
         )
-    ]
+    return itens
 
 
 def _criterios_da_ocorrencia_para_tela(manutencao) -> list[dict]:

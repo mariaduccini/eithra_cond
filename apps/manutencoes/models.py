@@ -1263,6 +1263,24 @@ class EvidenciaManutencao(models.Model):
         "que existe.",
     )
 
+    # A leitura da foto pela IA local, quando ela roda. Proposta, não decisão:
+    # a pessoa confirma a legenda antes de ela valer. Vazio quando a leitura
+    # ainda não aconteceu — a evidência continua válida sem ela.
+    leitura_ia = models.JSONField(
+        "Leitura da foto pela IA",
+        null=True,
+        blank=True,
+        help_text="O que a IA local viu na foto: descrição, etapa e comparação "
+        "com a referência. Vazio enquanto a leitura não aconteceu.",
+    )
+    legenda = models.CharField(
+        "Legenda",
+        max_length=120,
+        blank=True,
+        default="",
+        help_text="A legenda confirmada pela pessoa, a partir da sugestão da IA.",
+    )
+
     enviada_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,

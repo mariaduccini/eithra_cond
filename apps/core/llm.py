@@ -21,6 +21,7 @@ desaparece. Quem lê o relato é ``apps/demandas/interpretacao.py``.
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import urllib.error
@@ -99,6 +100,7 @@ def pedir_json_para(
     modelo: str,
     api_key: str = "",
     timeout: float | None = None,
+    imagens: list[tuple[bytes, str]] | None = None,
 ) -> dict | None:
     """Pede JSON a um serviço informado, sem depender da leitura semântica.
 
@@ -106,6 +108,10 @@ def pedir_json_para(
     de não vazar segredo em log, a mesma tolerância a falha —, mas apontando
     para um endereço e um modelo escolhidos por quem chama. Existe para o que
     roda à parte, como o resumo do Inspetor no Ollama local.
+
+    ``imagens`` são pares (bytes, mime) que vão junto do pedido para um modelo
+    de visão — a foto que se quer ler, e às vezes a referência para comparar.
+    Nada mais muda: quem só tem texto continua chamando sem elas.
 
     Sem modelo não há o que pedir, e a resposta é ``None`` — como na leitura
     semântica, isso não é erro, é o estado de um recurso ainda não ligado.
@@ -120,6 +126,7 @@ def pedir_json_para(
         modelo=modelo,
         api_key=api_key,
         timeout=timeout,
+        imagens=imagens,
     )
 
 
@@ -131,6 +138,7 @@ def _pedir(
     modelo: str,
     api_key: str,
     timeout: float | None,
+    imagens: list[tuple[bytes, str]] | None = None,
 ) -> dict | None:
     """Uma leitura, com uma segunda tentativa só quando o tempo esgotou."""
     for tentativa in range(1, TENTATIVAS + 1):
@@ -142,6 +150,7 @@ def _pedir(
                 modelo=modelo,
                 api_key=api_key,
                 timeout=timeout,
+                imagens=imagens,
             )
         except TimeoutError as falha:
             logger.warning(
@@ -162,6 +171,7 @@ def _uma_leitura(
     modelo: str | None = None,
     api_key: str | None = None,
     timeout: float | None = None,
+    imagens: list[tuple[bytes, str]] | None = None,
 ) -> dict | None:
     """Uma tentativa: monta o pedido, conversa com o serviço, devolve o objeto.
 
@@ -185,7 +195,7 @@ def _uma_leitura(
         # vindo do próprio pedido.
         "messages": [
             {"role": "system", "content": sistema},
-            {"role": "user", "content": pedido},
+            {"role": "user", "content": _conteudo_do_pedido(pedido, imagens)},
         ],
     }
     requisicao = urllib.request.Request(
@@ -214,6 +224,35 @@ def _uma_leitura(
         return None
 
     return _objeto_da_resposta(carga)
+
+
+def _conteudo_do_pedido(
+    pedido: str, imagens: list[tuple[bytes, str]] | None
+):
+    """O conteúdo do pedido: só texto, ou texto com as imagens anexadas.
+
+    A API de chat aceita o texto como uma string simples; com imagens, o
+    conteúdo vira a lista de partes que a visão espera — o texto e cada imagem
+    como um dado embutido. Sem imagens nada muda, e o pedido continua sendo a
+    string de sempre.
+    """
+    if not imagens:
+        return pedido
+    partes: list[dict] = [{"type": "text", "text": pedido}]
+    for dados, mime in imagens:
+        partes.append(
+            {
+                "type": "image_url",
+                "image_url": {"url": _data_url(dados, mime)},
+            }
+        )
+    return partes
+
+
+def _data_url(dados: bytes, mime: str) -> str:
+    """A imagem como dado embutido, no formato que a visão entende."""
+    mime = (mime or "image/jpeg").strip() or "image/jpeg"
+    return f"data:{mime};base64,{base64.b64encode(dados).decode('ascii')}"
 
 
 def _objeto_da_resposta(carga) -> dict | None:

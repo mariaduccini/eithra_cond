@@ -52,6 +52,12 @@ urlpatterns = [
         views.evidencia_arquivo,
         name="evidencia_arquivo",
     ),
+    # Aceitar ou corrigir a sugestão da IA para a foto: a legenda e a etapa.
+    path(
+        "<uuid:pk>/evidencias/<uuid:evidencia_id>/ajustar/",
+        views.ajustar_evidencia,
+        name="ajustar_evidencia",
+    ),
     path("<uuid:pk>/concluir/", views.concluir, name="concluir"),
     path("<uuid:pk>/cancelar/", views.cancelar, name="cancelar"),
     path("<uuid:pk>/alternar/", views.alternar_ativo, name="alternar_ativo"),

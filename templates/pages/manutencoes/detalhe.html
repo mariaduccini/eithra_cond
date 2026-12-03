@@ -171,16 +171,71 @@
         {% if manutencao.evidencias %}
           <div class="eithra-evidencias-grid">
             {% for evidencia in manutencao.evidencias %}
-              <a href="{{ evidencia.url }}" class="eithra-evidencia-card" target="_blank" rel="noopener" title="{{ evidencia.nome }}">
-                {% if evidencia.tipo == 'imagem' %}
-                  <img src="{{ evidencia.url }}" alt="{{ evidencia.nome }}" loading="lazy">
-                {% else %}
-                  <div class="d-flex flex-column align-items-center justify-content-center h-100 text-center p-2">
-                    <i class="bx bx-file text-body-secondary" style="font-size: 2rem;"></i>
-                    <span class="small text-body-secondary text-truncate w-100">{{ evidencia.nome }}</span>
+              <div class="eithra-evidencia-item">
+                <a href="{{ evidencia.url }}" class="eithra-evidencia-card" target="_blank" rel="noopener" title="{{ evidencia.nome }}">
+                  {% if evidencia.tipo == 'imagem' %}
+                    <img src="{{ evidencia.url }}" alt="{{ evidencia.nome }}" loading="lazy">
+                  {% else %}
+                    <div class="d-flex flex-column align-items-center justify-content-center h-100 text-center p-2">
+                      <i class="bx bx-file text-body-secondary" style="font-size: 2rem;"></i>
+                      <span class="small text-body-secondary text-truncate w-100">{{ evidencia.nome }}</span>
+                    </div>
+                  {% endif %}
+                </a>
+
+                {% comment %}A leitura da IA local é proposta, nunca decisão: a legenda
+                aparece em cinza para confirmar ou reescrever, e a etapa é um chip
+                que a pessoa toca para trocar.{% endcomment %}
+                {% if evidencia.legenda %}
+                  <p class="eithra-evidencia-legenda">{{ evidencia.legenda }}</p>
+                {% elif evidencia.sugestao %}
+                  <div class="eithra-evidencia-sugestao">
+                    <span class="eithra-evidencia-sugestao-texto">{{ evidencia.sugestao }}</span>
+                    {% if pode_anexar_evidencia %}
+                      <form method="post" action="{% url 'manutencoes:ajustar_evidencia' manutencao.pk evidencia.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="legenda" value="{{ evidencia.sugestao }}">
+                        <button type="submit" class="eithra-acao-icone" title="Aceitar legenda" aria-label="Aceitar a legenda sugerida">
+                          <i class="bx bx-check" aria-hidden="true"></i>
+                        </button>
+                      </form>
+                      <details class="eithra-evidencia-editar">
+                        <summary class="eithra-acao-icone" title="Editar legenda" aria-label="Editar a legenda sugerida">
+                          <i class="bx bx-pencil" aria-hidden="true"></i>
+                        </summary>
+                        <form method="post" action="{% url 'manutencoes:ajustar_evidencia' manutencao.pk evidencia.pk %}" class="eithra-evidencia-editar-form">
+                          {% csrf_token %}
+                          <input type="text" name="legenda" value="{{ evidencia.sugestao }}" maxlength="120" class="form-control form-control-sm" aria-label="Legenda da foto">
+                          <button type="submit" class="btn btn-sm btn-primary">Salvar</button>
+                        </form>
+                      </details>
+                    {% endif %}
                   </div>
                 {% endif %}
-              </a>
+
+                {% if evidencia.tem_leitura %}
+                  <div class="eithra-evidencia-marcas">
+                    {% if pode_anexar_evidencia %}
+                      <form method="post" action="{% url 'manutencoes:ajustar_evidencia' manutencao.pk evidencia.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="etapa" value="{{ evidencia.etapa }}">
+                        <button type="submit" class="eithra-etapa-chip" title="Etapa sugerida: {{ evidencia.etapa_rotulo }}. Toque para mudar." aria-label="Etapa {{ evidencia.etapa_rotulo }}. Toque para mudar.">
+                          <i class="bx bx-time" aria-hidden="true"></i> {{ evidencia.etapa_rotulo }}
+                        </button>
+                      </form>
+                    {% else %}
+                      <span class="eithra-etapa-chip eithra-etapa-chip--leitura">
+                        <i class="bx bx-time" aria-hidden="true"></i> {{ evidencia.etapa_rotulo }}
+                      </span>
+                    {% endif %}
+                    {% if evidencia.diferente_da_referencia %}
+                      <span class="eithra-falta-chip eithra-falta-chip--leitura" title="{{ evidencia.observacao_referencia|default:'Diferente da foto de referência do equipamento.' }}">
+                        <i class="bx bx-error-circle" aria-hidden="true"></i> Diferente da referência
+                      </span>
+                    {% endif %}
+                  </div>
+                {% endif %}
+              </div>
             {% endfor %}
           </div>
         {% else %}
@@ -754,6 +809,14 @@
                 </span>
               </div>
               <div class="eithra-miniaturas" data-eithra-miniaturas="#id_evidencias_conclusao" hidden></div>
+              {% comment %}Nenhuma foto lida como "depois" ainda: lembra que ela costuma
+              fazer falta — sem bloquear quem conclui sem ela. Tocar abre o mesmo
+              seletor de arquivo do clipe.{% endcomment %}
+              {% if not tem_foto_do_depois %}
+                <label for="id_evidencias_conclusao" class="eithra-falta-chip eithra-falta-chip--acao">
+                  <i class="bx bx-plus" aria-hidden="true"></i> foto do depois
+                </label>
+              {% endif %}
             </div>
 
             {% include "pages/estoque/_material_do_trabalho.html" with material_condominio=manutencao.condominio material_texto="descricao_servico" %}

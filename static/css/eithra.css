@@ -5122,6 +5122,87 @@ a:not(.btn):not(.menu-link):hover {
   font-size: 1.5rem;
 }
 
+/* A leitura da IA local da foto: a sugestão fica à mão, em cinza, para a pessoa
+   confirmar ou reescrever — nunca como verdade já decidida. */
+.eithra-evidencia-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.eithra-evidencia-legenda {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--eithra-grafite, #2f4146);
+}
+
+.eithra-evidencia-sugestao {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+  position: relative;
+}
+
+.eithra-evidencia-sugestao-texto {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  font-size: 0.8125rem;
+  font-style: italic;
+  color: var(--eithra-texto-secundario, #6c7b80);
+}
+
+.eithra-evidencia-editar > summary {
+  list-style: none;
+}
+
+.eithra-evidencia-editar > summary::-webkit-details-marker {
+  display: none;
+}
+
+.eithra-evidencia-editar-form {
+  display: flex;
+  gap: 0.375rem;
+  margin-block-start: 0.375rem;
+}
+
+.eithra-evidencia-marcas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.eithra-etapa-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-block-size: 2.75rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--eithra-divisor, #e5ebeb);
+  border-radius: 999px;
+  background: #f7f9f9;
+  color: var(--eithra-grafite, #2f4146);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.eithra-etapa-chip:hover,
+.eithra-etapa-chip:focus-visible {
+  background: #eef2f2;
+}
+
+.eithra-etapa-chip--leitura {
+  cursor: default;
+}
+
+.eithra-falta-chip--acao {
+  align-self: flex-start;
+  margin-block-start: 0.5rem;
+}
+
 /* Modal operacional redesenhado ------------------------------------------ */
 .eithra-modal-hero {
   background: linear-gradient(135deg, var(--eithra-teal-suave, #e7f4f3) 0%, var(--eithra-lilas-selecao, #f2eef8) 100%);

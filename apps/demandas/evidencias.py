@@ -37,6 +37,7 @@ from PIL import Image, ImageOps
 
 from apps.balancos.services import calcular_hash, formatar_tamanho, ler_conteudo
 from apps.core.arquivos import ASSINATURA_PDF, MIME_PDF
+from apps.core import leitura_foto
 from apps.core.imagem import tipo_da_imagem, validar_imagem
 from apps.core.storage import ErroDeStorage, obter_provider
 
@@ -502,6 +503,12 @@ def anexar_evidencia(*, demanda, arquivo, usuario, evento) -> EvidenciaDemanda:
     evidencia.storage_provider = provider.nome
     evidencia.storage_bucket = provider.bucket
     evidencia.save()
+
+    # A leitura da foto pela IA local vem depois de a prova estar guardada: ela
+    # é proposta, e a evidência vale sem ela. Falha ou demora não desfaz nada —
+    # a leitura fica pendente para o comando de leitura de fotos.
+    if str(evidencia.mime_type or "").startswith("image/"):
+        leitura_foto.ler_e_guardar(evidencia, provider=provider)
 
     return evidencia
 

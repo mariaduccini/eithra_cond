@@ -38,6 +38,7 @@ from apps.core.arquivos import (
     formatar_tamanho,
     ler_conteudo,
 )
+from apps.core import leitura_foto
 from apps.core.imagem import tipo_da_imagem, validar_imagem
 from apps.core.storage import ErroDeStorage, obter_provider
 
@@ -571,7 +572,51 @@ def adicionar_evidencia(
         _desfazer_envio(provider, evidencia.storage_key)
         raise
 
+    # A leitura da foto pela IA local vem depois de a prova estar guardada: ela
+    # é proposta, e a evidência vale sem ela. Falha ou demora não desfaz nada —
+    # a leitura fica pendente para o comando de leitura de fotos.
+    _ler_foto_da_evidencia(evidencia, bloqueada, provider)
+
     return evidencia
+
+
+def _ler_foto_da_evidencia(evidencia, manutencao, provider) -> None:
+    """Pede à IA local a leitura da foto e guarda a sugestão na evidência.
+
+    Só foto: vídeo e documento não têm o que a visão leia. Quando a manutenção
+    tem equipamento com foto de referência, ela vai junto — a IA compara o
+    estado atual com o de referência e diz se parecem.
+    """
+    if not str(evidencia.mime_type or "").startswith("image/"):
+        return
+    referencia, referencia_mime = referencia_do_equipamento(manutencao)
+    leitura_foto.ler_e_guardar(
+        evidencia,
+        provider=provider,
+        referencia=referencia,
+        referencia_mime=referencia_mime,
+    )
+
+
+def referencia_do_equipamento(manutencao) -> tuple[bytes | None, str]:
+    """A foto de referência do equipamento, para a IA comparar — ou nada.
+
+    Vive no mesmo bucket privado das evidências. Sem equipamento, sem foto de
+    referência ou com o armazenamento fora do ar, a comparação não acontece e a
+    leitura segue só com a foto enviada.
+    """
+    from apps.cadastros import foto_referencia
+
+    equipamento = manutencao.equipamento
+    if equipamento is None or not foto_referencia.tem_foto(equipamento):
+        return None, "image/jpeg"
+    try:
+        conteudo = foto_referencia.provedor().baixar(
+            key=equipamento.foto_referencia_storage_key
+        )
+    except Exception:
+        return None, "image/jpeg"
+    return conteudo, "image/jpeg"
 
 
 def _desfazer_envio(provider, chave: str) -> None:
@@ -645,6 +690,7 @@ __all__ = [
     "limites_legiveis",
     "montar_chave",
     "provedor_das_evidencias",
+    "referencia_do_equipamento",
     "tipo_do_video",
     "validar_evidencia",
 ]
