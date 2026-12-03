@@ -104,31 +104,92 @@ def _texto_das_atencoes(quantidade: int) -> str:
     return f"{quantidade} atenções"
 
 
-def _perguntas(proposta) -> str:
-    """As perguntas prontas juntas num texto, para copiar e mandar ao fornecedor.
+def _pendencias(proposta) -> list[dict]:
+    """As pendências que pedem resposta: só o que não confere.
 
-    A ordem é a da relevância: o que pesa contra a contratação vem primeiro. A
-    mesma pergunta não se repete — se duas conferências levantam a mesma dúvida,
-    ela entra uma vez só. As perguntas que a IA sugeriu vêm no fim.
+    Ordenadas por relevância e sem repetir a mesma pergunta — duas conferências
+    que levantam a mesma dúvida viram uma pendência só. Cada uma leva o rótulo de
+    origem, a pergunta e o trecho de onde saiu.
     """
-    pendentes = [
+    linhas = [
         linha
         for linha in proposta.conferencias()
         if linha.get("pergunta")
         and linha.get("nivel") in (NivelDaVerificacao.ATENCAO, NivelDaVerificacao.FALTA)
     ]
-    pendentes.sort(key=lambda linha: peso_da_categoria(linha.get("categoria", "")))
-    partes: list[str] = []
-    for linha in pendentes:
+    linhas.sort(key=lambda linha: peso_da_categoria(linha.get("categoria", "")))
+    vistas: list[str] = []
+    pendencias: list[dict] = []
+    for linha in linhas:
         pergunta = " ".join(str(linha.get("pergunta", "")).split())
-        if pergunta and pergunta not in partes:
-            partes.append(pergunta)
+        if not pergunta or pergunta in vistas:
+            continue
+        vistas.append(pergunta)
+        pendencias.append(
+            {
+                "rotulo": linha.get("rotulo", ""),
+                "pergunta": pergunta,
+                "trecho": linha.get("trecho", ""),
+            }
+        )
+    return pendencias
+
+
+def _perguntas(proposta) -> str:
+    """As perguntas prontas juntas num texto, para copiar e mandar ao fornecedor.
+
+    A ordem é a da relevância: o que pesa contra a contratação vem primeiro. A
+    mesma pergunta não se repete. As perguntas que a IA sugeriu vêm no fim.
+    """
+    partes = [pendencia["pergunta"] for pendencia in _pendencias(proposta)]
     escopo = proposta.escopo_da_ia() or {}
     for pergunta in escopo.get("perguntas") or []:
         limpa = " ".join(str(pergunta).split())
         if limpa and limpa not in partes:
             partes.append(limpa)
     return "\n".join(partes)
+
+
+def _mensagem(proposta) -> dict:
+    """A mensagem pronta ao fornecedor: o sistema redige a cobrança, não só lista.
+
+    Não é um punhado de perguntas soltas: é a comunicação com começo, meio e fim,
+    pronta para copiar e enviar. Usa apenas o que a conferência achou e o que a IA
+    sugeriu — nada é inventado. Sem pendência alguma, devolve vazio: não há o que
+    cobrar.
+    """
+    pendencias = _pendencias(proposta)
+    escopo = proposta.escopo_da_ia() or {}
+    ja_postas = [pendencia["pergunta"] for pendencia in pendencias]
+    perguntas_ia = []
+    for pergunta in escopo.get("perguntas") or []:
+        limpa = " ".join(str(pergunta).split())
+        if limpa and limpa not in ja_postas and limpa not in perguntas_ia:
+            perguntas_ia.append(limpa)
+    if not pendencias and not perguntas_ia:
+        return {}
+    fornecedor = proposta.fornecedor_nome or "fornecedor"
+    assunto = f"Pendências da proposta — {fornecedor}"
+    corpo = [
+        "Prezados,",
+        "",
+        "Ao conferir a proposta recebida, ficaram estes pontos a esclarecer:",
+    ]
+    numero = 1
+    for pendencia in pendencias:
+        trecho = f" (no documento: {pendencia['trecho']})" if pendencia["trecho"] else ""
+        corpo.append(f"{numero}. {pendencia['pergunta']}{trecho}")
+        numero += 1
+    for pergunta in perguntas_ia:
+        corpo.append(f"{numero}. {pergunta}")
+        numero += 1
+    corpo += ["", "Agradecemos o retorno.", "", "Atenciosamente,", "Administração do condomínio."]
+    texto_corpo = "\n".join(corpo)
+    return {
+        "assunto": assunto,
+        "corpo": texto_corpo,
+        "texto": f"Assunto: {assunto}\n\n{texto_corpo}",
+    }
 
 
 def _escopo_para_tela(proposta) -> dict:
@@ -197,6 +258,7 @@ def proposta_para_tela(
         "verificacao": _verificacao_para_tela(proposta),
         "escopo": _escopo_para_tela(proposta),
         "perguntas": _perguntas(proposta),
+        "mensagem": _mensagem(proposta),
         "url_escolher": escolher_url(proposta),
         "url_descartar": descartar_url(proposta),
         "url_contrato": url_contrato,

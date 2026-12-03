@@ -742,3 +742,107 @@ class ContextoInstitucionalTests(TestCase):
             "Troca do elevador da torre A",
         )
         self.assertEqual(services._objeto_pedido(None, None), "")
+
+
+class MensagemAoFornecedorTests(TestCase):
+    """A comunicação proativa: o sistema redige a cobrança, não só lista dúvidas.
+
+    A mensagem tem começo, meio e fim e cita o fornecedor. É montada só com o que
+    a conferência achou — nada é inventado — e não sai quando não há o que cobrar.
+    """
+
+    class PropostaFalsa:
+        fornecedor_nome = "Serviços Beta Ltda"
+
+        def __init__(self, conferencias, ia=None):
+            self._conferencias = conferencias
+            self._ia = ia or {}
+
+        def conferencias(self):
+            return self._conferencias
+
+        def escopo_da_ia(self):
+            return self._ia
+
+    def test_mensagem_tem_assunto_corpo_e_fornecedor(self):
+        from apps.governanca import propostas_tela
+
+        proposta = self.PropostaFalsa(
+            [
+                {
+                    "chave": "risco_pagamento",
+                    "nivel": "atencao",
+                    "rotulo": "Pagamento concentrado",
+                    "pergunta": "Pode vincular as parcelas à entrega?",
+                    "categoria": "risco_comercial",
+                    "trecho": "50% na assinatura",
+                }
+            ]
+        )
+        mensagem = propostas_tela._mensagem(proposta)
+        self.assertIn("Serviços Beta Ltda", mensagem["assunto"])
+        self.assertIn("1. Pode vincular as parcelas à entrega?", mensagem["corpo"])
+        self.assertIn("50% na assinatura", mensagem["corpo"])
+        self.assertIn("Assunto:", mensagem["texto"])
+
+    def test_sem_pendencia_nao_ha_mensagem(self):
+        from apps.governanca import propostas_tela
+
+        proposta = self.PropostaFalsa(
+            [
+                {
+                    "chave": "soma",
+                    "nivel": "ok",
+                    "rotulo": "Soma confere",
+                    "pergunta": "",
+                    "categoria": "preco",
+                }
+            ]
+        )
+        self.assertEqual(propostas_tela._mensagem(proposta), {})
+
+    def test_pergunta_da_ia_entra_e_nao_se_repete(self):
+        from apps.governanca import propostas_tela
+
+        proposta = self.PropostaFalsa(
+            [
+                {
+                    "chave": "cnpj",
+                    "nivel": "falta",
+                    "rotulo": "CNPJ não encontrado",
+                    "pergunta": "Pode enviar o CNPJ?",
+                    "categoria": "cadastro",
+                }
+            ],
+            ia={"perguntas": ["Pode enviar o CNPJ?", "O laudo tem ART?"]},
+        )
+        corpo = propostas_tela._mensagem(proposta)["corpo"]
+        self.assertEqual(corpo.count("Pode enviar o CNPJ?"), 1)
+        self.assertIn("O laudo tem ART?", corpo)
+
+    def test_pendencia_de_maior_peso_vem_primeiro(self):
+        from apps.governanca import propostas_tela
+
+        proposta = self.PropostaFalsa(
+            [
+                {
+                    "chave": "cnpj",
+                    "nivel": "falta",
+                    "rotulo": "CNPJ não encontrado",
+                    "pergunta": "Pode enviar o CNPJ?",
+                    "categoria": "cadastro",
+                },
+                {
+                    "chave": "risco_pagamento",
+                    "nivel": "atencao",
+                    "rotulo": "Pagamento concentrado",
+                    "pergunta": "Pode vincular as parcelas?",
+                    "categoria": "risco_comercial",
+                },
+            ]
+        )
+        corpo = propostas_tela._mensagem(proposta)["corpo"]
+        self.assertLess(
+            corpo.index("Pode vincular as parcelas?"),
+            corpo.index("Pode enviar o CNPJ?"),
+        )

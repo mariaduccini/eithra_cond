@@ -113,9 +113,36 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
             </div>
           {% endif %}
 
-          {% if proposta.perguntas %}
+          {% if proposta.mensagem %}
+            <div class="mt-2 d-flex flex-wrap gap-2">
+              <button
+                type="button"
+                class="btn btn-sm btn-label-secondary"
+                data-copiar=".eithra-proposta-mensagem"
+                data-copiado="Mensagem copiada">
+                <i class="bx bx-envelope me-1" aria-hidden="true"></i> Copiar mensagem ao fornecedor
+              </button>
+              {% if proposta.perguntas %}
+                <button
+                  type="button"
+                  class="btn btn-sm btn-label-secondary"
+                  data-copiar=".eithra-proposta-perguntas"
+                  data-copiado="Perguntas copiadas">
+                  <i class="bx bx-copy me-1" aria-hidden="true"></i> Copiar perguntas
+                </button>
+              {% endif %}
+            </div>
+            <span class="eithra-proposta-mensagem visually-hidden">{{ proposta.mensagem.texto }}</span>
+            {% if proposta.perguntas %}
+              <span class="eithra-proposta-perguntas visually-hidden">{{ proposta.perguntas }}</span>
+            {% endif %}
+          {% elif proposta.perguntas %}
             <div class="mt-2">
-              <button type="button" class="btn btn-sm btn-label-secondary" data-copiar-perguntas>
+              <button
+                type="button"
+                class="btn btn-sm btn-label-secondary"
+                data-copiar=".eithra-proposta-perguntas"
+                data-copiado="Perguntas copiadas">
                 <i class="bx bx-copy me-1" aria-hidden="true"></i> Copiar perguntas
               </button>
               <span class="eithra-proposta-perguntas visually-hidden">{{ proposta.perguntas }}</span>
@@ -157,22 +184,25 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
   {% endif %}
 
   <script>
-    // "Copiar perguntas": junta as perguntas desta proposta num texto e põe na
-    // área de transferência, para mandar ao fornecedor. O alvo é só este bloco —
-    // a mesma tela pode ter vários.
+    // "Copiar perguntas" e "Copiar mensagem ao fornecedor": põem o texto na área
+    // de transferência, para mandar ao fornecedor. O alvo sai do próprio botão —
+    // a mesma tela pode ter vários blocos e várias propostas.
     (function () {
       var raiz = document.currentScript.closest(".eithra-propostas");
       if (!raiz) {
         return;
       }
-      raiz.querySelectorAll("[data-copiar-perguntas]").forEach(function (botao) {
+      raiz.querySelectorAll("[data-copiar]").forEach(function (botao) {
         botao.addEventListener("click", function () {
-          var alvo = botao.parentElement.querySelector(".eithra-proposta-perguntas");
+          var seletor = botao.getAttribute("data-copiar");
+          var alvo = botao.parentElement.parentElement.querySelector(seletor);
           if (!alvo || !navigator.clipboard) {
             return;
           }
           navigator.clipboard.writeText(alvo.textContent.trim()).then(function () {
-            botao.innerHTML = '<i class="bx bx-check me-1" aria-hidden="true"></i> Perguntas copiadas';
+            var rotulo = botao.getAttribute("data-copiado") || "Copiado";
+            botao.innerHTML =
+              '<i class="bx bx-check me-1" aria-hidden="true"></i> ' + rotulo;
           });
         });
       });
