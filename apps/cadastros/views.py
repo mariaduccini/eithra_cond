@@ -42,6 +42,7 @@ from apps.condominios.acesso import administra_o_sistema
 from apps.condominios.models import AcessoUsuarioCondominio, Condominio
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
+from apps.governanca.models import RegrasDaConvencao
 from apps.governanca.permissoes import (
     pode_gerenciar_tipos as pode_gerenciar_tipos_de_governanca,
     pode_ver_governanca,
@@ -78,6 +79,22 @@ from .permissoes import (
 
 # -- Cadastro do condomínio -----------------------------------------------------
 
+# Os campos da convenção que a ficha do condomínio carrega e que não pertencem
+# ao modelo do condomínio: eles têm o seu próprio registro.
+CAMPOS_DAS_REGRAS = (
+    "limite_conselho_percentual",
+    "antecedencia_convocacao_dias",
+    "quorum_primeira_convocacao_percentual",
+    "procuracoes_por_pessoa",
+    "inadimplente_vota",
+    "mandato_sindico_anos",
+    "recurso_multa_dias",
+    "silencio_inicio",
+    "silencio_fim",
+    "mudanca_inicio",
+    "mudanca_fim",
+)
+
 
 def _dados_do_cadastro(formulario) -> dict:
     """O cadastro já validado, sem os campos que não são do cadastro.
@@ -85,12 +102,29 @@ def _dados_do_cadastro(formulario) -> dict:
     A logo não é um dado do condomínio: o arquivo vai para o armazenamento, e o
     que fica no banco é só a referência que ``logo.definir_logo`` escreve.
     "Tirar a logo" também não é dado do cadastro — é uma decisão sobre o
-    arquivo —, e por isso as duas chaves saem antes de o domínio gravar.
+    arquivo —, e por isso as duas chaves saem antes de o domínio gravar. As
+    regras da convenção também saem: elas têm o seu próprio registro, gravado
+    por ``_guardar_regras``, e não campos do condomínio.
     """
     dados = dict(formulario.cleaned_data)
+    for chave in CAMPOS_DAS_REGRAS:
+        dados.pop(chave, None)
     dados.pop("logo", None)
     dados.pop("remover_logo", None)
     return dados
+
+
+def _guardar_regras(condominio, formulario) -> None:
+    """Grava, no condomínio, as regras da convenção editadas na mesma ficha.
+
+    Só o que veio preenchido entra: o que a gestão deixou em branco mantém o
+    valor gravado, e um condomínio novo nasce com as respostas padrão do
+    domínio. Não há segundo formulário nem segundo salvamento.
+    """
+    RegrasDaConvencao.objects.update_or_create(
+        condominio=condominio,
+        defaults=formulario.valores_das_regras(),
+    )
 
 
 def _guardar_logo(request, condominio, formulario) -> None:
@@ -151,6 +185,7 @@ def condominio(request):
         services.salvar_condominio(
             condominio=atual, dados=_dados_do_cadastro(formulario)
         )
+        _guardar_regras(atual, formulario)
         _guardar_logo(request, atual, formulario)
         messages.success(request, "Cadastro do condomínio atualizado.")
         return redirect(reverse("cadastros:condominios"))
@@ -192,6 +227,7 @@ def criar_condominio(request):
             status=400,
         )
 
+    _guardar_regras(condominio, formulario)
     _guardar_logo(request, condominio, formulario)
     messages.success(request, "Condomínio cadastrado.")
     return redirect(reverse("cadastros:condominios"))
@@ -230,6 +266,7 @@ def editar_condominio(request, pk):
             status=400,
         )
 
+    _guardar_regras(condominio, formulario)
     _guardar_logo(request, condominio, formulario)
     messages.success(request, "Cadastro do condomínio atualizado.")
     return redirect(reverse("cadastros:condominios"))

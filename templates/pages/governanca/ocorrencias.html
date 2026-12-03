@@ -1,0 +1,242 @@
+{% extends "layouts/app.html" %}
+
+{# As ocorrências do regimento deste condomínio. A infração nasce de um relato —
+   a portaria, uma demanda, a síndica — e só vira advertência ou multa depois de
+   a gestão confirmar, com o conselho consultado. O sistema conta a reincidência
+   em doze meses e sugere a medida; nada é aplicado sozinho. O morador nunca vê
+   a ocorrência de outra unidade. #}
+
+{% block title %}Ocorrências · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <h1 class="h4 mb-1">Ocorrências do regimento</h1>
+      <p class="text-body-secondary mb-0">
+        O que feriu o regimento, e o que a reincidência sugere aplicar.
+      </p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+      {% if pode_operar %}
+        <button
+          type="button"
+          class="btn btn-primary"
+          data-bs-toggle="modal"
+          data-bs-target="#nova-ocorrencia">
+          <i class="bx bx-plus me-1" aria-hidden="true"></i> Nova ocorrência
+        </button>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if not regras %}
+    <div class="alert alert-warning" role="alert">
+      As regras da convenção ainda não foram preenchidas. A medida sugerida
+      depende do prazo de recurso e dos horários do prédio.
+    </div>
+  {% endif %}
+
+  <div class="card">
+    {% if ocorrencias %}
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <caption class="visually-hidden">Ocorrências do regimento deste condomínio</caption>
+          <thead>
+            <tr>
+              <th scope="col">Unidade</th>
+              <th scope="col">Item</th>
+              <th scope="col">Origem</th>
+              <th scope="col">Medida</th>
+              {% if pode_operar %}<th scope="col" class="text-end">Ações</th>{% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for ocorrencia in ocorrencias %}
+              <tr>
+                <td>
+                  <span class="fw-medium">{{ ocorrencia.unidade }}</span>
+                  <div class="text-body-secondary small">{{ ocorrencia.data|date:"d/m/Y" }}</div>
+                </td>
+                <td>
+                  <span>{{ ocorrencia.item }}</span>
+                  <div class="text-body-secondary small">Gravidade {{ ocorrencia.gravidade|lower }}</div>
+                  {% if ocorrencia.descricao %}<div class="text-body-secondary small">{{ ocorrencia.descricao }}</div>{% endif %}
+                </td>
+                <td>{{ ocorrencia.origem }}</td>
+                <td>
+                  {% if ocorrencia.aplicada %}
+                    <span class="badge bg-label-primary">{{ ocorrencia.medida }}</span>
+                    {% if ocorrencia.conselho_consultado %}<div class="text-body-secondary small">Conselho consultado</div>{% endif %}
+                  {% else %}
+                    <span class="badge bg-label-warning">{{ ocorrencia.sugestao.titulo }}</span>
+                    <div class="text-body-secondary small">{{ ocorrencia.sugestao.artigo }}</div>
+                  {% endif %}
+                </td>
+                {% if pode_operar %}
+                  <td class="text-end text-nowrap">
+                    {% if ocorrencia.aplicada %}
+                      <button
+                        type="button"
+                        class="btn btn-icon btn-text-primary rounded-pill"
+                        data-bs-toggle="modal"
+                        data-bs-target="#recurso-{{ ocorrencia.pk }}"
+                        title="Registrar recurso"
+                        aria-label="Registrar recurso da ocorrência de {{ ocorrencia.unidade }}">
+                        <i class="bx bx-undo" aria-hidden="true"></i>
+                      </button>
+                    {% else %}
+                      <button
+                        type="button"
+                        class="btn btn-icon btn-text-warning rounded-pill"
+                        data-bs-toggle="modal"
+                        data-bs-target="#aplicar-{{ ocorrencia.pk }}"
+                        title="Aplicar medida"
+                        aria-label="Aplicar medida à ocorrência de {{ ocorrencia.unidade }}">
+                        <i class="bx bx-check-circle" aria-hidden="true"></i>
+                      </button>
+                    {% endif %}
+                  </td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      {% include "components/state.html" with state_icon="bx-error-circle" state_title="Nenhuma ocorrência registrada" state_message="As infrações ao regimento registradas pela gestão ou relatadas pela portaria aparecem aqui." %}
+    {% endif %}
+  </div>
+
+  {% if pode_operar %}
+    {# Os modais de aplicar e de recurso, um por ocorrência. Nada é aplicado
+       sozinho: a medida sai da reincidência, mas quem confirma é a gestão. #}
+    {% for ocorrencia in ocorrencias %}
+      {% if not ocorrencia.aplicada %}
+        <div class="modal fade" id="aplicar-{{ ocorrencia.pk }}" tabindex="-1" role="dialog" aria-labelledby="aplicar-titulo-{{ ocorrencia.pk }}" aria-hidden="true">
+          <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" action="{% url 'governanca:aplicar_ocorrencia' ocorrencia.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+              <div class="modal-header">
+                <h5 class="modal-title" id="aplicar-titulo-{{ ocorrencia.pk }}">Aplicar medida</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+              </div>
+              <div class="modal-body">
+                <p class="mb-3">
+                  {{ ocorrencia.unidade }} · {{ ocorrencia.item }}, em
+                  {{ ocorrencia.data|date:"d/m/Y" }}.
+                </p>
+                <div class="mb-3">
+                  <label class="form-label" for="medida-{{ ocorrencia.pk }}">Medida</label>
+                  <select class="form-select" id="medida-{{ ocorrencia.pk }}" name="medida">
+                    <option value="advertencia"{% if ocorrencia.sugestao.medida == 'advertencia' %} selected{% endif %}>Advertência por escrito</option>
+                    <option value="multa_parcial"{% if ocorrencia.sugestao.medida == 'multa_parcial' %} selected{% endif %}>Multa de metade</option>
+                    <option value="multa_integral"{% if ocorrencia.sugestao.medida == 'multa_integral' %} selected{% endif %}>Multa integral</option>
+                  </select>
+                  <div class="form-text">{{ ocorrencia.sugestao.artigo }}</div>
+                </div>
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" id="conselho-{{ ocorrencia.pk }}" name="conselho_consultado">
+                  <label class="form-check-label" for="conselho-{{ ocorrencia.pk }}">
+                    Conselho consultado
+                  </label>
+                </div>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Aplicar</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      {% else %}
+        <div class="modal fade" id="recurso-{{ ocorrencia.pk }}" tabindex="-1" role="dialog" aria-labelledby="recurso-titulo-{{ ocorrencia.pk }}" aria-hidden="true">
+          <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" action="{% url 'governanca:registrar_recurso' ocorrencia.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+              <div class="modal-header">
+                <h5 class="modal-title" id="recurso-titulo-{{ ocorrencia.pk }}">Recurso</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+              </div>
+              <div class="modal-body">
+                {% if ocorrencia.texto %}
+                  <p class="text-body-secondary small">{{ ocorrencia.texto }}</p>
+                {% endif %}
+                <label class="form-label" for="decisao-{{ ocorrencia.pk }}">Decisão</label>
+                <textarea class="form-control" id="decisao-{{ ocorrencia.pk }}" name="decisao" rows="3">{{ ocorrencia.recurso_decisao }}</textarea>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Registrar</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      {% endif %}
+    {% endfor %}
+
+    <div
+      class="modal fade{% if novo %} show{% endif %}"
+      id="nova-ocorrencia"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="nova-ocorrencia-titulo"
+      aria-hidden="{% if novo %}false{% else %}true{% endif %}"
+      {% if novo %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
+      <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <form class="modal-content" method="post" action="{% url 'governanca:registrar_ocorrencia' %}" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+          <div class="modal-header">
+            <h5 class="modal-title" id="nova-ocorrencia-titulo">Nova ocorrência</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <div class="mb-3">
+              <label class="form-label" for="ocorrencia-unidade">Unidade</label>
+              <select class="form-select" id="ocorrencia-unidade" name="unidade" required>
+                <option value="">Escolha a unidade</option>
+                {% for unidade in unidades %}
+                  <option value="{{ unidade.pk }}">{{ unidade.rotulo }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="ocorrencia-item">Item do regimento</label>
+              <select class="form-select" id="ocorrencia-item" name="item" required>
+                {% for valor, rotulo in itens %}
+                  <option value="{{ valor }}"{% if novo.item == valor %} selected{% endif %}>{{ rotulo }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="row g-3">
+              <div class="col-12 col-md-6">
+                <label class="form-label" for="ocorrencia-data">Data</label>
+                <input class="form-control" type="date" id="ocorrencia-data" name="data">
+              </div>
+              <div class="col-12 col-md-6">
+                <label class="form-label" for="ocorrencia-gravidade">Gravidade</label>
+                <select class="form-select" id="ocorrencia-gravidade" name="gravidade">
+                  <option value="">Sugerida pelo item</option>
+                  {% for valor, rotulo in gravidades %}
+                    <option value="{{ valor }}">{{ rotulo }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+            <div class="mt-3">
+              <label class="form-label" for="ocorrencia-descricao">Descrição</label>
+              <textarea class="form-control" id="ocorrencia-descricao" name="descricao" rows="3">{{ novo.descricao }}</textarea>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Registrar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}

@@ -20,6 +20,28 @@ urlpatterns = [
         views.levar_para_o_plano,
         name="levar_para_o_plano",
     ),
+    path(
+        "assembleia/procuracoes/registrar/",
+        views.registrar_procuracao,
+        name="registrar_procuracao",
+    ),
+    path("ocorrencias/", views.tela_ocorrencias, name="ocorrencias"),
+    path(
+        "ocorrencias/registrar/",
+        views.registrar_ocorrencia,
+        name="registrar_ocorrencia",
+    ),
+    path(
+        "ocorrencias/<uuid:pk>/aplicar/",
+        views.aplicar_ocorrencia,
+        name="aplicar_ocorrencia",
+    ),
+    path(
+        "ocorrencias/<uuid:pk>/recurso/",
+        views.registrar_recurso,
+        name="registrar_recurso",
+    ),
+    path("regras/", views.regras_do_predio, name="regras_do_predio"),
     path("atas/", views.tela_atas, name="atas"),
     path("atas/importar/", views.importar_ata, name="importar_ata"),
     path("atas/registrar/", views.criar_ata, name="criar_ata"),

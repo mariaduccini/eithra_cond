@@ -1,0 +1,58 @@
+G2 — Regras da convenção e do regimento dentro do sistema
+
+DEPENDE DE: A5 (Assembleia) e G1 (atas). Anexe ao Trae o claude/convencao_regimento_resumo.md (ou cole o texto) — é a fonte das regras abaixo. Guarde o PDF da convenção como DocumentoOperacional do tipo "Convenção e regimento" (crie o tipo se não existir), sem versionar o PDF no git.
+
+OBJETIVO
+O sistema aplica sozinho as regras que a convenção já define: quem aprova cada gasto, como a assembleia precisa ser convocada, quem pode votar e como uma infração vira advertência ou multa. Sempre citando o artigo.
+
+O QUE FAZER (decidido)
+
+1. PARÂMETROS DA CONVENÇÃO (sem texto livre no código)
+   Modelo novo RegrasDaConvencao (1 por condomínio, migração), editável em Cadastros › Condomínio, com o artigo de cada valor:
+   - limite_conselho_percentual = 20 (% da receita mensal ordinária; Despesas comuns, Art. 6 §1º)
+   - antecedencia_convocacao_dias = 5 (Assembleias, Art. 5 §1º)
+   - quorum_primeira_convocacao = 2/3 (Art. 5 §4º); segunda convocação 30 min depois, qualquer número
+   - procuracoes_por_pessoa = 3 (Art. 7)
+   - inadimplente_vota = False (Art. 5 §6º)
+   - mandato_sindico_anos = 1
+   - recurso_multa_dias = 10
+   - silencio_inicio = 22:00, silencio_fim = 08:00; mudanca_inicio = 08:00, mudanca_fim = 18:00 (Regimento, itens 10 e 15)
+   Migração de dados preenche o Rio Vermelho Exclusive com esses valores.
+
+2. QUEM APROVA CADA GASTO
+   - Função alcada(condominio, valor) → "sindica" (obra/serviço necessário), "conselho" (extraordinária até limite) ou "assembleia" (acima), com o valor do limite em reais = limite_conselho_percentual × arrecadacao_ordinaria_mensal.
+   - Em Projeto, Compra e Manutenção com valor previsto/contratado acima do limite: chip "Precisa de assembleia (Art. 6 §2º)"; até o limite, em gasto marcado como extraordinário: chip "Aprovação do conselho" com ação "Registrar aprovação do conselho" (quem, data, anexo opcional). Gasto necessário e urgente acima do limite: chip "Urgente: dar ciência e ratificar em assembleia" e o item entra sozinho na seção "Para ratificar" da Assembleia.
+   - Nada é bloqueado: o sistema avisa e registra.
+
+3. ASSEMBLEIA EM ORDEM (na tela do A5, aba nova "Convocação")
+   - Checklist com datas calculadas: edital enviado (data mínima = reunião − 5 dias), aviso no quadro, pauta, segunda convocação marcada 30 min depois. Item atrasado em vermelho.
+   - Lista de presença/aptos a votar: unidades com marca "em atraso" (a gestão marca à mão ou importa a relação de inadimplência da administradora em CSV: unidade;valor) aparecem como "não vota". Nunca mostra valor devido na tela de apresentação.
+   - Procurações: registrar outorgante → procurador; recusa a 4ª procuração da mesma pessoa e procurador que seja síndica, administradora ou conselho.
+   - Quórum ao vivo: presentes/aptos e "2/3 atingido" ou "segunda convocação às HH:MM".
+   - Votação por item (opcional, simples): aprovado/rejeitado e contagem; ao fechar, vira item da ata em rascunho (G1).
+
+4. OCORRÊNCIAS DO REGIMENTO (só gestão; morador nunca vê de outros)
+   - Modelo OcorrenciaRegimento (migração): unidade, data, item do regimento (lista fixa a partir do resumo: barulho fora de hora, mudança fora de horário, lixo fora do lugar, objeto em área comum, animal fora da regra, traje de banho no social, uso não residencial, obra sem autorização, outro), gravidade (leve/média/grave, sugerida pelo item), descrição, evidência opcional, origem (portaria, demanda, síndica).
+   - Escala automática por unidade e item em 12 meses: 1ª = advertência por escrito; 2ª = 50% da multa máxima; 3ª em diante = multa integral (leve 0,5 cota, média 1 cota, grave 2 cotas, obra que comprometa 5 cotas; cota = taxa ordinária da unidade). O sistema SUGERE; a síndica confirma "Aplicar" depois de marcar "Conselho consultado".
+   - Ao aplicar: gera o texto da advertência/notificação citando o artigo, data e prazo de recurso (10 dias), para imprimir ou enviar (wa.me ao responsável da unidade, se autorizado). Recurso registrado com decisão de síndico + subsíndico + conselho.
+   - Portaria: registro de mudança fora de 8h–18h ou relato de barulho entre 22h–8h oferece "Registrar ocorrência do regimento" já preenchido (não registra sozinho).
+
+5. CONSULTA
+   - Página "Regras do prédio" (gestão agora; morador no M1): as regras mais pedidas em linguagem simples, cada uma com o artigo, busca por palavra.
+   - Função regras_sobre(termo) pronta para o I5 (Pergunte ao prédio).
+
+TESTES
+- Crie só apps/governanca/tests/test_regras_convencao.py:
+  - alcada: valor abaixo do limite → conselho; acima → assembleia; limite = 20% da arrecadação;
+  - chip aparece em projeto acima do limite; urgente entra em "Para ratificar";
+  - checklist: edital com 4 dias de antecedência fica vermelho;
+  - unidade em atraso aparece como "não vota" e o valor não aparece na tela de apresentação;
+  - 4ª procuração da mesma pessoa é recusada; procurador síndica é recusado;
+  - quórum 2/3 calculado certo com 47 unidades;
+  - escala: 1ª advertência, 2ª 50%, 3ª integral, com a cota da unidade;
+  - ocorrência de outra unidade não aparece para morador (403/ausente);
+  - portaria fora do horário de mudança oferece a ocorrência, sem criar sozinha.
+- Rode só esse arquivo; no fim, UMA rodada de apps.governanca e do arquivo de layout da portaria, se tocado.
+
+COMMIT: "feat(governanca): regras da convencao: alcada de aprovacao, convocacao e quorum, procuracoes e ocorrencias do regimento"
+RELATÓRIO: até 6 linhas + hash.

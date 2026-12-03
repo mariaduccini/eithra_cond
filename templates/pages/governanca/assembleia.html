@@ -5,8 +5,10 @@
    números tabulares: como estão as contas, o que precisa ser feito, os pedidos
    dos moradores, o que a ata já decidiu e quanto a taxa sobe em cada degrau.
    Nada é guardado aqui — tudo é lido na hora, e por isso a tela nunca mostra um
-   número atrasado. A assembleia nunca mostra unidade, nome de morador nem o
-   texto livre da demanda. #}
+   número atrasado. Nas seções de apresentação não aparecem unidade, nome de
+   morador nem o texto livre da demanda. A seção de convocação é de gestão: ela
+   lista as unidades aptas a votar e as procurações por nome, sem mostrar valor
+   devido. #}
 
 {% block title %}Assembleia · Eithra{% endblock %}
 
@@ -48,6 +50,8 @@
       <a href="#assembleia-pedidos">3 · Pedidos</a>
       <a href="#assembleia-decidido">4 · Já decidido</a>
       <a href="#assembleia-taxa">5 · Taxa</a>
+      <a href="#assembleia-convocacao">6 · Convocação</a>
+      <a href="#assembleia-ratificar">7 · Para ratificar</a>
     </nav>
 
     {# 1. Como estão as contas #}
@@ -364,6 +368,127 @@
 
       {% if frase_do_degrau_2 %}
         <p class="eithra-assembleia-frase-final">{{ frase_do_degrau_2 }}</p>
+      {% endif %}
+    </section>
+
+    {# 6. Convocação: o que a reunião exige antes de acontecer e quem vota. #}
+    <section class="eithra-assembleia-secao" id="assembleia-convocacao" data-eithra-secao aria-label="Convocação e quórum">
+      <h2 class="eithra-assembleia-titulo">6. Convocação</h2>
+
+      {% if convocacao.regras %}
+        <p class="text-body-secondary">
+          Convocação com {{ convocacao.regras.antecedencia_convocacao_dias }} dias de antecedência · quórum de {{ convocacao.quorum_percentual }}% na primeira chamada (Art. 5 §4º).
+        </p>
+      {% else %}
+        <div class="eithra-assembleia-aviso" role="alert">
+          <i class="bx bx-info-circle" aria-hidden="true"></i>
+          <span>Este condomínio ainda não tem as regras da convenção cadastradas. Preencha em Cadastros › Condomínio.</span>
+        </div>
+      {% endif %}
+
+      <form method="get" class="d-flex flex-wrap align-items-end gap-2 mb-4">
+        {% if mostrar_seletor %}<input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">{% endif %}
+        <div>
+          <label class="form-label small mb-1" for="convocacao-reuniao">Data da reunião</label>
+          <input type="date" class="form-control form-control-sm" id="convocacao-reuniao" name="reuniao" value="{{ convocacao.reuniao|date:'Y-m-d' }}">
+        </div>
+        <div>
+          <label class="form-label small mb-1" for="convocacao-presentes">Presentes</label>
+          <input type="number" min="0" step="1" class="form-control form-control-sm" id="convocacao-presentes" name="presentes" value="{{ convocacao.presentes }}">
+        </div>
+        <button type="submit" class="btn btn-sm btn-primary">Atualizar</button>
+      </form>
+
+      {% if convocacao.passos %}
+        <h3 class="eithra-assembleia-subtitulo">Checklist da convocação</h3>
+        <ul class="list-unstyled mb-3">
+          {% for passo in convocacao.passos %}
+            <li class="d-flex align-items-center gap-2 mb-1">
+              <i class="bx {% if passo.data %}bx-check-circle{% else %}bx-circle{% endif %}" aria-hidden="true"></i>
+              <span>{{ passo.titulo }}</span>
+              <span class="text-body-secondary small">até {{ passo.data_minima|date:'d/m' }}</span>
+              {% if passo.atrasado %}<span class="eithra-falta-chip">Fora do prazo</span>{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+        {% if convocacao.segunda %}
+          <p class="mb-4">Segunda convocação: {{ convocacao.segunda|date:'d/m/Y H:i' }} — 30 minutos depois, com qualquer número de presentes.</p>
+        {% endif %}
+      {% endif %}
+
+      <h3 class="eithra-assembleia-subtitulo">Quórum</h3>
+      <p>
+        {{ convocacao.presentes }} de {{ convocacao.total_aptos }} unidades aptas.
+        {% if convocacao.atingido %}
+          <span class="badge bg-label-success">Quórum atingido</span>
+        {% elif convocacao.total_aptos %}
+          <span class="badge bg-label-warning">Faltam {{ convocacao.faltam }}</span>
+        {% endif %}
+      </p>
+
+      <h3 class="eithra-assembleia-subtitulo">Aptos a votar</h3>
+      {% if convocacao.aptos %}
+        <ul class="list-unstyled mb-4">
+          {% for linha in convocacao.aptos %}
+            <li class="d-flex align-items-center gap-2 mb-1">
+              <i class="bx {% if linha.vota %}bx-check{% else %}bx-block{% endif %}" aria-hidden="true"></i>
+              <span>{{ linha.unidade.rotulo }}</span>
+              {% if not linha.vota %}<span class="eithra-falta-chip">Não vota</span>{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="text-body-secondary">Nenhuma unidade cadastrada.</p>
+      {% endif %}
+
+      <h3 class="eithra-assembleia-subtitulo">Procurações</h3>
+      {% if convocacao.procuracoes %}
+        <ul class="list-unstyled mb-3">
+          {% for procuracao in convocacao.procuracoes %}
+            <li class="mb-1">{{ procuracao.outorgante }} → {{ procuracao.procurador }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="text-body-secondary">Nenhuma procuração registrada.</p>
+      {% endif %}
+      {% if pode_operar and convocacao.pessoas %}
+        <form method="post" action="{% url 'governanca:registrar_procuracao' %}" class="d-flex flex-wrap align-items-end gap-2">
+          {% csrf_token %}
+          {% if condominio_atual %}<input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">{% endif %}
+          <div>
+            <label class="form-label small mb-1" for="procuracao-outorgante">Outorgante</label>
+            <select class="form-select form-select-sm" id="procuracao-outorgante" name="outorgante">
+              {% for pessoa in convocacao.pessoas %}<option value="{{ pessoa.pk }}">{{ pessoa }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="form-label small mb-1" for="procuracao-procurador">Procurador</label>
+            <select class="form-select form-select-sm" id="procuracao-procurador" name="procurador">
+              {% for pessoa in convocacao.pessoas %}<option value="{{ pessoa.pk }}">{{ pessoa }}</option>{% endfor %}
+            </select>
+          </div>
+          <button type="submit" class="btn btn-sm btn-primary">
+            <i class="bx bx-plus" aria-hidden="true"></i>Registrar procuração
+          </button>
+        </form>
+      {% endif %}
+    </section>
+
+    {# 7. Para ratificar: as obras urgentes que a assembleia precisa confirmar. #}
+    <section class="eithra-assembleia-secao" id="assembleia-ratificar" data-eithra-secao aria-label="Obras urgentes para ratificar">
+      <h2 class="eithra-assembleia-titulo">7. Para ratificar</h2>
+      {% if para_ratificar %}
+        <p class="text-body-secondary">Obras necessárias tocadas acima do limite da convenção: a assembleia confirma a decisão.</p>
+        <ul class="list-unstyled mb-0">
+          {% for item in para_ratificar %}
+            <li class="mb-2">
+              <a href="{% url 'projetos:detalhe' item.projeto.pk %}">{{ item.projeto.nome }}</a>
+              <span class="eithra-falta-chip">{{ item.chip }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="text-body-secondary mb-0">Nenhuma obra urgente acima do limite precisa de ratificação.</p>
       {% endif %}
     </section>
 

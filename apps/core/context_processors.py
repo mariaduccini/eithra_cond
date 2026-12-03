@@ -155,6 +155,23 @@ NAVIGATION = [
                 "view_name": "governanca:documentos",
                 "visivel_para": pode_ver_governanca_em_algum,
             },
+            {
+                # A infração ao regimento que vira advertência ou multa. Só a
+                # gestão enxerga: o morador nunca vê a ocorrência de outra
+                # unidade. O menu não autoriza: a view é que decide.
+                "label": "Ocorrências",
+                "view_name": "governanca:ocorrencias",
+                "icon": "bx-error-circle",
+                "visivel_para": pode_ver_governanca_em_algum,
+            },
+            {
+                # As regras do prédio em linguagem simples, cada uma com o
+                # artigo. É leitura institucional, sem dado de morador.
+                "label": "Regras do prédio",
+                "view_name": "governanca:regras_do_predio",
+                "icon": "bx-book-open",
+                "visivel_para": pode_ver_governanca_em_algum,
+            },
         ],
     },
     {

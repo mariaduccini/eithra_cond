@@ -28,6 +28,7 @@ from apps.condominios import logo
 from apps.core import audio
 from apps.core.paginacao import paginar_do_pedido
 from apps.estoque.permissoes import pode_ver_estoque
+from apps.governanca.constants import ItemDoRegimento
 from apps.manutencoes.constants import TipoManutencao
 
 from . import etiqueta, interpretacao, numero_falado
@@ -795,7 +796,27 @@ def _proposta(intencao, relato, *, condominio=None, usuario=None) -> dict:
         demanda = _demanda_aberta_do_equipamento(oferta["equipamento"], condominio)
         if demanda is not None:
             proposta["demanda"] = {"pk": demanda.pk, "titulo": demanda.titulo}
+    # Mudança fora de 8h–18h ou barulho entre 22h–8h é a ocorrência do regimento
+    # que a portaria presencia: a tela oferece o registro já preenchido, mas
+    # nada nasce sozinho — quem registra é a gestão.
+    regimento = _oferta_de_ocorrencia_regimento(relato, condominio)
+    if regimento is not None:
+        regimento["disponivel"] = _pode_registrar_regimento(usuario, condominio)
+        proposta["regimento"] = regimento
     return proposta
+
+
+def _pode_registrar_regimento(usuario, condominio) -> bool:
+    """Se quem está na portaria pode registrar uma ocorrência do regimento.
+
+    O porteiro puro não pode: a Portaria oferece o atalho a quem de fato
+    responde pelo condomínio, em vez de prometer um clique que terminaria em 403.
+    """
+    if usuario is None or condominio is None:
+        return False
+    from apps.governanca.permissoes import pode_operar
+
+    return pode_operar(usuario, condominio)
 
 
 def _oferta_de_manutencao(intencao, relato, condominio):
@@ -833,6 +854,55 @@ def _oferta_de_manutencao(intencao, relato, condominio):
         "data_prevista": data_prevista,
         "rotulo": f"Registrar manutenção corretiva no {equipamento.nome}",
     }
+
+
+# As palavras com que a portaria fala de cada item do regimento, com e sem
+# acento — a fala é digitada correndo e chega das duas formas.
+_PALAVRAS_DA_MUDANCA = ("mudanca", "mudança", "caminhao", "caminhão")
+_PALAVRAS_DO_BARULHO = ("barulho", "som", "ruido", "ruído", "festa", "musica", "música")
+
+
+def _hora_dentro(hora, inicio, fim) -> bool:
+    """Diz se a hora cai na faixa, inclusive quando ela cruza a meia-noite."""
+    if inicio is None or fim is None:
+        return False
+    if inicio <= fim:
+        return inicio <= hora < fim
+    return hora >= inicio or hora < fim
+
+
+def _oferta_de_ocorrencia_regimento(relato, condominio, *, agora=None):
+    """A ocorrência do regimento que a fala da portaria sugere, quando cabe.
+
+    Mudança fora de 8h–18h ou barulho entre 22h–8h é a infração que a portaria
+    presencia. O sistema sugere o item já preenchido; quem registra é a gestão —
+    a portaria não registra sozinha. Sem regras da convenção, não há o que
+    sugerir.
+    """
+    if condominio is None:
+        return None
+    regras = getattr(condominio, "regras_da_convencao", None)
+    if regras is None:
+        return None
+    texto = (relato or "").lower()
+    hora = (agora or timezone.localtime()).time()
+    if any(palavra in texto for palavra in _PALAVRAS_DA_MUDANCA) and not _hora_dentro(
+        hora, regras.mudanca_inicio, regras.mudanca_fim
+    ):
+        return {
+            "item": ItemDoRegimento.MUDANCA_FORA_DE_HORARIO.value,
+            "rotulo": "Registrar ocorrência do regimento",
+            "descricao": relato,
+        }
+    if any(palavra in texto for palavra in _PALAVRAS_DO_BARULHO) and _hora_dentro(
+        hora, regras.silencio_inicio, regras.silencio_fim
+    ):
+        return {
+            "item": ItemDoRegimento.BARULHO_FORA_DE_HORA.value,
+            "rotulo": "Registrar ocorrência do regimento",
+            "descricao": relato,
+        }
+    return None
 
 
 def _pode_registrar_manutencao(usuario, condominio) -> bool:

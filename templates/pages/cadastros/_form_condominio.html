@@ -65,4 +65,24 @@ de o cadastro ser salvo.
   {% include "pages/cadastros/_campo.html" with campo=formulario.taxa_extra_termina_em classe="col-12 col-lg-4" %}
   {% include "pages/cadastros/_campo.html" with campo=formulario.isencao_sindica classe="col-12 col-lg-8" %}
   {% include "pages/cadastros/_campo.html" with campo=formulario.observacao_administrativa classe="col-12" %}
+
+  {% comment %}As regras da convenção: os números que o sistema aplica sozinho —
+  quem aprova cada gasto, como se convoca a assembleia e os horários do
+  regimento. Cada valor diz o artigo de onde veio.{% endcomment %}
+  <div class="col-12">
+    <hr class="my-1">
+    <h3 class="h6 mb-0">Regras da convenção</h3>
+    <p class="text-body-secondary small mb-0">Os números que o sistema aplica sozinho — alçada de aprovação, convocação e horários do regimento.</p>
+  </div>
+  {% include "pages/cadastros/_campo.html" with campo=formulario.limite_conselho_percentual classe="col-12 col-lg-4" %}
+  {% include "pages/cadastros/_campo.html" with campo=formulario.antecedencia_convocacao_dias classe="col-12 col-lg-4" %}
+  {% include "pages/cadastros/_campo.html" with campo=formulario.quorum_primeira_convocacao_percentual classe="col-12 col-lg-4" %}
+  {% include "pages/cadastros/_campo.html" with campo=formulario.procuracoes_por_pessoa classe="col-12 col-lg-3" %}
+  {% include "pages/cadastros/_campo.html" with campo=formulario.mandato_sindico_anos classe="col-12 col-lg-3" %}
+  {% include "pages/cadastros/_campo.html" with campo=formulario.recurso_multa_dias classe="col-12 col-lg-3" %}
+  {% include "pages/cadastros/_campo.html" with campo=formulario.inadimplente_vota classe="col-12 col-lg-3" %}
+  {% include "pages/cadastros/_campo.html" with campo=formulario.silencio_inicio classe="col-12 col-lg-3" %}
+  {% include "pages/cadastros/_campo.html" with campo=formulario.silencio_fim classe="col-12 col-lg-3" %}
+  {% include "pages/cadastros/_campo.html" with campo=formulario.mudanca_inicio classe="col-12 col-lg-3" %}
+  {% include "pages/cadastros/_campo.html" with campo=formulario.mudanca_fim classe="col-12 col-lg-3" %}
 </div>

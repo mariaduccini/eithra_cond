@@ -19,7 +19,7 @@ linguagem humana, o motivo da recusa.
 """
 import uuid
 import json
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
@@ -34,6 +34,7 @@ from django.utils.formats import number_format
 from django.views.decorators.http import require_POST
 
 from apps.cadastros.models import Fornecedor
+from apps.comunidade.models import Pessoa, Unidade
 from apps.condominios import logo
 from apps.condominios.acesso import condominios_do_usuario
 from apps.core import audio
@@ -42,12 +43,16 @@ from apps.core.storage import ErroDeStorage
 from apps.demandas.constants import StatusDemanda
 from apps.demandas.models import Demanda
 
-from . import arquivos, assembleia, atas, importacao, propostas_tela, services
+from . import arquivos, assembleia, atas, convencao, importacao, propostas_tela, services
 from .constants import (
     TOM_POR_SITUACAO_ITEM,
     ClasseProjeto,
     FonteDaAprovacao,
     FonteDoValor,
+    GravidadeDaOcorrencia,
+    ItemDoRegimento,
+    MedidaDaOcorrencia,
+    OrigemDaOcorrencia,
     OrigemDoPrazo,
     RateioItemAta,
     SituacaoAta,
@@ -79,12 +84,16 @@ from .models import (
     HistoricoItemAta,
     ImportacaoAta,
     ItemAta,
+    OcorrenciaRegimento,
     Projeto,
     ProjetoDemanda,
     ProjetoItem,
+    ProcuracaoAssembleia,
     PropostaFornecedor,
+    RegrasDaConvencao,
     TipoContrato,
     TipoDocumento,
+    UnidadeEmAtraso,
 )
 from .permissoes import (
     condominios_para_operar,
@@ -1559,6 +1568,51 @@ def levar_para_o_plano(request):
     return redirect(_destino("governanca:assembleia", atual))
 
 
+@login_required
+@require_POST
+def registrar_procuracao(request):
+    """Registra quem vota no lugar de quem, na assembleia em vista.
+
+    A recusa é do domínio: a convenção limita quantas procurações uma pessoa
+    recebe (Art. 7) e impede que quem responde pela gestão vote por procuração.
+    Aqui só se lê o motivo e o devolve à tela. Registrar é escrever, e por isso
+    é de quem mantém o condomínio.
+    """
+    visiveis = _condominios_dos_projetos(request)
+    atual = _condominio_atual(request, visiveis)
+    if not pode_operar(request.user, atual):
+        raise PermissionDenied("Esta pessoa não mantém a assembleia deste condomínio.")
+
+    regras = getattr(atual, "regras_da_convencao", None)
+    if regras is None:
+        messages.error(
+            request, "Antes de registrar procurações, preencha as regras da convenção."
+        )
+        return redirect(_destino("governanca:assembleia", atual))
+
+    pessoas = Pessoa.objects.filter(condominio=atual, ativa=True)
+    outorgante = _obter_ou_404(pessoas, request.POST.get("outorgante"))
+    procurador = _obter_ou_404(pessoas, request.POST.get("procurador"))
+    quantas_recebidas = ProcuracaoAssembleia.objects.filter(
+        condominio=atual, procurador=procurador
+    ).count()
+    recusa = convencao.validar_procuracao(
+        regras, outorgante, procurador, quantas_recebidas=quantas_recebidas
+    )
+    if recusa:
+        messages.error(request, recusa)
+        return redirect(_destino("governanca:assembleia", atual))
+
+    ProcuracaoAssembleia.objects.create(
+        condominio=atual,
+        outorgante=outorgante,
+        procurador=procurador,
+        criado_por=request.user,
+    )
+    messages.success(request, "Procuração registrada.")
+    return redirect(_destino("governanca:assembleia", atual))
+
+
 def _render_assembleia(request, visiveis, atual):
     """Monta os números da assembleia: contas, plano, pedidos e a taxa.
 
@@ -1642,8 +1696,187 @@ def _render_assembleia(request, visiveis, atual):
         "tem_boleto_de_hoje": any(linha["boleto_hoje"] for linha in linhas_do_rateio),
         "decisoes_em_aberto": _decisoes_em_aberto(atual),
         "ratificacoes": _pagamentos_a_ratificar(atual),
+        "convocacao": _convocacao_para_tela(request, atual),
+        "para_ratificar": convencao.projetos_para_ratificar(atual),
     }
     return render(request, "pages/governanca/assembleia.html", contexto)
+
+
+# -- Ocorrências do regimento ---------------------------------------------------
+#
+# A infração que vira advertência ou multa. A ocorrência nasce de um relato — a
+# portaria, uma demanda, a síndica — e só se aplica depois de o conselho ser
+# consultado. O morador nunca vê a ocorrência de outra unidade: quem entra aqui
+# é a gestão. Quem não enxerga a governança não descobre que a tela existe.
+
+
+@login_required
+def tela_ocorrencias(request):
+    """As ocorrências do regimento e o que a reincidência sugere aplicar."""
+    atual = _condominio_para_operar(request)
+    return _render_ocorrencias(request, _condominios_para_ver(request), atual)
+
+
+def _ocorrencia_para_tela(ocorrencia) -> dict:
+    """Uma ocorrência com a medida que a reincidência sugere agora."""
+    sugestao = convencao.sugerir_medida(
+        ocorrencia.condominio,
+        ocorrencia.unidade,
+        ocorrencia.item,
+        ocorrencia.gravidade,
+        data_ocorrencia=ocorrencia.data,
+    )
+    return {
+        "pk": ocorrencia.pk,
+        "unidade": getattr(ocorrencia.unidade, "rotulo", None) or str(ocorrencia.unidade),
+        "data": ocorrencia.data,
+        "item": ocorrencia.get_item_display(),
+        "item_valor": ocorrencia.item,
+        "gravidade": ocorrencia.get_gravidade_display(),
+        "descricao": ocorrencia.descricao,
+        "origem": ocorrencia.get_origem_display(),
+        "medida": ocorrencia.get_medida_display() if ocorrencia.medida else "",
+        "aplicada": ocorrencia.aplicada,
+        "conselho_consultado": ocorrencia.conselho_consultado,
+        "texto": ocorrencia.texto,
+        "recurso_decisao": ocorrencia.recurso_decisao,
+        "sugestao": sugestao,
+    }
+
+
+def _novo_do_pedido(request) -> dict:
+    """A ocorrência que a tela já abre preenchida, quando a portaria manda."""
+    if request.GET.get("abrir") != "criar":
+        return {}
+    item = (request.GET.get("item") or "").strip()
+    if item not in ItemDoRegimento.values:
+        item = ""
+    return {
+        "item": item,
+        "descricao": (request.GET.get("descricao") or "").strip(),
+    }
+
+
+def _render_ocorrencias(request, visiveis, atual):
+    """A lista de ocorrências com a sugestão de medida lida na hora."""
+    ocorrencias = (
+        OcorrenciaRegimento.objects.filter(condominio=atual)
+        .select_related("unidade")
+        .order_by("-data", "-criado_em")
+    )
+    contexto = {
+        **_base_dos_projetos(visiveis, atual),
+        "ocorrencias": [_ocorrencia_para_tela(o) for o in ocorrencias],
+        "regras": getattr(atual, "regras_da_convencao", None),
+        "unidades": Unidade.objects.do_condominio(atual).ativas(),
+        "itens": ItemDoRegimento.choices,
+        "gravidades": GravidadeDaOcorrencia.choices,
+        "novo": _novo_do_pedido(request),
+    }
+    return render(request, "pages/governanca/ocorrencias.html", contexto)
+
+
+@login_required
+@require_POST
+def registrar_ocorrencia(request):
+    """Registra uma ocorrência do regimento a partir do relato da gestão."""
+    atual = _condominio_para_operar(request)
+    unidade = _obter_ou_404(
+        Unidade.objects.do_condominio(atual).ativas(), request.POST.get("unidade")
+    )
+    item = (request.POST.get("item") or "").strip()
+    if item not in ItemDoRegimento.values:
+        messages.error(request, "Escolha o item do regimento.")
+        return redirect(_destino("governanca:ocorrencias", atual))
+    data = _data_do_post(request.POST.get("data")) or timezone.localdate()
+    gravidade = (request.POST.get("gravidade") or "").strip()
+    if gravidade not in GravidadeDaOcorrencia.values:
+        gravidade = convencao.gravidade_sugerida(item)
+    origem = (request.POST.get("origem") or "").strip()
+    if origem not in OrigemDaOcorrencia.values:
+        origem = OrigemDaOcorrencia.SINDICA
+    OcorrenciaRegimento.objects.create(
+        condominio=atual,
+        unidade=unidade,
+        data=data,
+        item=item,
+        gravidade=gravidade,
+        descricao=(request.POST.get("descricao") or "").strip(),
+        origem=origem,
+        registrada_por=request.user,
+    )
+    messages.success(request, "Ocorrência registrada.")
+    return redirect(_destino("governanca:ocorrencias", atual))
+
+
+@login_required
+@require_POST
+def aplicar_ocorrencia(request, pk):
+    """Aplica a advertência ou a multa, depois de o conselho ser consultado.
+
+    A medida é a que a reincidência sugere, salvo se a gestão escolher outra. O
+    texto sai da convenção, citando o item, a data e o prazo de recurso.
+    """
+    atual = _condominio_para_operar(request)
+    ocorrencia = _obter_ou_404(
+        OcorrenciaRegimento.objects.filter(condominio=atual), pk
+    )
+    regras = getattr(atual, "regras_da_convencao", None)
+    if regras is None:
+        messages.error(
+            request, "Preencha as regras da convenção antes de aplicar a medida."
+        )
+        return redirect(_destino("governanca:ocorrencias", atual))
+    medida = (request.POST.get("medida") or "").strip()
+    if medida not in MedidaDaOcorrencia.values:
+        medida = convencao.sugerir_medida(
+            atual,
+            ocorrencia.unidade,
+            ocorrencia.item,
+            ocorrencia.gravidade,
+            data_ocorrencia=ocorrencia.data,
+        ).medida
+    ocorrencia.medida = medida
+    ocorrencia.conselho_consultado = request.POST.get("conselho_consultado") == "on"
+    ocorrencia.texto = convencao.texto_da_notificacao(regras, ocorrencia)
+    ocorrencia.aplicada_em = timezone.now()
+    ocorrencia.save()
+    messages.success(request, "Medida aplicada.")
+    return redirect(_destino("governanca:ocorrencias", atual))
+
+
+@login_required
+@require_POST
+def registrar_recurso(request, pk):
+    """Registra a decisão do recurso, tomada com o conselho."""
+    atual = _condominio_para_operar(request)
+    ocorrencia = _obter_ou_404(
+        OcorrenciaRegimento.objects.filter(condominio=atual), pk
+    )
+    ocorrencia.recurso_decisao = (request.POST.get("decisao") or "").strip()
+    ocorrencia.save()
+    messages.success(request, "Recurso registrado.")
+    return redirect(_destino("governanca:ocorrencias", atual))
+
+
+# -- Regras do prédio -----------------------------------------------------------
+
+
+@login_required
+def regras_do_predio(request):
+    """As regras mais pedidas, em linguagem simples, cada uma com o artigo.
+
+    É leitura institucional, sem dado de morador: a mesma resposta que o
+    "Pergunte ao prédio" consulta antes de responder.
+    """
+    atual = _condominio_para_operar(request)
+    termo = (request.GET.get("q") or "").strip()
+    contexto = {
+        **_base_dos_projetos(_condominios_para_ver(request), atual),
+        "regras": convencao.regras_sobre(termo),
+        "termo": termo,
+    }
+    return render(request, "pages/governanca/regras.html", contexto)
 
 
 # Tom da borda de cada classe na grade do plano. Crítica pede ação agora;
@@ -1988,6 +2221,67 @@ def _prazo_do_pedido(request) -> int:
     if escolhido.isdigit() and int(escolhido) in assembleia.PRAZOS:
         return int(escolhido)
     return assembleia.PRAZO_PADRAO
+
+
+# A hora de referência da reunião, quando a tela não diz outra: é dela que sai o
+# "30 minutos depois" da segunda convocação. O número é da convenção; o horário
+# é só o ponto de partida da apresentação.
+HORA_PADRAO_DA_REUNIAO = time(19, 0)
+
+
+def _data_do_pedido(request, chave):
+    """Uma data escolhida na tela (``AAAA-MM-DD``), ou nada."""
+    return _data_do_post(request.GET.get(chave))
+
+
+def _convocacao_para_tela(request, condominio) -> dict:
+    """A convocação lida para a tela: checklist, aptos, procurações e quórum.
+
+    Nada aqui grava nada. O checklist sai da convenção e da data da reunião; a
+    lista de aptos diz quem vota e quem está em atraso — nunca o valor devido,
+    que é dado de cobrança e não da apresentação. O quórum é lido do número de
+    presentes informado na tela.
+    """
+    regras = getattr(condominio, "regras_da_convencao", None)
+    linhas = convencao.unidades_aptas(condominio)
+    total_aptos = sum(1 for linha in linhas if linha.vota)
+    reuniao = _data_do_pedido(request, "reuniao")
+    passos = []
+    segunda = None
+    if regras is not None and reuniao is not None:
+        passos = convencao.checklist_da_convocacao(regras, reuniao)
+        segunda = convencao.segunda_convocacao(reuniao, HORA_PADRAO_DA_REUNIAO)
+    presentes = _inteiro_do_post(request.GET.get("presentes")) or 0
+    minimo = convencao.minimo_para_quorum(regras, total_aptos) if regras else 0
+    atingido = (
+        convencao.quorum_atingido(regras, presentes, total_aptos)
+        if regras is not None
+        else False
+    )
+    return {
+        "regras": regras,
+        "reuniao": reuniao,
+        "passos": passos,
+        "segunda": segunda,
+        "aptos": linhas,
+        "total_aptos": total_aptos,
+        "em_atraso": sum(1 for linha in linhas if not linha.vota),
+        "presentes": presentes,
+        "minimo": minimo,
+        "faltam": max(0, minimo - presentes),
+        "quorum_percentual": (
+            (regras.quorum_primeira_convocacao * Decimal("100")).quantize(
+                Decimal("0.01")
+            )
+            if regras is not None
+            else None
+        ),
+        "atingido": atingido,
+        "procuracoes": ProcuracaoAssembleia.objects.filter(
+            condominio=condominio
+        ).select_related("outorgante", "procurador"),
+        "pessoas": Pessoa.objects.filter(condominio=condominio, ativa=True),
+    }
 
 
 def _frases_das_contas(condominio, base) -> list:
@@ -2424,6 +2718,7 @@ def _projeto_para_tela(projeto) -> dict:
         "status": projeto.get_status_display(),
         "status_valor": projeto.status,
         "status_tom": TOM_POR_STATUS_PROJETO.get(projeto.status, "secondary"),
+        "aprovacao": convencao.aprovacao_do_projeto(projeto),
         "progresso": projeto.progresso,
         "previsto_total": _moeda(projeto.previsto_total),
         "contratado_total": _moeda(projeto.contratado_total),

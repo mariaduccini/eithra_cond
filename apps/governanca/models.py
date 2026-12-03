@@ -25,7 +25,7 @@ contrato é informação operacional, diz quanto se paga, não substitui a
 contabilidade.
 """
 import uuid
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from decimal import Decimal
 import re
 
@@ -51,7 +51,11 @@ from .constants import (
     ClasseProjeto,
     FonteDaAprovacao,
     FonteDoValor,
+    GravidadeDaOcorrencia,
+    ItemDoRegimento,
+    MedidaDaOcorrencia,
     NivelDaVerificacao,
+    OrigemDaOcorrencia,
     OrigemDoPrazo,
     PeriodicidadeCobranca,
     RateioItemAta,
@@ -2991,3 +2995,334 @@ class PropostaFornecedor(models.Model):
             for linha in (self.verificacao or [])
             if linha.get("nivel") in (NivelDaVerificacao.ATENCAO, NivelDaVerificacao.FALTA)
         )
+
+
+# ---------------------------------------------------------------------------
+# Convenção e regimento
+# ---------------------------------------------------------------------------
+#
+# A convenção define os números que o sistema aplica — o limite de alçada, a
+# antecedência da convocação, o quórum, as procurações e os horários do
+# regimento. O regimento define o que é infração e quanto pesa. O módulo
+# ``convencao`` é quem lê e aplica, sempre citando o artigo de onde veio.
+
+
+def _hora_entre(hora, inicio, fim) -> bool:
+    """Diz se a hora está no intervalo [inicio, fim], que pode virar o dia."""
+    if hora is None:
+        return False
+    if inicio <= fim:
+        return inicio <= hora < fim
+    return hora >= inicio or hora < fim
+
+
+class RegrasDaConvencao(models.Model):
+    """Os números da convenção, um por condomínio, com o artigo de cada um.
+
+    Cada valor mora aqui, e não no código: a convenção muda de prédio para
+    prédio e por emenda. O sistema aplica o que está escrito — o limite da
+    alçada, a antecedência e o quórum da assembleia, as procurações e os
+    horários do regimento — e sempre diz o artigo de onde veio.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.OneToOneField(
+        Condominio,
+        on_delete=models.CASCADE,
+        related_name="regras_da_convencao",
+        verbose_name="Condomínio",
+    )
+    limite_conselho_percentual = models.DecimalField(
+        "Limite do conselho (% da receita mensal)",
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("20"),
+        help_text="Despesas comuns — Art. 6 §1º.",
+    )
+    antecedencia_convocacao_dias = models.PositiveSmallIntegerField(
+        "Antecedência da convocação (dias)",
+        default=5,
+        help_text="Assembleias — Art. 5 §1º.",
+    )
+    quorum_primeira_convocacao = models.DecimalField(
+        "Quórum da primeira convocação",
+        max_digits=5,
+        decimal_places=4,
+        default=Decimal("0.6667"),
+        help_text="Fração das unidades aptas — Art. 5 §4º.",
+    )
+    procuracoes_por_pessoa = models.PositiveSmallIntegerField(
+        "Procurações por pessoa",
+        default=3,
+        help_text="Assembleias — Art. 7.",
+    )
+    inadimplente_vota = models.BooleanField(
+        "Unidade em atraso vota",
+        default=False,
+        help_text="Assembleias — Art. 5 §6º.",
+    )
+    mandato_sindico_anos = models.PositiveSmallIntegerField(
+        "Mandato do síndico (anos)",
+        default=1,
+    )
+    recurso_multa_dias = models.PositiveSmallIntegerField(
+        "Prazo de recurso da multa (dias)",
+        default=10,
+    )
+    silencio_inicio = models.TimeField(
+        "Silêncio a partir de",
+        default=time(22, 0),
+        help_text="Regimento — item 10.",
+    )
+    silencio_fim = models.TimeField(
+        "Silêncio até",
+        default=time(8, 0),
+        help_text="Regimento — item 10.",
+    )
+    mudanca_inicio = models.TimeField(
+        "Mudança a partir de",
+        default=time(8, 0),
+        help_text="Regimento — item 15.",
+    )
+    mudanca_fim = models.TimeField(
+        "Mudança até",
+        default=time(18, 0),
+        help_text="Regimento — item 15.",
+    )
+    criado_em = models.DateTimeField("Criada em", auto_now_add=True)
+    atualizado_em = models.DateTimeField("Atualizada em", auto_now=True)
+
+    class Meta:
+        verbose_name = "Regras da convenção"
+        verbose_name_plural = "Regras da convenção"
+
+    def __str__(self) -> str:
+        return f"Regras da convenção · {self.condominio}"
+
+    @property
+    def limite_em_reais(self) -> Decimal:
+        """O limite do conselho em reais: o percentual sobre a arrecadação."""
+        base = self.condominio.arrecadacao_ordinaria_mensal or Decimal("0")
+        return (base * self.limite_conselho_percentual / Decimal("100")).quantize(
+            Decimal("0.01")
+        )
+
+    def horario_de_silencio(self, hora) -> bool:
+        """Diz se a hora cai no período de silêncio, que vira o dia."""
+        return _hora_entre(hora, self.silencio_inicio, self.silencio_fim)
+
+    def horario_de_mudanca(self, hora) -> bool:
+        """Diz se a hora está dentro do horário permitido para mudança."""
+        return _hora_entre(hora, self.mudanca_inicio, self.mudanca_fim)
+
+
+class UnidadeEmAtraso(models.Model):
+    """Uma unidade marcada em atraso — e por isso sem direito a voto.
+
+    A gestão marca à mão ou importa a relação de inadimplência da administradora.
+    O valor devido é dado de cobrança: a assembleia sabe que a unidade não vota,
+    mas nunca mostra o número na tela de apresentação.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.CASCADE,
+        related_name="unidades_em_atraso",
+        verbose_name="Condomínio",
+    )
+    unidade = models.ForeignKey(
+        "comunidade.Unidade",
+        on_delete=models.CASCADE,
+        related_name="registros_em_atraso",
+        verbose_name="Unidade",
+    )
+    valor = models.DecimalField(
+        "Valor devido",
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Vazio não é zero — e o valor nunca aparece na apresentação.",
+    )
+    observacao = models.CharField(
+        "Observação", max_length=200, blank=True, default=""
+    )
+    marcado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="atrasos_marcados",
+        verbose_name="Marcado por",
+    )
+    criado_em = models.DateTimeField("Marcado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Unidade em atraso"
+        verbose_name_plural = "Unidades em atraso"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["condominio", "unidade"],
+                name="unidade_em_atraso_unica",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.unidade} em atraso"
+
+
+class ProcuracaoAssembleia(models.Model):
+    """Uma procuração: alguém vota no lugar de outra pessoa.
+
+    A convenção limita quantas procurações uma pessoa pode receber e impede que
+    quem responde pela gestão acumule votos por procuração. A recusa é do
+    domínio, no ato de registrar.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.CASCADE,
+        related_name="procuracoes_de_assembleia",
+        verbose_name="Condomínio",
+    )
+    outorgante = models.ForeignKey(
+        "comunidade.Pessoa",
+        on_delete=models.CASCADE,
+        related_name="procuracoes_concedidas",
+        verbose_name="Outorgante",
+    )
+    procurador = models.ForeignKey(
+        "comunidade.Pessoa",
+        on_delete=models.CASCADE,
+        related_name="procuracoes_recebidas",
+        verbose_name="Procurador",
+    )
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="procuracoes_registradas",
+        verbose_name="Registrada por",
+    )
+    criado_em = models.DateTimeField("Registrada em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Procuração de assembleia"
+        verbose_name_plural = "Procurações de assembleia"
+        ordering = ["criado_em", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.outorgante} → {self.procurador}"
+
+
+class OcorrenciaRegimento(models.Model):
+    """Uma infração ao regimento registrada contra uma unidade.
+
+    A ocorrência nasce de um relato — da portaria, de uma demanda ou da própria
+    síndica — e vira, depois de confirmada, advertência ou multa. O sistema
+    conta as reincidências em doze meses e sugere a medida; quem aplica é a
+    síndica, depois de consultar o conselho. Nada é aplicado sozinho.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="ocorrencias_do_regimento",
+        verbose_name="Condomínio",
+    )
+    unidade = models.ForeignKey(
+        "comunidade.Unidade",
+        on_delete=models.PROTECT,
+        related_name="ocorrencias_do_regimento",
+        verbose_name="Unidade",
+    )
+    data = models.DateField("Data da ocorrência")
+    item = models.CharField(
+        "Item do regimento",
+        max_length=40,
+        choices=ItemDoRegimento.choices,
+    )
+    gravidade = models.CharField(
+        "Gravidade",
+        max_length=10,
+        choices=GravidadeDaOcorrencia.choices,
+        default=GravidadeDaOcorrencia.LEVE,
+    )
+    descricao = models.TextField("Descrição", blank=True, default="")
+    evidencia = models.ForeignKey(
+        DocumentoOperacional,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ocorrencias_do_regimento",
+        verbose_name="Evidência",
+        help_text="Opcional: a foto ou o documento que sustenta a ocorrência.",
+    )
+    origem = models.CharField(
+        "Origem",
+        max_length=20,
+        choices=OrigemDaOcorrencia.choices,
+        default=OrigemDaOcorrencia.SINDICA,
+    )
+    medida = models.CharField(
+        "Medida",
+        max_length=20,
+        choices=MedidaDaOcorrencia.choices,
+        blank=True,
+        default="",
+        help_text="Vazia enquanto a síndica não aplica.",
+    )
+    conselho_consultado = models.BooleanField(
+        "Conselho consultado",
+        default=False,
+        help_text="A multa só se aplica depois de o conselho ser consultado.",
+    )
+    aplicada_em = models.DateTimeField("Aplicada em", null=True, blank=True)
+    texto = models.TextField(
+        "Texto da notificação",
+        blank=True,
+        default="",
+        help_text="Gerado ao aplicar: cita o artigo, a data e o prazo de recurso.",
+    )
+    recurso_decisao = models.TextField("Decisão do recurso", blank=True, default="")
+    registrada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ocorrencias_registradas",
+        verbose_name="Registrada por",
+    )
+    criado_em = models.DateTimeField("Registrada em", auto_now_add=True)
+    atualizado_em = models.DateTimeField("Atualizada em", auto_now=True)
+
+    class Meta:
+        verbose_name = "Ocorrência do regimento"
+        verbose_name_plural = "Ocorrências do regimento"
+        ordering = ["-data", "-criado_em"]
+        indexes = [
+            models.Index(
+                fields=["condominio", "unidade", "item"],
+                name="ocorr_cond_unid_item_idx",
+            ),
+            models.Index(fields=["condominio", "data"], name="ocorr_cond_data_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_item_display()} · {self.unidade} · {self.data:%d/%m/%Y}"
+
+    def save(self, *args, **kwargs):
+        """Guarda a ocorrência com os textos já normalizados."""
+        self.descricao = _texto_longo(self.descricao)
+        self.texto = _texto_longo(self.texto)
+        self.recurso_decisao = _texto_longo(self.recurso_decisao)
+        super().save(*args, **kwargs)
+
+    @property
+    def aplicada(self) -> bool:
+        """Diz se a ocorrência já virou advertência ou multa."""
+        return self.aplicada_em is not None

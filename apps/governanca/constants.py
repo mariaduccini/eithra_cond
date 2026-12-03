@@ -5,6 +5,8 @@ eles é o que vence e o que cobre; o que eles têm em comum é a pergunta "isto
 ainda vale?". Por isso as situações de vigência são declaradas uma vez só, e
 lidas pelos três domínios com as mesmas palavras.
 """
+from decimal import Decimal
+
 from django.db import models
 
 
@@ -260,3 +262,88 @@ class NivelDaVerificacao(models.TextChoices):
     OK = "ok", "Confere"
     ATENCAO = "atencao", "Atenção"
     FALTA = "falta", "Falta"
+
+
+# -- Convenção e regimento ------------------------------------------------------
+#
+# A convenção diz quem aprova cada gasto e como a assembleia se convoca; o
+# regimento diz o que é infração e quanto pesa. O sistema lê os dois e aplica,
+# sempre citando o artigo. Os números moram em ``RegrasDaConvencao`` — um por
+# condomínio —, porque mudam de prédio para prédio e por emenda; o que é
+# vocabulário fica aqui.
+
+
+class AlcadaDaDespesa(models.TextChoices):
+    """Quem aprova um gasto, conforme o valor e a natureza da despesa.
+
+    O serviço necessário de rotina é da síndica; a despesa extraordinária até o
+    limite é do conselho; acima dele, só a assembleia decide.
+    """
+
+    SINDICA = "sindica", "Síndica"
+    CONSELHO = "conselho", "Conselho"
+    ASSEMBLEIA = "assembleia", "Assembleia"
+
+
+class ItemDoRegimento(models.TextChoices):
+    """A lista fixa de infrações do regimento interno."""
+
+    BARULHO_FORA_DE_HORA = "barulho_fora_de_hora", "Barulho fora de hora"
+    MUDANCA_FORA_DE_HORARIO = "mudanca_fora_de_horario", "Mudança fora de horário"
+    LIXO_FORA_DO_LUGAR = "lixo_fora_do_lugar", "Lixo fora do lugar"
+    OBJETO_EM_AREA_COMUM = "objeto_em_area_comum", "Objeto em área comum"
+    ANIMAL_FORA_DA_REGRA = "animal_fora_da_regra", "Animal fora da regra"
+    TRAJE_DE_BANHO_NO_SOCIAL = "traje_de_banho_no_social", "Traje de banho no social"
+    USO_NAO_RESIDENCIAL = "uso_nao_residencial", "Uso não residencial"
+    OBRA_SEM_AUTORIZACAO = "obra_sem_autorizacao", "Obra sem autorização"
+    OUTRO = "outro", "Outro"
+
+
+class GravidadeDaOcorrencia(models.TextChoices):
+    """O peso de uma infração, que define quantas cotas a multa vale."""
+
+    LEVE = "leve", "Leve"
+    MEDIA = "media", "Média"
+    GRAVE = "grave", "Grave"
+
+
+class OrigemDaOcorrencia(models.TextChoices):
+    """De onde veio o registro de uma ocorrência do regimento."""
+
+    PORTARIA = "portaria", "Portaria"
+    DEMANDA = "demanda", "Demanda"
+    SINDICA = "sindica", "Síndica"
+
+
+class MedidaDaOcorrencia(models.TextChoices):
+    """A consequência sugerida pela reincidência, em doze meses."""
+
+    ADVERTENCIA = "advertencia", "Advertência por escrito"
+    MULTA_PARCIAL = "multa_parcial", "Multa de metade"
+    MULTA_INTEGRAL = "multa_integral", "Multa integral"
+
+
+# A gravidade que o item do regimento costuma ter. É sugestão: a síndica
+# corrige antes de aplicar.
+GRAVIDADE_SUGERIDA = {
+    ItemDoRegimento.BARULHO_FORA_DE_HORA: GravidadeDaOcorrencia.MEDIA,
+    ItemDoRegimento.MUDANCA_FORA_DE_HORARIO: GravidadeDaOcorrencia.LEVE,
+    ItemDoRegimento.LIXO_FORA_DO_LUGAR: GravidadeDaOcorrencia.LEVE,
+    ItemDoRegimento.OBJETO_EM_AREA_COMUM: GravidadeDaOcorrencia.LEVE,
+    ItemDoRegimento.ANIMAL_FORA_DA_REGRA: GravidadeDaOcorrencia.MEDIA,
+    ItemDoRegimento.TRAJE_DE_BANHO_NO_SOCIAL: GravidadeDaOcorrencia.LEVE,
+    ItemDoRegimento.USO_NAO_RESIDENCIAL: GravidadeDaOcorrencia.GRAVE,
+    ItemDoRegimento.OBRA_SEM_AUTORIZACAO: GravidadeDaOcorrencia.GRAVE,
+    ItemDoRegimento.OUTRO: GravidadeDaOcorrencia.LEVE,
+}
+
+# Quantas cotas da taxa ordinária a multa integral vale por gravidade.
+COTAS_DA_MULTA = {
+    GravidadeDaOcorrencia.LEVE: Decimal("0.5"),
+    GravidadeDaOcorrencia.MEDIA: Decimal("1"),
+    GravidadeDaOcorrencia.GRAVE: Decimal("2"),
+}
+
+# A obra sem autorização que comprometa a estrutura pesa mais que qualquer
+# gravidade: cinco cotas.
+COTAS_OBRA_SEM_AUTORIZACAO = Decimal("5")

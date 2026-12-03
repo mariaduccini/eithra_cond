@@ -18,6 +18,7 @@
       <h1 class="h4 mb-1 mt-1">{{ projeto.nome }}</h1>
       <div class="d-flex flex-wrap align-items-center gap-2">
         <span class="badge bg-label-{{ projeto.status_tom }}">{{ projeto.status }}</span>
+        {% if projeto.aprovacao.chip %}<span class="badge bg-label-warning" title="{{ projeto.aprovacao.artigo }}">{{ projeto.aprovacao.chip }}</span>{% endif %}
         {% if projeto.identificacao %}<span class="text-body-secondary small">{{ projeto.identificacao }}</span>{% endif %}
         {% include "pages/cadastros/_seletor_condominio.html" %}
       </div>

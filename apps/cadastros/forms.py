@@ -59,6 +59,25 @@ ARQUIVO_DE_LOGO = {
     "data-eithra-logo": "true",
 }
 
+
+def _numero_em_texto(valor) -> str:
+    """Escreve um número da convenção como a gestão o digita: com vírgula."""
+    texto = format(Decimal(valor).normalize(), "f")
+    return texto.replace(".", ",")
+
+
+def _texto_em_decimal(texto):
+    """Lê um número digitado com vírgula. Vazio vira None; lixo, recusa."""
+    texto = (texto or "").strip().replace("%", "").replace("R$", "").strip()
+    if not texto:
+        return None
+    numero = texto.replace(".", "").replace(",", ".") if "," in texto else texto
+    try:
+        return Decimal(numero)
+    except (InvalidOperation, ValueError):
+        raise forms.ValidationError("Escreva o valor como 20 ou 20,00.") from None
+
+
 # Os dois caminhos da senha inicial. A escolha é explícita e aparece na tela:
 # não existe senha escondida nem provisória.
 SENHA_DA_PROPRIA_PESSOA = "pessoa"
@@ -147,6 +166,103 @@ class CondominioForm(forms.ModelForm):
         help_text="Quanto a taxa ordinária arrecada por mês, somadas todas as unidades.",
     )
 
+    # -- Regras da convenção --
+    #
+    # Os números da convenção moram no modelo RegrasDaConvencao, um por
+    # condomínio, mas aparecem na mesma ficha: a gestão corrige o prédio num
+    # lugar só. O quórum é digitado em por cento ("66,67") e guardado como
+    # fração. Cada valor diz o artigo de onde veio.
+    limite_conselho_percentual = forms.CharField(
+        label="Limite do conselho (% da receita mensal)",
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                **TEXTO,
+                "inputmode": "decimal",
+                "placeholder": "Ex.: 20",
+                "autocomplete": "off",
+            }
+        ),
+        help_text="Despesas comuns — Art. 6 §1º.",
+    )
+    antecedencia_convocacao_dias = forms.IntegerField(
+        label="Antecedência da convocação (dias)",
+        required=False,
+        min_value=0,
+        widget=forms.NumberInput(
+            attrs={**TEXTO, "min": 0, "step": 1, "inputmode": "numeric"}
+        ),
+        help_text="Assembleias — Art. 5 §1º.",
+    )
+    quorum_primeira_convocacao_percentual = forms.CharField(
+        label="Quórum da primeira convocação (%)",
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                **TEXTO,
+                "inputmode": "decimal",
+                "placeholder": "Ex.: 66,67",
+                "autocomplete": "off",
+            }
+        ),
+        help_text="Fração das unidades aptas — Art. 5 §4º (dois terços = 66,67%).",
+    )
+    procuracoes_por_pessoa = forms.IntegerField(
+        label="Procurações por pessoa",
+        required=False,
+        min_value=0,
+        widget=forms.NumberInput(
+            attrs={**TEXTO, "min": 0, "step": 1, "inputmode": "numeric"}
+        ),
+        help_text="Assembleias — Art. 7.",
+    )
+    inadimplente_vota = forms.BooleanField(
+        label="Unidade em atraso vota",
+        required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        help_text="Assembleias — Art. 5 §6º.",
+    )
+    mandato_sindico_anos = forms.IntegerField(
+        label="Mandato do síndico (anos)",
+        required=False,
+        min_value=0,
+        widget=forms.NumberInput(
+            attrs={**TEXTO, "min": 0, "step": 1, "inputmode": "numeric"}
+        ),
+    )
+    recurso_multa_dias = forms.IntegerField(
+        label="Prazo de recurso da multa (dias)",
+        required=False,
+        min_value=0,
+        widget=forms.NumberInput(
+            attrs={**TEXTO, "min": 0, "step": 1, "inputmode": "numeric"}
+        ),
+    )
+    silencio_inicio = forms.TimeField(
+        label="Silêncio a partir de",
+        required=False,
+        widget=forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
+        help_text="Regimento — item 10.",
+    )
+    silencio_fim = forms.TimeField(
+        label="Silêncio até",
+        required=False,
+        widget=forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
+        help_text="Regimento — item 10.",
+    )
+    mudanca_inicio = forms.TimeField(
+        label="Mudança a partir de",
+        required=False,
+        widget=forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
+        help_text="Regimento — item 15.",
+    )
+    mudanca_fim = forms.TimeField(
+        label="Mudança até",
+        required=False,
+        widget=forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
+        help_text="Regimento — item 15.",
+    )
+
     class Meta:
         model = Condominio
         fields = (
@@ -220,6 +336,68 @@ class CondominioForm(forms.ModelForm):
         if somente_leitura:
             for campo in self.fields.values():
                 campo.disabled = True
+        # As regras da convenção vêm do registro ligado ao condomínio — e não
+        # dos campos do modelo, que não as têm. Sem registro ainda, os campos
+        # aparecem vazios e as respostas padrão do domínio valem no salvamento.
+        regras = (
+            getattr(self.instance, "regras_da_convencao", None)
+            if self.instance and self.instance.pk
+            else None
+        )
+        if regras is not None and not self.is_bound:
+            self.initial.setdefault(
+                "limite_conselho_percentual",
+                _numero_em_texto(regras.limite_conselho_percentual),
+            )
+            self.initial.setdefault(
+                "antecedencia_convocacao_dias", regras.antecedencia_convocacao_dias
+            )
+            self.initial.setdefault(
+                "quorum_primeira_convocacao_percentual",
+                _numero_em_texto(regras.quorum_primeira_convocacao * Decimal("100")),
+            )
+            self.initial.setdefault(
+                "procuracoes_por_pessoa", regras.procuracoes_por_pessoa
+            )
+            self.initial.setdefault("inadimplente_vota", regras.inadimplente_vota)
+            self.initial.setdefault("mandato_sindico_anos", regras.mandato_sindico_anos)
+            self.initial.setdefault("recurso_multa_dias", regras.recurso_multa_dias)
+            self.initial.setdefault("silencio_inicio", regras.silencio_inicio)
+            self.initial.setdefault("silencio_fim", regras.silencio_fim)
+            self.initial.setdefault("mudanca_inicio", regras.mudanca_inicio)
+            self.initial.setdefault("mudanca_fim", regras.mudanca_fim)
+
+    def valores_das_regras(self) -> dict:
+        """Os números da convenção já lidos, prontos para gravar.
+
+        Só entram os que vieram preenchidos: o que ficou em branco mantém o que
+        já estava gravado, e um condomínio novo nasce com as respostas padrão
+        do domínio. O quórum digitado em por cento vira fração.
+        """
+        dados = self.cleaned_data
+        quorum_percentual = _texto_em_decimal(
+            dados.get("quorum_primeira_convocacao_percentual")
+        )
+        valores = {
+            "limite_conselho_percentual": _texto_em_decimal(
+                dados.get("limite_conselho_percentual")
+            ),
+            "antecedencia_convocacao_dias": dados.get("antecedencia_convocacao_dias"),
+            "quorum_primeira_convocacao": (
+                (quorum_percentual / Decimal("100"))
+                if quorum_percentual is not None
+                else None
+            ),
+            "procuracoes_por_pessoa": dados.get("procuracoes_por_pessoa"),
+            "inadimplente_vota": dados.get("inadimplente_vota"),
+            "mandato_sindico_anos": dados.get("mandato_sindico_anos"),
+            "recurso_multa_dias": dados.get("recurso_multa_dias"),
+            "silencio_inicio": dados.get("silencio_inicio"),
+            "silencio_fim": dados.get("silencio_fim"),
+            "mudanca_inicio": dados.get("mudanca_inicio"),
+            "mudanca_fim": dados.get("mudanca_fim"),
+        }
+        return {chave: valor for chave, valor in valores.items() if valor is not None}
 
     def clean_logo(self):
         return _logo_conferida(self.cleaned_data.get("logo"))

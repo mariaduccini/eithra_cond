@@ -1,0 +1,53 @@
+{% extends "layouts/app.html" %}
+
+{# As regras do prédio em linguagem simples, cada uma com o artigo de onde veio.
+   É leitura institucional: a mesma resposta que o "Pergunte ao prédio" consulta
+   antes de responder. Não há dado de morador aqui. #}
+
+{% block title %}Regras do prédio · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <h1 class="h4 mb-1">Regras do prédio</h1>
+      <p class="text-body-secondary mb-0">
+        O que a convenção e o regimento definem, dito em linguagem simples.
+      </p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+    </div>
+  </div>
+
+  <form class="mb-3" method="get" action="{% url 'governanca:regras_do_predio' %}" role="search">
+    {% if mostrar_seletor %}<input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">{% endif %}
+    <div class="input-group">
+      <span class="input-group-text"><i class="bx bx-search" aria-hidden="true"></i></span>
+      <input
+        type="search"
+        class="form-control"
+        name="q"
+        value="{{ termo }}"
+        placeholder="Procure por barulho, multa, obra…"
+        aria-label="Buscar uma regra do prédio">
+    </div>
+  </form>
+
+  {% if regras %}
+    <div class="row g-3">
+      {% for regra in regras %}
+        <div class="col-12 col-md-6">
+          <div class="card h-100">
+            <div class="card-body">
+              <h2 class="h6 mb-2">{{ regra.titulo }}</h2>
+              <p class="mb-2">{{ regra.texto }}</p>
+              <span class="badge bg-label-secondary">{{ regra.artigo }}</span>
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    {% include "components/state.html" with state_icon="bx-search" state_title="Nenhuma regra encontrada" state_message="Nenhuma regra do prédio corresponde a esta busca. Tente outra palavra." %}
+  {% endif %}
+{% endblock %}

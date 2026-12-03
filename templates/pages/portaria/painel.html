@@ -299,6 +299,16 @@
                   <i class="bx bx-link" aria-hidden="true"></i>Ligar à demanda: {{ proposta.demanda.titulo }}
                 </a>
               {% endif %}
+              {% if proposta.regimento.disponivel %}
+                {% comment %}Mudança fora de 8h–18h ou barulho entre 22h–8h é
+                ocorrência do regimento: o atalho leva o registro já preenchido,
+                mas nada nasce sozinho — a gestão confirma.{% endcomment %}
+                <a
+                  href="{% url 'governanca:ocorrencias' %}?condominio={{ condominio_atual.pk }}&abrir=criar&item={{ proposta.regimento.item }}&descricao={{ proposta.regimento.descricao|urlencode }}"
+                  class="btn btn-label-secondary">
+                  <i class="bx bx-error-circle" aria-hidden="true"></i>{{ proposta.regimento.rotulo }}
+                </a>
+              {% endif %}
               <button type="button" class="btn btn-label-secondary" data-eithra-corrigir>
                 <i class="bx bx-pencil" aria-hidden="true"></i>Corrigir
               </button>

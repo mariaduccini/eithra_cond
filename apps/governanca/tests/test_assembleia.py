@@ -712,7 +712,14 @@ class AssembleiaViewTests(TestCase):
         )
         self.assertEqual(len(assembleia.pedidos_sem_plano(self.condominio)), 0)
 
-    def test_a_tela_nao_mostra_nome_de_morador_nem_unidade(self):
+    def test_a_tela_nao_mostra_o_texto_livre_do_pedido(self):
+        """O pedido entra pelo assunto; o texto livre da demanda não sobe.
+
+        A seção de convocação, que o G2 acrescentou, lista as unidades aptas a
+        votar e as procurações por nome — são listas de gestão. O que esta tela
+        continua a vigiar é a seção de pedidos: a demanda aparece pelo assunto
+        curto, nunca pelo texto que o morador escreveu.
+        """
         morador = Pessoa.objects.create(
             condominio=self.condominio, nome="Fulana de Tal"
         )
@@ -724,5 +731,4 @@ class AssembleiaViewTests(TestCase):
             solicitante=morador,
         )
         resposta = self.client.get(self._url())
-        self.assertNotContains(resposta, "Fulana de Tal")
-        self.assertNotContains(resposta, "Ap 1")
+        self.assertNotContains(resposta, "Revisar o portão da garagem")
