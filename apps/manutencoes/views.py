@@ -43,6 +43,7 @@ from apps.demandas.models import Demanda
 from apps.estoque.permissoes import pode_ver_estoque
 from apps.estoque.services import material_da_manutencao
 
+from . import interpretacao
 from .atencao import _atencao_da_manutencao, _dias_de_antecedencia
 from .constants import (
     ContextoEvidencia,
@@ -316,6 +317,67 @@ def transcrever_audio(request):
     if resultado.obtida:
         return JsonResponse({"texto": resultado.texto})
     return JsonResponse({"mensagem": resultado.erro})
+
+
+@login_required
+@require_POST
+def interpretar_relato(request):
+    """Lê o "Problema" da manutenção nova e devolve o que o formulário preenche.
+
+    A leitura é a mesma das Demandas para o local e a prioridade; o que é de
+    manutenção — tipo, equipamento, fornecedor, data e custo — vem por cima.
+    Nada é gravado: a resposta é uma proposta, e o formulário só é enviado
+    quando a pessoa salva. Quem não pode registrar manutenção não recebe leitura
+    nenhuma — o condomínio é conferido contra o vínculo, nunca aceito do
+    navegador.
+    """
+    autorizados = condominios_para_criar(request.user)
+    if not autorizados.exists():
+        raise PermissionDenied("Você não pode registrar manutenção.")
+
+    escolhido = (request.POST.get("condominio") or "").strip()
+    try:
+        condominio = autorizados.filter(pk=escolhido).first()
+    except (ValidationError, ValueError, TypeError):
+        condominio = None
+    if condominio is None:
+        raise PermissionDenied("Condomínio não autorizado.")
+
+    leitura = interpretacao.interpretar(
+        request.POST.get("relato") or "", condominio, hoje=timezone.localdate()
+    )
+    return JsonResponse(_leitura_para_json(leitura))
+
+
+def _leitura_para_json(leitura) -> dict:
+    """A leitura do relato na forma que a tela preenche: nome e identificador."""
+    return {
+        "titulo": leitura.titulo,
+        "tipo": leitura.tipo,
+        "prioridade": leitura.prioridade,
+        "local": _referencia_para_json(leitura.local),
+        "equipamento": _referencia_para_json(leitura.equipamento),
+        "equipamento_candidatos": [
+            _referencia_para_json(item) for item in leitura.equipamentos
+        ],
+        "fornecedor": _referencia_para_json(leitura.fornecedor),
+        "fornecedor_candidatos": [
+            _referencia_para_json(item) for item in leitura.fornecedores
+        ],
+        "data_prevista": (
+            leitura.data_prevista.isoformat() if leitura.data_prevista else ""
+        ),
+        "custo_previsto": (
+            str(leitura.custo_previsto) if leitura.custo_previsto is not None else ""
+        ),
+        "faltando": list(leitura.faltando),
+    }
+
+
+def _referencia_para_json(objeto):
+    if objeto is None:
+        return None
+    return {"pk": str(objeto.pk), "nome": str(objeto)}
 
 
 def _condominio_para_ditar(request):

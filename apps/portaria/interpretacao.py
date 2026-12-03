@@ -1232,8 +1232,8 @@ def _fornecedor_do_cadastro(nome: str, condominio):
         for fornecedor in Fornecedor.objects.do_condominio(condominio).ativos()
         if _casa_com_a_fala(nome, fornecedor.nome_fantasia)
         or _casa_com_a_fala(nome, fornecedor.nome_razao_social)
-        or _um_erro_de_digitacao(alvo, texto.normalizar(fornecedor.nome_fantasia))
-        or _um_erro_de_digitacao(alvo, texto.normalizar(fornecedor.nome_razao_social))
+        or texto.diferem_por_um_erro(alvo, texto.normalizar(fornecedor.nome_fantasia))
+        or texto.diferem_por_um_erro(alvo, texto.normalizar(fornecedor.nome_razao_social))
     ]
     if len(achados) == 1:
         return achados[0]
@@ -1402,31 +1402,6 @@ def _maior_trecho_em_comum(do_cadastro: list[str], ditas: list[str]) -> int:
                 tamanho += 1
             melhor = max(melhor, tamanho)
     return melhor
-
-
-# A partir de quantas letras um nome aceita um erro de digitação. Abaixo disto,
-# trocar, faltar ou sobrar uma letra reescreveria o nome inteiro.
-LETRAS_PARA_TOLERAR_UM_ERRO = 5
-
-
-def _um_erro_de_digitacao(um: str, outro: str) -> bool:
-    """Se dois nomes — já sem acento e em minúsculas — diferem por um só erro.
-
-    Falar e digitar erram de três jeitos: trocam uma letra ("atlas"/"atlan"),
-    deixam sobrar uma ("atlas"/"atlass") ou faltar uma ("atlas"/"atla"). Todas
-    cabem em distância um. Só nomes com cinco letras ou mais toleram isso; em
-    nome curto um erro reescreveria.
-    """
-    if um == outro:
-        return True
-    if min(len(um), len(outro)) < LETRAS_PARA_TOLERAR_UM_ERRO:
-        return False
-    if abs(len(um) - len(outro)) > 1:
-        return False
-    if len(um) == len(outro):
-        return sum(1 for a, b in zip(um, outro) if a != b) == 1
-    maior, menor = (um, outro) if len(um) > len(outro) else (outro, um)
-    return any(maior[:i] + maior[i + 1 :] == menor for i in range(len(maior)))
 
 
 def _melhor_candidato(candidatos):

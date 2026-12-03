@@ -67,3 +67,28 @@ def contem(texto_normalizado: str, palavras) -> bool:
 def citado(texto_normalizado: str, palavra: str) -> bool:
     """Se uma palavra específica aparece inteira no texto."""
     return contem(texto_normalizado, (palavra,))
+
+
+# A partir de quantas letras um nome aceita um erro de digitação. Abaixo disto,
+# trocar, faltar ou sobrar uma letra reescreveria o nome inteiro.
+LETRAS_PARA_TOLERAR_UM_ERRO = 5
+
+
+def diferem_por_um_erro(um: str, outro: str) -> bool:
+    """Se dois nomes — já sem acento e em minúsculas — diferem por um só erro.
+
+    Falar e digitar erram de três jeitos: trocam uma letra ("atlas"/"atlan"),
+    deixam sobrar uma ("atlas"/"atlass") ou faltar uma ("atlas"/"atla"). Todas
+    cabem em distância um. Só nomes com cinco letras ou mais toleram isso; em
+    nome curto um erro reescreveria.
+    """
+    if um == outro:
+        return True
+    if min(len(um), len(outro)) < LETRAS_PARA_TOLERAR_UM_ERRO:
+        return False
+    if abs(len(um) - len(outro)) > 1:
+        return False
+    if len(um) == len(outro):
+        return sum(1 for a, b in zip(um, outro) if a != b) == 1
+    maior, menor = (um, outro) if len(um) > len(outro) else (outro, um)
+    return any(maior[:i] + maior[i + 1 :] == menor for i in range(len(maior)))

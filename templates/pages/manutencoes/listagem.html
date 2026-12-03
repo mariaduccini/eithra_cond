@@ -385,7 +385,12 @@
       aria-hidden="{% if modal_aberto == 'criar' %}false{% else %}true{% endif %}"
       {% if modal_aberto == 'criar' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-        <form class="modal-content" method="post" action="{% url 'manutencoes:criar' %}" novalidate>
+        <form
+          class="modal-content"
+          method="post"
+          action="{% url 'manutencoes:criar' %}"
+          data-eithra-interpretar-url="{% url 'manutencoes:interpretar' %}"
+          novalidate>
           {% csrf_token %}
           {% if demanda_origem %}
             <input type="hidden" name="demanda_origem" value="{{ demanda_origem.pk }}">
@@ -413,7 +418,7 @@
             {% comment %}O tipo é a única escolha em botões: corretiva ou preventiva,
             lidas de um toque. O resto do formulário continua sendo texto.{% endcomment %}
             <div class="mb-6">
-              <span class="form-label d-block">{{ formulario_manutencao.tipo.label }}</span>
+              <span class="form-label d-block">{{ formulario_manutencao.tipo.label }}<span class="eithra-leitura-ponto" data-eithra-leitura-ponto="tipo" title="Lido da sua fala" hidden></span></span>
               <div class="eithra-situacao-relato" role="group" aria-label="Tipo de manutenção">
                 <div class="d-flex flex-wrap gap-2">
                   {% for escolha in formulario_manutencao.tipo %}
@@ -429,7 +434,7 @@
 
             <div class="mb-6">
               <label class="form-label" for="{{ formulario_manutencao.titulo.id_for_label }}">
-                {{ formulario_manutencao.titulo.label }}
+                {{ formulario_manutencao.titulo.label }}<span class="eithra-leitura-ponto" data-eithra-leitura-ponto="titulo" title="Lido da sua fala" hidden></span>
               </label>
               {{ formulario_manutencao.titulo }}
               {% for erro in formulario_manutencao.titulo.errors %}
@@ -448,9 +453,15 @@
               {% include "pages/cadastros/_campo.html" with campo=formulario_manutencao.descricao_problema %}
             {% endif %}
 
+            {% comment %}O que a leitura do relato não achou e é importante: chips
+            âmbar que dizem, sem preencher nada, o que ainda pode ser dito.{% endcomment %}
+            <div class="eithra-doc-faltam" data-eithra-leitura-faltando hidden>
+              <span class="eithra-doc-faltam-rotulo">Pode completar:</span>
+            </div>
+
             <div class="mb-6">
               <label class="form-label" for="{{ formulario_manutencao.local.id_for_label }}">
-                {{ formulario_manutencao.local.label }}
+                {{ formulario_manutencao.local.label }}<span class="eithra-leitura-ponto" data-eithra-leitura-ponto="local" title="Lido da sua fala" hidden></span>
               </label>
               {{ formulario_manutencao.local }}
               {% for erro in formulario_manutencao.local.errors %}
@@ -484,8 +495,9 @@
               <div class="row g-3 mb-6">
                 <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.equipamento.id_for_label }}">
-                    {{ formulario_manutencao.equipamento.label }}
+                    {{ formulario_manutencao.equipamento.label }}<span class="eithra-leitura-ponto" data-eithra-leitura-ponto="equipamento" title="Lido da sua fala" hidden></span>
                   </label>
+                  <div data-eithra-leitura-candidatos="equipamento" hidden></div>
                   {{ formulario_manutencao.equipamento }}
                   {% for erro in formulario_manutencao.equipamento.errors %}
                     <div class="text-danger small mt-1">{{ erro }}</div>
@@ -493,8 +505,9 @@
                 </div>
                 <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.fornecedor.id_for_label }}">
-                    {{ formulario_manutencao.fornecedor.label }}
+                    {{ formulario_manutencao.fornecedor.label }}<span class="eithra-leitura-ponto" data-eithra-leitura-ponto="fornecedor" title="Lido da sua fala" hidden></span>
                   </label>
+                  <div data-eithra-leitura-candidatos="fornecedor" hidden></div>
                   {{ formulario_manutencao.fornecedor }}
                   {% for erro in formulario_manutencao.fornecedor.errors %}
                     <div class="text-danger small mt-1">{{ erro }}</div>
@@ -505,7 +518,7 @@
               <div class="row g-3">
                 <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.data_prevista.id_for_label }}">
-                    {{ formulario_manutencao.data_prevista.label }}
+                    {{ formulario_manutencao.data_prevista.label }}<span class="eithra-leitura-ponto" data-eithra-leitura-ponto="data_prevista" title="Lido da sua fala" hidden></span>
                   </label>
                   {{ formulario_manutencao.data_prevista }}
                   {% for erro in formulario_manutencao.data_prevista.errors %}
@@ -514,7 +527,7 @@
                 </div>
                 <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.custo_previsto.id_for_label }}">
-                    {{ formulario_manutencao.custo_previsto.label }}
+                    {{ formulario_manutencao.custo_previsto.label }}<span class="eithra-leitura-ponto" data-eithra-leitura-ponto="custo_previsto" title="Lido da sua fala" hidden></span>
                   </label>
                   {{ formulario_manutencao.custo_previsto }}
                   {% for erro in formulario_manutencao.custo_previsto.errors %}
@@ -737,6 +750,268 @@
           }
         });
       }
+    })();
+  </script>
+  {% comment %}A leitura do "Problema": a fala ou o texto viram proposta de
+  formulário. Nada é salvo aqui — o modal só abre preenchido, e quem decide é o
+  "Registrar". Cada campo que a leitura preencheu ganha um ponto lilás; o que
+  faltou e é importante aparece em chip âmbar. Campo já escrito pela pessoa não
+  é sobrescrito: a leitura só volta nele se foi ela que o escreveu.{% endcomment %}
+  <script>
+    (function () {
+      var modal = document.getElementById("registrar-manutencao");
+      if (!modal) {
+        return;
+      }
+      var form = modal.querySelector("form[data-eithra-interpretar-url]");
+      if (!form) {
+        return;
+      }
+      var problema = form.querySelector("[name='descricao_problema']");
+      if (!problema) {
+        return;
+      }
+
+      var URL_INTERPRETAR = form.dataset.eithraInterpretarUrl;
+      var ROTULOS_FALTANDO = {
+        equipamento: "+ Equipamento",
+        fornecedor: "+ Fornecedor",
+        data_prevista: "+ Data prevista"
+      };
+      var CAMPOS_DA_LEITURA = [
+        "titulo",
+        "local",
+        "equipamento",
+        "fornecedor",
+        "data_prevista",
+        "custo_previsto"
+      ];
+      var DENTRO_DE_MAIS_DETALHES = [
+        "equipamento",
+        "fornecedor",
+        "data_prevista",
+        "custo_previsto"
+      ];
+
+      var faltando = modal.querySelector("[data-eithra-leitura-faltando]");
+
+      function campo(nome) {
+        return form.querySelector("[name='" + nome + "']");
+      }
+
+      function ponto(nome) {
+        return modal.querySelector("[data-eithra-leitura-ponto='" + nome + "']");
+      }
+
+      function marcar(nome) {
+        var alvo = ponto(nome);
+        if (alvo) {
+          alvo.hidden = false;
+        }
+      }
+
+      function limparPontos() {
+        modal.querySelectorAll("[data-eithra-leitura-ponto]").forEach(function (alvo) {
+          alvo.hidden = true;
+        });
+      }
+
+      // A leitura escreve no campo vazio — ou num campo que ela mesma escreveu
+      // antes. O que a pessoa digitou é dela, e não é reescrito por uma leitura
+      // posterior.
+      function preencher(nome, valor) {
+        var alvo = campo(nome);
+        if (!alvo || valor === null || valor === undefined || valor === "") {
+          return false;
+        }
+        var escrito = String(alvo.value || "").trim() !== "";
+        if (escrito && alvo.dataset.eithraLido !== "1") {
+          return false;
+        }
+        alvo.value = valor;
+        alvo.dataset.eithraLido = "1";
+        marcar(nome);
+        return true;
+      }
+
+      function caixaDeCandidatos(nome) {
+        return modal.querySelector("[data-eithra-leitura-candidatos='" + nome + "']");
+      }
+
+      function limparCandidatos(nome) {
+        var caixa = caixaDeCandidatos(nome);
+        if (caixa) {
+          caixa.innerHTML = "";
+          caixa.hidden = true;
+        }
+      }
+
+      function mostrarCandidatos(nome, lista) {
+        var caixa = caixaDeCandidatos(nome);
+        if (!caixa) {
+          return;
+        }
+        caixa.innerHTML = "";
+        var rotulo = document.createElement("span");
+        rotulo.className = "eithra-doc-faltam-rotulo";
+        rotulo.textContent = "Qual deles?";
+        caixa.appendChild(rotulo);
+        lista.forEach(function (item) {
+          var botao = document.createElement("button");
+          botao.type = "button";
+          botao.className = "eithra-chip eithra-leitura-candidato";
+          botao.textContent = item.nome;
+          botao.addEventListener("click", function () {
+            var alvo = campo(nome);
+            if (alvo) {
+              alvo.value = item.pk;
+              alvo.dataset.eithraLido = "1";
+              marcar(nome);
+            }
+            limparCandidatos(nome);
+          });
+          caixa.appendChild(botao);
+        });
+        caixa.hidden = false;
+      }
+
+      function mostrarFaltando(lista) {
+        if (!faltando) {
+          return;
+        }
+        faltando.querySelectorAll(".eithra-falta-chip").forEach(function (chip) {
+          chip.remove();
+        });
+        if (!lista.length) {
+          faltando.hidden = true;
+          return;
+        }
+        lista.forEach(function (nome) {
+          var chip = document.createElement("span");
+          chip.className = "eithra-falta-chip eithra-falta-chip--leitura";
+          chip.textContent = ROTULOS_FALTANDO[nome] || "+ " + nome;
+          faltando.appendChild(chip);
+        });
+        faltando.hidden = false;
+      }
+
+      function abrirMaisDetalhesSePreciso() {
+        var precisa = DENTRO_DE_MAIS_DETALHES.some(function (nome) {
+          var alvo = campo(nome);
+          return alvo && alvo.dataset.eithraLido === "1";
+        });
+        var bloco = document.getElementById("mais-detalhes-manutencao");
+        if (!precisa || !bloco || bloco.classList.contains("show")) {
+          return;
+        }
+        if (window.bootstrap && window.bootstrap.Collapse) {
+          window.bootstrap.Collapse.getOrCreateInstance(bloco).show();
+        } else {
+          bloco.classList.add("show");
+        }
+      }
+
+      function limparLeitura() {
+        limparPontos();
+        limparCandidatos("equipamento");
+        limparCandidatos("fornecedor");
+        if (faltando) {
+          faltando.hidden = true;
+        }
+      }
+
+      function aplicar(leitura) {
+        limparLeitura();
+        if (!leitura) {
+          return;
+        }
+
+        if (leitura.tipo) {
+          var radio = form.querySelector("[name='tipo'][value='" + leitura.tipo + "']");
+          if (radio) {
+            radio.checked = true;
+            marcar("tipo");
+          }
+        }
+        preencher("titulo", leitura.titulo);
+        if (leitura.local) {
+          preencher("local", leitura.local.pk);
+        }
+        if (leitura.equipamento) {
+          preencher("equipamento", leitura.equipamento.pk);
+          limparCandidatos("equipamento");
+        } else if (leitura.equipamento_candidatos && leitura.equipamento_candidatos.length) {
+          mostrarCandidatos("equipamento", leitura.equipamento_candidatos);
+        } else {
+          limparCandidatos("equipamento");
+        }
+        if (leitura.fornecedor) {
+          preencher("fornecedor", leitura.fornecedor.pk);
+          limparCandidatos("fornecedor");
+        } else if (leitura.fornecedor_candidatos && leitura.fornecedor_candidatos.length) {
+          mostrarCandidatos("fornecedor", leitura.fornecedor_candidatos);
+        } else {
+          limparCandidatos("fornecedor");
+        }
+        preencher("data_prevista", leitura.data_prevista);
+        preencher("custo_previsto", leitura.custo_previsto);
+
+        mostrarFaltando(leitura.faltando || []);
+        abrirMaisDetalhesSePreciso();
+      }
+
+      function interpretar() {
+        var relato = (problema.value || "").trim();
+        if (relato.length < 3) {
+          limparLeitura();
+          return;
+        }
+        var dados = new FormData();
+        dados.append("relato", relato);
+        var condominio = campo("condominio");
+        if (condominio && condominio.value) {
+          dados.append("condominio", condominio.value);
+        }
+        var token = form.querySelector("input[name='csrfmiddlewaretoken']");
+        fetch(URL_INTERPRETAR, {
+          method: "POST",
+          body: dados,
+          headers: token ? { "X-CSRFToken": token.value } : {}
+        })
+          .then(function (resposta) {
+            if (!resposta.ok) {
+              throw new Error("falha");
+            }
+            return resposta.json();
+          })
+          .then(aplicar)
+          .catch(function () {});
+      }
+
+      // O que a pessoa edita à mão deixa de ser da leitura: a próxima leitura
+      // já não reescreve este campo.
+      CAMPOS_DA_LEITURA.forEach(function (nome) {
+        var alvo = campo(nome);
+        if (!alvo) {
+          return;
+        }
+        ["input", "change"].forEach(function (evento) {
+          alvo.addEventListener(evento, function () {
+            delete alvo.dataset.eithraLido;
+          });
+        });
+      });
+
+      // "Terminou de falar" e "saiu do campo" chegam os dois pelo mesmo
+      // evento: a transcrição o dispara ao escrever, e o navegador o dispara
+      // ao sair. Um respiro curto junta os dois numa leitura só.
+      var tempo = null;
+      problema.addEventListener("change", function () {
+        if (tempo) {
+          window.clearTimeout(tempo);
+        }
+        tempo = window.setTimeout(interpretar, 350);
+      });
     })();
   </script>
 {% endblock %}

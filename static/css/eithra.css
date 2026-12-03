@@ -4710,6 +4710,34 @@ a:not(.btn):not(.menu-link):hover {
   color: var(--eithra-texto-secundario, #6c7b80);
 }
 
+/* A leitura do relato no formulário de manutenção ------------------------- */
+/* O ponto lilás discreto marca o campo que a leitura preencheu; o candidato é
+   um chip clicável para quando a fala deixou dois nomes possíveis. */
+.eithra-leitura-ponto {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-start: 0.375rem;
+  border-radius: 50%;
+  background-color: var(--eithra-lilas, #8e7ab5);
+  vertical-align: middle;
+}
+
+.eithra-leitura-candidatos {
+  margin-block-end: 0.375rem;
+}
+
+.eithra-leitura-candidato {
+  cursor: pointer;
+  margin: 0 0.375rem 0.375rem 0;
+}
+
+.eithra-leitura-candidato:hover,
+.eithra-leitura-candidato:focus-visible {
+  background-color: var(--eithra-lilas-claro, #eee9f6);
+  border-color: var(--eithra-lilas, #8e7ab5);
+}
+
 /* Ações do cabeçalho ------------------------------------------------------ */
 .eithra-detalhe-acoes {
   display: flex;
