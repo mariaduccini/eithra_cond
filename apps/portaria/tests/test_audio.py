@@ -370,7 +370,7 @@ class PortariaVozIndisponivelTests(TestCase):
         ):
             self.assertIn(f'data-eithra-ditar-campo="{campo}"', pagina)
 
-        self.assertEqual(pagina.count("data-eithra-ditar-url"), 9)
+        self.assertEqual(pagina.count("data-eithra-ditar-url"), 10)
         # O controlador é carregado uma vez só: o comentário que cita o caminho
         # do arquivo não é um segundo carregamento, então a conta é a da tag.
         self.assertEqual(pagina.count(static("js/eithra-ditar.js")), 1)
@@ -393,7 +393,7 @@ class PortariaVozIndisponivelTests(TestCase):
             pagina.index('data-eithra-ditar-campo="#id_empresa"'),
         )
         # O mesmo serviço atende os dois campos: reutilização, não segundo motor.
-        self.assertEqual(pagina.count('data-eithra-ditar-url="/portaria/transcrever/"'), 9)
+        self.assertEqual(pagina.count('data-eithra-ditar-url="/portaria/transcrever/"'), 10)
 
     @override_settings(**CONFIGURADO)
     def test_permissao_negada_deixa_o_relato_por_texto_funcionando(self):

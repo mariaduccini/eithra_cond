@@ -55,17 +55,31 @@ from .forms import (
     VerificarAutorizacaoForm,
 )
 from .fotos import ErroDeFoto, guardar_foto, validar_foto
-from .models import AcessoPortaria, AutorizacaoPortaria, HistoricoAcessoPortaria
-from .permissoes import condominios_para_ver, pode_operar_portaria
+from .models import (
+    AcessoPortaria,
+    AutorizacaoPortaria,
+    HistoricoAcessoPortaria,
+    PassagemDeTurno,
+)
+from .permissoes import (
+    condominios_para_ver,
+    pode_operar_portaria,
+    pode_ver_passagens,
+)
 from .services import (
     ErroDePortaria,
     empresas_conhecidas,
+    entregar_turno,
+    inicio_do_resumo,
+    passagem_pendente,
+    receber_turno,
     registrar_aviso_de_servico,
     registrar_aviso_whatsapp,
     registrar_chegada,
     registrar_chegada_com_resultado,
     registrar_esperado,
     registrar_saida,
+    resumo_do_turno,
     verificar_autorizacao,
 )
 
@@ -557,6 +571,82 @@ def ler_etiqueta(request):
             {"erro": "Não foi possível ler a etiqueta. Digite os dados."}, status=400
         )
     return JsonResponse(dados)
+
+
+@login_required
+@require_POST
+def encerrar_turno(request):
+    """Encerra o turno: gera o resumo e guarda o recado de quem sai.
+
+    O resumo é montado na hora, do que ficou pendente desde a última passagem,
+    e congelado na passagem nova. O recado é opcional — é o que a portaria quer
+    dizer a quem chega, e pode ser ditado pelo microfone da tela.
+    """
+    condominio = _condominio_para_operar(request)
+    entregar_turno(
+        condominio=condominio,
+        usuario=request.user,
+        recado=(request.POST.get("recado") or "").strip(),
+        pendencias_confirmadas=bool(request.POST.get("pendencias_confirmadas")),
+    )
+    messages.success(request, "Turno encerrado. Quem entrar vê o seu recado.")
+    return redirect(_destino("portaria:painel", condominio))
+
+
+@login_required
+@require_POST
+def ler_recado_do_turno(request):
+    """Quem entra confirma que leu o recado do turno anterior.
+
+    A marcação é o que faz o card do topo sumir, e fica guardada com quem leu e
+    quando — nunca com uma nota ou um tempo médio.
+    """
+    condominio = _condominio_para_operar(request)
+    passagem = passagem_pendente(condominio)
+    if passagem is None:
+        messages.info(request, "Não há recado de turno para ler.")
+        return redirect(_destino("portaria:painel", condominio))
+    try:
+        receber_turno(passagem=passagem, usuario=request.user)
+    except ErroDePortaria as erro:
+        messages.warning(request, str(erro))
+        return redirect(_destino("portaria:painel", condominio))
+    messages.success(request, "Recado marcado como lido. Bom turno.")
+    return redirect(_destino("portaria:painel", condominio))
+
+
+@login_required
+def passagens_de_turno(request):
+    """A lista das passagens de turno do condomínio.
+
+    Leitura de quem responde pela operação — síndica e supervisão. A pergunta
+    que ela responde é "o turno passou de quem para quem?"; não há ranking nem
+    tempo médio de ninguém. Quem não alcança a Portaria nem chega a ver a lista.
+    """
+    condominios = condominios_para_ver(request.user)
+    if not condominios.exists():
+        raise PermissionDenied("Esta pessoa não vê as passagens de turno.")
+    atual = _condominio_atual(request, condominios)
+    if not pode_ver_passagens(request.user, atual):
+        raise PermissionDenied("Esta pessoa não vê as passagens de turno.")
+    passagens = [
+        _rotular_passagem(passagem, timezone.localtime())
+        for passagem in PassagemDeTurno.objects.do_condominio(atual)
+        .select_related("entregue_por", "recebido_por")
+        .order_by("-entregue_em")
+    ]
+    return render(
+        request,
+        "pages/portaria/passagens.html",
+        {
+            "condominios": condominios,
+            "condominio_atual": atual,
+            "logo_do_condominio": logo.endereco(atual),
+            "mostrar_seletor": condominios.count() > 1,
+            "agora": timezone.localtime(),
+            "passagens": passagens,
+        },
+    )
 
 
 @login_required
@@ -1628,6 +1718,17 @@ def _render_painel(
         # A retirada rápida só aparece para quem alcança o estoque deste
         # condomínio — a Portaria é onde o material sai com mais frequência.
         "pode_retirar_material": pode_ver_estoque(request.user, atual),
+        # O turno que se encerra e o que o próximo precisa saber: o recado
+        # pendente fica no topo até alguém marcar "Li", e o resumo é gerado na
+        # hora de abrir o modal. O histórico das passagens é leitura de quem
+        # responde pela operação, e por isso a flag viaja com a tela.
+        "passagem_pendente": _rotular_passagem(
+            passagem_pendente(atual), base["agora"]
+        ),
+        "resumo_do_turno": resumo_do_turno(
+            atual, inicio_do_resumo(atual), base["agora"]
+        ),
+        "pode_ver_passagens": pode_ver_passagens(request.user, atual),
     }
     if base["aba"] == "historico":
         contexto.update(_historico(request, atual))
@@ -1918,6 +2019,44 @@ def _primeiro_nome(nome: str) -> str:
     """Como a portaria chama a pessoa: só o primeiro nome."""
     partes = [parte for parte in (nome or "").split() if parte]
     return partes[0] if partes else ""
+
+
+def _nome_da_pessoa(usuario) -> str:
+    """O primeiro nome de quem entregou ou recebeu o turno. Vazio sem pessoa."""
+    if usuario is None:
+        return ""
+    return _primeiro_nome(getattr(usuario, "full_name", "") or usuario.get_username())
+
+
+def _tempo_entre(inicio, fim) -> str:
+    """O tempo entre dois momentos, dito como se fala: 12 min, 1h30, 2 dias."""
+    if inicio is None or fim is None:
+        return ""
+    minutos = int(
+        (timezone.localtime(fim) - timezone.localtime(inicio)).total_seconds() // 60
+    )
+    if minutos < 1:
+        return "na hora"
+    if minutos < 60:
+        return f"{minutos} min"
+    horas, resto = divmod(minutos, 60)
+    if horas < 24:
+        return f"{horas}h" if not resto else f"{horas}h{resto:02d}"
+    dias = horas // 24
+    return "1 dia" if dias == 1 else f"{dias} dias"
+
+
+def _rotular_passagem(passagem, agora):
+    """Os nomes e os tempos que a tela mostra, prontos na própria passagem."""
+    if passagem is None:
+        return None
+    passagem.quem_entregou = _nome_da_pessoa(passagem.entregue_por)
+    passagem.quem_recebeu = _nome_da_pessoa(passagem.recebido_por)
+    passagem.iniciais = _iniciais(passagem.quem_entregou)
+    passagem.tempo_ate_ler = _tempo_entre(passagem.entregue_em, passagem.recebido_em)
+    passagem.entregue_humano = _quando(passagem.entregue_em, agora, "entregou")
+    passagem.recebido_humano = _quando(passagem.recebido_em, agora, "leu")
+    return passagem
 
 
 def _moradores_a_avisar(acesso):

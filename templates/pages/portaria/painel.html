@@ -29,6 +29,29 @@
           a retirada sem trabalho atrelado, num passo, sem sair do painel.{% endcomment %}
           {% include "pages/estoque/_retirada_rapida.html" with retirada_condominio=condominio_atual %}
         {% endif %}
+        {% if pode_ver_passagens %}
+          {% comment %}O histórico das passagens é leitura de quem responde
+          pela operação — síndica e supervisão. O porteiro entrega e recebe o
+          turno, mas não audita o próprio turno.{% endcomment %}
+          <a
+            class="eithra-acao-icone"
+            href="{% url 'portaria:passagens' %}?condominio={{ condominio_atual.pk }}"
+            title="Passagens de turno"
+            aria-label="Ver as passagens de turno">
+            <i class="bx bx-history" aria-hidden="true"></i>
+          </a>
+        {% endif %}
+        {% comment %}Encerrar o turno é uma ação do balcão: um ícone sem borda
+        abre o resumo do que ficou pendente e o recado para quem chega.{% endcomment %}
+        <button
+          type="button"
+          class="eithra-acao-icone"
+          data-bs-toggle="modal"
+          data-bs-target="#encerrar-turno"
+          title="Encerrar turno"
+          aria-label="Encerrar o turno">
+          <i class="bx bx-log-out" aria-hidden="true"></i>
+        </button>
         <span class="eithra-portaria-agora">
           <i class="bx bx-calendar" aria-hidden="true"></i>{{ agora|date:"d/m/Y" }} · {{ agora|date:"H:i" }}
         </span>
@@ -46,6 +69,36 @@
       data-url-registrar-aviso="{% url 'portaria:registrar_aviso_do_servico' %}"
       hidden
     ></div>
+
+    {% comment %}
+      O recado do turno que acabou. Quem entrou vê o resumo do turno anterior
+      no topo, com o que ficou pendente, e marca "Li" quando acabar de ler. A
+      marcação grava quem leu e quando, e o card some sozinho na próxima carga.
+    {% endcomment %}
+    {% if passagem_pendente %}
+      <div class="eithra-portaria-superficie eithra-portaria-turno">
+        <div class="eithra-portaria-cabecalho-secao">
+          <div>
+            <h2 class="eithra-portaria-turno-titulo mb-0">
+              <i class="bx bx-log-out-circle" aria-hidden="true"></i>
+              Recado do turno anterior ({{ passagem_pendente.quem_entregou }}, até {{ passagem_pendente.entregue_em|date:"H:i" }})
+            </h2>
+            <p class="eithra-portaria-legenda mb-0">{{ passagem_pendente.entregue_humano|capfirst }}</p>
+          </div>
+          <form method="post" action="{% url 'portaria:ler_turno' %}">
+            {% csrf_token %}
+            <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+            <button type="submit" class="btn btn-sm btn-primary">
+              <i class="bx bx-check" aria-hidden="true"></i>Li
+            </button>
+          </form>
+        </div>
+        {% if passagem_pendente.recado %}
+          <p class="eithra-portaria-turno-recado">{{ passagem_pendente.recado }}</p>
+        {% endif %}
+        {% include "pages/portaria/_resumo_turno.html" with blocos=passagem_pendente.resumo.blocos %}
+      </div>
+    {% endif %}
 
     {% if aba == "historico" %}
       <div class="eithra-portaria-superficie">
@@ -1307,6 +1360,77 @@
       </div>
     </div>
   {% endif %}
+
+  {% comment %}
+    Encerrar o turno: o resumo do que ficou pendente, gerado na hora, e o
+    recado para quem chega — que pode ser ditado. O resumo é o mesmo que o
+    turno seguinte verá no topo do painel, congelado na passagem.
+  {% endcomment %}
+  <div
+    class="modal fade"
+    id="encerrar-turno"
+    tabindex="-1"
+    role="dialog"
+    aria-labelledby="encerrar-turno-titulo"
+    aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable eithra-portaria-modal">
+      <form class="modal-content" method="post" action="{% url 'portaria:encerrar_turno' %}">
+        {% csrf_token %}
+        <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title" id="encerrar-turno-titulo">Encerrar turno</h5>
+            <p class="eithra-portaria-legenda mb-0">Resumo desde {{ resumo_do_turno.inicio_legivel }}</p>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+          <h6 class="eithra-portaria-secao-titulo-grande mb-3">O que fica para o próximo turno</h6>
+          {% include "pages/portaria/_resumo_turno.html" with blocos=resumo_do_turno.blocos %}
+
+          <div class="eithra-campo-voz mt-3" data-eithra-campo-voz>
+            <label class="form-label" for="recado-turno">Recado para o próximo turno</label>
+            <div class="eithra-campo-voz">
+              <textarea
+                name="recado"
+                id="recado-turno"
+                class="form-control"
+                rows="3"
+                placeholder="O que quem chega precisa saber?"></textarea>
+              {% if voz_disponivel %}
+                <button
+                  type="button"
+                  class="eithra-ditar"
+                  data-eithra-ditar
+                  data-eithra-ditar-url="{{ url_da_transcricao }}"
+                  data-eithra-ditar-campo="#recado-turno"
+                  aria-label="Ditar o recado"
+                  title="Ditar o recado"
+                  aria-pressed="false"
+                  hidden>
+                  <i class="bx bx-microphone" aria-hidden="true"></i>
+                </button>
+              {% endif %}
+            </div>
+          </div>
+          {% if voz_disponivel %}
+            <p class="eithra-portaria-ditar-recado" data-eithra-ditar-recado hidden aria-live="polite"></p>
+          {% endif %}
+
+          <div class="form-check mt-2">
+            <input class="form-check-input" type="checkbox" value="1" id="pendencias-turno" name="pendencias_confirmadas">
+            <label class="form-check-label" for="pendencias-turno">Conferi as pendências do resumo</label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">
+            <i class="bx bx-log-out" aria-hidden="true"></i>Entregar turno
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   {{ empresas_conhecidas|json_script:"empresas-conhecidas" }}
   {{ moradores_por_unidade|json_script:"moradores-por-unidade" }}

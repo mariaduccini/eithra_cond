@@ -4562,6 +4562,60 @@ a:not(.btn):not(.menu-link):hover {
   color: var(--eithra-teal-escuro, #12595d);
 }
 
+/* Passagem de turno — o recado do turno anterior e o resumo do turno --------
+   O card do topo chama a atenção sem virar alerta: a borda da marca e o
+   resumo em blocos. O mesmo resumo aparece no modal que encerra o turno, por
+   isso a marcação das listas mora aqui, e não na tela. */
+.eithra-portaria-turno {
+  border-color: var(--eithra-lilas, #8e7ab5);
+}
+
+.eithra-portaria-turno-titulo {
+  font-weight: 600;
+  color: var(--eithra-grafite, #2f4146);
+}
+
+.eithra-portaria-turno-recado {
+  border-inline-start: 3px solid var(--eithra-lilas, #8e7ab5);
+  padding-inline-start: 0.75rem;
+  margin-block: 0.5rem 0.75rem;
+  color: var(--eithra-grafite, #2f4146);
+}
+
+.eithra-portaria-turno-blocos {
+  display: grid;
+  gap: 1rem;
+}
+
+.eithra-portaria-turno-bloco-titulo {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--eithra-petroleo, #36545b);
+}
+
+.eithra-portaria-turno-itens {
+  list-style: none;
+  margin: 0.375rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.eithra-portaria-turno-itens li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+}
+
+.eithra-portaria-turno-item {
+  font-weight: 500;
+}
+
 /* Listagens — conchas de filtro, indicadores e tabela --------------------
    As listagens operacionais compartilham estas três peças; alinhá-las à
    linguagem de painel é o que faz a tela inteira parecer outra, sem tocar

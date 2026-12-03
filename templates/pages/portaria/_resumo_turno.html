@@ -1,0 +1,32 @@
+{% comment %}
+  O resumo do turno, bloco a bloco. Serve ao card do topo e ao modal que
+  encerra o turno: o que a tela mostra é a mesma lista que ficou guardada na
+  passagem. Bloco vazio não existe — nasce na leitura, não na tela.
+{% endcomment %}
+{% if blocos %}
+  <div class="eithra-portaria-turno-blocos">
+    {% for bloco in blocos %}
+      <div class="eithra-portaria-turno-bloco">
+        <div class="eithra-portaria-turno-bloco-titulo">
+          <i class="bx {{ bloco.icone }}" aria-hidden="true"></i>{{ bloco.titulo }}
+        </div>
+        <ul class="eithra-portaria-turno-itens">
+          {% for item in bloco.itens %}
+            <li>
+              {% if item.url %}
+                <a class="eithra-portaria-turno-item" href="{{ item.url }}">{{ item.texto }}</a>
+              {% else %}
+                <span class="eithra-portaria-turno-item">{{ item.texto }}</span>
+              {% endif %}
+              {% if item.detalhe %}
+                <span class="eithra-portaria-legenda">{{ item.detalhe }}</span>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <p class="eithra-portaria-legenda mb-0">Nada pendente neste turno.</p>
+{% endif %}

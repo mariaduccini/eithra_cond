@@ -1,14 +1,28 @@
 """Operações do domínio da Portaria."""
 from datetime import timedelta
+from urllib.parse import quote
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.cadastros.models import Fornecedor
+from apps.demandas.constants import OrigemDemanda
+from apps.demandas.models import Demanda
 
-from .constants import EventoAcessoPortaria, OrigemPortaria, StatusAutorizacaoPortaria
-from .models import AcessoPortaria, AutorizacaoPortaria, HistoricoAcessoPortaria
+from .constants import (
+    TIPOS_DE_ENTREGA,
+    EventoAcessoPortaria,
+    OrigemPortaria,
+    StatusAutorizacaoPortaria,
+)
+from .models import (
+    AcessoPortaria,
+    AutorizacaoPortaria,
+    HistoricoAcessoPortaria,
+    PassagemDeTurno,
+)
 
 
 class ErroDePortaria(Exception):
@@ -332,3 +346,238 @@ def registrar_aviso_de_servico(
         evento=evento,
         descricao=f"Aviso aberto para {nome} ({papel}) por {usuario}",
     )
+
+
+# Sem passagem anterior, o resumo do turno olha para trás isto: o suficiente
+# para ter o que dizer sem repetir o dia inteiro.
+HORAS_SEM_PASSAGEM = 12
+
+# Todo aviso que a portaria abre no WhatsApp entra na conta do turno: o de
+# encomenda e os de chegada e saída de um serviço agendado.
+AVISOS_DO_WHATSAPP = (
+    EventoAcessoPortaria.AVISO_WHATSAPP,
+    EventoAcessoPortaria.AVISO_ENTRADA,
+    EventoAcessoPortaria.AVISO_SAIDA,
+)
+
+
+def inicio_do_resumo(condominio, agora=None):
+    """Desde quando o resumo do turno conta.
+
+    Da última passagem entregue neste condomínio; sem nenhuma, das últimas
+    ``HORAS_SEM_PASSAGEM`` horas. É o recorte que faz o turno ser um turno — o
+    que veio antes dele já foi contado a quem estava de plantão.
+    """
+    agora = agora or timezone.localtime()
+    ultima = (
+        PassagemDeTurno.objects.do_condominio(condominio)
+        .order_by("-entregue_em")
+        .values_list("entregue_em", flat=True)
+        .first()
+    )
+    return ultima or (agora - timedelta(hours=HORAS_SEM_PASSAGEM))
+
+
+def _link_da_busca(condominio, termo) -> str:
+    """O caminho de volta ao painel, já apontando para a linha do resumo."""
+    return (
+        f"{reverse('portaria:painel')}?condominio={condominio.pk}"
+        f"&q={quote(termo or '')}"
+    )
+
+
+def _item_do_resumo(texto: str, detalhe: str, url: str = "") -> dict:
+    return {"texto": texto, "detalhe": detalhe, "url": url}
+
+
+def resumo_do_turno(condominio, inicio, agora=None) -> dict:
+    """O retrato do turno para quem vai entregá-lo.
+
+    Lê o que ficou pendente desde ``inicio``: encomendas que chegaram e não
+    foram retiradas, gente que entrou e não saiu, esperados de hoje que não
+    chegaram, ocorrências que a portaria registrou e os avisos abertos no
+    WhatsApp. Bloco vazio não aparece — o resumo só fala do que existe.
+    """
+    agora = agora or timezone.localtime()
+    if condominio is None or not getattr(condominio, "pk", None):
+        return {"inicio": "", "inicio_legivel": "", "blocos": []}
+    blocos = []
+
+    encomendas = (
+        AcessoPortaria.objects.do_condominio(condominio)
+        .abertas()
+        .filter(tipo_acesso__in=TIPOS_DE_ENTREGA, entrada_em__gte=inicio)
+        .order_by("entrada_em")
+    )
+    itens = [
+        _item_do_resumo(
+            texto=acesso.empresa or acesso.nome_para_exibir,
+            detalhe=(
+                f"{acesso.get_tipo_acesso_display()} · "
+                f"{acesso.destino_para_exibir}"
+            ),
+            url=_link_da_busca(condominio, acesso.nome_para_exibir),
+        )
+        for acesso in encomendas
+    ]
+    if itens:
+        blocos.append(
+            {
+                "chave": "encomendas",
+                "titulo": "Encomendas não retiradas",
+                "icone": "bx-package",
+                "itens": itens,
+            }
+        )
+
+    pessoas = (
+        AcessoPortaria.objects.do_condominio(condominio)
+        .abertas()
+        .exclude(tipo_acesso__in=TIPOS_DE_ENTREGA)
+        .filter(entrada_em__gte=inicio)
+        .order_by("entrada_em")
+    )
+    itens = [
+        _item_do_resumo(
+            texto=acesso.nome_para_exibir,
+            detalhe=(
+                f"{acesso.get_tipo_acesso_display()} · "
+                f"{acesso.destino_para_exibir}"
+            ),
+            url=_link_da_busca(condominio, acesso.nome_para_exibir),
+        )
+        for acesso in pessoas
+    ]
+    if itens:
+        blocos.append(
+            {
+                "chave": "acessos",
+                "titulo": "Entraram e não saíram",
+                "icone": "bx-log-in-circle",
+                "itens": itens,
+            }
+        )
+
+    esperados = (
+        AutorizacaoPortaria.objects.do_condominio(condominio)
+        .esperadas_agora(agora)
+        .filter(inicio_previsto__date=agora.date())
+        .order_by("inicio_previsto")
+    )
+    itens = [
+        _item_do_resumo(
+            texto=autorizacao.nome_para_exibir,
+            detalhe=(
+                f"{autorizacao.get_tipo_acesso_display()} · "
+                f"{autorizacao.destino_para_exibir}"
+            ),
+            url=_link_da_busca(condominio, autorizacao.nome_para_exibir),
+        )
+        for autorizacao in esperados
+    ]
+    if itens:
+        blocos.append(
+            {
+                "chave": "esperados",
+                "titulo": "Esperados de hoje que não chegaram",
+                "icone": "bx-time-five",
+                "itens": itens,
+            }
+        )
+
+    ocorrencias = Demanda.objects.filter(
+        condominio=condominio,
+        origem=OrigemDemanda.PORTARIA,
+        criado_em__gte=inicio,
+    ).order_by("criado_em")
+    itens = [
+        _item_do_resumo(
+            texto=demanda.titulo,
+            detalhe=demanda.get_status_display(),
+            url=reverse("demandas:detalhe", args=[demanda.pk]),
+        )
+        for demanda in ocorrencias
+    ]
+    if itens:
+        blocos.append(
+            {
+                "chave": "ocorrencias",
+                "titulo": "Ocorrências do turno",
+                "icone": "bx-error-circle",
+                "itens": itens,
+            }
+        )
+
+    avisos = HistoricoAcessoPortaria.objects.filter(
+        acesso__condominio=condominio,
+        evento__in=AVISOS_DO_WHATSAPP,
+        data_hora__gte=inicio,
+    ).count()
+    if avisos:
+        plural = "aviso" if avisos == 1 else "avisos"
+        blocos.append(
+            {
+                "chave": "avisos",
+                "titulo": "Avisos de WhatsApp abertos",
+                "icone": "bxl-whatsapp",
+                "itens": [
+                    _item_do_resumo(
+                        texto=f"{avisos} {plural} de WhatsApp no turno",
+                        detalhe="Abertos pela portaria para avisar o morador.",
+                    )
+                ],
+            }
+        )
+
+    return {
+        "inicio": inicio.isoformat(),
+        "inicio_legivel": timezone.localtime(inicio).strftime("%d/%m às %H:%M"),
+        "blocos": blocos,
+    }
+
+
+@transaction.atomic
+def entregar_turno(
+    *,
+    condominio,
+    usuario,
+    recado: str = "",
+    pendencias_confirmadas: bool = False,
+    agora=None,
+) -> PassagemDeTurno:
+    """Encerra o turno: gera o resumo e o guarda com o recado de quem sai.
+
+    O recorte do resumo é lido antes de a passagem existir — a nova passagem
+    não pode ser o próprio marco do que ela resume.
+    """
+    agora = agora or timezone.localtime()
+    inicio = inicio_do_resumo(condominio, agora)
+    resumo = resumo_do_turno(condominio, inicio, agora)
+    return PassagemDeTurno.objects.create(
+        condominio=condominio,
+        entregue_por=usuario,
+        entregue_em=agora,
+        resumo=resumo,
+        recado=recado,
+        pendencias_confirmadas=pendencias_confirmadas,
+    )
+
+
+def passagem_pendente(condominio) -> PassagemDeTurno | None:
+    """A passagem ainda não lida do condomínio, se houver."""
+    return (
+        PassagemDeTurno.objects.do_condominio(condominio)
+        .pendente()
+        .order_by("-entregue_em")
+        .first()
+    )
+
+
+def receber_turno(*, passagem: PassagemDeTurno, usuario, agora=None) -> PassagemDeTurno:
+    """Quem entra confirma a leitura: grava quem e quando, e o card some."""
+    if passagem.lida:
+        raise ErroDePortaria("Esta passagem já foi recebida.")
+    passagem.recebido_por = usuario
+    passagem.recebido_em = agora or timezone.localtime()
+    passagem.save(update_fields=["recebido_por", "recebido_em"])
+    return passagem

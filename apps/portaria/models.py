@@ -595,3 +595,94 @@ class HistoricoAcessoPortaria(models.Model):
 
     def __str__(self) -> str:
         return f"{self.get_evento_display()} · {self.acesso}"
+
+
+class PassagemDeTurnoQuerySet(models.QuerySet):
+    def do_condominio(self, condominio):
+        if condominio is None or not getattr(condominio, "pk", None):
+            return self.none()
+        return self.filter(condominio_id=condominio.pk)
+
+    def pendente(self):
+        """A passagem que ainda não foi lida por quem entrou."""
+        return self.filter(recebido_em__isnull=True)
+
+
+class PassagemDeTurno(models.Model):
+    """O turno que se encerra e o que o próximo precisa saber.
+
+    Quem sai deixa um resumo automático do que aconteceu no turno e, se quiser,
+    um recado falado. Quem entra vê o recado no topo até marcar "Li" — e a
+    marcação fica guardada, com quem leu e quando. Nada aqui avalia portaria:
+    não há tempo médio nem ranking, só o registro de que o turno passou de uma
+    pessoa para a outra.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="passagens_de_turno",
+        verbose_name="Condomínio",
+    )
+    entregue_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="passagens_de_turno_entregues",
+        verbose_name="Entregue por",
+        help_text="Quem encerrou o turno. Preservado para rastreabilidade.",
+    )
+    entregue_em = models.DateTimeField("Entregue em", default=timezone.now)
+    recebido_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="passagens_de_turno_recebidas",
+        verbose_name="Recebido por",
+        help_text="Quem confirmou a leitura ao entrar no turno.",
+    )
+    recebido_em = models.DateTimeField("Recebido em", null=True, blank=True)
+    resumo = models.JSONField(
+        "Resumo",
+        default=dict,
+        blank=True,
+        help_text="O retrato do turno no momento da entrega, lido e nunca reescrito.",
+    )
+    recado = models.TextField(
+        "Recado para o próximo turno",
+        blank=True,
+        default="",
+        help_text="O que o turno anterior quer dizer a quem chega. Interno.",
+    )
+    pendencias_confirmadas = models.BooleanField(
+        "Pendências confirmadas",
+        default=False,
+        help_text="Quem entregou assumiu que leu as pendências do resumo.",
+    )
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+
+    objects = PassagemDeTurnoQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "Passagem de turno"
+        verbose_name_plural = "Passagens de turno"
+        ordering = ["-entregue_em"]
+        indexes = [
+            models.Index(
+                fields=["condominio", "entregue_em"],
+                name="portaria_passagem_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Turno de {self.entregue_por} em {self.entregue_em:%d/%m %H:%M}"
+
+    def save(self, *args, **kwargs):
+        self.recado = _texto_longo(self.recado)
+        super().save(*args, **kwargs)
+
+    @property
+    def lida(self) -> bool:
+        """Diz se quem entrou já confirmou a leitura desta passagem."""
+        return self.recebido_em is not None

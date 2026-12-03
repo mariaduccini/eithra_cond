@@ -1,0 +1,48 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Passagens de turno · Eithra{% endblock %}
+
+{% block content %}
+  <div class="eithra-portaria">
+    <div class="eithra-portaria-topo">
+      <div>
+        <h1 class="eithra-portaria-titulo">Passagens de turno</h1>
+        <p class="eithra-portaria-subtitulo">Como o turno passou de uma pessoa para a outra.</p>
+      </div>
+      <div class="eithra-portaria-topo-acoes">
+        {% include "pages/cadastros/_seletor_condominio.html" %}
+        <a class="btn btn-label-secondary" href="{% url 'portaria:painel' %}?condominio={{ condominio_atual.pk }}">
+          <i class="bx bx-arrow-back" aria-hidden="true"></i>Voltar para a portaria
+        </a>
+      </div>
+    </div>
+
+    <div class="eithra-portaria-superficie">
+      {% if passagens %}
+        <ul class="eithra-lista">
+          {% for passagem in passagens %}
+            <li class="eithra-linha">
+              <span class="eithra-avatar" aria-hidden="true">{{ passagem.iniciais }}</span>
+              <div class="eithra-linha-corpo">
+                <div class="eithra-linha-nome">{{ passagem.entregue_humano|capfirst }}</div>
+                <div class="eithra-linha-contexto">
+                  Entregue por {{ passagem.quem_entregou }}
+                  {% if passagem.quem_recebeu %}
+                    · Recebido por {{ passagem.quem_recebeu }} ({{ passagem.tempo_ate_ler }} depois)
+                  {% else %}
+                    · Ainda não lida
+                  {% endif %}
+                </div>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="eithra-vazio">
+          <i class="bx bx-history" aria-hidden="true"></i>
+          Nenhuma passagem de turno registrada ainda.
+        </p>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

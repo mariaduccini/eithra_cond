@@ -42,4 +42,7 @@ urlpatterns = [
         name="registrar_aviso_do_servico",
     ),
     path("etiqueta/ler/", views.ler_etiqueta, name="ler_etiqueta"),
+    path("turno/encerrar/", views.encerrar_turno, name="encerrar_turno"),
+    path("turno/ler/", views.ler_recado_do_turno, name="ler_turno"),
+    path("passagens/", views.passagens_de_turno, name="passagens"),
 ]

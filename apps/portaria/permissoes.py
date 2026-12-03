@@ -10,6 +10,12 @@ PAPEIS_QUE_OPERAM = frozenset(
 )
 PAPEIS_QUE_VEEM = PAPEIS_QUE_OPERAM
 
+# Ver o histórico das passagens de turno é de quem responde pela operação, não
+# de quem a executa: a síndica e a supervisão leem; o porteiro entrega e recebe.
+PAPEIS_QUE_VEEM_PASSAGENS = frozenset(
+    {Papel.ADMINISTRADORA, Papel.SINDICA, Papel.SUPERVISORA}
+)
+
 
 def _com_papel(usuario, papeis: frozenset[str]) -> QuerySet[Condominio]:
     """Condomínios em que a pessoa atua com algum destes papéis.
@@ -43,4 +49,17 @@ def pode_operar_portaria(usuario, condominio) -> bool:
 
 def pode_ver_portaria_em_algum(usuario) -> bool:
     return condominios_para_ver(usuario).exists()
+
+
+def pode_ver_passagens(usuario, condominio) -> bool:
+    """Diz se a pessoa pode consultar o histórico das passagens de turno.
+
+    O histórico é leitura de quem responde pela portaria — síndica e supervisão
+    —, e não de quem apenas opera o turno. Sem certeza, a resposta é negar.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+    return _com_papel(usuario, PAPEIS_QUE_VEEM_PASSAGENS).filter(
+        pk=condominio.pk
+    ).exists()
 
