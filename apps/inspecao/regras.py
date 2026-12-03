@@ -20,8 +20,10 @@ import unicodedata
 from datetime import timedelta
 
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from apps.cadastros.models import Equipamento, TipoEquipamento
+from apps.core import backup_verificacao
 from apps.demandas.constants import AreaDemanda, RiscoDemanda, TipoProblema
 from apps.demandas.models import Demanda
 from apps.governanca.models import (
@@ -39,6 +41,8 @@ DIAS_DE_AVISO = 30
 # Quanto tempo uma demanda crítica pode ficar parada antes de virar achado.
 DIAS_DE_DEMANDA_PARADA = 7
 
+# Quantos dias sem verificar o backup antes de o Inspetor avisar.
+DIAS_SEM_VERIFICAR_BACKUP = 8
 
 # ---------------------------------------------------------------------------
 # Apoio de texto
@@ -472,6 +476,44 @@ def _demandas(condominio, hoje):
 # ---------------------------------------------------------------------------
 
 
+def _backups(condominio, hoje):
+    """Avisa quando o backup faz tempo que não é aberto e conferido.
+
+    Não é um achado de um condomínio, é do sistema todo — mas aparece na ficha
+    Geral porque é ali que a gestão olha o que precisa de atenção. O que decide
+    é o registro da última verificação: nunca verificada, falhada ou vencida
+    avisam; só a verificação recente e bem-sucedida cala o achado.
+    """
+    if not backup_verificacao.precisa_avisar(dias=DIAS_SEM_VERIFICAR_BACKUP):
+        return []
+
+    registro = backup_verificacao.ultima()
+    if not registro:
+        motivo = "Nenhum backup foi verificado ainda."
+    elif not registro.get("ok"):
+        motivo = "A última verificação de backup falhou."
+    else:
+        quando = parse_datetime(str(registro.get("quando") or ""))
+        if quando is None:
+            motivo = "A última verificação de backup não tem data legível."
+        else:
+            if timezone.is_naive(quando):
+                quando = timezone.make_aware(quando)
+            motivo = f"Última verificação em {timezone.localtime(quando):%d/%m/%Y}."
+
+    return [
+        _achado(
+            ficha=Ficha.GERAL,
+            regra="backup_desatualizado",
+            gravidade=Gravidade.ATENCAO,
+            titulo="Backup não verificado há mais de 8 dias",
+            motivo=motivo,
+            objeto_tipo="backup",
+            objeto_id="eithra",
+        )
+    ]
+
+
 def conferir(condominio, hoje=None):
     """Roda todas as regras e devolve a lista de achados, sem gravar nada.
 
@@ -489,6 +531,7 @@ def conferir(condominio, hoje=None):
     achados += _fotos(condominio, hoje)
     achados += _contratos(condominio, hoje)
     achados += _demandas(condominio, hoje)
+    achados += _backups(condominio, hoje)
     return achados
 
 

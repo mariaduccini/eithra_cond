@@ -236,6 +236,15 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# A pasta de registros (logs/) não é versionada: guarda o log do servidor e o
+# resultado da última verificação de backup. Fica aqui para que o mesmo lugar
+# valha no acesso remoto, nos comandos do dia e no Inspetor.
+EITHRA_LOGS_DIR = BASE_DIR / "logs"
+
+# Onde os pacotes de backup ficam guardados — o mesmo lugar que o
+# scripts\backup.ps1 grava e que o comando verificar_backup abre para conferir.
+EITHRA_BACKUP_DESTINO = env("EITHRA_BACKUP_DESTINO", default=r"D:\backups_eithra")
+
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},

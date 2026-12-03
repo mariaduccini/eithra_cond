@@ -2,11 +2,15 @@
 from django.urls import path
 
 from apps.core import views
+from apps.core.saude import saude
 
 app_name = "core"
 
 urlpatterns = [
     path("", views.home, name="home"),
+    # O endereço de saúde fica na raiz e sem exigir entrada: quem confere se o
+    # Eithra subiu — o túnel, o monitor, a própria Maria — não tem sessão.
+    path("saude/", saude, name="saude"),
     path("meu-dia/", views.meu_dia, name="meu_dia"),
     path("predio/", views.predio, name="predio"),
     path("transparencia/<uuid:pk>/", views.transparencia, name="transparencia"),

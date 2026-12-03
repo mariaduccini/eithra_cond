@@ -16,6 +16,7 @@ from apps.inspecao import regras
 from apps.inspecao.models import Ficha, Gravidade
 from apps.inspecao.tests.apoio import (
     HOJE,
+    BackupJaVerificadoMixin,
     criar_condominio,
     criar_contrato,
     criar_demanda,
@@ -29,10 +30,11 @@ from apps.inspecao.tests.apoio import (
 )
 
 
-class BaseDasRegrasTests(TestCase):
+class BaseDasRegrasTests(BackupJaVerificadoMixin, TestCase):
     """Um condomínio e a gestão que responde por ele."""
 
     def setUp(self):
+        self.registrar_backup_verificado()
         self.condominio = criar_condominio()
         self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
         criar_vinculo(self.gestao, self.condominio, Papel.SINDICA)

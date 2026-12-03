@@ -20,6 +20,7 @@ from apps.inspecao.models import (
     SituacaoAchado,
 )
 from apps.inspecao.tests.apoio import (
+    BackupJaVerificadoMixin,
     criar_condominio,
     criar_documento,
     criar_pessoa,
@@ -28,10 +29,11 @@ from apps.inspecao.tests.apoio import (
 )
 
 
-class BaseDoServicoTests(TestCase):
+class BaseDoServicoTests(BackupJaVerificadoMixin, TestCase):
     """Um condomínio e a gestão que responde por ele."""
 
     def setUp(self):
+        self.registrar_backup_verificado()
         self.condominio = criar_condominio()
         self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
         criar_vinculo(self.gestao, self.condominio, Papel.SINDICA)

@@ -59,6 +59,14 @@ SECURE_SSL_REDIRECT = False
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 
+# HSTS curto por decisão desta fase: o endereço ainda é o do Quick Tunnel, que
+# muda a cada reinício, e prender o navegador a um domínio que não é definitivo
+# causaria mais problema do que protege. Um dia basta para não aceitar http em
+# quem já visitou. Sobe quando a Maria confirmar o domínio fixo do túnel.
+SECURE_HSTS_SECONDS = 86400
+SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+SECURE_HSTS_PRELOAD = False
+
 # ---------------------------------------------------------------------------
 # Arquivos
 # ---------------------------------------------------------------------------

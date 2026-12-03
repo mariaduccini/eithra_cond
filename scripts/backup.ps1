@@ -9,7 +9,7 @@
       (b) compacta junto a pasta de arquivos enviados (MEDIA_ROOT = media\);
       (c) grava o .zip CRIPTOGRAFADO (AES-256, via 7-Zip) em
           D:\backups_eithra\<data-hora>.zip;
-      (d) mantem os ultimos 7 diarios e o ultimo de cada uma das 4 ultimas
+      (d) mantem os ultimos 14 diarios e o ultimo de cada uma das 8 ultimas
           semanas, apagando os mais antigos;
       (e) copia o .zip mais recente para a pasta do OneDrive ou do Google Drive
           do usuario, quando existir, mantendo la apenas os 7 mais recentes;
@@ -27,13 +27,25 @@ $ErrorActionPreference = 'Stop'
 
 $raizProjeto = Split-Path -Parent $PSScriptRoot
 $arquivoAmbiente = Join-Path $raizProjeto '.env.local'
-$pastaDestino = 'D:\backups_eithra'
-$arquivoLog = Join-Path $pastaDestino 'log.txt'
 $pastaMedia = Join-Path $raizProjeto 'media'
 
+# Onde os pacotes ficam guardados. EITHRA_BACKUP_DESTINO, quando declarada em
+# .env.local, escolhe outro lugar (ex.: um HD externo); sem ela, vale
+# D:\backups_eithra. O comando verificar_backup le a mesma variavel.
+$pastaDestino = 'D:\backups_eithra'
+if (Test-Path -LiteralPath $arquivoAmbiente) {
+    $linhaDestino = Get-Content -LiteralPath $arquivoAmbiente |
+        Where-Object { $_ -match '^\s*EITHRA_BACKUP_DESTINO\s*=' } | Select-Object -First 1
+    if ($linhaDestino) {
+        $valorDestino = ($linhaDestino -split '=', 2)[1].Trim().Trim('"')
+        if (-not [string]::IsNullOrWhiteSpace($valorDestino)) { $pastaDestino = $valorDestino }
+    }
+}
+$arquivoLog = Join-Path $pastaDestino 'log.txt'
+
 # Quantos backups ficam guardados.
-$QTD_DIARIOS = 7
-$QTD_SEMANAS = 4
+$QTD_DIARIOS = 14
+$QTD_SEMANAS = 8
 # Quantos backups ficam guardados na nuvem.
 $QTD_NUVEM = 7
 

@@ -7,13 +7,17 @@ demandas. Nenhum dado real entra aqui: nomes, títulos e datas são de teste.
 As regras recebem o dia de referência, então os testes usam ``HOJE`` em vez do
 relógio: a conferência não depende de quando o teste roda.
 """
+import tempfile
 from datetime import date, timedelta
+from pathlib import Path
 
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional, TipoEquipamento
 from apps.condominios.constants import Papel
 from apps.condominios.models import AcessoUsuarioCondominio, Condominio
+from apps.core import backup_verificacao
 from apps.demandas.models import Demanda
 from apps.governanca.models import (
     ContratoFornecedor,
@@ -24,6 +28,27 @@ from apps.manutencoes.models import PlanoPreventivo
 
 # O dia de referência dos testes. Nada aqui lê o relógio.
 HOJE = date(2026, 6, 15)
+
+
+class BackupJaVerificadoMixin:
+    """Tira o aviso de backup do caminho dos testes de domínio.
+
+    O Inspetor avisa quando o backup anda sem conferência — um achado do
+    sistema inteiro, que aparece em toda conferência e poluiria as asserções
+    das regras de documentos, equipamentos e demandas. Aqui se registra uma
+    verificação recente e bem-sucedida num diretório de logs temporário, que
+    some no fim do teste. O aviso em si tem testes próprios.
+    """
+
+    def registrar_backup_verificado(self):
+        self._pasta_de_logs = tempfile.TemporaryDirectory()
+        self.addCleanup(self._pasta_de_logs.cleanup)
+        self._ajuste_de_logs = override_settings(
+            EITHRA_LOGS_DIR=Path(self._pasta_de_logs.name)
+        )
+        self._ajuste_de_logs.enable()
+        self.addCleanup(self._ajuste_de_logs.disable)
+        backup_verificacao.registrar(ok=True)
 
 
 def criar_condominio(nome="Condomínio de Teste"):

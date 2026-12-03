@@ -14,6 +14,7 @@ from apps.demandas.models import Demanda
 from apps.inspecao import servicos
 from apps.inspecao.models import AchadoInspecao, OrigemInspecao, SituacaoAchado
 from apps.inspecao.tests.apoio import (
+    BackupJaVerificadoMixin,
     criar_condominio,
     criar_pessoa,
     criar_tipo_documento,
@@ -21,10 +22,11 @@ from apps.inspecao.tests.apoio import (
 )
 
 
-class BaseDaTelaTests(TestCase):
+class BaseDaTelaTests(BackupJaVerificadoMixin, TestCase):
     """Um condomínio e a gestão que responde por ele."""
 
     def setUp(self):
+        self.registrar_backup_verificado()
         self.condominio = criar_condominio()
         self.sindica = criar_pessoa("sindica@exemplo.test", "Síndica")
         criar_vinculo(self.sindica, self.condominio, Papel.SINDICA)

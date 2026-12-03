@@ -17,6 +17,7 @@ from apps.condominios.constants import Papel
 from apps.inspecao import ia, servicos
 from apps.inspecao.models import AchadoInspecao, SituacaoAchado
 from apps.inspecao.tests.apoio import (
+    BackupJaVerificadoMixin,
     criar_condominio,
     criar_pessoa,
     criar_tipo_documento,
@@ -32,10 +33,11 @@ def _json_do_pedido(pedido: str):
     return json.loads(pedido[pedido.index("[") : pedido.rindex("]") + 1])
 
 
-class BaseDaIA(TestCase):
+class BaseDaIA(BackupJaVerificadoMixin, TestCase):
     """Um condomínio com um achado aberto e a inspeção do momento."""
 
     def setUp(self):
+        self.registrar_backup_verificado()
         self.condominio = criar_condominio()
         self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
         criar_vinculo(self.gestao, self.condominio, Papel.SINDICA)
@@ -156,8 +158,11 @@ class ConteudoDoPedidoTests(BaseDaIA):
         )
 
 
-class SemAchadosTests(TestCase):
+class SemAchadosTests(BackupJaVerificadoMixin, TestCase):
     """Sem achado aberto, a IA nem é chamada."""
+
+    def setUp(self):
+        self.registrar_backup_verificado()
 
     def test_sem_achados_nao_chama_a_ia(self):
         condominio = criar_condominio()
