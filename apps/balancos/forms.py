@@ -162,6 +162,13 @@ class ConferenciaDeBalancoForm(forms.Form):
             attrs={"class": "form-control", "inputmode": "decimal", "placeholder": "0,00"}
         ),
     )
+    saldo_administradora = forms.CharField(
+        label="Saldo informado pela administradora",
+        required=False,
+        widget=forms.TextInput(
+            attrs={"class": "form-control", "inputmode": "decimal", "placeholder": "0,00"}
+        ),
+    )
 
     def __init__(self, *args, condominios=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -200,6 +207,13 @@ class ConferenciaDeBalancoForm(forms.Form):
         return _valor_do_campo(
             self.cleaned_data.get("saldo_final"),
             rotulo="o saldo final",
+            obrigatorio=False,
+        )
+
+    def clean_saldo_administradora(self):
+        return _valor_do_campo(
+            self.cleaned_data.get("saldo_administradora"),
+            rotulo="o saldo informado pela administradora",
             obrigatorio=False,
         )
 

@@ -1028,6 +1028,48 @@ def _conferir_versao(balanco, versao) -> None:
         )
 
 
+# -- Saldo conferido e conferência com a administradora ------------------------
+
+
+def _decimal_do_json(valor) -> Decimal | None:
+    """Converte um número do JSON em Decimal, devolvendo None quando ausente.
+
+    O saldo gravado de alguns meses veio errado do documento; a conta do mês é
+    feita sobre os totais, não sobre o que o balancete declarou. Ausência nunca
+    vira zero: sem o número, não há o que conferir.
+    """
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, Decimal):
+        return valor
+    try:
+        return Decimal(str(valor))
+    except (ArithmeticError, TypeError, ValueError):
+        return None
+
+
+def saldo_final_conferido(balanco) -> Decimal | None:
+    """O saldo do mês pela conta do próprio mês.
+
+    ``saldo anterior + receitas - despesas``. É a fonte confiável do saldo: o
+    valor declarado no balancete já veio errado em meses passados. Sem os três
+    números no balanço, devolve None — e não zero.
+    """
+    dados = balanco.dados_validados if isinstance(balanco.dados_validados, dict) else {}
+    anterior = _decimal_do_json(dados.get("saldo_anterior"))
+    receitas = _decimal_do_json(dados.get("receitas_total"))
+    despesas = _decimal_do_json(dados.get("despesas_total"))
+    if anterior is None or receitas is None or despesas is None:
+        return None
+    return anterior + receitas - despesas
+
+
+def saldo_final_gravado(balanco) -> Decimal | None:
+    """O saldo final que o balancete declarou, para comparar com a conta do mês."""
+    dados = balanco.dados_validados if isinstance(balanco.dados_validados, dict) else {}
+    return _decimal_do_json(dados.get("saldo_final"))
+
+
 def _gravar_leitura_corrigida(balanco, validado, leitura) -> None:
     """Grava o detalhamento corrigido, sem tocar nos totais oficiais.
 

@@ -5485,6 +5485,173 @@ a:not(.btn):not(.menu-link):hover {
   color: #334d53;
 }
 
+/* Visão geral da transparência (só gestão): o saldo conferido no tempo. */
+.eithra-visao-geral {
+  margin-block: 1rem 1.4rem;
+  padding: clamp(1rem, 2vw, 1.4rem);
+  border: 1px solid #e1e8e9;
+  border-radius: 1.15rem;
+  background: linear-gradient(180deg, #f7fbfb, #fff);
+  box-shadow: 0 0.5rem 1.3rem rgb(28 68 71 / 4%);
+}
+
+.eithra-visao-numeros {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-block-end: 1rem;
+}
+
+.eithra-visao-numeros .eithra-financeiro-valor small {
+  color: #627378;
+  font-size: 0.78rem;
+}
+
+.eithra-grafico-saldo {
+  margin: 0;
+}
+
+.eithra-grafico-saldo svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.eithra-grafico-eixo {
+  stroke: #dfe7e8;
+  stroke-width: 1;
+}
+
+.eithra-grafico-linha {
+  fill: none;
+  stroke: #176f73;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.eithra-grafico-ponto {
+  fill: #fff;
+  stroke: #176f73;
+  stroke-width: 2;
+}
+
+.eithra-grafico-mes {
+  fill: #627378;
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.eithra-grafico-mes--vazio {
+  fill: #b9c6c7;
+}
+
+.eithra-grafico-saldo figcaption {
+  margin-block-start: 0.5rem;
+  color: #738286;
+  font-size: 0.78rem;
+}
+
+.eithra-avisos-financeiros {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.eithra-aviso-financeiro {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 0.8rem;
+  font-size: 0.86rem;
+}
+
+.eithra-aviso-financeiro i {
+  font-size: 1.15rem;
+  line-height: 1.3;
+}
+
+.eithra-aviso-financeiro--atencao {
+  border: 1px solid #efe3c7;
+  background: #fffaf0;
+  color: #69552c;
+}
+
+.eithra-aviso-financeiro--atencao i {
+  color: #b07d18;
+}
+
+.eithra-aviso-financeiro--ambar {
+  border: 1px solid #f0d9b3;
+  background: #fff5e6;
+  color: #7a5316;
+}
+
+.eithra-aviso-financeiro--ambar i {
+  color: #c07a12;
+}
+
+.eithra-aviso-financeiro a {
+  display: inline-block;
+  margin-inline-start: 0.4rem;
+  color: #176f73;
+  font-weight: 700;
+}
+
+.eithra-categorias-lista--media li > span {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.eithra-categoria-media {
+  color: #738286;
+  font-size: 0.78rem;
+}
+
+.eithra-secao-recolhida {
+  margin-block-start: 1rem;
+  padding: 0.4rem 1rem;
+  border: 1px solid #e1e8e9;
+  border-radius: 1.15rem;
+  background: #fff;
+  box-shadow: 0 0.5rem 1.3rem rgb(28 68 71 / 4%);
+}
+
+.eithra-secao-recolhida > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.7rem 0.2rem;
+  color: #176f73;
+  font-weight: 750;
+  cursor: pointer;
+  list-style: none;
+}
+
+.eithra-secao-recolhida > summary::-webkit-details-marker {
+  display: none;
+}
+
+.eithra-secao-recolhida > summary i {
+  transition: transform 0.15s ease;
+}
+
+.eithra-secao-recolhida[open] > summary i {
+  transform: rotate(90deg);
+}
+
+.eithra-recolhida-bloco {
+  padding-block: 0.4rem 0.9rem;
+}
+
+.eithra-recolhida-bloco + .eithra-recolhida-bloco {
+  padding-block-start: 0.9rem;
+  border-block-start: 1px solid #edf0f0;
+}
+
 .eithra-financeiro-link {
   display: inline-flex;
   align-items: center;

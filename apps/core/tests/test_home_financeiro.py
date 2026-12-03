@@ -398,9 +398,12 @@ class TransparenciaResidencialTests(BaseHomeFinanceiraTests):
 
         resposta = self.client.get(reverse("core:transparencia", args=[atual.pk]))
 
+        # O painel enxugado não traz mais a seção de comparação com o mês
+        # anterior; o cálculo permanece no contexto, sobre a competência
+        # publicada imediatamente anterior.
+        self.assertNotContains(resposta, "Comparando com o mês anterior")
         self.assertContains(resposta, "Fevereiro de 2026")
         self.assertContains(resposta, "R$ 10.000,00")
-        self.assertContains(resposta, "diminuíram 10,0%")
         self.assertContains(resposta, "Janeiro de 2026")
         self.assertEqual(
             resposta.context["competencia_anterior"], "Fevereiro de 2026"

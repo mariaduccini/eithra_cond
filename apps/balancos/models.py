@@ -102,6 +102,17 @@ class BalancoMensal(models.Model):
     inconsistencias = models.JSONField("inconsistências", default=list, blank=True)
     # Apenas agregados úteis para listagem e comparação entre meses.
     resumo = models.JSONField("resumo", default=dict, blank=True)
+    # O saldo final que a administradora informou na prestação de contas, quando
+    # a gestão o registra. Serve só para conferir contra o saldo calculado do
+    # mês — a diferença aparece na transparência, em âmbar, para a gestão.
+    saldo_administradora = models.DecimalField(
+        "saldo informado pela administradora",
+        max_digits=14,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Saldo final informado pela administradora, para conferência.",
+    )
 
     criado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,

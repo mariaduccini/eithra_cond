@@ -25,6 +25,7 @@ from django.views.decorators.http import require_POST
 
 from apps.balancos.constants import LayoutBalanco, StatusBalanco
 from apps.balancos.models import BalancoMensal
+from apps.balancos.services import saldo_final_conferido, saldo_final_gravado
 from apps.balancos.permissoes import (
     condominios_para_ler,
     condominios_para_ler_publicados,
@@ -532,6 +533,22 @@ def transparencia(request, pk):
     balancos_visiveis = _balancos_visiveis(
         request.user, balanco.condominio
     )
+    # A categoria é a fatia principal da despesa. Ao lado do mês vai a média da
+    # própria categoria nos últimos doze meses: é contra o seu normal que o mês
+    # ganha sentido. Só a gestão vê essa régua.
+    if pode_ver_lancamentos:
+        medias_por_categoria = _medias_de_categorias(
+            balancos_visiveis, balanco.competencia
+        )
+        categorias = [
+            {
+                **categoria,
+                "media": _moeda_da_home(
+                    medias_por_categoria.get(categoria["codigo"])
+                ),
+            }
+            for categoria in categorias
+        ]
     periodos = list(
         balancos_visiveis.order_by("-competencia", "-versao")[:12]
     )
@@ -585,12 +602,22 @@ def transparencia(request, pk):
             ),
         }
 
+    # A visão de conjunto é da gestão: caixa do último mês, resultado de doze
+    # meses, a série do saldo conferido e os avisos de conferência. O morador
+    # continua vendo só o mês publicado, sem esta camada.
+    da_gestao = pode_ver_lancamentos
+    visao_geral = (
+        _visao_geral_do_periodo(balancos_visiveis) if da_gestao else {}
+    )
+    avisos = _avisos_do_financeiro(balanco, balancos_visiveis) if da_gestao else []
+
     return render(
         request,
         "pages/core/transparencia.html",
         {
             "balanco": balanco,
             "pode_ver_lancamentos": pode_ver_lancamentos,
+            "da_gestao": da_gestao,
             "competencia": _competencia_para_tela(balanco.competencia),
             "receitas": _moeda_da_home(
                 atual_receitas
@@ -601,6 +628,9 @@ def transparencia(request, pk):
                 if atual_receitas is not None and atual_despesas is not None
                 else None
             ),
+            "saldo_conferido": _moeda_da_home(saldo_final_conferido(balanco)),
+            "visao_geral": visao_geral,
+            "avisos": avisos,
             "categorias": categorias,
             "total_categorias": _moeda_da_home(total_categorias),
             "diferenca_categorias": _moeda_da_home(
@@ -848,11 +878,272 @@ def _lancamentos_publicos(leitura) -> list[dict]:
     return resultado
 
 
+# A folga da conferência. Um centavo de arredondamento não é erro; daí para
+# cima, a gestão precisa saber onde olhar.
+TOLERANCIA_DO_SALDO = Decimal("1.00")
+TOLERANCIA_DA_CADEIA = Decimal("0.50")
+
+
+def _mes_curto(competencia: date) -> str:
+    """O mês em três letras e dois dígitos, para caber no eixo do gráfico."""
+    meses = (
+        "jan", "fev", "mar", "abr", "mai", "jun",
+        "jul", "ago", "set", "out", "nov", "dez",
+    )
+    return f"{meses[competencia.month - 1]}/{competencia.year % 100:02d}"
+
+
+def _meses_vigentes(balancos, limite: int = 12, ate: date | None = None):
+    """Um balanço por mês — a versão vigente —, do mais novo para o mais antigo.
+
+    O mesmo mês pode ter mais de uma versão; a que corrige tem número maior e é
+    a única que vale. Assim a lista não repete um mês nem soma a versão antiga.
+    """
+    consulta = balancos
+    if ate is not None:
+        consulta = consulta.filter(competencia__lte=ate)
+    vistos = set()
+    meses = []
+    for mes in consulta.order_by("-competencia", "-versao"):
+        if mes.competencia in vistos:
+            continue
+        vistos.add(mes.competencia)
+        meses.append(mes)
+        if len(meses) == limite:
+            break
+    return meses
+
+
+def _medias_de_categorias(balancos, ate: date | None = None) -> dict:
+    """Média mensal de cada categoria nos últimos doze meses.
+
+    Mês sem a categoria conta como zero: é a média do período, não a média do
+    que apareceu. Categoria que não apareceu em nenhum mês não entra.
+    """
+    meses = _meses_vigentes(balancos, limite=12, ate=ate)
+    if not meses:
+        return {}
+    acumulado: dict[str, Decimal] = {}
+    for mes in meses:
+        leitura = _dados_validados_do_balanco(mes).get("leitura")
+        leitura = leitura if isinstance(leitura, dict) else {}
+        for item in leitura.get("categorias") or []:
+            if not isinstance(item, dict):
+                continue
+            valor = _decimal_financeiro(item.get("total"))
+            if valor is None or valor <= 0:
+                continue
+            codigo = item.get("categoria", "")
+            acumulado[codigo] = acumulado.get(codigo, Decimal("0.00")) + valor
+    divisor = Decimal(len(meses))
+    return {codigo: total / divisor for codigo, total in acumulado.items()}
+
+
+def _mes_seguinte(competencia: date) -> date:
+    """O primeiro dia do mês seguinte, para varrer o intervalo mês a mês."""
+    if competencia.month == 12:
+        return date(competencia.year + 1, 1, 1)
+    return date(competencia.year, competencia.month + 1, 1)
+
+
+def _visao_geral_do_periodo(balancos) -> dict:
+    """O retrato do condomínio no topo da transparência, só para a gestão.
+
+    Três leituras do mesmo conjunto de meses: o caixa ao fim do mês mais novo, o
+    resultado somado de doze meses e a série do saldo conferido no tempo. A série
+    cobre todo o intervalo, mês a mês: mês sem balanço é um vazio na linha —
+    nunca um zero, que afirmaria um saldo que não existe.
+    """
+    meses = _meses_vigentes(balancos, limite=12)
+    if not meses:
+        return {}
+    presentes = {mes.competencia: mes for mes in meses}
+    ultimo = meses[0]
+    inicio = min(presentes)
+    fim = max(presentes)
+    resultado = Decimal("0.00")
+    houve_resultado = False
+    serie = []
+    cursor = inicio
+    while cursor <= fim:
+        mes = presentes.get(cursor)
+        saldo = None
+        if mes is not None:
+            dados = _dados_validados_do_balanco(mes)
+            receitas = _decimal_financeiro(dados.get("receitas_total"))
+            despesas = _decimal_financeiro(dados.get("despesas_total"))
+            if receitas is not None and despesas is not None:
+                resultado += receitas - despesas
+                houve_resultado = True
+            saldo = saldo_final_conferido(mes)
+        serie.append({"competencia": _mes_curto(cursor), "saldo": saldo})
+        cursor = _mes_seguinte(cursor)
+    return {
+        "caixa": _moeda_da_home(saldo_final_conferido(ultimo)),
+        "competencia_caixa": _competencia_para_tela(ultimo.competencia),
+        "resultado": _moeda_da_home(resultado) if houve_resultado else None,
+        "grafico": _grafico_do_saldo(serie),
+    }
+
+
+def _grafico_do_saldo(serie: list[dict]) -> dict:
+    """Coordenadas do gráfico de linha do saldo conferido, prontas para o template.
+
+    A geometria fica aqui para o template só desenhar o SVG. Mês sem saldo
+    quebra a linha: dois trechos separados, e nunca um traço ligando dois meses
+    conhecidos por cima de um vazio.
+    """
+    valores = [ponto["saldo"] for ponto in serie if ponto["saldo"] is not None]
+    total = len(serie)
+    if not valores or total == 0:
+        return {}
+    largura, altura = 720, 200
+    esquerda, topo = 56, 24
+    util_largura = largura - esquerda - 16
+    util_altura = altura - topo - 40
+    maximo = max(valores)
+    minimo = min(valores)
+    amplitude = (maximo - minimo) or Decimal("1")
+
+    def posicao_x(indice: int) -> float:
+        if total == 1:
+            return esquerda + util_largura / 2
+        return esquerda + util_largura * indice / (total - 1)
+
+    def posicao_y(valor: Decimal) -> float:
+        return topo + util_altura * float((maximo - valor) / amplitude)
+
+    pontos = []
+    segmentos = []
+    trecho = []
+    for indice, ponto in enumerate(serie):
+        if ponto["saldo"] is None:
+            if len(trecho) > 1:
+                segmentos.append(trecho)
+            trecho = []
+            continue
+        item = {
+            "x": round(posicao_x(indice), 1),
+            "y": round(posicao_y(ponto["saldo"]), 1),
+            "competencia": ponto["competencia"],
+            "valor": _moeda_da_home(ponto["saldo"]),
+        }
+        pontos.append(item)
+        trecho.append(item)
+    if len(trecho) > 1:
+        segmentos.append(trecho)
+
+    return {
+        "largura": largura,
+        "altura": altura,
+        "base_y": round(topo + util_altura, 1),
+        "esquerda": esquerda,
+        "fim_x": largura - 16,
+        "linha_do_tempo": [
+            {
+                "x": round(posicao_x(indice), 1),
+                "competencia": serie[indice]["competencia"],
+                "vazio": serie[indice]["saldo"] is None,
+            }
+            for indice in range(total)
+        ],
+        "pontos": pontos,
+        "segmentos": [
+            " ".join(f"{item['x']},{item['y']}" for item in trecho)
+            for trecho in segmentos
+        ],
+    }
+
+
+def _avisos_do_financeiro(balanco, balancos) -> list[dict]:
+    """O que a gestão precisa olhar no financeiro, em frases curtas.
+
+    Três conferências: a conta do mês contra o saldo que o balancete declarou, a
+    cadeia entre o saldo inicial de cada mês e o final conferido do mês anterior,
+    e o saldo que a administradora informou. Nenhuma delas trava a tela; elas
+    apontam onde olhar.
+    """
+    avisos = []
+    conferido = saldo_final_conferido(balanco)
+    gravado = saldo_final_gravado(balanco)
+    if (
+        conferido is not None
+        and gravado is not None
+        and abs(conferido - gravado) > TOLERANCIA_DO_SALDO
+    ):
+        avisos.append(
+            {
+                "tom": "atencao",
+                "texto": (
+                    f"O balancete diz {_moeda_da_home(gravado)}; pela conta do "
+                    f"mês dá {_moeda_da_home(conferido)}."
+                ),
+                "link": reverse("balancos:balanco", args=[balanco.pk]),
+                "link_texto": "Corrigir o balanço",
+            }
+        )
+
+    meses = list(reversed(_meses_vigentes(balancos, limite=12)))
+    anterior = None
+    for mes in meses:
+        if anterior is not None:
+            inicial = _decimal_financeiro(
+                _dados_validados_do_balanco(mes).get("saldo_anterior")
+            )
+            final_anterior = saldo_final_conferido(anterior)
+            if (
+                inicial is not None
+                and final_anterior is not None
+                and abs(inicial - final_anterior) > TOLERANCIA_DA_CADEIA
+            ):
+                avisos.append(
+                    {
+                        "tom": "atencao",
+                        "texto": (
+                            "Saldo inicial de "
+                            f"{_competencia_para_tela(mes.competencia)} não bate "
+                            "com o final de "
+                            f"{_competencia_para_tela(anterior.competencia)}: "
+                            f"diferença de "
+                            f"{_moeda_da_home(abs(inicial - final_anterior))}."
+                        ),
+                        "link": reverse("balancos:balanco", args=[mes.pk]),
+                        "link_texto": "Conferir o balanço",
+                    }
+                )
+        anterior = mes
+
+    administradora = balanco.saldo_administradora
+    if (
+        administradora is not None
+        and conferido is not None
+        and abs(conferido - administradora) > TOLERANCIA_DO_SALDO
+    ):
+        avisos.append(
+            {
+                "tom": "ambar",
+                "texto": (
+                    f"A administradora informou "
+                    f"{_moeda_da_home(administradora)}; pela conta do mês dá "
+                    f"{_moeda_da_home(conferido)} — diferença de "
+                    f"{_moeda_da_home(abs(conferido - administradora))}. Procure "
+                    "em três lugares: meses com aviso de cadeia, lançamentos não "
+                    "identificados e movimentação entre contas."
+                ),
+                "link": None,
+                "link_texto": None,
+            }
+        )
+    return avisos
+
+
 def _evolucao_financeira(balancos, balanco_atual) -> list[dict]:
-    """Desenha até seis meses existentes; meses ausentes não são preenchidos."""
-    meses = list(
-        balancos.filter(competencia__lte=balanco_atual.competencia)
-        .order_by("-competencia", "-versao")[:6]
+    """Desenha até doze meses, cada mês na versão vigente.
+
+    Meses ausentes não são preenchidos: o que não existe não vira zero.
+    """
+    meses = _meses_vigentes(
+        balancos, limite=12, ate=balanco_atual.competencia
     )
     meses.reverse()
     valores = []

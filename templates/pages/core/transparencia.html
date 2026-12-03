@@ -1,5 +1,13 @@
 {% extends "layouts/app.html" %}
 
+{# A transparência mostra um mês por vez.
+
+   Para a gestão, o topo abre com uma visão de conjunto — o caixa no tempo e os
+   avisos de conferência — porque quem administra precisa enxergar a série antes
+   do detalhe. O morador não vê essa camada: ele lê só o mês publicado, como
+   sempre. Nada aqui preenche mês ausente com zero, e bloco sem dado não vira
+   seção vazia. #}
+
 {% block title %}Transparência financeira · Eithra{% endblock %}
 
 {% block content %}
@@ -20,6 +28,84 @@
       </div>
     </header>
 
+    {% if da_gestao and visao_geral %}
+      <section class="eithra-visao-geral" aria-labelledby="eithra-visao-titulo">
+        <div class="eithra-transparencia-secao-topo">
+          <span class="eithra-financeiro-icone" aria-hidden="true"><i class="bx bx-line-chart"></i></span>
+          <div>
+            <h2 id="eithra-visao-titulo">Visão geral</h2>
+            <p>O caixa do condomínio no tempo, pelo saldo conferido de cada mês.</p>
+          </div>
+        </div>
+
+        <div class="eithra-visao-numeros">
+          <div class="eithra-financeiro-valor eithra-financeiro-valor--teal">
+            <span>Caixa no fim do mês</span>
+            <strong>{% if visao_geral.caixa %}{{ visao_geral.caixa }}{% else %}Não informado{% endif %}</strong>
+            <small>{{ visao_geral.competencia_caixa }}</small>
+          </div>
+          <div class="eithra-financeiro-valor eithra-financeiro-valor--lilas">
+            <span>Resultado dos últimos 12 meses</span>
+            <strong>{% if visao_geral.resultado %}{{ visao_geral.resultado }}{% else %}Não informado{% endif %}</strong>
+            <small>Entrou menos saiu, somando os meses disponíveis.</small>
+          </div>
+        </div>
+
+        {% if visao_geral.grafico.pontos %}
+          <figure class="eithra-grafico-saldo">
+            <svg
+              viewBox="0 0 {{ visao_geral.grafico.largura }} {{ visao_geral.grafico.altura }}"
+              role="img"
+              aria-label="Saldo conferido mês a mês">
+              <line
+                x1="{{ visao_geral.grafico.esquerda }}"
+                y1="{{ visao_geral.grafico.base_y }}"
+                x2="{{ visao_geral.grafico.fim_x }}"
+                y2="{{ visao_geral.grafico.base_y }}"
+                class="eithra-grafico-eixo" />
+              {% for segmento in visao_geral.grafico.segmentos %}
+                <polyline points="{{ segmento }}" class="eithra-grafico-linha" />
+              {% endfor %}
+              {% for ponto in visao_geral.grafico.pontos %}
+                <circle cx="{{ ponto.x }}" cy="{{ ponto.y }}" r="4" class="eithra-grafico-ponto">
+                  <title>{{ ponto.competencia }}: {{ ponto.valor }}</title>
+                </circle>
+              {% endfor %}
+              {% for coluna in visao_geral.grafico.linha_do_tempo %}
+                <text
+                  x="{{ coluna.x }}"
+                  y="{{ visao_geral.grafico.altura|add:'-22' }}"
+                  class="eithra-grafico-mes{% if coluna.vazio %} eithra-grafico-mes--vazio{% endif %}">{{ coluna.competencia }}</text>
+              {% endfor %}
+            </svg>
+            <figcaption>
+              Saldo conferido pela conta do mês. Mês sem balanço aparece vazio: a linha é interrompida, nunca completada com zero.
+            </figcaption>
+          </figure>
+        {% else %}
+          <p class="eithra-financeiro-vazio">
+            Ainda não há saldo conferido suficiente para desenhar a evolução.
+          </p>
+        {% endif %}
+
+        {% if avisos %}
+          <ul class="eithra-avisos-financeiros">
+            {% for aviso in avisos %}
+              <li class="eithra-aviso-financeiro eithra-aviso-financeiro--{{ aviso.tom }}">
+                <i class="bx {% if aviso.tom == 'ambar' %}bx-error-circle{% else %}bx-info-circle{% endif %}" aria-hidden="true"></i>
+                <div>
+                  <span>{{ aviso.texto }}</span>
+                  {% if aviso.link %}
+                    <a href="{{ aviso.link }}">{{ aviso.link_texto }}</a>
+                  {% endif %}
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      </section>
+    {% endif %}
+
     <form class="eithra-filtros-financeiros" method="get">
       <label for="eithra-periodo">Período</label>
       <select id="eithra-periodo" name="periodo">
@@ -38,25 +124,26 @@
         <strong>{% if receitas %}{{ receitas }}{% else %}Não informado{% endif %}</strong>
       </div>
       <div class="eithra-financeiro-valor eithra-financeiro-valor--lilas">
-        <span>Quanto foi gasto</span>
+        <span>Quanto saiu</span>
         <strong>{% if despesas %}{{ despesas }}{% else %}Não informado{% endif %}</strong>
       </div>
       <div class="eithra-financeiro-valor eithra-financeiro-valor--menta">
-        <span>Saldo do período</span>
+        <span>Resultado do mês</span>
         <strong>{% if saldo_periodo %}{{ saldo_periodo }}{% else %}Não informado{% endif %}</strong>
       </div>
       <div class="eithra-financeiro-valor eithra-financeiro-valor--neutro">
-        <span>Já comprometido</span>
-        <strong>{% if compromisso.valor %}{{ compromisso.valor }}{% else %}Não informado{% endif %}</strong>
+        <span>Saldo</span>
+        <strong>{% if saldo_conferido %}{{ saldo_conferido }}{% else %}Não informado{% endif %}</strong>
       </div>
     </div>
     <p class="eithra-financeiro-explicacao">
-      Valores transcritos do balanço mensal confirmado. O saldo do período é a diferença entre o que entrou e o que foi gasto. "Já comprometido" reúne contratos com cobrança mensal em vigor — valores que o condomínio já assumiu e ainda precisará pagar; não indica parcelas já pagas e não entra no saldo.
+      Valores transcritos do balanço mensal confirmado. O resultado do mês é o que entrou menos o que saiu. O saldo é o saldo inicial somado ao resultado — a conta do próprio mês, não o número solto do balancete.
     </p>
     {% if compromisso.quantidade %}
       <p class="eithra-transparencia-nota">
-        <strong>{{ compromisso.quantidade }} contrato{{ compromisso.quantidade|pluralize }} com cobrança mensal em vigor.</strong>
-        A existência do contrato mostra a obrigação assumida, e não o pagamento de cada parcela.
+        <strong>Já comprometido:</strong>
+        {% if compromisso.valor %}{{ compromisso.valor }} em {% endif %}{{ compromisso.quantidade }} contrato{{ compromisso.quantidade|pluralize }} com cobrança mensal em vigor.
+        A existência do contrato mostra a obrigação assumida, e não o pagamento de cada parcela; este valor não entra no saldo.
       </p>
     {% endif %}
     {% if gasto_por_unidade %}
@@ -66,71 +153,77 @@
       </p>
     {% endif %}
 
-    <div class="eithra-transparencia-grade">
-      <section class="eithra-transparencia-secao" aria-labelledby="eithra-categorias-titulo">
-        <div class="eithra-transparencia-secao-topo">
-          <span class="eithra-financeiro-icone" aria-hidden="true"><i class="bx bx-pie-chart-alt-2"></i></span>
-          <div>
-            <h2 id="eithra-categorias-titulo">Para onde foi o dinheiro</h2>
-            <p>Despesas agrupadas por categoria neste balanço.</p>
-          </div>
+    <section class="eithra-transparencia-secao" aria-labelledby="eithra-categorias-titulo">
+      <div class="eithra-transparencia-secao-topo">
+        <span class="eithra-financeiro-icone" aria-hidden="true"><i class="bx bx-pie-chart-alt-2"></i></span>
+        <div>
+          <h2 id="eithra-categorias-titulo">Para onde foi o dinheiro</h2>
+          <p>Despesas agrupadas por categoria neste balanço.</p>
         </div>
+      </div>
 
-        {% if categorias %}
-          <ul class="eithra-categorias-lista">
-            {% for categoria in categorias %}
-              <li>
+      {% if categorias %}
+        <ul class="eithra-categorias-lista eithra-categorias-lista--media">
+          {% for categoria in categorias %}
+            <li>
+              <span>
                 {% if pode_ver_lancamentos %}
                   <a href="?categoria={{ categoria.codigo|urlencode }}#gastos-detalhados">{{ categoria.nome }}</a>
                 {% else %}
-                  <span>{{ categoria.nome }}</span>
+                  {{ categoria.nome }}
                 {% endif %}
-                <strong>{{ categoria.valor }}</strong>
-              </li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <p class="eithra-financeiro-vazio">
-            Este balanço não traz despesas classificadas por categoria.
-          </p>
-        {% endif %}
-      </section>
+                {% if categoria.media %}
+                  <small class="eithra-categoria-media">média de 12 meses: {{ categoria.media }}</small>
+                {% endif %}
+              </span>
+              <strong>{{ categoria.valor }}</strong>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="eithra-financeiro-vazio">
+          Este balanço não traz despesas classificadas por categoria.
+        </p>
+      {% endif %}
+    </section>
 
-      <section class="eithra-transparencia-secao" aria-labelledby="eithra-comparacao-titulo">
-        <div class="eithra-transparencia-secao-topo">
-          <span class="eithra-financeiro-icone eithra-financeiro-icone--lilas" aria-hidden="true"><i class="bx bx-trending-up"></i></span>
-          <div>
-            <h2 id="eithra-comparacao-titulo">Comparando com o mês anterior</h2>
-            <p>Consideramos apenas balanços confirmados para comparação.</p>
-          </div>
-        </div>
+    {% if pode_ver_lancamentos %}
+      {% if naturezas or fornecedores %}
+        <details class="eithra-secao-recolhida">
+          <summary><i class="bx bx-chevron-right" aria-hidden="true"></i>Ver por natureza / por fornecedor</summary>
 
-        {% if balanco_anterior %}
-          <div class="eithra-comparacao">
-            <span>{{ competencia_anterior }}</span>
-            {% if despesas_anteriores %}
-              <strong>{{ despesas_anteriores }}</strong>
-            {% else %}
-              <strong>Despesas não informadas</strong>
-            {% endif %}
-            {% if variacao %}
-              <p>
-                As despesas {{ variacao.direcao }}{% if variacao.percentual %} {{ variacao.percentual }}%{% endif %}.
-                {% if variacao.diferenca != "R$ 0,00" %}Diferença de {{ variacao.diferenca }} em relação ao mês anterior.{% endif %}
-              </p>
-            {% else %}
-              <p>Não há valores suficientes nos dois balanços para calcular a variação.</p>
-            {% endif %}
-          </div>
-        {% else %}
-          <p class="eithra-financeiro-vazio">
-            Ainda não há um balanço confirmado do mês anterior para comparar.
-          </p>
-        {% endif %}
-      </section>
-    </div>
+          {% if naturezas %}
+            <div class="eithra-recolhida-bloco">
+              <h3 class="eithra-gastos-subtitulo">Despesas do dia a dia e gastos extraordinários</h3>
+              <p class="eithra-financeiro-explicacao">A separação que o próprio demonstrativo já traz, sem reclassificar nada.</p>
+              <ul class="eithra-categorias-lista">
+                {% for item in naturezas %}
+                  <li>
+                    <span>{{ item.rotulo }}</span>
+                    <strong>{{ item.valor }}</strong>
+                  </li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endif %}
 
-    <div class="eithra-transparencia-grade">
+          {% if fornecedores %}
+            <div class="eithra-recolhida-bloco">
+              <h3 class="eithra-gastos-subtitulo">Com quem mais gastamos</h3>
+              <p class="eithra-financeiro-explicacao">A mesma despesa vista pelo fornecedor informado no demonstrativo. É outra perspectiva sobre o mesmo valor, não um novo total.</p>
+              <ul class="eithra-categorias-lista">
+                {% for fornecedor in fornecedores %}
+                  <li>
+                    <span>{{ fornecedor.nome }}</span>
+                    <strong>{{ fornecedor.valor }}</strong>
+                  </li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endif %}
+        </details>
+      {% endif %}
+    {% elif naturezas %}
       <section class="eithra-transparencia-secao" aria-labelledby="eithra-naturezas-titulo">
         <div class="eithra-transparencia-secao-topo">
           <span class="eithra-financeiro-icone" aria-hidden="true"><i class="bx bx-category"></i></span>
@@ -139,23 +232,18 @@
             <p>A separação que o próprio demonstrativo já traz, sem reclassificar nada.</p>
           </div>
         </div>
-
-        {% if naturezas %}
-          <ul class="eithra-categorias-lista">
-            {% for item in naturezas %}
-              <li>
-                <span>{{ item.rotulo }}</span>
-                <strong>{{ item.valor }}</strong>
-              </li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <p class="eithra-financeiro-vazio">
-            Este balanço ainda não separa as despesas entre as do dia a dia e as extraordinárias.
-          </p>
-        {% endif %}
+        <ul class="eithra-categorias-lista">
+          {% for item in naturezas %}
+            <li>
+              <span>{{ item.rotulo }}</span>
+              <strong>{{ item.valor }}</strong>
+            </li>
+          {% endfor %}
+        </ul>
       </section>
+    {% endif %}
 
+    {% if receitas_por_tipo %}
       <section class="eithra-transparencia-secao" aria-labelledby="eithra-receitas-titulo">
         <div class="eithra-transparencia-secao-topo">
           <span class="eithra-financeiro-icone eithra-financeiro-icone--lilas" aria-hidden="true"><i class="bx bx-wallet"></i></span>
@@ -164,33 +252,26 @@
             <p>Entradas agrupadas como o demonstrativo as apresenta.</p>
           </div>
         </div>
-
-        {% if receitas_por_tipo %}
-          <ul class="eithra-categorias-lista">
-            {% for item in receitas_por_tipo %}
-              <li>
-                <span>{{ item.nome }}</span>
-                <strong>{{ item.valor }}</strong>
-              </li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <p class="eithra-financeiro-vazio">
-            Ainda não há receitas classificadas neste balanço.
-          </p>
-        {% endif %}
+        <ul class="eithra-categorias-lista">
+          {% for item in receitas_por_tipo %}
+            <li>
+              <span>{{ item.nome }}</span>
+              <strong>{{ item.valor }}</strong>
+            </li>
+          {% endfor %}
+        </ul>
       </section>
-    </div>
+    {% endif %}
 
-    <section class="eithra-transparencia-secao eithra-evolucao" aria-labelledby="eithra-evolucao-titulo">
-      <div class="eithra-transparencia-secao-topo">
-        <span class="eithra-financeiro-icone" aria-hidden="true"><i class="bx bx-line-chart"></i></span>
-        <div>
-          <h2 id="eithra-evolucao-titulo">Evolução dos períodos disponíveis</h2>
-          <p>Mostramos somente meses com balanço confirmado, sem completar meses ausentes.</p>
+    {% if evolucao|length > 1 %}
+      <section class="eithra-transparencia-secao eithra-evolucao" aria-labelledby="eithra-evolucao-titulo">
+        <div class="eithra-transparencia-secao-topo">
+          <span class="eithra-financeiro-icone" aria-hidden="true"><i class="bx bx-bar-chart-alt-2"></i></span>
+          <div>
+            <h2 id="eithra-evolucao-titulo">Evolução dos períodos disponíveis</h2>
+            <p>Entrou e saiu mês a mês. Meses sem balanço não são preenchidos.</p>
+          </div>
         </div>
-      </div>
-      {% if evolucao|length > 1 %}
         <div class="eithra-evolucao-legenda">
           <span><i class="eithra-evolucao-ponto eithra-evolucao-ponto--entrada"></i>Entrou</span>
           <span><i class="eithra-evolucao-ponto eithra-evolucao-ponto--saida"></i>Foi gasto</span>
@@ -207,108 +288,69 @@
             </div>
           {% endfor %}
         </div>
-      {% else %}
-        <p class="eithra-financeiro-vazio">
-          Ainda não há períodos confirmados suficientes para mostrar uma evolução.
-        </p>
-      {% endif %}
-    </section>
+      </section>
+    {% endif %}
 
-    <section class="eithra-transparencia-secao eithra-gastos" id="gastos-detalhados" aria-labelledby="eithra-gastos-titulo">
-      <div class="eithra-transparencia-secao-topo">
-        <span class="eithra-financeiro-icone eithra-financeiro-icone--lilas" aria-hidden="true"><i class="bx bx-receipt"></i></span>
-        <div>
-          <h2 id="eithra-gastos-titulo">{% if pode_ver_lancamentos %}Principais gastos identificados{% else %}Detalhamento dos gastos{% endif %}</h2>
-          <p>{% if pode_ver_lancamentos %}Itens lidos no demonstrativo. O total oficial continua sendo o valor do balanço acima.{% else %}Para proteger dados pessoais, compartilhamos os valores por categoria, sem descrições ou fornecedores por lançamento.{% endif %}</p>
-        </div>
-      </div>
+    {% if pode_ver_lancamentos %}
+      <details class="eithra-secao-recolhida eithra-gastos" id="gastos-detalhados"{% if categoria_selecionada or fornecedor_busca %} open{% endif %}>
+        <summary><i class="bx bx-chevron-right" aria-hidden="true"></i>Ver os lançamentos</summary>
 
-      {% if pode_ver_lancamentos %}
-      <form class="eithra-filtros-financeiros eithra-filtros-financeiros--itens" method="get">
-        <label for="eithra-filtro-categoria">Categoria</label>
-        <select id="eithra-filtro-categoria" name="categoria">
-          <option value="">Todas</option>
-          {% for categoria in categorias_disponiveis %}
-            <option value="{{ categoria.0 }}"{% if categoria_selecionada == categoria.0 %} selected{% endif %}>
-              {{ categoria.1 }}
-            </option>
-          {% endfor %}
-        </select>
-        <label for="eithra-filtro-fornecedor">Fornecedor informado</label>
-        <input id="eithra-filtro-fornecedor" type="search" name="fornecedor" value="{{ fornecedor_busca }}" maxlength="80">
-        <button type="submit">Filtrar</button>
-        {% if categoria_selecionada or fornecedor_busca %}
-          <a href="{% url 'core:transparencia' balanco.pk %}#gastos-detalhados">Limpar</a>
-        {% endif %}
-      </form>
-
-      {% if detalhamento_incompleto %}
-        <p class="eithra-detalhamento-nota">
-          {% if detalhamento_excede_total %}
-            As linhas identificadas excedem o total oficial em {{ diferenca_detalhamento }}. A gestão precisa conferir essa diferença.
-          {% else %}
-            O demonstrativo informa {{ despesas }}, e as linhas identificadas somam {{ total_detalhado }}. Restam {{ diferenca_detalhamento }} sem associação a um item detalhado.
-          {% endif %}
-        </p>
-      {% endif %}
-
-      {% if principais_gastos %}
-        <h3 class="eithra-gastos-subtitulo">Maiores valores identificados</h3>
-        <ol class="eithra-principais-gastos">
-          {% for gasto in principais_gastos %}
-            <li>
-              <span><strong>{{ gasto.descricao }}</strong><small>{{ gasto.categoria_nome }}{% if gasto.fornecedor %} · fornecedor informado: {{ gasto.fornecedor }}{% endif %}</small></span>
-              <strong>{{ gasto.valor }}</strong>
-            </li>
-          {% endfor %}
-        </ol>
-      {% endif %}
-
-      {% if fornecedores %}
-        <h3 class="eithra-gastos-subtitulo">Com quem mais gastamos</h3>
-        <p class="eithra-financeiro-explicacao">A mesma despesa vista pelo fornecedor informado no demonstrativo. É outra perspectiva sobre o mesmo valor, não um novo total.</p>
-        <ul class="eithra-categorias-lista">
-          {% for fornecedor in fornecedores %}
-            <li>
-              <span>{{ fornecedor.nome }}</span>
-              <strong>{{ fornecedor.valor }}</strong>
-            </li>
-          {% endfor %}
-        </ul>
-      {% endif %}
-
-      {% if lancamentos %}
-        <div class="eithra-gastos-lista">
-          {% for gasto in lancamentos %}
-            <article class="eithra-gasto-item">
-              <div class="eithra-gasto-item-principal">
-                <strong>{{ gasto.descricao }}</strong>
-                <span>{{ gasto.valor }}</span>
-              </div>
-              <div class="eithra-gasto-item-meta">
-                <span>{{ gasto.categoria_nome }}</span>
-                {% if gasto.data %}<span>{{ gasto.data }}</span>{% endif %}
-                {% if gasto.fornecedor %}<span>Fornecedor informado: {{ gasto.fornecedor }}</span>{% endif %}
-                <span>{{ gasto.origem }}{% if gasto.pagina %} · página {{ gasto.pagina }}{% endif %}</span>
-              </div>
-            </article>
-          {% endfor %}
-        </div>
-      {% else %}
-        <p class="eithra-financeiro-vazio">
+        <form class="eithra-filtros-financeiros eithra-filtros-financeiros--itens" method="get">
+          <label for="eithra-filtro-categoria">Categoria</label>
+          <select id="eithra-filtro-categoria" name="categoria">
+            <option value="">Todas</option>
+            {% for categoria in categorias_disponiveis %}
+              <option value="{{ categoria.0 }}"{% if categoria_selecionada == categoria.0 %} selected{% endif %}>
+                {{ categoria.1 }}
+              </option>
+            {% endfor %}
+          </select>
+          <label for="eithra-filtro-fornecedor">Fornecedor informado</label>
+          <input id="eithra-filtro-fornecedor" type="search" name="fornecedor" value="{{ fornecedor_busca }}" maxlength="80">
+          <button type="submit">Filtrar</button>
           {% if categoria_selecionada or fornecedor_busca %}
-            Nenhum item identificado corresponde a esses filtros.
-          {% else %}
-            Este balanço não tem despesas detalhadas por lançamento.
+            <a href="{% url 'core:transparencia' balanco.pk %}#gastos-detalhados">Limpar</a>
           {% endif %}
-        </p>
-      {% endif %}
-      {% else %}
-        <p class="eithra-financeiro-vazio">
-          A gestão autorizada pode consultar as linhas originais do demonstrativo. Nesta visão residencial, os dados aparecem apenas de forma agregada.
-        </p>
-      {% endif %}
-    </section>
+        </form>
+
+        {% if detalhamento_incompleto %}
+          <p class="eithra-detalhamento-nota">
+            {% if detalhamento_excede_total %}
+              As linhas identificadas excedem o total oficial em {{ diferenca_detalhamento }}. A gestão precisa conferir essa diferença.
+            {% else %}
+              O demonstrativo informa {{ despesas }}, e as linhas identificadas somam {{ total_detalhado }}. Restam {{ diferenca_detalhamento }} sem associação a um item detalhado.
+            {% endif %}
+          </p>
+        {% endif %}
+
+        {% if lancamentos %}
+          <div class="eithra-gastos-lista">
+            {% for gasto in lancamentos %}
+              <article class="eithra-gasto-item">
+                <div class="eithra-gasto-item-principal">
+                  <strong>{{ gasto.descricao }}</strong>
+                  <span>{{ gasto.valor }}</span>
+                </div>
+                <div class="eithra-gasto-item-meta">
+                  <span>{{ gasto.categoria_nome }}</span>
+                  {% if gasto.data %}<span>{{ gasto.data }}</span>{% endif %}
+                  {% if gasto.fornecedor %}<span>Fornecedor informado: {{ gasto.fornecedor }}</span>{% endif %}
+                  <span>{{ gasto.origem }}{% if gasto.pagina %} · página {{ gasto.pagina }}{% endif %}</span>
+                </div>
+              </article>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="eithra-financeiro-vazio">
+            {% if categoria_selecionada or fornecedor_busca %}
+              Nenhum item identificado corresponde a esses filtros.
+            {% else %}
+              Este balanço não tem despesas detalhadas por lançamento.
+            {% endif %}
+          </p>
+        {% endif %}
+      </details>
+    {% endif %}
 
     <p class="eithra-transparencia-fonte">
       {{ fonte_do_balanco }} · {{ competencia }}. O demonstrativo não confirma, por si só, o pagamento de cada item.

@@ -285,6 +285,12 @@ def publicar_conferencia(request, pk=None):
         )
 
     messages.success(request, "Balanço publicado.")
+    administradora = texto_para_decimal(dados.get("saldo_administradora"))
+    if administradora is not None:
+        # O saldo da administradora não faz parte do contrato do balanço: é uma
+        # anotação de conferência, gravada à parte, para a transparência comparar.
+        balanco.saldo_administradora = administradora
+        balanco.save(update_fields=["saldo_administradora", "atualizado_em"])
     return redirect("balancos:balanco", pk=balanco.pk)
 
 

@@ -143,6 +143,17 @@
           </div>
 
           <div class="col-6 col-md-3">
+            <label class="form-label" for="{{ formulario.saldo_administradora.id_for_label }}">
+              {{ formulario.saldo_administradora.label }}
+            </label>
+            {{ formulario.saldo_administradora }}
+            <div class="form-text">Opcional. Serve para conferir o saldo calculado do mês.</div>
+            {% for erro in formulario.saldo_administradora.errors %}
+              <div class="text-danger small mt-1">{{ erro }}</div>
+            {% endfor %}
+          </div>
+
+          <div class="col-6 col-md-3">
             <label class="form-label" for="{{ formulario.receitas_total.id_for_label }}">
               {{ formulario.receitas_total.label }}
             </label>
