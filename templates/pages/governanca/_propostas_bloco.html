@@ -59,6 +59,13 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
             </div>
           </div>
 
+          {% if proposta.descartada and proposta.descartada_em_texto %}
+            <div class="small text-body-secondary mt-1">
+              <i class="bx bx-archive me-1" aria-hidden="true"></i>Descartada em
+              {{ proposta.descartada_em_texto }}{% if proposta.motivo_descarte %} · {{ proposta.motivo_descarte }}{% endif %}
+            </div>
+          {% endif %}
+
           {% if not proposta.descartada %}
           <ul class="list-unstyled small mt-2 mb-0">
             {% for linha in proposta.verificacao %}

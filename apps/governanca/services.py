@@ -1566,13 +1566,19 @@ def _levar_itens_para_as_entregas(*, proposta, projeto, etapa) -> list[ProjetoIt
     return criadas
 
 
+# O motivo registrado quando uma proposta cai porque outra foi escolhida para o
+# mesmo destino. É o caso comum do descarte, e fica gravado para o histórico.
+MOTIVO_ESCOLHA_DE_OUTRA = "Outra proposta foi escolhida para o mesmo destino."
+
+
 @transaction.atomic
 def escolher_proposta(*, proposta: PropostaFornecedor, usuario) -> PropostaFornecedor:
     """Adota a proposta para a entrega e descarta as demais do mesmo destino.
 
     É a decisão de um toque: a escolhida vira a do item, as outras caem, e a
     entrega recebe o valor contratado e o fornecedor. A observação registra
-    quando, por quanto e quantas foram comparadas — o rastro da escolha.
+    quando, por quanto e quantas foram comparadas — o rastro da escolha. As
+    demais ficam descartadas com a data e o motivo — a escolha de outra.
     """
     _exigir_autor(usuario)
     if proposta.situacao == SituacaoProposta.ESCOLHIDA:
@@ -1586,12 +1592,16 @@ def escolher_proposta(*, proposta: PropostaFornecedor, usuario) -> PropostaForne
     else:
         irmaos = irmaos.filter(demanda_id=proposta.demanda_id)
     comparadas = irmaos.count()
+    agora = timezone.now()
     irmaos.exclude(pk=proposta.pk).update(
-        situacao=SituacaoProposta.DESCARTADA, escolhida_em=None
+        situacao=SituacaoProposta.DESCARTADA,
+        escolhida_em=None,
+        descartada_em=agora,
+        motivo_descarte=MOTIVO_ESCOLHA_DE_OUTRA,
     )
 
     proposta.situacao = SituacaoProposta.ESCOLHIDA
-    proposta.escolhida_em = timezone.now()
+    proposta.escolhida_em = agora
     proposta.save(update_fields=["situacao", "escolhida_em", "atualizado_em"])
 
     item = proposta.projeto_item
@@ -1626,12 +1636,27 @@ def escolher_proposta(*, proposta: PropostaFornecedor, usuario) -> PropostaForne
 
 
 @transaction.atomic
-def descartar_proposta(*, proposta: PropostaFornecedor) -> PropostaFornecedor:
-    """Tira a proposta da comparação sem apagá-la."""
+def descartar_proposta(
+    *, proposta: PropostaFornecedor, motivo: str = ""
+) -> PropostaFornecedor:
+    """Tira a proposta da comparação sem apagá-la, guardando quando e por quê.
+
+    O motivo é o que a gestão disse; em branco, fica só a data. Uma proposta
+    escolhida não se descarta — primeiro se desfaz a escolha.
+    """
     if proposta.situacao == SituacaoProposta.ESCOLHIDA:
         raise ErroDeGovernanca("Uma proposta escolhida não é descartada.")
     proposta.situacao = SituacaoProposta.DESCARTADA
-    proposta.save(update_fields=["situacao", "atualizado_em"])
+    proposta.descartada_em = timezone.now()
+    proposta.motivo_descarte = motivo
+    proposta.save(
+        update_fields=[
+            "situacao",
+            "descartada_em",
+            "motivo_descarte",
+            "atualizado_em",
+        ]
+    )
     return proposta
 
 

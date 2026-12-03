@@ -236,6 +236,45 @@ class EscolherPropostaTests(TestCase):
         self.assertEqual(self.item.fornecedor_id, self.fornecedor.pk)
         self.assertIn("Escolhida em", self.item.observacao)
         self.assertIn("2 propostas comparadas", self.item.observacao)
+        # A descartada pela escolha guarda a data e o motivo da queda.
+        self.assertIsNotNone(outra.descartada_em)
+        self.assertEqual(outra.motivo_descarte, services.MOTIVO_ESCOLHA_DE_OUTRA)
+
+    def test_descartar_registra_data_e_motivo(self):
+        proposta = self._registrar("Pinturas Alfa Ltda.", "", "1.200,00")
+
+        services.descartar_proposta(
+            proposta=proposta, motivo="Preço acima do orçado."
+        )
+
+        proposta.refresh_from_db()
+        self.assertEqual(proposta.situacao, SituacaoProposta.DESCARTADA)
+        self.assertIsNotNone(proposta.descartada_em)
+        self.assertEqual(proposta.motivo_descarte, "Preço acima do orçado.")
+
+    def test_descartar_sem_motivo_guarda_so_a_data(self):
+        proposta = self._registrar("Pinturas Alfa Ltda.", "", "1.200,00")
+
+        services.descartar_proposta(proposta=proposta)
+
+        proposta.refresh_from_db()
+        self.assertIsNotNone(proposta.descartada_em)
+        self.assertEqual(proposta.motivo_descarte, "")
+
+    def test_descartar_pela_tela_grava_o_motivo(self):
+        proposta = self._registrar("Pinturas Alfa Ltda.", "", "1.200,00")
+        self.client.post(
+            reverse(
+                "projetos:descartar_proposta",
+                args=[self.projeto.pk, self.item.pk, proposta.pk],
+            ),
+            {"motivo": "Fora do prazo."},
+        )
+
+        proposta.refresh_from_db()
+        self.assertEqual(proposta.situacao, SituacaoProposta.DESCARTADA)
+        self.assertEqual(proposta.motivo_descarte, "Fora do prazo.")
+        self.assertIsNotNone(proposta.descartada_em)
 
     def test_escolher_pela_tela_redireciona(self):
         escolhida = self._registrar("Elevadores Silva Ltda.", CNPJ_VALIDO, "1.000,00")

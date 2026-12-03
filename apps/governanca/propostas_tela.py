@@ -248,6 +248,7 @@ def proposta_para_tela(
     if contrato_url is not None:
         url_contrato = contrato_url(proposta)
     documento = proposta.documento if proposta.documento_id else None
+    descartada_em = getattr(proposta, "descartada_em", None)
     return {
         "pk": proposta.pk,
         "fornecedor": proposta.fornecedor_nome or "Fornecedor não identificado",
@@ -260,6 +261,10 @@ def proposta_para_tela(
         "situacao_tom": TOM_POR_SITUACAO.get(proposta.situacao, "secondary"),
         "escolhida": proposta.situacao == SituacaoProposta.ESCOLHIDA,
         "descartada": proposta.situacao == SituacaoProposta.DESCARTADA,
+        "descartada_em_texto": (
+            descartada_em.strftime("%d/%m/%Y") if descartada_em else ""
+        ),
+        "motivo_descarte": getattr(proposta, "motivo_descarte", ""),
         "atencoes": proposta.atencoes(),
         "atencoes_texto": _texto_das_atencoes(proposta.atencoes()),
         "itens": proposta.resumo_dos_itens(),

@@ -1271,13 +1271,15 @@ def escolher_proposta(request, pk, item_pk, proposta_pk):
 @login_required
 @require_POST
 def descartar_proposta(request, pk, item_pk, proposta_pk):
-    """Tira a proposta da comparação sem apagá-la."""
+    """Tira a proposta da comparação sem apagá-la, guardando o motivo."""
     projeto_em_vista, item = _item_para_operar(request, pk, item_pk)
     proposta = _obter_ou_404(
         PropostaFornecedor.objects.filter(projeto_item=item), proposta_pk
     )
     try:
-        services.descartar_proposta(proposta=proposta)
+        services.descartar_proposta(
+            proposta=proposta, motivo=request.POST.get("motivo", "")
+        )
     except services.ErroDeGovernanca as erro:
         messages.error(request, str(erro))
     else:
@@ -1355,13 +1357,15 @@ def escolher_proposta_demanda(request, pk, proposta_pk):
 @login_required
 @require_POST
 def descartar_proposta_demanda(request, pk, proposta_pk):
-    """Tira a proposta da demanda da comparação sem apagá-la."""
+    """Tira a proposta da demanda da comparação sem apagá-la, guardando o motivo."""
     demanda = _demanda_para_propostas(request, pk)
     proposta = _obter_ou_404(
         PropostaFornecedor.objects.filter(demanda=demanda), proposta_pk
     )
     try:
-        services.descartar_proposta(proposta=proposta)
+        services.descartar_proposta(
+            proposta=proposta, motivo=request.POST.get("motivo", "")
+        )
     except services.ErroDeGovernanca as erro:
         messages.error(request, str(erro))
     else:

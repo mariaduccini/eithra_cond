@@ -2939,6 +2939,19 @@ class PropostaFornecedor(models.Model):
         blank=True,
         help_text="Quando a gestão escolheu esta proposta.",
     )
+    descartada_em = models.DateTimeField(
+        "Descartada em",
+        null=True,
+        blank=True,
+        help_text="Quando a proposta saiu da comparação.",
+    )
+    motivo_descarte = models.CharField(
+        "Motivo do descarte",
+        max_length=200,
+        blank=True,
+        default="",
+        help_text="Por que a proposta saiu da comparação. Vazio quando não se disse.",
+    )
     criado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -2977,6 +2990,7 @@ class PropostaFornecedor(models.Model):
         """Guarda a proposta já normalizada."""
         self.fornecedor_nome = _texto(self.fornecedor_nome)
         self.cnpj = somente_digitos(self.cnpj)
+        self.motivo_descarte = _texto(self.motivo_descarte)
         super().save(*args, **kwargs)
 
     @property
