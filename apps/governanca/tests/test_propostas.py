@@ -11,7 +11,7 @@ Nenhum teste chama serviço pago nem sai para a rede.
 """
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from apps.cadastros.tests.apoio import criar_condominio, criar_fornecedor, entrar_como
@@ -172,6 +172,12 @@ class ComparacaoTests(TestCase):
         self.assertEqual(linhas["Pintura da casa de maquinas"]["so_em"], [0])
 
 
+# Sem serviço de leitura configurado, o registro da proposta fica exatamente
+# como na parte 1 — e nenhum teste sai para a rede por causa do ambiente local.
+SEM_IA = dict(EITHRA_LLM_API_KEY="", EITHRA_LLM_MODEL="")
+
+
+@override_settings(**SEM_IA)
 class EscolherPropostaTests(TestCase):
     """Escolher escreve o valor contratado e descarta as demais do destino."""
 

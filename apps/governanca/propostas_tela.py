@@ -56,7 +56,7 @@ def _cnpj_texto(cnpj: str) -> str:
 def _verificacao_para_tela(proposta) -> list[dict]:
     """Cada conferência com o ícone, o tom e a pergunta que ela levanta."""
     linhas = []
-    for linha in proposta.verificacao or []:
+    for linha in proposta.conferencias():
         nivel = linha.get("nivel", "")
         linhas.append(
             {
@@ -73,14 +73,34 @@ def _verificacao_para_tela(proposta) -> list[dict]:
 
 
 def _perguntas(proposta) -> str:
-    """As perguntas prontas juntas num texto, para copiar e mandar ao fornecedor."""
+    """As perguntas prontas juntas num texto, para copiar e mandar ao fornecedor.
+
+    Junta o que a conferência por regras apontou e o que a IA sugeriu: na hora
+    de perguntar ao fornecedor, tudo vai num texto só.
+    """
     partes = [
         linha.get("pergunta", "")
-        for linha in (proposta.verificacao or [])
+        for linha in proposta.conferencias()
         if linha.get("pergunta")
         and linha.get("nivel") in (NivelDaVerificacao.ATENCAO, NivelDaVerificacao.FALTA)
     ]
+    escopo = proposta.escopo_da_ia() or {}
+    partes.extend(escopo.get("perguntas") or [])
     return "\n".join(parte for parte in partes if parte)
+
+
+def _escopo_para_tela(proposta) -> dict:
+    """O escopo lido pela IA, pronto para o bloco da tela. Vazio quando não há."""
+    escopo = proposta.escopo_da_ia()
+    if not escopo:
+        return {}
+    return {
+        "itens": escopo.get("itens", []),
+        "cobre": escopo.get("cobre", []),
+        "nao_cobre": escopo.get("nao_cobre", []),
+        "perguntas": escopo.get("perguntas", []),
+        "modelo": escopo.get("modelo", ""),
+    }
 
 
 def url_do_contrato(condominio, proposta, objeto: str = "") -> str:
@@ -130,6 +150,7 @@ def proposta_para_tela(
         "atencoes": proposta.atencoes(),
         "itens": proposta.resumo_dos_itens(),
         "verificacao": _verificacao_para_tela(proposta),
+        "escopo": _escopo_para_tela(proposta),
         "perguntas": _perguntas(proposta),
         "url_escolher": escolher_url(proposta),
         "url_descartar": descartar_url(proposta),

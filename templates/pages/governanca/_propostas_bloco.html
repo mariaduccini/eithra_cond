@@ -66,6 +66,39 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
             {% endfor %}
           </ul>
 
+          {% if proposta.escopo %}
+            <div class="eithra-proposta-escopo mt-3">
+              <div class="small fw-medium mb-1">
+                <i class="bx bx-list-check me-1" aria-hidden="true"></i>Escopo lido pela IA
+              </div>
+              {% if proposta.escopo.cobre %}
+                <div class="small">
+                  <span class="text-body-secondary">Cobre:</span>
+                  {{ proposta.escopo.cobre|join:" · " }}
+                </div>
+              {% endif %}
+              {% if proposta.escopo.nao_cobre %}
+                <div class="small">
+                  <span class="text-body-secondary">Não cobre:</span>
+                  {{ proposta.escopo.nao_cobre|join:" · " }}
+                </div>
+              {% endif %}
+              {% if proposta.escopo.perguntas %}
+                <ul class="list-unstyled small mt-2 mb-0">
+                  {% for pergunta in proposta.escopo.perguntas %}
+                    <li class="d-flex align-items-start gap-2">
+                      <i class="bx bx-help-circle text-info mt-1" aria-hidden="true"></i>
+                      <span>
+                        {{ pergunta }}
+                        <span class="badge bg-label-info ms-1">sugestão</span>
+                      </span>
+                    </li>
+                  {% endfor %}
+                </ul>
+              {% endif %}
+            </div>
+          {% endif %}
+
           {% if proposta.perguntas %}
             <div class="mt-2">
               <button type="button" class="btn btn-sm btn-label-secondary" data-copiar-perguntas>

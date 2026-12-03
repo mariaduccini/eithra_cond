@@ -145,18 +145,32 @@ class Transcricao:
         return bool(self.texto) and not self.erro
 
 
+def _credencial() -> str:
+    """A credencial da transcrição: a própria do áudio, ou a da leitura semântica.
+
+    As duas são vazias no caso comum, em que áudio e leitura semântica usam o
+    mesmo provedor. Quando o áudio tem provedor próprio, a dele vence.
+    """
+    propria = getattr(settings, "EITHRA_AUDIO_API_KEY", "").strip()
+    return propria or getattr(settings, "EITHRA_LLM_API_KEY", "").strip()
+
+
+def _base() -> str:
+    """O endereço-base da transcrição: o próprio do áudio, ou o da leitura semântica."""
+    propria = getattr(settings, "EITHRA_AUDIO_BASE_URL", "").strip()
+    return propria or getattr(settings, "EITHRA_LLM_BASE_URL", "").strip()
+
+
 def disponivel() -> bool:
     """Se há um serviço de transcrição configurado.
 
-    A credencial e o endereço são os mesmos da leitura semântica
-    (``EITHRA_LLM_*``): é o mesmo provedor. O que o áudio precisa de próprio é o
-    modelo de transcrição — sem ele não há para onde enviar, e isso não é erro:
-    é o estado normal de um ambiente que ainda não contratou o serviço.
+    O provedor do áudio é o mesmo da leitura semântica (``EITHRA_LLM_*``) por
+    padrão, mas pode ter endereço e credencial próprios (``EITHRA_AUDIO_*``).
+    O que o áudio precisa de próprio é o modelo de transcrição — sem ele não há
+    para onde enviar, e isso não é erro: é o estado normal de um ambiente que
+    ainda não contratou o serviço.
     """
-    return bool(
-        getattr(settings, "EITHRA_LLM_API_KEY", "").strip()
-        and getattr(settings, "EITHRA_AUDIO_MODEL", "").strip()
-    )
+    return bool(_credencial() and getattr(settings, "EITHRA_AUDIO_MODEL", "").strip())
 
 
 def transcrever(pedido: PedidoDeAudio) -> Transcricao:
@@ -291,11 +305,11 @@ def _limite_de_bytes() -> int:
 def _endereco() -> str:
     """O endereço da transcrição, a partir da base já configurada.
 
-    Mesmo provedor e mesmo formato da leitura semântica: trocar de serviço é
-    trocar variável de ambiente, não código.
+    Mesmo provedor e mesmo formato da leitura semântica por padrão; com
+    ``EITHRA_AUDIO_BASE_URL`` informado, o áudio vai para o provedor dele.
+    Trocar de serviço é trocar variável de ambiente, não código.
     """
-    base = getattr(settings, "EITHRA_LLM_BASE_URL", "").strip() or ""
-    return f"{base.rstrip('/')}/audio/transcriptions"
+    return f"{_base().rstrip('/')}/audio/transcriptions"
 
 
 def _pedir_transcricao(pedido: PedidoDeAudio, *, formato: str) -> dict:
@@ -326,7 +340,7 @@ def _pedir_transcricao(pedido: PedidoDeAudio, *, formato: str) -> dict:
         data=corpo,
         headers={
             # A credencial sai daqui e não é registrada em lugar nenhum.
-            "Authorization": f"Bearer {settings.EITHRA_LLM_API_KEY}",
+            "Authorization": f"Bearer {_credencial()}",
             "Content-Type": f"multipart/form-data; boundary={boundary}",
         },
         method="POST",

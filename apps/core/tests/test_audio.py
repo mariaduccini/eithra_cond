@@ -82,6 +82,53 @@ class DisponibilidadeTests(SimpleTestCase):
     def test_com_credencial_e_modelo_esta_disponivel(self):
         self.assertTrue(audio.disponivel())
 
+    @override_settings(
+        EITHRA_LLM_API_KEY="",
+        EITHRA_AUDIO_API_KEY="chave-so-do-audio",
+        EITHRA_AUDIO_MODEL=MODELO,
+    )
+    def test_credencial_propria_do_audio_basta(self):
+        """O áudio pode ter provedor só dele, sem credencial da leitura semântica."""
+        self.assertTrue(audio.disponivel())
+
+
+class EnderecoProprioDoAudioTests(SimpleTestCase):
+    """O áudio pode ter endereço e credencial próprios, sem mexer na leitura."""
+
+    @override_settings(
+        EITHRA_LLM_API_KEY="chave-llm",
+        EITHRA_LLM_BASE_URL="https://llm.invalido/v1",
+        EITHRA_AUDIO_MODEL=MODELO,
+        EITHRA_AUDIO_API_KEY="chave-audio",
+        EITHRA_AUDIO_BASE_URL="https://audio.invalido/v1",
+    )
+    @patch("apps.core.audio.urllib.request.urlopen")
+    def test_usa_endereco_e_credencial_proprios_do_audio(self, urlopen):
+        urlopen.return_value = RespostaFalsa(corpo_json({"text": SENTENCA}))
+
+        audio.transcrever(pedido())
+
+        requisicao = urlopen.call_args.args[0]
+        self.assertTrue(requisicao.full_url.startswith("https://audio.invalido/v1"))
+        self.assertEqual(requisicao.headers["Authorization"], "Bearer chave-audio")
+
+    @override_settings(
+        EITHRA_LLM_API_KEY="chave-llm",
+        EITHRA_LLM_BASE_URL="https://llm.invalido/v1",
+        EITHRA_AUDIO_MODEL=MODELO,
+        EITHRA_AUDIO_API_KEY="",
+        EITHRA_AUDIO_BASE_URL="",
+    )
+    @patch("apps.core.audio.urllib.request.urlopen")
+    def test_sem_endereco_proprio_cai_no_da_leitura_semantica(self, urlopen):
+        urlopen.return_value = RespostaFalsa(corpo_json({"text": SENTENCA}))
+
+        audio.transcrever(pedido())
+
+        requisicao = urlopen.call_args.args[0]
+        self.assertTrue(requisicao.full_url.startswith("https://llm.invalido/v1"))
+        self.assertEqual(requisicao.headers["Authorization"], "Bearer chave-llm")
+
 
 class RecusaAntesDoServicoTests(SimpleTestCase):
     """O que não tem como dar certo é recusado aqui, sem chamar o provedor."""

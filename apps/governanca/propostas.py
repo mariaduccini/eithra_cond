@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
+
 from apps.condominios.models import somente_digitos
 
 from .constants import NivelDaVerificacao
@@ -369,6 +371,114 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
             )
         )
     return resultado
+
+
+# -- Escopo com IA (opcional) ---------------------------------------------------
+#
+# A leitura por regras diz o que está escrito; a IA diz o que aquilo significa:
+# o que a proposta cobre, o que deixa de fora e o que ainda precisa ser
+# perguntado. Ela nunca dá número — valor e quantidade continuam vindo da
+# extração determinística. Sem serviço configurado, nada muda.
+
+# O que se pede ao serviço. Instrução curta e sem número: a IA só descreve.
+INSTRUCAO_DO_ESCOPO = (
+    "Você lê propostas de fornecedor para um condomínio. Responda apenas com um "
+    "objeto JSON, sem texto em volta, com as chaves: \"itens\" (lista de frases "
+    "curtas descrevendo o que a proposta oferece), \"cobre\" (lista do que está "
+    "claramente incluso), \"nao_cobre\" (lista do que a proposta deixa de fora ou "
+    "condiciona) e \"perguntas\" (no máximo 5 perguntas objetivas para esclarecer o "
+    "que ficou em aberto). Não escreva valores em reais nem quantidades: só "
+    "descreva o escopo e faça as perguntas."
+)
+
+# Quanto do texto da proposta vai no pedido. É um recorte generoso; a proposta
+# que passar disso é lida pela parte final, que é onde ficam preço e condições.
+LIMITE_DO_TEXTO_PARA_IA = 12000
+LIMITE_DE_ITENS_DA_IA = 40
+LIMITE_DE_PERGUNTAS_DA_IA = 5
+
+
+def _limpar_lista_de_texto(valor, limite: int = 0) -> list[str]:
+    """As frases de uma lista, sem vazios e sem número solto.
+
+    A IA só devolve descrição: item que seja só número ou valor em reais é
+    descartado, porque valor e quantidade não vêm dela.
+    """
+    if not isinstance(valor, list):
+        return []
+    frases: list[str] = []
+    for bruto in valor:
+        if not isinstance(bruto, str):
+            continue
+        frase = " ".join(bruto.split())[:200]
+        if not frase or _e_so_numero(frase):
+            continue
+        frases.append(frase)
+        if limite and len(frases) >= limite:
+            break
+    return frases
+
+
+def _e_so_numero(frase: str) -> bool:
+    """Diz se a frase é apenas um valor em reais ou uma quantidade."""
+    sem_moeda = re.sub(r"R\$", "", frase).strip()
+    return bool(sem_moeda) and not re.search(r"[A-Za-zÀ-ÿ]", sem_moeda)
+
+
+def _pedido_do_escopo(texto: str, entregas) -> str:
+    """O texto enviado ao serviço: o escopo esperado e a proposta lida."""
+    partes = []
+    if entregas:
+        partes.append("Entregas previstas nesta etapa:")
+        partes.extend(f"- {nome}" for nome in entregas)
+        partes.append("")
+    partes.append("Proposta do fornecedor:")
+    partes.append((texto or "")[-LIMITE_DO_TEXTO_PARA_IA:])
+    return "\n".join(partes)
+
+
+def _leitor_padrao(sistema: str, pedido: str):
+    """Chama o serviço de leitura com o limite longo de documento."""
+    from apps.core import llm
+
+    return llm.pedir_json_para(
+        sistema=sistema,
+        pedido=pedido,
+        base_url=getattr(settings, "EITHRA_LLM_BASE_URL", ""),
+        modelo=getattr(settings, "EITHRA_LLM_MODEL", ""),
+        api_key=getattr(settings, "EITHRA_LLM_API_KEY", ""),
+        timeout=getattr(settings, "EITHRA_LLM_TIMEOUT_DOCUMENTO", 60.0),
+    )
+
+
+def escopo_com_ia(texto: str, entregas=None, *, leitor=None) -> dict | None:
+    """O escopo e as perguntas que a IA leu, ou ``None`` quando não há IA.
+
+    Sem serviço configurado — ou com qualquer falha — a resposta é ``None`` e a
+    tela fica exatamente como na leitura por regras. Nenhum número da IA é
+    guardado: valor e quantidade continuam vindo da extração determinística.
+    """
+    from apps.core import llm
+
+    if not (texto or "").strip():
+        return None
+    if leitor is None:
+        if not llm.disponivel():
+            return None
+        leitor = _leitor_padrao
+
+    objeto = leitor(INSTRUCAO_DO_ESCOPO, _pedido_do_escopo(texto, entregas))
+    if not isinstance(objeto, dict):
+        return None
+    return {
+        "itens": _limpar_lista_de_texto(objeto.get("itens"), LIMITE_DE_ITENS_DA_IA),
+        "cobre": _limpar_lista_de_texto(objeto.get("cobre")),
+        "nao_cobre": _limpar_lista_de_texto(objeto.get("nao_cobre")),
+        "perguntas": _limpar_lista_de_texto(
+            objeto.get("perguntas"), LIMITE_DE_PERGUNTAS_DA_IA
+        ),
+        "modelo": getattr(settings, "EITHRA_LLM_MODEL", ""),
+    }
 
 
 # -- Comparação -----------------------------------------------------------------

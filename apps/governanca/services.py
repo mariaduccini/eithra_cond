@@ -1417,6 +1417,19 @@ def _valor_em_texto(valor) -> str:
     return f"{'.'.join(casas)},{centavos}"
 
 
+def _entregas_da_proposta(projeto_item) -> list[str]:
+    """Os nomes das entregas da etapa, para orientar a leitura da IA.
+
+    A proposta responde a uma etapa: o que ela deve cobrir são as entregas
+    daquela etapa. Se o destino já é uma entrega, ou não é projeto nenhum
+    (uma demanda), a lista fica com o próprio nome — ou vazia.
+    """
+    if projeto_item is None:
+        return []
+    filhos = [filho.nome for filho in projeto_item.filhos.all()]
+    return filhos or [projeto_item.nome]
+
+
 @transaction.atomic
 def registrar_proposta(
     *, condominio, criado_por, texto: str, documento=None, projeto_item=None, demanda=None
@@ -1424,14 +1437,17 @@ def registrar_proposta(
     """Lê o texto da proposta e guarda a leitura com a conferência.
 
     O fornecedor é casado pelo CNPJ no cadastro. Sem cadastro, fica o nome lido
-    e a tela oferece o atalho para cadastrá-lo.
+    e a tela oferece o atalho para cadastrá-lo. A conferência por regras fica em
+    ``conferencias``; quando há serviço de leitura configurado, o escopo lido
+    pela IA fica em ``ia`` — e a ausência dela não muda mais nada.
     """
     _exigir_condominio(condominio)
     _exigir_autor(criado_por)
     projeto_item, demanda = _destino_da_proposta(projeto_item, demanda)
     leitura = propostas.ler_proposta(texto)
     fornecedor = _fornecedor_por_cnpj(condominio, leitura.cnpj)
-    verificacao = propostas.verificar(leitura, texto, fornecedor=fornecedor)
+    conferencias = propostas.verificar(leitura, texto, fornecedor=fornecedor)
+    escopo = propostas.escopo_com_ia(texto, _entregas_da_proposta(projeto_item))
     return PropostaFornecedor.objects.create(
         condominio=condominio,
         projeto_item=projeto_item,
@@ -1442,7 +1458,7 @@ def registrar_proposta(
         cnpj=leitura.cnpj,
         valor_total_declarado=leitura.valor_total_declarado,
         itens=[item.como_dicionario() for item in leitura.itens],
-        verificacao=verificacao,
+        verificacao={"conferencias": conferencias, "ia": escopo},
         situacao=SituacaoProposta.RECEBIDA,
         criado_por=criado_por,
     )

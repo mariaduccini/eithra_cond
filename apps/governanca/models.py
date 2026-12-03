@@ -2988,11 +2988,31 @@ class PropostaFornecedor(models.Model):
         """Quantas linhas a leitura reconheceu na proposta."""
         return len(self.itens or [])
 
+    def conferencias(self) -> list[dict]:
+        """As conferências automáticas, no formato antigo (lista) ou no novo.
+
+        A verificação passou a guardar também o escopo lido pela IA, sob a chave
+        ``ia``. Propostas gravadas antes disso têm só a lista — e continuam
+        sendo lidas aqui, sem migração de dado.
+        """
+        dados = self.verificacao
+        if isinstance(dados, dict):
+            return list(dados.get("conferencias") or [])
+        return list(dados or [])
+
+    def escopo_da_ia(self) -> dict | None:
+        """O escopo lido pela IA, quando houve serviço de leitura configurado."""
+        dados = self.verificacao
+        if isinstance(dados, dict):
+            ia = dados.get("ia")
+            return ia if isinstance(ia, dict) else None
+        return None
+
     def atencoes(self) -> int:
         """Quantas conferências pedem atenção ou apontam falta."""
         return sum(
             1
-            for linha in (self.verificacao or [])
+            for linha in self.conferencias()
             if linha.get("nivel") in (NivelDaVerificacao.ATENCAO, NivelDaVerificacao.FALTA)
         )
 

@@ -458,6 +458,10 @@ EITHRA_LLM_MODEL = env("EITHRA_LLM_MODEL", default="").strip()
 # Curto de propósito: a leitura semântica é uma ajuda, e o registro da demanda
 # não pode ficar esperando por ela.
 EITHRA_LLM_TIMEOUT = env.float("EITHRA_LLM_TIMEOUT", default=6.0)
+# Ler um documento inteiro — uma proposta anexada, por exemplo — leva bem mais
+# que ler um relato curto. Quem lê arquivo usa este limite; a leitura semântica
+# de demanda continua com o curto acima.
+EITHRA_LLM_TIMEOUT_DOCUMENTO = env.float("EITHRA_LLM_TIMEOUT_DOCUMENTO", default=60.0)
 
 # ---------------------------------------------------------------------------
 # Inspetor do prédio: resumo pela IA local (opcional)
@@ -493,6 +497,11 @@ EITHRA_INSPETOR_TIMEOUT = env.float("EITHRA_INSPETOR_TIMEOUT", default=600.0)
 # SEM o modelo configurado, a entrada por voz fica indisponível e o registro por
 # texto continua igual: não há erro 500 e nenhuma tela quebra.
 EITHRA_AUDIO_MODEL = env("EITHRA_AUDIO_MODEL", default="").strip()
+# Endereço e credencial próprios da transcrição, quando o áudio é servido por
+# outro provedor que a leitura semântica. Vazios, valem os da leitura semântica
+# acima — é o mesmo provedor no caso comum.
+EITHRA_AUDIO_BASE_URL = env("EITHRA_AUDIO_BASE_URL", default="").strip()
+EITHRA_AUDIO_API_KEY = env("EITHRA_AUDIO_API_KEY", default="").strip()
 # Idioma padrão da transcrição, quando o pedido não informa outro.
 EITHRA_AUDIO_IDIOMA = env("EITHRA_AUDIO_IDIOMA", default="pt").strip()
 # Um recado operacional é curto, mas transcrever é mais lento que ler: o limite
