@@ -18,6 +18,7 @@ from apps.balancos.services import (
     formatar_tamanho,
     gerar_acesso_temporario,
     montar_chave,
+    preparar_conteudo,
     receber_importacao,
     sanitizar_nome,
     validar_arquivo,
@@ -78,15 +79,17 @@ class ValidacaoDeArquivoTests(TestCase):
 
     @override_settings(BALANCOS_MAX_UPLOAD_BYTES=64)
     def test_respeita_tamanho_maximo(self):
+        """Um PDF que não cabe nem depois de reduzido é recusado."""
         grande = b"%PDF-1.4\n" + b"x" * 200
         with self.assertRaises(ErroDeValidacaoDeArquivo):
-            validar_arquivo(pdf(conteudo=grande))
+            preparar_conteudo(pdf(conteudo=grande))
 
     def test_aviso_de_tamanho_em_linguagem_comum(self):
         with self.assertRaises(ErroDeValidacaoDeArquivo) as capturado:
             with override_settings(BALANCOS_MAX_UPLOAD_BYTES=64):
-                validar_arquivo(pdf(conteudo=b"%PDF-1.4\n" + b"x" * 200))
-        self.assertIn("64 bytes", str(capturado.exception))
+                preparar_conteudo(pdf(conteudo=b"%PDF-1.4\n" + b"x" * 200))
+        self.assertIn("O limite é 64 bytes", str(capturado.exception))
+        self.assertIn("Envie o PDF compactado", str(capturado.exception))
 
     def test_nome_original_perde_caminho_e_controle(self):
         nome = sanitizar_nome("C:\\Users\\alguem\\Balanço\x00.pdf")

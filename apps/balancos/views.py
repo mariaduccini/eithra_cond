@@ -84,6 +84,7 @@ from apps.balancos.services import (
     ErroDeConfirmacao,
     ErroDeExclusao,
     ErroDeReleitura,
+    ErroDeValidacaoDeArquivo,
     confirmar_importacao,
     corrigir_balanco,
     excluir_importacao,
@@ -131,11 +132,18 @@ def importar(request):
     if not formulario.is_valid():
         return _render(request, condominios=condominios, formulario=formulario, status=400)
 
-    resultado = receber_importacao(
-        condominio=formulario.cleaned_data["condominio"],
-        usuario=request.user,
-        arquivo=formulario.cleaned_data["arquivo"],
-    )
+    try:
+        resultado = receber_importacao(
+            condominio=formulario.cleaned_data["condominio"],
+            usuario=request.user,
+            arquivo=formulario.cleaned_data["arquivo"],
+        )
+    except ErroDeValidacaoDeArquivo as erro:
+        # A recusa por tamanho só aparece depois de o PDF grande ter sido
+        # reduzido e ainda assim passar do limite. O aviso volta no formulário,
+        # junto com o arquivo escolhido.
+        formulario.add_error("arquivo", str(erro))
+        return _render(request, condominios=condominios, formulario=formulario, status=400)
 
     if resultado.duplicada:
         messages.warning(

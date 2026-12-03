@@ -33,7 +33,7 @@ from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from apps.balancos import correcoes
-from apps.balancos.compressao_pdf import comprimir_pdf
+from apps.balancos.compressao_pdf import comprimir_pdf, reduzir_pdf
 from apps.balancos.constants import (
     LayoutBalanco,
     ProcessamentoBalanco,
@@ -135,10 +135,14 @@ def conteudo_inicia_com_pdf(arquivo) -> bool:
 
 
 def validar_arquivo(arquivo) -> None:
-    """Confere o arquivo antes de qualquer gravação.
+    """Confere o formato do arquivo antes de qualquer gravação.
 
     Um arquivo que não passa daqui não vira nem registro: não houve
     recebimento, então não há o que guardar.
+
+    O tamanho não é decidido aqui: um balancete escaneado pode passar do
+    limite e ainda assim caber depois de reduzido. Quem decide é
+    ``preparar_conteudo``, que tenta reduzir o PDF antes de recusar.
     """
     if arquivo is None:
         raise ErroDeValidacaoDeArquivo("Escolha o arquivo do balanço em PDF.")
@@ -151,13 +155,6 @@ def validar_arquivo(arquivo) -> None:
     if tamanho <= 0:
         raise ErroDeValidacaoDeArquivo("O arquivo está vazio.")
 
-    limite = limite_de_upload()
-    if limite and tamanho > limite:
-        raise ErroDeValidacaoDeArquivo(
-            f"O arquivo tem {formatar_tamanho(tamanho)} e passa do limite de "
-            f"{formatar_tamanho(limite)}."
-        )
-
     informado = (getattr(arquivo, "content_type", "") or "").split(";")[0].strip().lower()
     if informado and informado != MIME_PDF:
         raise ErroDeValidacaoDeArquivo("O arquivo precisa estar em PDF.")
@@ -166,6 +163,46 @@ def validar_arquivo(arquivo) -> None:
         raise ErroDeValidacaoDeArquivo(
             "O arquivo não parece um PDF de verdade. Confira o documento e envie de novo."
         )
+
+
+# O conteúdo já reduzido fica preso ao próprio arquivo recebido. A redução é
+# cara e não deve acontecer duas vezes — na validação do formulário e no
+# recebimento.
+_CONTEUDO_PREPARADO = "_eithra_conteudo_preparado"
+
+
+def preparar_conteudo(arquivo) -> bytes:
+    """Devolve o conteúdo do arquivo, reduzindo o PDF grande antes de recusar.
+
+    Um balancete escaneado chega fácil a dezenas de MB. Recusar de imediato
+    obrigaria a gestão a compactar por fora. Aqui o PDF é reescrito — primeiro
+    pelo Ghostscript, quando existe, depois pelo pypdf/pypdfium2 — e só é
+    recusado se continuar acima do limite. A recusa diz o tamanho e o limite e
+    o que fazer. Nunca aumenta o limite para aceitar.
+    """
+    guardado = getattr(arquivo, _CONTEUDO_PREPARADO, None)
+    if guardado is not None:
+        return guardado
+
+    conteudo = ler_conteudo(arquivo)
+    limite = limite_de_upload()
+    if limite and len(conteudo) > limite:
+        conteudo = comprimir_pdf(conteudo)
+        if len(conteudo) > limite:
+            conteudo = reduzir_pdf(conteudo, alvo=limite)
+        if len(conteudo) > limite:
+            original = int(getattr(arquivo, "size", 0) or len(conteudo))
+            raise ErroDeValidacaoDeArquivo(
+                f"O arquivo tem {formatar_tamanho(original)}. "
+                f"O limite é {formatar_tamanho(limite)}. "
+                "Envie o PDF compactado ou só as páginas do balancete."
+            )
+
+    try:
+        setattr(arquivo, _CONTEUDO_PREPARADO, conteudo)
+    except (AttributeError, TypeError):
+        pass
+    return conteudo
 
 
 def montar_chave(*, condominio, importacao) -> str:
@@ -208,11 +245,11 @@ def receber_importacao(*, condominio, usuario, arquivo) -> ResultadoDoRecebiment
     modelo atual — os dados financeiros lidos da camada textual do PDF.
     """
     validar_arquivo(arquivo)
-    conteudo = ler_conteudo(arquivo)
-    # Um PDF escaneado pode passar de 20 MB. Comprimir antes de calcular o hash
-    # faz com que o hash, o tamanho e o objeto guardado descrevam todos o mesmo
-    # arquivo — o comprimido —, e a duplicidade continua correta.
-    conteudo = comprimir_pdf(conteudo)
+    # O PDF grande é reduzido aqui, antes de qualquer recusa por tamanho, e o
+    # mesmo conteúdo reduzido é o que vira hash, objeto guardado e leitura — o
+    # hash, o tamanho e o arquivo descrevem todos a mesma coisa, e a
+    # duplicidade continua correta.
+    conteudo = preparar_conteudo(arquivo)
     sha256 = calcular_hash(conteudo)
 
     ja_recebida = verificar_duplicidade(condominio, sha256)

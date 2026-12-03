@@ -271,11 +271,13 @@ EITHRA_STORAGE_PROVIDER = env("EITHRA_STORAGE_PROVIDER", default="").strip().low
 # recusado: não existe queda silenciosa para outro lugar.
 BALANCOS_STORAGE_PROVIDER = env("BALANCOS_STORAGE_PROVIDER", default="")
 BALANCOS_STORAGE_BUCKET = env("BALANCOS_STORAGE_BUCKET", default="")
-# 150 MB. Um balanço antigo pode vir escaneado, com muitas páginas e anexos; o
+# 50 MB. Um balanço antigo pode vir escaneado, com muitas páginas e anexos; o
 # limite existe para recusar cedo um arquivo absurdo, não para apertar o uso. O
-# que passar de 20 MB é comprimido com o Ghostscript antes de ser guardado.
+# que passar do limite é comprimido (Ghostscript, quando existe) e reescrito
+# (pypdf/pypdfium2, a 150 dpi) antes de ser recusado — o limite não sobe para
+# aceitar.
 BALANCOS_MAX_UPLOAD_BYTES = env.int(
-    "BALANCOS_MAX_UPLOAD_BYTES", default=150 * 1024 * 1024
+    "BALANCOS_MAX_UPLOAD_BYTES", default=50 * 1024 * 1024
 )
 # Validade do acesso temporário ao arquivo. Curta de propósito: é o suficiente
 # para abrir o documento, não para deixar um endereço circulando.

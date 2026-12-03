@@ -311,15 +311,20 @@ def navigation(request):
     """Disponibiliza apenas os itens de menu que fazem sentido para quem está vendo."""
     usuario = getattr(request, "user", None)
     aberta = getattr(getattr(request, "resolver_match", None), "view_name", None)
+    # O mesmo grupo e vários de seus filhos perguntam a mesma coisa ao domínio
+    # (por exemplo, "Governança" aparece para quem vê governança em algum
+    # condomínio). A resposta vale para a requisição inteira: o menu pergunta
+    # uma vez por regra, não uma vez por item.
+    respondidas = {}
     itens = [
-        _preparar(item, usuario, aberta)
+        _preparar(item, usuario, aberta, respondidas)
         for item in NAVIGATION
-        if _aparece_para(item, usuario)
+        if _aparece_para(item, usuario, respondidas)
     ]
     return {"navigation": itens}
 
 
-def _preparar(item, usuario, aberta):
+def _preparar(item, usuario, aberta, respondidas):
     """Copia o item com os filhos visíveis e marca o que corresponde à tela aberta.
 
     A cópia existe para que o destaque de hoje não fique gravado no menu de
@@ -329,18 +334,20 @@ def _preparar(item, usuario, aberta):
     filhos = [
         {**filho, "ativo": _esta_ativo(filho, aberta)}
         for filho in item.get("filhos", ())
-        if _aparece_para(filho, usuario)
+        if _aparece_para(filho, usuario, respondidas)
     ]
     ativo = _esta_ativo(item, aberta) or any(filho["ativo"] for filho in filhos)
     return {**item, "filhos": filhos, "ativo": ativo}
 
 
-def _aparece_para(item, usuario) -> bool:
+def _aparece_para(item, usuario, respondidas) -> bool:
     """Item sem exigência aparece sempre; com exigência, quem responde é o domínio."""
     exigencia = item.get("visivel_para")
     if exigencia is None:
         return True
-    return bool(exigencia(usuario))
+    if exigencia not in respondidas:
+        respondidas[exigencia] = bool(exigencia(usuario))
+    return respondidas[exigencia]
 
 
 def _esta_ativo(item, aberta) -> bool:

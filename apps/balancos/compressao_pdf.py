@@ -12,6 +12,7 @@ conveniência não pode impedir o recebimento de um documento legítimo.
 """
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import subprocess
@@ -100,3 +101,104 @@ def comprimir_pdf(
     if not comprimido or len(comprimido) >= len(conteudo):
         return conteudo
     return comprimido
+
+
+# Resolução das imagens quando o PDF precisa encolher a ponto de virar imagem.
+# 150 dpi é o bastante para ler um balancete na tela sem abrir mão da leitura.
+DPI_DE_LEITURA = 150
+
+
+def reduzir_pdf(conteudo: bytes, *, alvo: int) -> bytes:
+    """Tenta reduzir um PDF grande sem depender de programa externo.
+
+    Duas tentativas, do mais barato ao mais agressivo:
+
+    1. o ``pypdf`` remove objetos repetidos e comprime os fluxos, preservando a
+       camada textual — o caso de um PDF de texto que ficou grande por folga;
+    2. se ainda passar do alvo, o ``pypdfium2`` reescreve cada página como
+       imagem a 150 dpi — o caso do balancete escaneado, que perde a camada que
+       ninguém lê e encolhe muito.
+
+    Devolve o menor resultado entre o original e o que cada passo conseguiu.
+    Nunca devolve algo maior que a entrada e nunca lança: reduzir é uma
+    tentativa a mais antes de recusar, não uma obrigação do fluxo.
+    """
+    menor = conteudo
+    if alvo and len(menor) <= alvo:
+        return menor
+
+    reduzido = _reduzir_objetos(conteudo)
+    if reduzido is not None and len(reduzido) < len(menor):
+        menor = reduzido
+    if alvo and len(menor) <= alvo:
+        return menor
+
+    reescrito = _reescrever_como_imagem(menor)
+    if reescrito is not None and len(reescrito) < len(menor):
+        menor = reescrito
+    return menor
+
+
+def _reduzir_objetos(conteudo: bytes) -> bytes | None:
+    """Remove duplicatas e comprime os fluxos com o pypdf."""
+    try:
+        from pypdf import PdfReader, PdfWriter
+    except ImportError:
+        return None
+    try:
+        leitor = PdfReader(io.BytesIO(conteudo))
+        escritor = PdfWriter(clone_from=leitor)
+        for pagina in escritor.pages:
+            try:
+                pagina.compress_content_streams()
+            except Exception:
+                # Uma página sem fluxo de conteúdo não impede as outras.
+                continue
+        try:
+            escritor.compress_identical_objects(
+                remove_identicals=True, remove_orphans=True
+            )
+        except Exception:
+            # Sem o dicionário /Info, o pypdf tropeça aqui. É só um ganho extra:
+            # a compressão dos fluxos, que é o ganho real, já aconteceu.
+            pass
+        saida = io.BytesIO()
+        escritor.write(saida)
+    except Exception:
+        return None
+    return saida.getvalue() or None
+
+
+def _reescrever_como_imagem(conteudo: bytes) -> bytes | None:
+    """Reescreve as páginas como imagem a 150 dpi, com o pypdfium2."""
+    try:
+        import pypdfium2 as pdfium
+    except ImportError:
+        return None
+
+    documento = None
+    try:
+        documento = pdfium.PdfDocument(conteudo)
+        escala = DPI_DE_LEITURA / 72
+        imagens = [
+            pagina.render(scale=escala).to_pil().convert("RGB") for pagina in documento
+        ]
+        if not imagens:
+            return None
+        saida = io.BytesIO()
+        imagens[0].save(
+            saida,
+            "PDF",
+            save_all=True,
+            append_images=imagens[1:],
+            resolution=float(DPI_DE_LEITURA),
+        )
+    except Exception:
+        return None
+    finally:
+        if documento is not None:
+            try:
+                documento.close()
+            except Exception:
+                pass
+    return saida.getvalue() or None
