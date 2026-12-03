@@ -679,6 +679,9 @@ class AssembleiaViewTests(TestCase):
         self.assertContains(resposta, "ainda sem valor")
 
     def test_levar_para_o_plano_cria_projeto_e_vinculo(self):
+        # A seção 3 mudou: só entra a demanda que a gestão marcou para o plano, e
+        # o assunto curto é o nome do grupo — nunca o título da demanda. O POST
+        # leva o grupo inteiro, por assunto e ids.
         morador = Pessoa.objects.create(
             condominio=self.condominio, nome="Fulana de Tal"
         )
@@ -688,15 +691,21 @@ class AssembleiaViewTests(TestCase):
             criado_por=self.gestao,
             origem=OrigemDemanda.MORADOR,
             solicitante=morador,
+            sugestao_para_plano=True,
+            assunto_do_plano="Iluminação da garagem",
         )
         self.assertEqual(len(assembleia.pedidos_sem_plano(self.condominio)), 1)
 
         resposta = self.client.post(
             reverse("governanca:levar_para_o_plano"),
-            {"condominio": str(self.condominio.pk), "demanda": str(demanda.pk)},
+            {
+                "condominio": str(self.condominio.pk),
+                "assunto": "Iluminação da garagem",
+                "ids": str(demanda.pk),
+            },
         )
         self.assertEqual(resposta.status_code, 302)
-        projeto = Projeto.objects.get(nome="Trocar as lâmpadas da garagem")
+        projeto = Projeto.objects.get(nome="Iluminação da garagem")
         self.assertEqual(projeto.classe, ClasseProjeto.PEDIDO)
         self.assertTrue(
             ProjetoDemanda.objects.filter(projeto=projeto, demanda=demanda).exists()

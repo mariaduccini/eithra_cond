@@ -23,9 +23,8 @@ depois como divergência de total, e a assembleia perderia o sentido.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
-
-from django.db.models import Q
 
 from apps.balancos.categorias import eh_movimentacao_interna
 from apps.balancos.contratos import de_dicionario_validado
@@ -465,6 +464,112 @@ def base_financeira(condominio) -> BaseFinanceira:
     )
 
 
+def balancos_usados(condominio) -> tuple[dict, ...]:
+    """Os balanços que a base usou, para a assembleia abrir no toque.
+
+    É a mesma lista que alimenta a média: competência, receita, despesa e a
+    chave do balanço, para a tela ligar ao mês que sustentou o número.
+    """
+    linhas = []
+    for balanco, validado in _balancos_do_condominio(condominio):
+        linhas.append(
+            {
+                "competencia": balanco.competencia,
+                "receita": _decimal(validado.receitas_total),
+                "despesa": _decimal(validado.despesas_total),
+                "balanco_pk": balanco.pk,
+            }
+        )
+    return tuple(linhas)
+
+
+@dataclass(frozen=True)
+class BarraDaFalta:
+    """Uma barra do gráfico "de onde vem a falta"."""
+
+    rotulo: str
+    valor: Decimal
+    sinal: str
+
+
+def onde_vem_a_falta(base: BaseFinanceira) -> tuple[BarraDaFalta, ...]:
+    """As barras que mostram de onde vem o resultado do mês.
+
+    O dia a dia é o que fecha sem a taxa extra e sem as obras; a taxa extra
+    entra como alívio; as obras e extraordinários saem; e o resultado é a soma
+    das três — o mesmo número que a média já mostra, aberto em partes.
+    """
+    if not base.meses_usados:
+        return ()
+    return (
+        BarraDaFalta("Dia a dia", base.resultado_recorrente, ""),
+        BarraDaFalta("Taxa extra", base.taxa_extra_media, "+"),
+        BarraDaFalta(
+            "Obras e extraordinários", -base.despesa_extraordinaria_media, "−"
+        ),
+        BarraDaFalta("Resultado", base.resultado_medio, ""),
+    )
+
+
+# Meses de antecedência com que a assembleia avisa que a taxa extra vai acabar.
+MESES_DE_ANTECEDENCIA = 6
+
+MESES_ABREVIADOS = (
+    "",
+    "jan",
+    "fev",
+    "mar",
+    "abr",
+    "mai",
+    "jun",
+    "jul",
+    "ago",
+    "set",
+    "out",
+    "nov",
+    "dez",
+)
+
+
+@dataclass(frozen=True)
+class AvisoDaTaxaExtra:
+    """O aviso âmbar: a taxa extra acaba e a falta do dia a dia fica descoberta."""
+
+    mes_ano: str
+    falta: Decimal
+
+
+def _soma_meses(referencia: date, meses: int) -> date:
+    """A data ``meses`` à frente, no primeiro dia do mês."""
+    total = referencia.month - 1 + meses
+    ano = referencia.year + total // 12
+    mes = total % 12 + 1
+    return date(ano, mes, 1)
+
+
+def aviso_da_taxa_extra(condominio, base: BaseFinanceira) -> AvisoDaTaxaExtra | None:
+    """O aviso quando a taxa extra acaba em até seis meses.
+
+    A taxa extra não pode sustentar o dia a dia. Quando ela tem data para
+    terminar, e essa data está próxima, a assembleia diz o que fica descoberto:
+    a falta do dia a dia, sem o reajuste. Sem data, sem falta ou fora do prazo,
+    não há aviso.
+    """
+    termina = getattr(condominio, "taxa_extra_termina_em", None)
+    if termina is None or not base.meses_usados:
+        return None
+    hoje = date.today()
+    if not (hoje <= termina <= _soma_meses(hoje, MESES_DE_ANTECEDENCIA)):
+        return None
+    falta = max(ZERO, -base.resultado_recorrente)
+    if falta <= ZERO:
+        return None
+    return AvisoDaTaxaExtra(
+        mes_ano=f"{MESES_ABREVIADOS[termina.month]}/{termina.year}",
+        falta=falta,
+    )
+
+
 # -- A escada -------------------------------------------------------------------
 
 
@@ -629,17 +734,25 @@ def aumento_por_tipo(
 # -- O que precisa ser feito ----------------------------------------------------
 
 
+# A classe ainda não escolhida. Não é uma quarta classe: é a falta dela, e a
+# tela a mostra como um pedido de decisão — nunca como melhoria por omissão.
+CLASSE_SEM_ATRIBUICAO = ""
+TITULO_SEM_CLASSE = "Sem classe"
+
+
 @dataclass(frozen=True)
 class ItemDoPlano:
-    """Um projeto como a assembleia o lê: nome, valor e o que o move."""
+    """Um projeto como a assembleia o lê: nome, classe, valor e o que o move."""
 
     id: str
     nome: str
+    classe: str
     valor: Decimal
     fonte_do_valor: str
     fonte_rotulo: str
     situacao: str
     sem_valor: bool
+    sem_classe: bool
     pedidos_de_moradores: int
 
 
@@ -695,64 +808,93 @@ def projetos_do_plano(condominio) -> tuple[BlocoDoPlano, ...]:
         .filter(status__in=STATUS_QUE_ENTRAM)
         .prefetch_related("demandas_vinculadas__demanda")
     )
-    por_classe = {classe: [] for classe, _ in TITULOS_DAS_CLASSES}
+    classes_conhecidas = [classe for classe, _ in TITULOS_DAS_CLASSES]
+    por_classe = {classe: [] for classe in classes_conhecidas}
+    por_classe[CLASSE_SEM_ATRIBUICAO] = []
     for projeto in projetos:
         classe = (
-            projeto.classe if projeto.classe in por_classe else ClasseProjeto.MELHORIA
+            projeto.classe
+            if projeto.classe in classes_conhecidas
+            else CLASSE_SEM_ATRIBUICAO
         )
         por_classe[classe].append(
             ItemDoPlano(
                 id=str(projeto.pk),
                 nome=projeto.nome,
+                classe=classe,
                 valor=valor_do_projeto(projeto),
                 fonte_do_valor=projeto.fonte_do_valor,
                 fonte_rotulo=_rotulo_fonte(projeto.fonte_do_valor),
                 situacao=projeto.get_status_display(),
                 sem_valor=projeto.previsto_total <= ZERO,
+                sem_classe=classe == CLASSE_SEM_ATRIBUICAO,
                 pedidos_de_moradores=_pedidos_de_moradores(projeto),
             )
         )
 
     blocos = []
     for classe, titulo in TITULOS_DAS_CLASSES:
-        itens = tuple(por_classe[classe])
+        blocos.append(_bloco_de(classe, titulo, por_classe[classe]))
+    # A falta de classe não vira melhoria: vira um bloco próprio, no fim, para a
+    # assembleia cobrar a escolha em vez de esconder o projeto.
+    if por_classe[CLASSE_SEM_ATRIBUICAO]:
         blocos.append(
-            BlocoDoPlano(
-                classe=classe,
-                titulo=titulo,
-                itens=itens,
-                total=sum((item.valor for item in itens), ZERO),
-                sem_valor=sum(1 for item in itens if item.sem_valor),
+            _bloco_de(
+                CLASSE_SEM_ATRIBUICAO,
+                TITULO_SEM_CLASSE,
+                por_classe[CLASSE_SEM_ATRIBUICAO],
             )
         )
     return tuple(blocos)
 
 
+def _bloco_de(classe: str, titulo: str, itens) -> BlocoDoPlano:
+    """O bloco de uma classe, com os itens do maior valor para o menor."""
+    ordenados = tuple(sorted(itens, key=lambda item: item.valor, reverse=True))
+    return BlocoDoPlano(
+        classe=classe,
+        titulo=titulo,
+        itens=ordenados,
+        total=sum((item.valor for item in ordenados), ZERO),
+        sem_valor=sum(1 for item in ordenados if item.sem_valor),
+    )
+
+
 @dataclass(frozen=True)
 class PedidoSemPlano:
-    """Um pedido de morador que ainda não virou projeto."""
+    """Um assunto sugerido por moradores que ainda não virou projeto.
 
-    id: str
-    titulo: str
+    A assembleia lê o assunto — nunca o título, a descrição ou a unidade. Os
+    ids ficam guardados para o momento de levar o grupo inteiro ao plano.
+    """
+
+    assunto: str
+    quantidade: int
+    ids: tuple[str, ...]
 
 
 def pedidos_sem_plano(condominio) -> tuple[PedidoSemPlano, ...]:
-    """Os pedidos de morador ainda sem projeto — o que pode entrar no plano.
+    """Os assuntos sugeridos para o plano que ainda não viraram projeto.
 
-    A tela mostra só o título: nome de morador não aparece na assembleia, e a
-    gestão edita o título antes, se ele tiver um nome.
+    Só entra o que a gestão marcou como sugestão: a demanda de rotina não
+    aparece. As demandas são agrupadas pelo assunto curto — o que a gestão
+    escreveu, ou o nome da categoria quando ficou vazio —, e a tela mostra o
+    grupo com a contagem, nunca o texto da demanda.
     """
     vinculadas = ProjetoDemanda.objects.filter(
         demanda__condominio=condominio
     ).values_list("demanda_id", flat=True)
     demandas = (
-        Demanda.objects.filter(condominio=condominio)
+        Demanda.objects.filter(condominio=condominio, sugestao_para_plano=True)
         .exclude(status__in=(StatusDemanda.CONCLUIDA, StatusDemanda.CANCELADA))
-        .filter(Q(origem=OrigemDemanda.MORADOR) | Q(solicitante__isnull=False))
         .exclude(pk__in=list(vinculadas))
-        .order_by("titulo")
+        .order_by("criado_em", "pk")
     )
+    grupos: dict[str, list[str]] = {}
+    for demanda in demandas:
+        assunto = demanda.assunto_curto_do_plano or "Sem assunto"
+        grupos.setdefault(assunto, []).append(str(demanda.pk))
     return tuple(
-        PedidoSemPlano(id=str(demanda.pk), titulo=demanda.titulo)
-        for demanda in demandas
+        PedidoSemPlano(assunto=assunto, quantidade=len(ids), ids=tuple(ids))
+        for assunto, ids in grupos.items()
     )

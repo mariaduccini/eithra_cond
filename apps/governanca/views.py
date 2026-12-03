@@ -18,6 +18,7 @@ garantia que precisa dizer o que cobre é do domínio, e a tela apenas mostra, e
 linguagem humana, o motivo da recusa.
 """
 import uuid
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
@@ -37,6 +38,7 @@ from apps.condominios.acesso import condominios_do_usuario
 from apps.core import audio
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
+from apps.demandas.constants import StatusDemanda
 from apps.demandas.models import Demanda
 
 from . import arquivos, assembleia, atas, services
@@ -44,6 +46,7 @@ from .constants import (
     TOM_POR_SITUACAO_ITEM,
     ClasseProjeto,
     FonteDaAprovacao,
+    FonteDoValor,
     OrigemDoPrazo,
     RateioItemAta,
     SituacaoItemAta,
@@ -1208,49 +1211,66 @@ def tela_assembleia(request):
 @login_required
 @require_POST
 def levar_para_o_plano(request):
-    """Transforma um pedido de morador em projeto e volta para a assembleia.
+    """Leva um assunto sugerido pelos moradores ao plano, como um projeto só.
 
-    O projeto nasce como pedido, em estudo, com o título da demanda — sem valor
-    nenhum, porque a assembleia ainda não sabe quanto custa. Levar é escrever, e
-    por isso é de quem mantém os projetos do condomínio.
+    A assembleia nunca mostra o texto da demanda: o que chega aqui é o assunto
+    curto e os ids do grupo. O projeto nasce como pedido, em estudo, com o nome
+    do assunto — sem valor, porque ainda não se sabe quanto custa. Levar é
+    escrever, e por isso é de quem mantém os projetos do condomínio.
     """
     visiveis = _condominios_dos_projetos(request)
     atual = _condominio_atual(request, visiveis)
     if not pode_operar(request.user, atual):
         raise PermissionDenied("Esta pessoa não mantém os projetos deste condomínio.")
-    demanda = _obter_ou_404(
-        Demanda.objects.filter(condominio=atual), request.POST.get("demanda")
+    ids = [valor for valor in request.POST.getlist("ids") if _eh_uuid(valor)]
+    demandas = list(
+        Demanda.objects.filter(condominio=atual, pk__in=ids).exclude(
+            status__in=(StatusDemanda.CONCLUIDA, StatusDemanda.CANCELADA)
+        )
     )
+    if not demandas:
+        messages.error(request, "Nenhum pedido para levar ao plano.")
+        return redirect(_destino("governanca:assembleia", atual))
+    assunto = (request.POST.get("assunto") or "").strip()
+    if not assunto:
+        assunto = demandas[0].assunto_curto_do_plano or "Pedido dos moradores"
     try:
         projeto = services.criar_projeto(
             condominio=atual,
             criado_por=request.user,
-            nome=demanda.titulo,
+            nome=assunto,
             classe=ClasseProjeto.PEDIDO,
         )
     except services.ErroDeGovernanca as erro:
         messages.error(request, str(erro))
         return redirect(_destino("governanca:assembleia", atual))
-    ProjetoDemanda.objects.create(projeto=projeto, demanda=demanda)
-    messages.success(request, "Pedido levado para o plano.")
+    for demanda in demandas:
+        ProjetoDemanda.objects.create(projeto=projeto, demanda=demanda)
+    messages.success(request, "Assunto levado para o plano.")
     return redirect(_destino("governanca:assembleia", atual))
 
 
 def _render_assembleia(request, visiveis, atual):
-    """Monta os números da assembleia: contas, plano, rateio e os avisos."""
+    """Monta os números da assembleia: contas, plano, pedidos e a taxa.
+
+    Nada é recalculado aqui: os números vêm do módulo ``assembleia``. Esta
+    função só traduz — diz quanto entra e sai, de onde vem a falta, quais
+    projetos pesam e o que cada plano cobra — para a tela mostrar sem pensar.
+    """
     base = assembleia.base_financeira(atual)
     blocos = assembleia.projetos_do_plano(atual)
     pedidos = assembleia.pedidos_sem_plano(atual)
     fracoes = assembleia.fracoes_conferidas(atual)
     arrecadacao = assembleia.arrecadacao_efetiva(atual)
 
-    por_classe = {bloco.classe: bloco for bloco in blocos}
-    criticas = por_classe[ClasseProjeto.CRITICA].total
-    necessarias = por_classe[ClasseProjeto.NECESSARIA].total
-    melhorias_e_pedidos = (
-        por_classe[ClasseProjeto.MELHORIA].total + por_classe[ClasseProjeto.PEDIDO].total
-    )
+    total_por_classe = {bloco.classe: bloco.total for bloco in blocos}
+    criticas = total_por_classe.get(ClasseProjeto.CRITICA, Decimal("0"))
+    necessarias = total_por_classe.get(ClasseProjeto.NECESSARIA, Decimal("0"))
+    melhorias_e_pedidos = total_por_classe.get(
+        ClasseProjeto.MELHORIA, Decimal("0")
+    ) + total_por_classe.get(ClasseProjeto.PEDIDO, Decimal("0"))
     sem_valor = sum(bloco.sem_valor for bloco in blocos)
+    total_com_valor = criticas + necessarias + melhorias_e_pedidos
 
     prazo = _prazo_do_pedido(request)
     degraus = assembleia.escada(
@@ -1271,70 +1291,384 @@ def _render_assembleia(request, visiveis, atual):
         )
         for degrau in degraus
     ]
-    degraus_para_tela = [_degrau_para_tela(degrau) for degrau in degraus]
+    faltas_por_degrau = _faltas_por_degrau(blocos)
+    degraus_para_tela = [
+        _degrau_para_tela(degrau, faltas_por_degrau.get(degrau.numero, ""))
+        for degrau in degraus
+    ]
     linhas_do_rateio = _linhas_do_rateio(degraus, tipos_por_degrau)
 
     contexto = {
         **_base_dos_projetos(visiveis, atual),
         "pode_operar": pode_operar(request.user, atual),
         "base": base,
+        "contas": _contas_para_tela(base),
+        "barras_da_falta": _barras_para_tela(base),
+        "aviso_taxa_extra": _aviso_taxa_para_tela(atual, base),
+        "balancos_usados": _balancos_para_tela(atual),
+        # As frases antigas da seção 1 seguem calculadas: os testes que leem a
+        # taxa extra da seção 1 dependem delas. A tela mostra os números.
         "frases_das_contas": _frases_das_contas(atual, base),
+        "linhas_do_plano": _plano_para_tela(blocos),
+        "detalhes_dos_projetos": _detalhes_dos_projetos(blocos),
         "blocos": _blocos_para_tela(blocos),
+        "resumo_do_plano": {
+            "total": _moeda(total_com_valor) if total_com_valor else "",
+            "sem_valor": sem_valor,
+        },
         "pedidos_sem_plano": pedidos,
         "aviso_de_fracoes": _aviso_de_fracoes(fracoes),
         "aviso_sem_valor": (
-            f"{sem_valor} itens ainda sem valor — o aumento real será maior."
+            f"Total no plano: {_moeda(total_com_valor)} · {sem_valor} itens ainda "
+            "sem valor — o aumento real será maior."
             if sem_valor
             else ""
         ),
         "prazo": prazo,
         "prazos": assembleia.PRAZOS,
         "degraus": degraus_para_tela,
+        "degraus_da_taxa": _degraus_para_taxa(degraus_para_tela, linhas_do_rateio),
         "frase_do_degrau_2": _frase_do_degrau_2(degraus_para_tela),
         "linhas_do_rateio": linhas_do_rateio,
         "tem_boleto_de_hoje": any(linha["boleto_hoje"] for linha in linhas_do_rateio),
         "decisoes_em_aberto": _decisoes_em_aberto(atual),
+        "ratificacoes": _pagamentos_a_ratificar(atual),
     }
     return render(request, "pages/governanca/assembleia.html", contexto)
+
+
+# Tom da borda de cada classe na grade do plano. Crítica pede ação agora;
+# necessária pede decisão; o resto não ganha destaque.
+BORDA_POR_CLASSE = {
+    ClasseProjeto.CRITICA: "danger",
+    ClasseProjeto.NECESSARIA: "warning",
+}
+
+# Como cada classe aparece no chip da grade, em uma palavra.
+CHIP_POR_CLASSE = {
+    ClasseProjeto.CRITICA: "Crítica",
+    ClasseProjeto.NECESSARIA: "Necessária",
+    ClasseProjeto.MELHORIA: "Melhoria",
+    ClasseProjeto.PEDIDO: "Pedido",
+}
+
+
+def _percentual_barra(parte, todo) -> int:
+    """A largura de uma barra em %, de 0 a 100. Sem todo, zero."""
+    if todo is None or todo <= 0:
+        return 0
+    return max(0, min(100, int(parte / todo * 100)))
+
+
+def _contas_para_tela(base) -> dict:
+    """Os quatro números da seção 1, com as barras que os comparam."""
+    if not base.meses_usados:
+        return {}
+    return {
+        "meses": base.meses_usados,
+        "entra": _moeda(base.receita_media),
+        "sai": _moeda(base.despesa_media),
+        "resultado": _moeda(base.resultado_medio),
+        "resultado_negativo": base.resultado_medio < 0,
+        "resultado_abs": _moeda(abs(base.resultado_medio)),
+        "caixa": _moeda(base.caixa_atual),
+        "reserva": _moeda(base.reserva_minima),
+        "caixa_percentual": _percentual_barra(base.caixa_atual, base.reserva_minima),
+        "caixa_abaixo_da_reserva": base.caixa_atual < base.reserva_minima,
+    }
+
+
+def _barras_para_tela(base) -> list[dict]:
+    """As barras de "de onde vem a falta", com a largura relativa à maior."""
+    barras = assembleia.onde_vem_a_falta(base)
+    if not barras:
+        return []
+    maior = max((abs(barra.valor) for barra in barras), default=Decimal("0"))
+    linhas = []
+    for barra in barras:
+        linhas.append(
+            {
+                "rotulo": barra.rotulo,
+                "valor": _moeda(barra.valor),
+                "sinal": barra.sinal,
+                "positivo": barra.valor >= 0,
+                "largura": _percentual_barra(abs(barra.valor), maior),
+            }
+        )
+    return linhas
+
+
+def _aviso_taxa_para_tela(condominio, base) -> dict:
+    """O aviso âmbar quando a taxa extra acaba em até seis meses."""
+    aviso = assembleia.aviso_da_taxa_extra(condominio, base)
+    if aviso is None:
+        return {}
+    return {"mes_ano": aviso.mes_ano, "falta": _moeda(aviso.falta)}
+
+
+def _balancos_para_tela(condominio) -> list[dict]:
+    """Os balanços que a base usou, para abrir no toque da seção 1."""
+    return [
+        {
+            "mes": f"{linha['competencia']:%m/%Y}",
+            "receita": _moeda(linha["receita"]),
+            "despesa": _moeda(linha["despesa"]),
+            "pk": linha["balanco_pk"],
+        }
+        for linha in assembleia.balancos_usados(condominio)
+    ]
+
+
+def _plano_para_tela(blocos) -> list[dict]:
+    """A grade única do plano: os blocos do domínio achatados em linhas.
+
+    A ordem já vem pronta — crítica, necessária, melhoria, pedido e, no fim,
+    quem está sem classe. Cada linha carrega a borda que a destaca.
+    """
+    linhas = []
+    for bloco in blocos:
+        for item in bloco.itens:
+            linhas.append(
+                {
+                    "id": item.id,
+                    "nome": item.nome,
+                    "classe": item.classe,
+                    "classe_titulo": bloco.titulo,
+                    "classe_chip": CHIP_POR_CLASSE.get(item.classe, ""),
+                    "falta_pagar": "" if item.sem_valor else _moeda(item.valor),
+                    "sem_valor": item.sem_valor,
+                    "sem_classe": item.sem_classe,
+                    "fonte_rotulo": item.fonte_rotulo,
+                    "fonte_estimada": item.fonte_do_valor == FonteDoValor.ESTIMATIVA,
+                    "pedidos": item.pedidos_de_moradores,
+                    "borda": BORDA_POR_CLASSE.get(item.classe, ""),
+                }
+            )
+    return linhas
+
+
+def _detalhes_dos_projetos(blocos) -> dict:
+    """O que a tela do projeto mostra quando o item é tocado na grade.
+
+    Lê o previsto e o contratado do próprio projeto — as duas somas das suas
+    etapas — e a origem do valor: de qual orçamento ou estimativa ele veio. Não
+    recalcula nada: só apresenta o que já está no cadastro.
+    """
+    ids = [item.id for bloco in blocos for item in bloco.itens]
+    if not ids:
+        return {}
+    detalhes = {}
+    for projeto in Projeto.objects.filter(pk__in=ids).select_related("criado_por"):
+        detalhes[str(projeto.pk)] = {
+            "situacao": projeto.get_status_display(),
+            "classe": projeto.get_classe_display() or "Ainda sem classe",
+            "fonte": projeto.get_fonte_do_valor_display(),
+            "previsto": _moeda_se_houver(projeto.previsto_total),
+            "contratado": _moeda_se_houver(projeto.contratado_total),
+            "identificacao": projeto.identificacao,
+            "descricao": projeto.descricao,
+            "observacao": projeto.observacao,
+        }
+    return detalhes
+
+
+def _degraus_para_taxa(degraus, linhas_do_rateio) -> list[dict]:
+    """Cada degrau com o reajuste, o boleto por tipo e o que ele cobre.
+
+    A seção 5 lê o degrau na horizontal: quanto sobe, quanto isso vira de boleto
+    em cada tipo de unidade e o que o degrau cobre. O degrau que não fecha
+    mostra, na própria linha, o que falta.
+    """
+    resultado = []
+    for degrau in degraus:
+        tipos = []
+        for linha in linhas_do_rateio:
+            for aumento in linha["aumentos"]:
+                if aumento["numero"] == degrau["numero"]:
+                    tipos.append({"rotulo": linha["rotulo"], "valor": aumento["valor"]})
+        resultado.append(
+            {
+                "numero": degrau["numero"],
+                "titulo": degrau["titulo"],
+                "reajuste": degrau["valor_mensal"],
+                "percentual": degrau["percentual"],
+                "cobre": degrau["titulo"].lstrip("+ ").strip(),
+                "tipos": tipos,
+                "falta": degrau["falta"],
+            }
+        )
+    return resultado
+
+
+def _faltas_por_degrau(blocos) -> dict[int, str]:
+    """O que falta para cada degrau poder ser calculado.
+
+    Um degrau só fecha quando todo projeto que ele cobre tem valor. Faltando
+    valor num projeto da classe, a linha do degrau diz qual é — em vez de
+    mostrar um total que não é o total.
+    """
+    sem_valor = {
+        bloco.classe: [item.nome for item in bloco.itens if item.sem_valor]
+        for bloco in blocos
+    }
+    criticas = sem_valor.get(ClasseProjeto.CRITICA, [])
+    necessarias = sem_valor.get(ClasseProjeto.NECESSARIA, [])
+    resto = sem_valor.get(ClasseProjeto.MELHORIA, []) + sem_valor.get(
+        ClasseProjeto.PEDIDO, []
+    )
+
+    def falta(nomes):
+        return "Falta o valor de: " + "; ".join(nomes) + "." if nomes else ""
+
+    faltas = {}
+    if criticas:
+        faltas[2] = falta(criticas)
+    if criticas or necessarias:
+        faltas[3] = falta(criticas + necessarias)
+    if criticas or necessarias or resto:
+        faltas[4] = falta(criticas + necessarias + resto)
+    return faltas
+
+
+# Itens de ata com mais de um ano não entram: a decisão perdeu a atualidade.
+MESES_DA_ATA_NA_ASSEMBLEIA = 12
 
 
 def _decisoes_em_aberto(condominio) -> list[dict]:
     """O que uma ata já decidiu e continua pendente, para a assembleia.
 
-    A assembleia só precisa do essencial — o que foi decidido, de que reunião
-    veio e como está agora. Nomes de pessoas e trechos ficam de fora de
-    propósito: a tela é mostrada em voz alta para todo mundo.
+    A assembleia lê o item financeiro aberto com os seus três números —
+    aprovado, arrecadado e pago — e o que abre cada um no toque. Nomes de
+    pessoas e unidades ficam de fora: a tela é mostrada em voz alta.
     """
+    corte = date.today() - timedelta(days=365)
     itens = (
         ItemAta.objects.filter(
             ata__condominio=condominio,
+            ata__data__gte=corte,
             situacao__in=(SituacaoItemAta.ABERTO, SituacaoItemAta.AGUARDANDO),
         )
-        .select_related("ata")
+        .select_related("ata", "ata__documento", "substitui", "ata_citada")
         .order_by("prazo", "numero")
     )
     linhas = []
     for item in itens:
-        dinheiro = None
+        linha = {
+            "pk": str(item.pk),
+            "resumo": item.resumo,
+            "situacao_texto": item.get_situacao_display(),
+            "tom": TOM_POR_SITUACAO_ITEM.get(item.situacao, "secondary"),
+            "ata": f"{item.ata.get_tipo_display()} de {item.ata.data:%d/%m/%Y}",
+            "trecho": item.trecho,
+            "pagina": item.pagina,
+            "link_ata": _link_da_ata(item),
+            "citada": _texto_da_citada(item),
+            "financeira": item.eh_financeira,
+            "dinheiro": None,
+            "acima_do_aprovado": False,
+        }
         if item.eh_financeira:
             dados = atas.dinheiro_do_item(item)
-            dinheiro = {
-                "aprovado": (
-                    _moeda(dados["aprovado"]) if dados["aprovado"] is not None else ""
-                ),
+            aprovado = dados["aprovado"] or Decimal("0")
+            linha["dinheiro"] = {
+                "aprovado": _moeda_se_houver(dados["aprovado"]),
+                "arrecadado": _moeda(dados["arrecadado"]),
                 "pago": _moeda(dados["pago"]),
+                "percentual_arrecadado": _percentual_barra(dados["arrecadado"], aprovado)
+                if dados["aprovado"]
+                else 0,
+                "percentual_pago": _percentual_barra(dados["pago"], aprovado)
+                if dados["aprovado"]
+                else 0,
+                "receitas": _linhas_de_receita(dados["linhas_arrecadadas"]),
+                "despesas": _linhas_de_pagamento(item),
             }
-        linhas.append(
-            {
-                "pk": item.pk,
-                "resumo": item.resumo,
-                "ata": f"{item.ata.get_tipo_display()} de {item.ata.data:%d/%m/%Y}",
-                "situacao_texto": item.get_situacao_display(),
-                "tom": TOM_POR_SITUACAO_ITEM.get(item.situacao, "secondary"),
-                "dinheiro": dinheiro,
-            }
-        )
+            if dados["aprovado"] is not None and dados["pago"] > aprovado:
+                linha["acima_do_aprovado"] = True
+        linhas.append(linha)
     return linhas
+
+
+def _link_da_ata(item) -> str:
+    """O link para abrir a ata na página do item, quando há PDF e página."""
+    acesso = _acesso_do_pdf_da_ata(item.ata)
+    if not acesso:
+        return ""
+    if item.pagina:
+        return f"{acesso}#page={item.pagina}"
+    return acesso
+
+
+def _texto_da_citada(item) -> str:
+    """O que o item substitui ou cita, em uma linha — quando há."""
+    if item.substitui_id:
+        return f"Substitui: {item.substitui.resumo}"
+    if item.ata_citada_id:
+        return (
+            f"Citada: {item.ata_citada.get_tipo_display()} de "
+            f"{item.ata_citada.data:%d/%m/%Y}"
+        )
+    if item.ata_citada_texto:
+        return f"Citada: {item.ata_citada_texto}"
+    return ""
+
+
+def _linhas_de_receita(linhas) -> list[dict]:
+    """As receitas mês a mês que formam o arrecadado de um item."""
+    return [
+        {
+            "mes": f"{linha['competencia']:%m/%Y}",
+            "descricao": linha["descricao"],
+            "valor": _moeda(linha["valor"]),
+            "balanco_pk": linha.get("balanco_pk"),
+            "estimado": linha.get("estimado", False),
+        }
+        for linha in linhas
+    ]
+
+
+def _linhas_de_pagamento(item) -> list[dict]:
+    """As despesas mês a mês ligadas a um item, com o balanço de origem."""
+    return [
+        {
+            "mes": f"{pagamento.competencia:%m/%Y}",
+            "descricao": pagamento.descricao,
+            "valor": _moeda(pagamento.valor),
+            "balanco_pk": pagamento.balanco_id,
+        }
+        for pagamento in item.pagamentos.all()
+    ]
+
+
+def _pagamentos_a_ratificar(condominio) -> list[dict]:
+    """Pagamentos ligados a itens que a assembleia não está mostrando.
+
+    Quando o dinheiro saiu por um item que saiu da lista — concluído, antigo —
+    a assembleia mostra a ligação para a gestão confirmar, com o selo
+    "Ratificar". Nunca um número a menos sem aviso.
+    """
+    corte = date.today() - timedelta(days=365)
+    pendentes = ItemAta.objects.filter(
+        ata__condominio=condominio,
+        ata__data__gte=corte,
+        situacao__in=(SituacaoItemAta.ABERTO, SituacaoItemAta.AGUARDANDO),
+    ).values_list("pk", flat=True)
+    orfaos = (
+        PagamentoItemAta.objects.filter(item__ata__condominio=condominio)
+        .exclude(item_id__in=list(pendentes))
+        .select_related("item")
+        .order_by("competencia", "descricao")
+    )
+    return [
+        {
+            "item": pagamento.item.resumo,
+            "descricao": pagamento.descricao,
+            "valor": _moeda(pagamento.valor),
+            "mes": f"{pagamento.competencia:%m/%Y}",
+            "balanco_pk": pagamento.balanco_id,
+        }
+        for pagamento in orfaos
+    ]
 
 
 def _prazo_do_pedido(request) -> int:
@@ -1403,8 +1737,12 @@ def _aviso_de_fracoes(fracoes) -> str:
     )
 
 
-def _degrau_para_tela(degrau) -> dict:
-    """Um degrau com os valores já formatados para a tabela."""
+def _degrau_para_tela(degrau, falta: str = "") -> dict:
+    """Um degrau com os valores já formatados para a tabela.
+
+    ``falta`` é o que impede o degrau de fechar — um projeto sem valor na
+    classe que ele cobre. A linha mostra isso em vez de um total enganoso.
+    """
     return {
         "numero": degrau.numero,
         "titulo": degrau.titulo,
@@ -1415,6 +1753,7 @@ def _degrau_para_tela(degrau) -> dict:
             if degrau.percentual is not None
             else ""
         ),
+        "falta": falta,
     }
 
 

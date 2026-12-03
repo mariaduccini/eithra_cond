@@ -1,0 +1,238 @@
+"""A tela nova da assembleia: pedidos só quando marcados, sem dado pessoal.
+
+A seção 3 deixou de listar qualquer demanda aberta de morador. Só entra o que a
+gestão marcou como sugestão para o plano, agrupado pelo assunto curto — nunca o
+título, a descrição ou a unidade. É o que estes testes vigiam, além da grade do
+plano (projeto sem classe pede "+ classe") e do detalhe do item de ata, que
+abre a ata na página certa.
+
+Os dados são genéricos: Condomínio A, Usuário Gestão, nomes e valores de teste.
+"""
+from datetime import date
+from unittest.mock import patch
+
+from django.test import TestCase
+from django.urls import reverse
+
+from apps.balancos.tests.apoio import StorageDeMentira
+from apps.cadastros.tests.apoio import criar_condominio, entrar_como
+from apps.comunidade.models import Pessoa
+from apps.condominios.constants import Papel
+from apps.demandas.constants import OrigemDemanda
+from apps.demandas.models import Demanda
+from apps.governanca import assembleia
+from apps.governanca.constants import (
+    ClasseProjeto,
+    SituacaoItemAta,
+    TipoAta,
+    TipoItemAta,
+)
+from apps.governanca.models import (
+    ArquivoDocumento,
+    Ata,
+    ItemAta,
+    Projeto,
+    ProjetoDemanda,
+)
+from apps.governanca.tests.apoio import criar_documento
+
+from .test_assembleia import criar_unidade, preencher
+
+
+def criar_morador(condominio, nome="Fulana de Tal"):
+    """Uma pessoa de teste que pediu algo, sem dado real."""
+    return Pessoa.objects.create(condominio=condominio, nome=nome)
+
+
+def criar_ata_com_pdf(condominio, autor, *, pagina=7):
+    """Uma ata recente com um PDF anexo e um item em aberto, na página informada."""
+    documento = criar_documento(condominio, autor, titulo="Ata da AGO")
+    ArquivoDocumento.objects.create(
+        documento=documento,
+        nome_original="ata-ago.pdf",
+        storage_provider="mentira",
+        storage_bucket="bucket-documentos",
+        storage_key="condominio/ata/ata-ago.pdf",
+        mime_type="application/pdf",
+        tamanho_bytes=2048,
+        sha256="a" * 64,
+        enviado_por=autor,
+    )
+    ata = Ata.objects.create(
+        condominio=condominio,
+        criado_por=autor,
+        tipo=TipoAta.AGO,
+        data=date.today(),
+        assunto="Assunto de teste",
+        documento=documento,
+    )
+    return ItemAta.objects.create(
+        ata=ata,
+        tipo=TipoItemAta.DECISAO,
+        resumo="Aprovar o reparo da fachada",
+        numero=1,
+        pagina=pagina,
+        situacao=SituacaoItemAta.ABERTO,
+    )
+
+
+class PedidosSemPlanoTests(TestCase):
+    """A seção 3: só o que foi marcado, agrupado, e nunca o texto da demanda."""
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = entrar_como(
+            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
+        )
+        criar_unidade(self.condominio, "Ap 1", None)
+        preencher(self.condominio, self.gestao, 12, receita=1000, despesa=800)
+        self.morador = criar_morador(self.condominio)
+
+    def _url(self):
+        return f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}"
+
+    def test_demanda_sem_a_marca_nao_aparece(self):
+        Demanda.objects.create(
+            condominio=self.condominio,
+            titulo="Consertar a torneira da área comum",
+            descricao="A moradora do apto 104 avisou.",
+            criado_por=self.gestao,
+            origem=OrigemDemanda.MORADOR,
+            solicitante=self.morador,
+        )
+        self.assertEqual(assembleia.pedidos_sem_plano(self.condominio), ())
+        resposta = self.client.get(self._url())
+        self.assertNotContains(resposta, "Consertar a torneira da área comum")
+        self.assertNotContains(resposta, "apto")
+
+    def test_demanda_marcada_aparece_agrupada_por_assunto(self):
+        for titulo in ("Pedido A", "Pedido B"):
+            Demanda.objects.create(
+                condominio=self.condominio,
+                titulo=titulo,
+                criado_por=self.gestao,
+                origem=OrigemDemanda.MORADOR,
+                solicitante=self.morador,
+                sugestao_para_plano=True,
+                assunto_do_plano="Academia",
+            )
+        grupos = assembleia.pedidos_sem_plano(self.condominio)
+        self.assertEqual(len(grupos), 1)
+        self.assertEqual(grupos[0].assunto, "Academia")
+        self.assertEqual(grupos[0].quantidade, 2)
+        resposta = self.client.get(self._url())
+        self.assertContains(resposta, "Academia")
+        self.assertNotContains(resposta, "Pedido A")
+
+    def test_a_pagina_nao_mostra_o_texto_da_demanda(self):
+        Demanda.objects.create(
+            condominio=self.condominio,
+            titulo="Trocar as lâmpadas da garagem",
+            descricao="A moradora do apto 104 pediu pelo portão.",
+            criado_por=self.gestao,
+            origem=OrigemDemanda.MORADOR,
+            solicitante=self.morador,
+            sugestao_para_plano=True,
+            assunto_do_plano="Iluminação da garagem",
+        )
+        resposta = self.client.get(self._url())
+        self.assertContains(resposta, "Iluminação da garagem")
+        self.assertNotContains(resposta, "Trocar as lâmpadas da garagem")
+        self.assertNotContains(resposta, "A moradora do apto 104 pediu pelo portão.")
+        self.assertNotContains(resposta, "apto")
+
+    def test_levar_o_grupo_ao_plano_cria_um_projeto_e_vincula_todas(self):
+        demandas = [
+            Demanda.objects.create(
+                condominio=self.condominio,
+                titulo=f"Pedido {indice}",
+                criado_por=self.gestao,
+                origem=OrigemDemanda.MORADOR,
+                solicitante=self.morador,
+                sugestao_para_plano=True,
+                assunto_do_plano="Academia",
+            )
+            for indice in range(2)
+        ]
+        resposta = self.client.post(
+            reverse("governanca:levar_para_o_plano"),
+            {
+                "condominio": str(self.condominio.pk),
+                "assunto": "Academia",
+                "ids": [str(demanda.pk) for demanda in demandas],
+            },
+        )
+        self.assertEqual(resposta.status_code, 302)
+        projeto = Projeto.objects.get(nome="Academia")
+        self.assertEqual(projeto.classe, ClasseProjeto.PEDIDO)
+        vinculos = ProjetoDemanda.objects.filter(projeto=projeto)
+        self.assertEqual(vinculos.count(), 2)
+        self.assertEqual(
+            set(str(vinculo.demanda_id) for vinculo in vinculos),
+            set(str(demanda.pk) for demanda in demandas),
+        )
+        self.assertEqual(assembleia.pedidos_sem_plano(self.condominio), ())
+
+
+class PlanoSemClasseTests(TestCase):
+    """A grade do plano: projeto sem classe cobra a escolha, não cai em melhoria."""
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = entrar_como(
+            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
+        )
+        preencher(self.condominio, self.gestao, 12, receita=1000, despesa=800)
+
+    def test_projeto_sem_classe_mostra_o_chip_de_classe(self):
+        Projeto.objects.create(
+            condominio=self.condominio,
+            nome="Regularizar o AVCB 2ª etapa",
+            criado_por=self.gestao,
+        )
+        resposta = self.client.get(
+            f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}"
+        )
+        self.assertContains(resposta, "+ classe")
+        self.assertContains(resposta, "AVCB")
+
+
+class DetalheDoItemDeAtaTests(TestCase):
+    """O detalhe ao clicar: o item de ata abre o PDF na página certa."""
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = entrar_como(
+            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
+        )
+        preencher(self.condominio, self.gestao, 12, receita=1000, despesa=800)
+        self.provider = StorageDeMentira("bucket-documentos")
+        patcher = patch(
+            "apps.governanca.arquivos.obter_provider", return_value=self.provider
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_o_detalhe_traz_o_link_com_a_pagina(self):
+        criar_ata_com_pdf(self.condominio, self.gestao, pagina=7)
+        resposta = self.client.get(
+            f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}"
+        )
+        self.assertContains(resposta, "#page=7")
+
+
+class MoradorNaAssembleiaTests(TestCase):
+    """A assembleia não abre para o morador: a decisão de gastar não é dele."""
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        criar_unidade(self.condominio, "Ap 1", None)
+
+    def test_morador_recebe_403(self):
+        entrar_como(
+            self.client, Papel.MORADOR, self.condominio, email="morador@exemplo.test"
+        )
+        resposta = self.client.get(
+            f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}"
+        )
+        self.assertEqual(resposta.status_code, 403)

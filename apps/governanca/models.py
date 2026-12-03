@@ -1938,8 +1938,10 @@ class Projeto(models.Model):
         "Classe",
         max_length=20,
         choices=ClasseProjeto.choices,
-        default=ClasseProjeto.MELHORIA,
-        help_text="O que este projeto representa: crítica, necessária, melhoria ou pedido.",
+        blank=True,
+        default="",
+        help_text="O que este projeto representa: crítica, necessária, melhoria ou pedido. "
+        "Vazio é 'ainda sem classe' — a assembleia cobra a escolha em vez de supor melhoria.",
     )
     fonte_do_valor = models.CharField(
         "Fonte do valor",

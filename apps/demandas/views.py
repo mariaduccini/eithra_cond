@@ -565,6 +565,34 @@ def editar(request, pk):
     return redirect("demandas:detalhe", pk=demanda.pk)
 
 
+@login_required
+@require_POST
+def sugerir_para_plano(request, pk):
+    """Marca a demanda como sugestão para o plano do condomínio.
+
+    A assembleia não mostra o texto da demanda: o que passa a valer é o assunto
+    curto que quem opera escreve — ou o nome da categoria, quando fica vazio. A
+    marca não move a demanda nem cria projeto: só a torna elegível para o grupo
+    de pedidos da assembleia, que a leva ao plano quando for a hora.
+    """
+    demanda = _demanda_para_editar(request, pk)
+    assunto = (request.POST.get("assunto") or "").strip()[:80]
+    if not assunto:
+        assunto = demanda.assunto_curto_do_plano[:80]
+    if not assunto:
+        messages.error(
+            request,
+            "Escreva o assunto curto que vai ao plano — sem dado de quem pediu.",
+        )
+        return redirect(f"{reverse('demandas:detalhe', args=[demanda.pk])}?abrir=sugerir")
+    demanda.sugestao_para_plano = True
+    demanda.assunto_do_plano = assunto
+    demanda.save(update_fields=["sugestao_para_plano", "assunto_do_plano", "atualizado_em"])
+    messages.success(request, "Assunto sugerido para o plano do condomínio.")
+    return redirect("demandas:detalhe", pk=demanda.pk)
+
+
+
 # O que a janela diz quando alguém tenta registrar uma atualização sem nada:
 # nem relato, nem prova, nem mudança de situação ou de acompanhamento. O aviso
 # aparece dentro do modal, e a primeira etapa não avança.
@@ -1972,6 +2000,8 @@ def _render_detalhe(
         modal == "concluir" and not pode_concluir
     ) or (
         modal == "atualizar" and not (permitidos or pode_observar)
+    ) or (
+        modal == "sugerir" and not pode_editar
     ):
         modal = None
 
@@ -2827,6 +2857,17 @@ def _mais_acoes_da_demanda(demanda, usuario, permitidos, manutencao):
                 "label": "Editar demanda",
                 "icon": "bx-pencil",
                 "url": f"{destino}?abrir=editar",
+            }
+        )
+        # Levar o assunto desta demanda para o plano do condomínio. É a ponte
+        # com a assembleia: quem opera escolhe o assunto curto, e a tela de
+        # assembleia passa a considerar o grupo — sem o texto livre nem a
+        # unidade de quem pediu.
+        acoes.append(
+            {
+                "label": "Sugerir para o plano do condomínio",
+                "icon": "bx-list-plus",
+                "url": f"{destino}?abrir=sugerir",
             }
         )
 
@@ -4032,6 +4073,11 @@ def _demanda_para_detalhe(demanda):
             # guardado, e nada é perguntado de novo a quem já registrou.
             "retorno": _retorno_para_tela(demanda),
             "ultima_movimentacao": _momento_da_ultima_movimentacao(demanda),
+            # A ponte com a assembleia: marcada, a demanda entra no plano do
+            # condomínio pelo assunto curto — nunca pelo título nem pela
+            # unidade de quem pediu. Sem a marca, ela continua só da operação.
+            "sugestao_para_plano": demanda.sugestao_para_plano,
+            "assunto_do_plano": demanda.assunto_curto_do_plano,
         }
     )
     return dados

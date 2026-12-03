@@ -304,6 +304,22 @@ class Demanda(models.Model):
         blank=True,
         help_text="A natureza do assunto administrativo, quando identificada.",
     )
+    # A marca que leva a demanda para a assembleia. Sem ela, a demanda continua
+    # sendo o que sempre foi — um registro da operação. Com ela, a assembleia
+    # passa a considerar o assunto como candidato a projeto do condomínio, e o
+    # faz sem nunca mostrar o texto livre nem quem pediu.
+    sugestao_para_plano = models.BooleanField(
+        "Sugerida para o plano",
+        default=False,
+        help_text="Marcada pela gestão quando o assunto pode virar projeto do condomínio.",
+    )
+    assunto_do_plano = models.CharField(
+        "Assunto no plano",
+        max_length=80,
+        blank=True,
+        default="",
+        help_text="O assunto curto como aparece na assembleia, sem dado pessoal.",
+    )
     impacto = models.CharField(
         "Impacto",
         max_length=20,
@@ -477,6 +493,20 @@ class Demanda(models.Model):
         não pergunta local nem equipamento.
         """
         return self.area == AreaDemanda.ADMINISTRATIVA
+
+    @property
+    def assunto_curto_do_plano(self) -> str:
+        """O assunto que a demanda levaria ao plano, sem dado pessoal.
+
+        Vale o que a gestão escreveu; sem isso, o nome da categoria — o tipo do
+        problema ou, na administrativa, o tipo do assunto. Nunca o título nem a
+        descrição: a assembleia não mostra o texto livre da demanda.
+        """
+        if self.assunto_do_plano:
+            return self.assunto_do_plano
+        if self.e_administrativa:
+            return self.get_tipo_administrativo_display() or ""
+        return self.get_tipo_problema_display() or ""
 
     @property
     def pode_aparecer_para_morador(self) -> bool:

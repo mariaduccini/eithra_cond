@@ -370,6 +370,46 @@
         </form>
       </div>
     </div>
+
+    <div
+      class="modal fade{% if modal_aberto == 'sugerir' %} show eithra-modal-reaberto{% endif %}"
+      id="sugerir-plano"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="sugerir-plano-titulo"
+      aria-hidden="{% if modal_aberto == 'sugerir' %}false{% else %}true{% endif %}">
+      <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" action="{% url 'demandas:sugerir_plano' demanda.pk %}" novalidate>
+          {% csrf_token %}
+          <div class="modal-header">
+            <h5 class="modal-title" id="sugerir-plano-titulo">Sugerir para o plano do condomínio</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            {% comment %}Só o assunto curto vai ao plano. A assembleia nunca mostra o
+            título, a descrição nem a unidade de quem pediu — o assunto é o que
+            a ata lê em voz alta.{% endcomment %}
+            <label class="form-label" for="id_sugestao_assunto">Assunto no plano</label>
+            <input
+              type="text"
+              class="form-control"
+              id="id_sugestao_assunto"
+              name="assunto"
+              maxlength="80"
+              value="{{ demanda.assunto_do_plano }}"
+              placeholder="Ex.: Academia">
+            <p class="text-body-secondary small mt-2 mb-0">
+              Um assunto curto, sem nome de morador nem número de unidade. A
+              assembleia mostra o grupo e a quantidade de pedidos.
+            </p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Sugerir</button>
+          </div>
+        </form>
+      </div>
+    </div>
   {% endif %}
 
   {% if pode_atualizar %}

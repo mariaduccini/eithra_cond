@@ -172,6 +172,7 @@ def arrecadado_do_item(item) -> dict:
                     "competencia": competencia,
                     "descricao": receita.get("descricao_original") or descricao,
                     "valor": valor,
+                    "balanco_pk": balanco.pk,
                 }
             )
         if taxa_extra and not achou:
@@ -186,6 +187,7 @@ def arrecadado_do_item(item) -> dict:
                         "descricao": "Taxa extra (estimado pelo saldo do grupo)",
                         "valor": estimado,
                         "estimado": True,
+                        "balanco_pk": balanco.pk,
                     }
                 )
 

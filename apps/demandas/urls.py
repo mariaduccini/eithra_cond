@@ -28,6 +28,9 @@ urlpatterns = [
     path("acompanhar/<uuid:token>/avaliar/", views.avaliar, name="avaliar"),
     path("<uuid:pk>/", views.detalhe, name="detalhe"),
     path("<uuid:pk>/editar/", views.editar, name="editar"),
+    # A ponte com a assembleia: marcar o assunto desta demanda como sugestão
+    # para o plano do condomínio. Escreve, e por isso chega por POST.
+    path("<uuid:pk>/sugerir-plano/", views.sugerir_para_plano, name="sugerir_plano"),
     path("<uuid:pk>/atualizar/", views.atualizar, name="atualizar"),
     path("<uuid:pk>/concluir/", views.concluir, name="concluir"),
     path("<uuid:pk>/situacao/", views.mudar_status, name="mudar_status"),
