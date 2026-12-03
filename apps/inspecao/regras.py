@@ -472,6 +472,58 @@ def _demandas(condominio, hoje):
 
 
 # ---------------------------------------------------------------------------
+# f) Reincidência do mesmo problema no mesmo equipamento
+# ---------------------------------------------------------------------------
+#
+# O mesmo problema voltando ao mesmo equipamento em poucos meses é sinal de que
+# a causa não foi tratada. Passando de três ocorrências na janela da memória, o
+# Inspetor avisa. Reaproveita a janela e o rótulo da memória do ativo: nada é
+# inventado, só conta o que já está cadastrado.
+
+
+def _reincidencia(condominio, hoje):
+    from apps.cadastros.memoria import JANELA_DA_REINCIDENCIA_DIAS, _rotulo_do_problema
+    from apps.manutencoes.garantia_reincidencia import OCORRENCIAS_PARA_ACHADO
+
+    limite = timezone.now() - timedelta(days=JANELA_DA_REINCIDENCIA_DIAS)
+    ocorrencias = (
+        Demanda.objects.filter(
+            condominio=condominio,
+            ativo=True,
+            criado_em__gte=limite,
+            equipamento__isnull=False,
+        )
+        .exclude(tipo_problema="")
+        .select_related("equipamento")
+    )
+    contagens = {}
+    equipamentos = {}
+    for demanda in ocorrencias:
+        chave = (demanda.equipamento_id, demanda.tipo_problema)
+        contagens[chave] = contagens.get(chave, 0) + 1
+        equipamentos[demanda.equipamento_id] = demanda.equipamento
+
+    achados = []
+    for (equipamento_id, tema), quantidade in contagens.items():
+        if quantidade < OCORRENCIAS_PARA_ACHADO:
+            continue
+        equipamento = equipamentos.get(equipamento_id)
+        nome = getattr(equipamento, "nome", "") or "equipamento"
+        achados.append(
+            _achado(
+                ficha=Ficha.GERAL,
+                regra="reincidencia_do_equipamento",
+                gravidade=Gravidade.ATENCAO,
+                titulo=f"Reincidência: {nome}",
+                motivo=f"{quantidade}ª vez com {_rotulo_do_problema(tema)} em 6 meses",
+                objeto_tipo="equipamento",
+                objeto_id=equipamento_id,
+            )
+        )
+    return achados
+
+
+# ---------------------------------------------------------------------------
 # A conferência inteira
 # ---------------------------------------------------------------------------
 
@@ -531,6 +583,7 @@ def conferir(condominio, hoje=None):
     achados += _fotos(condominio, hoje)
     achados += _contratos(condominio, hoje)
     achados += _demandas(condominio, hoje)
+    achados += _reincidencia(condominio, hoje)
     achados += _backups(condominio, hoje)
     return achados
 

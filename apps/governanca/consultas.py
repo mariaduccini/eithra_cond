@@ -14,6 +14,8 @@ resposta, na mesma forma.
 O import dos models é local porque nenhum domínio conhece a Governança de
 antemão; quem pergunta só o faz quando alguém abre a tela naquele condomínio.
 """
+from django.urls import reverse
+
 from .constants import SituacaoVigencia
 
 
@@ -62,8 +64,14 @@ def vigencia_dos_vinculos(
         )
     resposta["contratos"] = [
         {
+            "pk": contrato.pk,
+            "url": reverse("governanca:contratos"),
             "objeto": contrato.objeto,
             "fornecedor": str(contrato.fornecedor),
+            # O contato de quem responde pelo contrato, para a tela oferecer
+            # "Chamar" sem pedir que a gestão procure o telefone em outro lugar.
+            "whatsapp": contrato.fornecedor.whatsapp_publico or "",
+            "telefone": contrato.fornecedor.telefone or "",
             "fim": contrato.data_fim,
             "situacao": SituacaoVigencia(contrato.situacao).label,
             "tom": contrato.tom,
@@ -87,8 +95,18 @@ def vigencia_dos_vinculos(
         )
     resposta["garantias"] = [
         {
+            "pk": garantia.pk,
+            "url": reverse("governanca:garantias"),
             "descricao": garantia.descricao,
             "fornecedor": str(garantia.fornecedor) if garantia.fornecedor_id else "",
+            "whatsapp": (
+                garantia.fornecedor.whatsapp_publico or ""
+                if garantia.fornecedor_id
+                else ""
+            ),
+            "telefone": (
+                garantia.fornecedor.telefone or "" if garantia.fornecedor_id else ""
+            ),
             "fim": garantia.data_fim,
             "situacao": SituacaoVigencia(garantia.situacao).label,
             "tom": garantia.tom,

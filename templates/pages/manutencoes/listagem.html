@@ -199,6 +199,11 @@
                       <span>{{ manutencao.fornecedor }}</span>
                     {% endif %}
                     {% if manutencao.prioridade_em_destaque %}<span class="badge bg-label-{{ manutencao.prioridade_tom }} ms-1">{{ manutencao.prioridade }}</span>{% endif %}
+                    {% if manutencao.reincidente %}
+                      <span class="badge bg-label-warning ms-1" title="O mesmo problema já voltou a este equipamento ou local">
+                        <i class="bx bx-history" aria-hidden="true"></i> Reincidente
+                      </span>
+                    {% endif %}
                   </div>
                 </td>
                 {% if mostrar_condominio %}<td>{{ manutencao.condominio }}</td>{% endif %}
@@ -294,6 +299,11 @@
               {% if manutencao.fornecedor %}
                 <span aria-hidden="true">·</span>
                 <span>{{ manutencao.fornecedor }}</span>
+              {% endif %}
+              {% if manutencao.reincidente %}
+                <span class="badge bg-label-warning ms-1" title="O mesmo problema já voltou a este equipamento ou local">
+                  <i class="bx bx-history" aria-hidden="true"></i> Reincidente
+                </span>
               {% endif %}
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2 mt-2">

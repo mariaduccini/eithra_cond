@@ -47,6 +47,11 @@ from apps.estoque.services import material_da_manutencao
 
 from . import interpretacao
 from .atencao import _atencao_da_manutencao, _dias_de_antecedencia
+from .garantia_reincidencia import (
+    cobertura_do_servico,
+    pks_reincidentes,
+    reincidencia_da_manutencao,
+)
 from .constants import (
     ContextoEvidencia,
     FrequenciaUnidade,
@@ -1403,6 +1408,9 @@ def _render_listagem(request, condominios, *, formulario=None, modal=None, statu
     pagina_manutencoes = paginar_do_pedido(
         _manutencoes_filtradas(request, condominios, filtros, aba, chip), request.GET
     )
+    # O chip "Reincidente" da lista inteira: uma leitura por página, nunca uma
+    # consulta por linha.
+    reincidentes = pks_reincidentes(pagina_manutencoes.object_list)
     pode_criar_condominios = condominios_para_criar(request.user)
     pode_criar = pode_criar_condominios.exists()
     origem = _origem_pedida(request, pode_criar_condominios) if pode_criar else None
@@ -1420,7 +1428,10 @@ def _render_listagem(request, condominios, *, formulario=None, modal=None, statu
 
     contexto = {
         "manutencoes": [
-            _manutencao_para_tela(item, request.user) for item in pagina_manutencoes
+            _manutencao_para_tela(
+                item, request.user, reincidente=item.pk in reincidentes
+            )
+            for item in pagina_manutencoes
         ],
         # Os filtros rápidos com o contador exato de cada recorte: cada número é
         # o número de linhas que o chip abre.
@@ -1544,9 +1555,21 @@ def _render_detalhe(
         ) or manutencao.criado_em
         frase_parada = frase_de_parada(dias_parado(ultimo))
 
+    # O que a Governança já sabe deste equipamento ou local, e o que já voltou
+    # aqui: os dois avisos do topo, lidos na hora e nunca guardados.
+    cobertura = cobertura_do_servico(manutencao, request.user)
+    reincidencias = reincidencia_da_manutencao(manutencao)
+
     contexto = {
         "manutencao": detalhe,
         "historico": historico,
+        # A garantia e o contrato vigentes que cobrem este serviço. Sem
+        # permissão de Governança, ou sem vínculo, ambos vêm vazios e nada
+        # aparece na tela.
+        "cobertura": cobertura,
+        # Os temas que já voltaram a este equipamento ou local, com a última
+        # vez e os links das ocorrências.
+        "reincidencias": reincidencias,
         # Como o equipamento deve estar quando está bom: a foto de referência
         # dele, ao lado do nome, para comparar com o que a falha mostrou.
         "foto_referencia_equipamento": (
@@ -2081,7 +2104,7 @@ def _previsao_situacao(data_prevista, encerrada: bool):
     return "", ""
 
 
-def _manutencao_para_tela(manutencao, usuario=None) -> dict:
+def _manutencao_para_tela(manutencao, usuario=None, *, reincidente=False) -> dict:
     """A manutenção como a linha da lista precisa dela.
 
     As ações por linha saem da mesma regra do domínio que o resto do sistema: a
@@ -2112,6 +2135,9 @@ def _manutencao_para_tela(manutencao, usuario=None) -> dict:
         "status_icone": ICONE_POR_STATUS.get(manutencao.status, "bx-circle"),
         "custo": _custo_da_manutencao(manutencao),
         "encerrada": manutencao.esta_encerrada,
+        # O mesmo problema já voltou a este equipamento ou local: um chip
+        # pequeno avisa, sem abrir a manutenção.
+        "reincidente": reincidente,
         "destaque": destaque_da_linha(
             tom,
             TOM_POR_PRIORIDADE.get(manutencao.prioridade, "secondary"),

@@ -37,6 +37,61 @@
     </div>
   {% endif %}
 
+  {% comment %}Garantia ou contrato vigente cobrindo este equipamento ou local:
+  acionar o fornecedor antes de pagar evita custo à toa.{% endcomment %}
+  {% if cobertura.garantia %}
+    <div class="alert alert-warning d-flex align-items-start gap-2" role="alert">
+      <i class="bx bx-shield-quarter mt-1" aria-hidden="true"></i>
+      <div>
+        <div class="fw-medium">
+          Em garantia{% if cobertura.garantia.fornecedor %} com {{ cobertura.garantia.fornecedor }}{% endif %}{% if cobertura.garantia.fim %} até {{ cobertura.garantia.fim|date:"d/m/Y" }}{% endif %} — acione antes de pagar
+        </div>
+        <div class="small">
+          <a href="{{ cobertura.garantia.url }}">{{ cobertura.garantia.descricao }}</a>
+        </div>
+        {% if cobertura.garantia.chamar_url %}
+          <a class="btn btn-sm btn-warning mt-2" href="{{ cobertura.garantia.chamar_url }}" target="_blank" rel="noopener">
+            <i class="bx bxl-whatsapp me-1" aria-hidden="true"></i>Chamar {{ cobertura.garantia.fornecedor }}
+          </a>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+  {% if cobertura.contrato %}
+    <div class="alert alert-warning d-flex align-items-start gap-2" role="alert">
+      <i class="bx bx-file mt-1" aria-hidden="true"></i>
+      <div>
+        <div class="fw-medium">Coberto pelo contrato de manutenção de {{ cobertura.contrato.fornecedor }}</div>
+        <div class="small">
+          <a href="{{ cobertura.contrato.url }}">{{ cobertura.contrato.objeto }}</a>{% if cobertura.contrato.fim %} · até {{ cobertura.contrato.fim|date:"d/m/Y" }}{% endif %}
+        </div>
+        {% if cobertura.contrato.chamar_url %}
+          <a class="btn btn-sm btn-warning mt-2" href="{{ cobertura.contrato.chamar_url }}" target="_blank" rel="noopener">
+            <i class="bx bxl-whatsapp me-1" aria-hidden="true"></i>Chamar {{ cobertura.contrato.fornecedor }}</a>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
+  {% comment %}O mesmo problema já voltou a este equipamento ou local: a
+  repetição aparece com a última vez e o caminho para as ocorrências.{% endcomment %}
+  {% if reincidencias %}
+    <div class="alert alert-warning d-flex align-items-start gap-2" role="alert">
+      <i class="bx bx-history mt-1" aria-hidden="true"></i>
+      <div>
+        {% for repeticao in reincidencias %}
+          <div class="fw-medium">
+            {{ repeticao.quantidade }}ª vez em 6 meses — {{ repeticao.tema }}
+            <span class="small fw-normal text-body-secondary">(última: {{ repeticao.ultima|date:"d/m" }})</span>
+          </div>
+          <div class="small mb-1">
+            {% for link in repeticao.links %}<a href="{{ link.url }}">{{ link.titulo }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
   {% if not manutencao.ativo %}
     <div class="alert alert-secondary d-flex align-items-start gap-2" role="alert">
       <i class="bx bx-block mt-1" aria-hidden="true"></i>
@@ -783,6 +838,21 @@
               {% endfor %}
             </div>
 
+            {% comment %}Com custo real e garantia vigente, a pergunta certa é se
+            foi coberto: um toque diz, e "Sim" lembra de acionar antes de pagar.{% endcomment %}
+            {% if cobertura.garantia %}
+              <div class="mb-6" id="eithra-pergunta-garantia" hidden>
+                <div class="fw-medium mb-1">Foi coberto pela garantia?</div>
+                <div class="btn-group" role="group" aria-label="Foi coberto pela garantia?">
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-eithra-garantia="sim">Sim</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-eithra-garantia="nao">Não</button>
+                </div>
+                <div class="small text-success mt-1" data-eithra-garantia-aviso hidden>
+                  Acione {{ cobertura.garantia.fornecedor|default:"o fornecedor" }} antes de pagar.
+                </div>
+              </div>
+            {% endif %}
+
             {% comment %}A foto é opcional e entra no mesmo envio: o clipe é o mesmo
             das demandas, e a prova fica presa à manutenção concluída.{% endcomment %}
             <div class="mb-0">
@@ -946,4 +1016,27 @@
   {% comment %}O clipe e as miniaturas do concluir: a foto entra no mesmo envio que
   conclui a manutenção.{% endcomment %}
   <script src="{% static 'js/eithra-anexos.js' %}"></script>
+  {% comment %}A pergunta da garantia só aparece quando o custo real é preenchido:
+  é o custo que faz a pergunta.{% endcomment %}
+  <script>
+    (function () {
+      var bloco = document.getElementById("eithra-pergunta-garantia");
+      var custo = document.getElementById("{{ formulario_conclusao.custo_real.id_for_label }}");
+      if (!bloco || !custo) return;
+      var aviso = bloco.querySelector("[data-eithra-garantia-aviso]");
+      function atualizar() {
+        bloco.hidden = !(parseFloat(custo.value || "0") > 0);
+      }
+      custo.addEventListener("input", atualizar);
+      atualizar();
+      bloco.querySelectorAll("[data-eithra-garantia]").forEach(function (botao) {
+        botao.addEventListener("click", function () {
+          bloco.querySelectorAll("[data-eithra-garantia]").forEach(function (outro) {
+            outro.classList.toggle("active", outro === botao);
+          });
+          if (aviso) aviso.hidden = botao.dataset.eithraGarantia !== "sim";
+        });
+      });
+    })();
+  </script>
 {% endblock %}
