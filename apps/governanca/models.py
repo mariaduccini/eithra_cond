@@ -2703,12 +2703,18 @@ class HistoricoItemAta(models.Model):
 
 
 class PagamentoItemAta(models.Model):
-    """Uma linha de despesa do balanço que paga um item da ata.
+    """OBSOLETO. Uma linha de despesa do balanço que paga um item da ata.
 
-    O vínculo é a linha do balanço, identificada pelo seu número estável — a
-    mesma linha não paga dois itens, e por isso a chave é (balanço, linha). O
-    valor e a competência são copiados da linha no momento da ligação, para que
-    o que foi ligado continue legível mesmo que o balanço seja substituído.
+    Substituído por ``apps.balancos.models.VinculoDePagamento``, que liga a
+    linha do balanço a qualquer alvo — manutenção, demanda, entrega de projeto
+    ou item de ata. A tabela não é apagada nesta entrega; fica sem uso, mantida
+    só para não perder o histórico, e será removida depois da conferência de que
+    nada mais depende dela.
+
+    O vínculo era a linha do balanço, identificada pelo seu número estável — a
+    mesma linha não paga dois itens, e por isso a chave era (balanço, linha). O
+    valor e a competência eram copiados da linha no momento da ligação, para que
+    o que foi ligado continuasse legível mesmo que o balanço fosse substituído.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

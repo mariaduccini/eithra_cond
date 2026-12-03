@@ -18,14 +18,14 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from apps.balancos import classificacao, correcoes, evidencias, impostos
+from apps.balancos import classificacao, correcoes, evidencias, impostos, vinculos
 from apps.balancos.categorias import (
     CategoriaEithra,
     SistemaManutencao,
@@ -62,11 +62,19 @@ from apps.balancos.forms import (
     LancamentoManualForm,
     MarcarNaoDespesaForm,
 )
-from apps.balancos.models import BalancoMensal, EvidenciaVisualBalanco, ImportacaoBalanco
+from apps.balancos.models import (
+    BalancoMensal,
+    EvidenciaVisualBalanco,
+    ImportacaoBalanco,
+    OrigemVinculo,
+    PagamentoSemDestino,
+    VinculoDePagamento,
+)
 from apps.balancos.natureza_despesa import NaturezaDespesa
 from apps.balancos.natureza_despesa import rotulo as rotulo_da_natureza
 from apps.balancos.normalizadores import decimal_para_texto, texto_para_decimal
 from apps.balancos.permissoes import (
+    condominios_para_corrigir,
     condominios_para_importar,
     condominios_para_ler,
     pode_corrigir_balanco,
@@ -212,7 +220,11 @@ def confirmar(request, pk):
         return redirect("balancos:detalhe", pk=importacao.pk)
 
     messages.success(request, "Balanço confirmado.")
-    return redirect("balancos:balanco", pk=balanco.pk)
+    # Confirmado o mês, a próxima pergunta é a que ele ainda não responde: a que
+    # serviço cada pagamento corresponde. As sugestões por regra vivem lá, então
+    # é para lá que a pessoa vai — já no condomínio certo.
+    destino = reverse("balancos:pagamentos_sem_destino")
+    return redirect(f"{destino}?condominio={balanco.condominio_id}")
 
 
 @login_required
@@ -2014,3 +2026,264 @@ def _motivo_para_tela(importacao) -> str:
     if importacao.layout_detectado == LayoutBalanco.LEGADO:
         return "Este é um balancete antigo: quem o lê é a leitura de documentos legados."
     return "Ainda não foi possível reconhecer o formato deste documento."
+
+
+# -- Pagamentos sem destino -----------------------------------------------------
+#
+# O balanço traz o pagamento; a gestão diz a que ele corresponde. Estas telas
+# existem para isso: listar a linha de despesa que ainda não paga nada, sugerir
+# destinos por regra — nunca ligando sozinha — e ligar. A decisão é sempre de
+# quem responde pelo balanço: a mesma autoridade que corrige o mês.
+
+
+def _destinos_de_pagamento() -> dict:
+    """Os quatro alvos que uma linha pode pagar, com o campo e o condomínio."""
+    from apps.demandas.models import Demanda
+    from apps.governanca.models import ItemAta, ProjetoItem
+    from apps.manutencoes.models import Manutencao
+
+    return {
+        "manutencao": (Manutencao, "manutencao", lambda objeto: objeto.condominio),
+        "demanda": (Demanda, "demanda", lambda objeto: objeto.condominio),
+        "projeto_item": (
+            ProjetoItem,
+            "projeto_item",
+            lambda objeto: objeto.projeto.condominio,
+        ),
+        "item_ata": (ItemAta, "item_ata", lambda objeto: objeto.ata.condominio),
+    }
+
+
+def _alvo_resolvido(request, tipo: str, pk: str):
+    """Resolve o destino escolhido e exige que esta pessoa responda por ele."""
+    destinos = _destinos_de_pagamento()
+    if tipo not in destinos:
+        raise Http404("Destino de pagamento desconhecido.")
+    modelo, campo, condominio_de = destinos[tipo]
+    alvo = get_object_or_404(modelo, pk=pk)
+    condominio = condominio_de(alvo)
+    if not pode_corrigir_balanco(request.user, condominio):
+        raise PermissionDenied("Esta pessoa não responde por este pagamento.")
+    return alvo, campo, condominio
+
+
+def _condominios_para_pagamentos(request):
+    condominios = condominios_para_corrigir(request.user)
+    if not condominios.exists():
+        raise Http404("Nenhum condomínio disponível para ligar pagamentos.")
+    return condominios
+
+
+def _fornecedor_da_linha(condominio, texto: str):
+    """O fornecedor do cadastro que responde pelo texto da linha — se for um só.
+
+    Usa a mesma régua da sugestão: as palavras que distinguem o nome, sem
+    acento, ignorando sufixo societário. Havendo mais de um candidato, não
+    escolhe: o silêncio é mais honesto do que um palpite.
+    """
+    from apps.cadastros.models import Fornecedor
+
+    texto = (texto or "").strip()
+    if not texto:
+        return None
+    candidatos = [
+        fornecedor
+        for fornecedor in Fornecedor.objects.filter(condominio=condominio)
+        if vinculos.mesmo_fornecedor(fornecedor.nome_razao_social, texto)
+        or vinculos.mesmo_fornecedor(getattr(fornecedor, "nome_fantasia", ""), texto)
+    ]
+    if len(candidatos) == 1:
+        return candidatos[0]
+    return None
+
+
+def _condominio_dos_pagamentos(request, condominios):
+    pedido = (
+        request.GET.get("condominio") or request.POST.get("condominio") or ""
+    ).strip()
+    if pedido:
+        for condominio in condominios:
+            if str(condominio.pk) == pedido:
+                return condominio
+    return condominios.first()
+
+
+def _voltar_ou(request, padrao: str):
+    """Volta para onde a tela pediu, desde que seja um caminho do próprio site."""
+    destino = (request.POST.get("voltar") or "").strip()
+    if destino.startswith("/") and not destino.startswith("//"):
+        return destino
+    return reverse(padrao)
+
+
+def _primeiro_erro(erro: ValidationError) -> str:
+    mensagens = getattr(erro, "messages", None) or [str(erro)]
+    return mensagens[0]
+
+
+@login_required
+def pagamentos_sem_destino(request):
+    """As despesas do balanço que ainda não pagam nada, com sugestões por regra."""
+    condominios = _condominios_para_pagamentos(request)
+    condominio = _condominio_dos_pagamentos(request, condominios)
+    contexto = {
+        "condominios": condominios,
+        "condominio": condominio,
+        "linhas": vinculos.pagamentos_sem_destino(condominio),
+    }
+    return render(request, "pages/balancos/pagamentos_sem_destino.html", contexto)
+
+
+@login_required
+def escolher_linha(request):
+    """A busca das linhas de despesa do balanço para ligar a um destino."""
+    _condominios_para_pagamentos(request)
+    tipo = (request.GET.get("alvo_tipo") or "").strip()
+    pk = (request.GET.get("alvo_pk") or "").strip()
+    alvo, campo, condominio = _alvo_resolvido(request, tipo, pk)
+    termo = (request.GET.get("termo") or "").strip()
+    contexto = {
+        "alvo": alvo,
+        "alvo_tipo": tipo,
+        "alvo_campo": campo,
+        "alvo_pk": alvo.pk,
+        "condominio": condominio,
+        "termo": termo,
+        "linhas": vinculos.buscar_linhas(condominio, termo=termo),
+    }
+    return render(request, "pages/balancos/pagamentos_ligar.html", contexto)
+
+
+@login_required
+def escolher_alvo(request):
+    """A busca dos destinos por título, quando a linha do balanço está em mãos."""
+    balanco = _balanco_para_corrigir(request, request.GET.get("balanco"))
+    linha = vinculos.linha_do_balanco(balanco, (request.GET.get("linha") or "").strip())
+    if linha is None:
+        raise Http404("A linha não foi encontrada neste balanço.")
+    termo = (request.GET.get("termo") or "").strip()
+    contexto = {
+        "balanco": balanco,
+        "linha": linha,
+        "mes": f"{balanco.competencia:%m/%Y}",
+        "condominio": balanco.condominio,
+        "termo": termo,
+        "alvos": vinculos.buscar_alvos(balanco.condominio, termo=termo),
+    }
+    return render(request, "pages/balancos/pagamentos_escolher_alvo.html", contexto)
+
+
+@login_required
+@require_POST
+def ligar_pagamento(request):
+    """Liga uma linha do balanço ao destino escolhido, à mão ou por sugestão."""
+    balanco = _balanco_para_corrigir(request, request.POST.get("balanco"))
+    linha = vinculos.linha_do_balanco(balanco, request.POST.get("linha") or "")
+    if linha is None:
+        messages.error(request, "A linha não foi encontrada neste balanço.")
+        return redirect(_voltar_ou(request, "balancos:pagamentos_sem_destino"))
+    alvo, campo, _condominio = _alvo_resolvido(
+        request,
+        (request.POST.get("alvo_tipo") or "").strip(),
+        (request.POST.get("alvo_pk") or "").strip(),
+    )
+    origem = (
+        OrigemVinculo.SUGESTAO_ACEITA
+        if request.POST.get("origem") == "sugestao_aceita"
+        else OrigemVinculo.MANUAL
+    )
+    try:
+        vinculos.criar_vinculo(
+            balanco=balanco,
+            linha_id=linha["id"],
+            descricao=linha.get("descricao") or "",
+            valor=texto_para_decimal(linha.get("valor")),
+            competencia=balanco.competencia.replace(day=1),
+            usuario=request.user,
+            origem=origem,
+            **{campo: alvo},
+        )
+    except ValidationError as erro:
+        messages.error(request, _primeiro_erro(erro))
+    else:
+        messages.success(request, "Pagamento ligado.")
+    return redirect(_voltar_ou(request, "balancos:pagamentos_sem_destino"))
+
+
+@login_required
+@require_POST
+def desligar_pagamento(request, pk):
+    """Desfaz a ligação entre a linha do balanço e o que ela pagava."""
+    vinculo = get_object_or_404(
+        VinculoDePagamento.objects.select_related("balanco__condominio"), pk=pk
+    )
+    if not pode_corrigir_balanco(request.user, vinculo.balanco.condominio):
+        raise PermissionDenied("Esta pessoa não responde por este pagamento.")
+    vinculos.desligar(vinculo)
+    messages.success(request, "Pagamento desligado.")
+    return redirect(_voltar_ou(request, "balancos:pagamentos_sem_destino"))
+
+
+@login_required
+@require_POST
+def marcar_sem_destino(request):
+    """Marca a linha como "não é de nada" e ela sai da lista, de forma reversível."""
+    balanco = _balanco_para_corrigir(request, request.POST.get("balanco"))
+    vinculos.marcar_sem_destino(
+        balanco=balanco,
+        linha_id=request.POST.get("linha") or "",
+        usuario=request.user,
+    )
+    return redirect(_voltar_ou(request, "balancos:pagamentos_sem_destino"))
+
+
+@login_required
+@require_POST
+def reverter_sem_destino(request):
+    """Devolve à lista a linha que havia sido marcada como "não é de nada"."""
+    balanco = _balanco_para_corrigir(request, request.POST.get("balanco"))
+    vinculos.reverter_sem_destino(
+        balanco=balanco, linha_id=request.POST.get("linha") or ""
+    )
+    return redirect(_voltar_ou(request, "balancos:pagamentos_sem_destino"))
+
+
+@login_required
+@require_POST
+def criar_manutencao_do_pagamento(request):
+    """Abre uma manutenção com a linha do balanço e já a liga a ela.
+
+    A data sai da competência e o fornecedor, do texto da linha — quando ele
+    casa com um do cadastro. O custo real não se digita aqui: quem o diz é o
+    próprio vínculo, que passa a valer como "Pago" da manutenção.
+    """
+    from apps.manutencoes.services import ErroDeManutencao, criar_manutencao
+
+    balanco = _balanco_para_corrigir(request, request.POST.get("balanco"))
+    linha = vinculos.linha_do_balanco(balanco, request.POST.get("linha") or "")
+    if linha is None:
+        messages.error(request, "A linha não foi encontrada neste balanço.")
+        return redirect(_voltar_ou(request, "balancos:pagamentos_sem_destino"))
+    try:
+        manutencao = criar_manutencao(
+            condominio=balanco.condominio,
+            criado_por=request.user,
+            titulo=(linha.get("descricao") or "Pagamento")[:150],
+            fornecedor=_fornecedor_da_linha(balanco.condominio, linha.get("fornecedor")),
+            custo_previsto=texto_para_decimal(linha.get("valor")),
+            data_prevista=balanco.competencia.replace(day=1),
+        )
+    except ErroDeManutencao as erro:
+        messages.error(request, str(erro))
+        return redirect(_voltar_ou(request, "balancos:pagamentos_sem_destino"))
+    vinculos.criar_vinculo(
+        balanco=balanco,
+        linha_id=linha["id"],
+        descricao=linha.get("descricao") or "",
+        valor=texto_para_decimal(linha.get("valor")),
+        competencia=balanco.competencia.replace(day=1),
+        manutencao=manutencao,
+        usuario=request.user,
+    )
+    messages.success(request, "Manutenção criada com este pagamento.")
+    return redirect("manutencoes:detalhe", pk=manutencao.pk)

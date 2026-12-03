@@ -10,6 +10,15 @@
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2">
       {% comment %}
+        Pagamentos sem destino: as despesas do balanço que ainda não pagam nada,
+        com a sugestão de a que serviço correspondem.
+      {% endcomment %}
+      <a
+        class="btn btn-label-secondary"
+        href="{% url 'balancos:pagamentos_sem_destino' %}">
+        <i class="bx bx-link me-1" aria-hidden="true"></i> Pagamentos sem destino
+      </a>
+      {% comment %}
         O mês sem PDF: quando o balancete nunca chegou, a gestão digita os
         valores na mesma tela de conferência e publica. Ícone sem borda — é uma
         alternativa à importação, não a ação principal.

@@ -12,6 +12,7 @@ O arquivo original não é guardado no sistema de arquivos local: ele fica em
 storage externo privado, e aqui se guarda apenas a referência ao objeto.
 """
 import uuid
+from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -723,3 +724,294 @@ class ImportacaoBalanco(models.Model):
 
     def __str__(self) -> str:
         return f"{self.nome_original} · {self.get_status_display()}"
+
+
+class OrigemVinculo(models.TextChoices):
+    """De onde nasceu a ligação entre a linha do balanço e o que ela pagou."""
+
+    SUGESTAO_ACEITA = "sugestao_aceita", "Sugestão aceita"
+    MANUAL = "manual", "Manual"
+
+
+# O alvo de um vínculo é exatamente um: manutenção, demanda, entrega de projeto
+# ou item de ata. As quatro condições dizem, uma a uma, qual dos quatro está
+# preenchido — e nenhuma aceita dois ao mesmo tempo nem nenhum.
+def _um_unico_alvo() -> Q:
+    campos = ("manutencao", "demanda", "projeto_item", "item_ata")
+    condicao = None
+    for escolhido in campos:
+        parte = Q(**{f"{escolhido}__isnull": False})
+        for outro in campos:
+            if outro != escolhido:
+                parte &= Q(**{f"{outro}__isnull": True})
+        condicao = parte if condicao is None else (condicao | parte)
+    return condicao
+
+
+class VinculoDePagamento(models.Model):
+    """Uma linha de despesa do balanço ligada ao que ela pagou.
+
+    O vínculo é a ponte que faltava entre o balancete e o serviço: sem ele, o
+    custo real da manutenção, o "pago" do projeto e o "pago" do item de ata
+    dependiam de digitação. Agora a linha do balanço — identificada pelo seu
+    número estável — é ligada a exatamente um alvo: uma manutenção, uma demanda,
+    uma entrega (ou etapa) de projeto, ou um item de ata.
+
+    A descrição e o valor são copiados da linha no momento da ligação, para que
+    o que foi ligado continue legível mesmo que o balanço ganhe uma versão nova.
+    A ``descricao_normalizada`` e o ``valor`` são o critério que leva o vínculo
+    para a versão nova: a mesma linha, reescrita, é reconhecida por eles.
+
+    Uma linha pode ser dividida entre alvos: o ``valor_atribuido`` diz quanto
+    dela cabe a este vínculo, e a soma dos atribuídos nunca passa do valor da
+    linha. O vínculo nunca liga sozinho: quando nasce de uma sugestão, a origem
+    é ``sugestao_aceita``; quando a gestão escolhe à mão, é ``manual``.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    balanco = models.ForeignKey(
+        BalancoMensal,
+        on_delete=models.PROTECT,
+        related_name="vinculos_de_pagamento",
+        verbose_name="balanço",
+    )
+    linha_id = models.CharField("linha", max_length=64)
+    competencia = models.DateField("competência")
+    descricao = models.CharField("descrição", max_length=255)
+    descricao_normalizada = models.CharField(
+        "descrição normalizada", max_length=255, blank=True, default=""
+    )
+    valor = models.DecimalField("valor da linha", max_digits=12, decimal_places=2)
+    valor_atribuido = models.DecimalField(
+        "valor atribuído",
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Quanto desta linha cabe a este vínculo. Vazio vale o valor da linha.",
+    )
+
+    manutencao = models.ForeignKey(
+        "manutencoes.Manutencao",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="vinculos_de_pagamento",
+        verbose_name="manutenção",
+    )
+    demanda = models.ForeignKey(
+        "demandas.Demanda",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="vinculos_de_pagamento",
+        verbose_name="demanda",
+    )
+    projeto_item = models.ForeignKey(
+        "governanca.ProjetoItem",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="vinculos_de_pagamento",
+        verbose_name="entrega de projeto",
+    )
+    item_ata = models.ForeignKey(
+        "governanca.ItemAta",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="vinculos_de_pagamento",
+        verbose_name="item de ata",
+    )
+
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="vinculos_de_pagamento_criados",
+        verbose_name="criado por",
+    )
+    criado_em = models.DateTimeField("criado em", auto_now_add=True)
+    origem = models.CharField(
+        "origem",
+        max_length=20,
+        choices=OrigemVinculo.choices,
+        default=OrigemVinculo.MANUAL,
+    )
+    # Quando a releitura não encontra a linha na versão nova, o vínculo não se
+    # perde: ele permanece, com o aviso do que não foi encontrado, para a
+    # conferência apontar. Vazio é o caso normal.
+    aviso = models.CharField("aviso", max_length=255, blank=True, default="")
+
+    class Meta:
+        verbose_name = "vínculo de pagamento"
+        verbose_name_plural = "vínculos de pagamento"
+        ordering = ["competencia", "descricao"]
+        constraints = [
+            models.CheckConstraint(
+                condition=_um_unico_alvo(),
+                name="vinculo_um_unico_alvo",
+            ),
+            models.CheckConstraint(
+                condition=Q(valor_atribuido__isnull=True)
+                | Q(valor_atribuido__gte=0),
+                name="vinculo_valor_atribuido_nao_negativo",
+            ),
+            # A mesma linha do mesmo balanço não liga duas vezes ao mesmo alvo.
+            # Como o alvo mora em uma de quatro colunas, a unicidade é uma por
+            # coluna, cada uma valendo só quando aquela coluna é a preenchida.
+            models.UniqueConstraint(
+                fields=["balanco", "linha_id", "manutencao"],
+                condition=Q(manutencao__isnull=False),
+                name="vinculo_linha_manutencao_unica",
+            ),
+            models.UniqueConstraint(
+                fields=["balanco", "linha_id", "demanda"],
+                condition=Q(demanda__isnull=False),
+                name="vinculo_linha_demanda_unica",
+            ),
+            models.UniqueConstraint(
+                fields=["balanco", "linha_id", "projeto_item"],
+                condition=Q(projeto_item__isnull=False),
+                name="vinculo_linha_projeto_item_unica",
+            ),
+            models.UniqueConstraint(
+                fields=["balanco", "linha_id", "item_ata"],
+                condition=Q(item_ata__isnull=False),
+                name="vinculo_linha_item_ata_unica",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["balanco", "linha_id"], name="vinculo_balanco_linha_idx"
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        erros: dict[str, str] = {}
+
+        preenchidos = [
+            campo
+            for campo in ("manutencao", "demanda", "projeto_item", "item_ata")
+            if getattr(self, f"{campo}_id", None)
+        ]
+        if len(preenchidos) != 1:
+            erros["manutencao"] = (
+                "Ligue a linha a exatamente um destino: manutenção, demanda, "
+                "entrega de projeto ou item de ata."
+            )
+
+        atribuido = self.valor_atribuido
+        if atribuido is None:
+            atribuido = self.valor
+        if atribuido is not None and atribuido < 0:
+            erros["valor_atribuido"] = "O valor atribuído não pode ser negativo."
+        if atribuido is not None and self.valor is not None and atribuido > self.valor:
+            erros["valor_atribuido"] = "O valor atribuído não passa do valor da linha."
+
+        if atribuido is not None and self.balanco_id and self.linha_id:
+            erros.update(self._erros_de_soma(atribuido))
+
+        if erros:
+            raise ValidationError(erros)
+
+    def _erros_de_soma(self, atribuido) -> dict:
+        """A soma atribuída de uma linha não passa do valor da linha.
+
+        O vínculo que já existe é substituído pelo seu novo valor: editar um
+        vínculo não o conta duas vezes.
+        """
+        from django.db.models import Sum
+
+        outros = VinculoDePagamento.objects.filter(
+            balanco_id=self.balanco_id, linha_id=self.linha_id
+        )
+        if self.pk:
+            outros = outros.exclude(pk=self.pk)
+        somado = outros.aggregate(total=Sum("valor_atribuido"))["total"] or Decimal("0.00")
+        # O vínculo sem valor atribuído vale o valor da linha — conta por ele.
+        for vinculo in outros.filter(valor_atribuido__isnull=True):
+            somado += vinculo.valor
+        if self.valor is not None and somado + atribuido > self.valor:
+            return {
+                "valor_atribuido": (
+                    "A soma dos valores atribuídos desta linha passa do valor da linha."
+                )
+            }
+        return {}
+
+    def save(self, *args, **kwargs):
+        if self.valor_atribuido is None:
+            self.valor_atribuido = self.valor
+        if not self.descricao_normalizada and self.descricao:
+            from apps.balancos.normalizadores import chave_de_comparacao
+
+            self.descricao_normalizada = chave_de_comparacao(self.descricao)
+        super().save(*args, **kwargs)
+
+    @property
+    def definido(self):
+        """O valor que este vínculo representa: o atribuído, ou o da linha."""
+        return self.valor_atribuido if self.valor_atribuido is not None else self.valor
+
+    @property
+    def alvo(self):
+        """O destino da linha — o único dos quatro que está preenchido."""
+        return self.manutencao or self.demanda or self.projeto_item or self.item_ata
+
+    @property
+    def tipo_alvo(self) -> str:
+        if self.manutencao_id:
+            return "manutencao"
+        if self.demanda_id:
+            return "demanda"
+        if self.projeto_item_id:
+            return "projeto_item"
+        if self.item_ata_id:
+            return "item_ata"
+        return ""
+
+    def __str__(self) -> str:
+        return f"{self.descricao} · {self.valor}"
+
+
+class PagamentoSemDestino(models.Model):
+    """Uma linha de despesa que a gestão decidiu que não paga nada.
+
+    Marcar "não é de nada" tira a linha da lista de pagamentos sem destino. A
+    decisão é reversível: apagar o registro faz a linha voltar a aparecer. Nada
+    do balanço muda — é apenas a memória de que a pergunta já foi respondida.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    balanco = models.ForeignKey(
+        BalancoMensal,
+        on_delete=models.CASCADE,
+        related_name="linhas_sem_destino",
+        verbose_name="balanço",
+    )
+    linha_id = models.CharField("linha", max_length=64)
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pagamentos_sem_destino",
+        verbose_name="criado por",
+    )
+    criado_em = models.DateTimeField("criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "pagamento sem destino"
+        verbose_name_plural = "pagamentos sem destino"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["balanco", "linha_id"],
+                name="sem_destino_unico_por_linha",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.balanco} · {self.linha_id}"

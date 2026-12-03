@@ -8,11 +8,14 @@ O PDF genérico, a foto sintética e o storage em memória são material neutro 
 vivem na camada compartilhada; são reexportados por aqui para que os testes
 continuem importando do lugar de sempre, sem uma segunda cópia do mesmo arquivo.
 """
+from datetime import date
 from io import BytesIO
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 
+from apps.balancos.models import BalancoMensal
 from apps.condominios.constants import Papel
 from apps.condominios.models import AcessoUsuarioCondominio
 from apps.core.tests.apoio import (  # noqa: F401  (reexportado aos testes)
@@ -176,3 +179,86 @@ def _stream_de_texto(texto: str) -> bytes:
         partes.append(f"({escapada}) Tj\n".encode("latin-1", errors="replace"))
     partes.append(b"ET")
     return b"".join(partes)
+
+
+# -- Balanço confirmado e suas linhas de despesa --------------------------------
+# Um balanço confirmado com uma leitura mínima, fiel ao contrato, e as linhas de
+# despesa no formato cru que a leitura entrega. É o material que os testes de
+# vínculo usam para dizer "esta linha do mês pagou aquele serviço" sem passar
+# pela importação de um PDF de verdade.
+
+COMPETENCIA_PADRAO = date(2026, 10, 1)
+
+
+def linha_de_despesa(descricao, valor, *, natureza="", fornecedor="", interna=False):
+    """Uma linha de despesa lida, no formato cru da leitura."""
+    return {
+        "descricao_original": descricao,
+        "descricao_normalizada": descricao.lower(),
+        "valor": valor,
+        "categoria_original": "Manutenção",
+        "natureza": natureza,
+        "fornecedor_candidato": fornecedor,
+        "interna": interna,
+        "procedencia": {"pagina": 1},
+    }
+
+
+def _dados_validados(*despesas, competencia):
+    """Um ``dados_validados`` mínimo, fiel ao contrato, com as despesas dadas."""
+    leitura = {
+        "schema_versao": 1,
+        "competencia": competencia.isoformat(),
+        "receitas_total": "1000.00",
+        "despesas_total": "600.00",
+        "soma_despesas_extraida": "600.00",
+        "saldos": [],
+        "categorias": [],
+        "grupos": [],
+        "receitas": [],
+        "despesas": list(despesas),
+        "provenance": {},
+        "resumo": {},
+    }
+    return {
+        "schema_versao": 1,
+        "origem_schema_versao": 1,
+        "competencia": competencia.isoformat(),
+        "receitas_total": "1000.00",
+        "despesas_total": "600.00",
+        "total_declarado_despesas": "600.00",
+        "total_detalhado_identificado": "600.00",
+        "valor_nao_associado": "0.00",
+        "percentual_detalhamento": "100.00",
+        "confirmado_com_ressalvas": False,
+        "confirmado_em": None,
+        "leitura": leitura,
+    }
+
+
+def criar_balanco_confirmado(
+    condominio, usuario, *despesas, competencia=COMPETENCIA_PADRAO, **extra
+):
+    """Grava um balanço confirmado com a leitura dada, sem acionar a validação."""
+    dados = {
+        "condominio": condominio,
+        "criado_por": usuario,
+        "competencia": competencia,
+        "validado_por": usuario,
+        "validado_em": timezone.now(),
+        "dados_validados": _dados_validados(*despesas, competencia=competencia),
+    }
+    dados.update(extra)
+    return BalancoMensal.objects.create(**dados)
+
+
+def id_da_linha(balanco, descricao):
+    """O identificador estável da linha pela sua descrição, como a tela vê."""
+    from apps.balancos.contratos import de_dicionario_validado
+    from apps.balancos.correcoes import despesas_efetivas
+
+    leitura = de_dicionario_validado(balanco.dados_validados).leitura or {}
+    for despesa in despesas_efetivas(leitura):
+        if despesa["descricao"] == descricao:
+            return despesa["id"]
+    raise AssertionError(f"linha não encontrada: {descricao}")

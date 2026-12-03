@@ -69,7 +69,6 @@ from .models import (
     HistoricoItemAta,
     ImportacaoAta,
     ItemAta,
-    PagamentoItemAta,
     Projeto,
     ProjetoDemanda,
     ProjetoItem,
@@ -1175,6 +1174,8 @@ def ligar_pagamentos(*, item: ItemAta, selecionados, usuario) -> list:
     """
     from . import atas
 
+    from apps.balancos.models import VinculoDePagamento
+
     condominio = item.ata.condominio
     disponiveis = {
         f"{linha['balanco_id']}|{linha['linha_id']}": linha
@@ -1195,13 +1196,14 @@ def ligar_pagamentos(*, item: ItemAta, selecionados, usuario) -> list:
         if balanco is None:
             continue
         criados.append(
-            PagamentoItemAta.objects.create(
-                item=item,
+            VinculoDePagamento.objects.create(
+                item_ata=item,
                 balanco=balanco,
                 linha_id=linha["linha_id"],
                 descricao=linha["descricao"][:255],
                 valor=linha["valor"],
                 competencia=linha["competencia"],
+                criado_por=usuario,
             )
         )
     if criados:

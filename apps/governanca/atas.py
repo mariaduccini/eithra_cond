@@ -196,9 +196,11 @@ def arrecadado_do_item(item) -> dict:
 
 def pago_do_item(item) -> Decimal:
     """Quanto já saiu para pagar este item, pelo que foi ligado à mão."""
+    from apps.balancos.models import VinculoDePagamento
+
     total = _zero()
-    for pagamento in item.pagamentos.all():
-        total += pagamento.valor
+    for vinculo in VinculoDePagamento.objects.filter(item_ata=item):
+        total += vinculo.definido
     return total
 
 
@@ -276,14 +278,14 @@ def despesas_para_ligar(condominio, *, termo: str = "") -> list[dict]:
     lista, marcada com o resumo do item — a tela a mostra desabilitada, e o
     domínio recusa a segunda ligação.
     """
-    from .models import PagamentoItemAta
+    from apps.balancos.models import VinculoDePagamento
 
     termo_decimal = texto_para_decimal(termo) if termo else None
     ligadas = {
-        (str(pagamento.balanco_id), pagamento.linha_id): pagamento
-        for pagamento in PagamentoItemAta.objects.filter(
-            item__ata__condominio=condominio
-        ).select_related("item")
+        (str(vinculo.balanco_id), vinculo.linha_id): vinculo
+        for vinculo in VinculoDePagamento.objects.filter(
+            item_ata__ata__condominio=condominio
+        ).select_related("item_ata")
     }
 
     linhas = []
@@ -307,8 +309,8 @@ def despesas_para_ligar(condominio, *, termo: str = "") -> list[dict]:
                     "fornecedor": despesa.get("fornecedor") or "",
                     "valor": valor,
                     "competencia": _primeiro_do_mes(balanco.competencia),
-                    "ligada_a": ligado.item.resumo if ligado else "",
-                    "ligada_a_pk": str(ligado.item_id) if ligado else "",
+                    "ligada_a": ligado.item_ata.resumo if ligado else "",
+                    "ligada_a_pk": str(ligado.item_ata_id) if ligado else "",
                 }
             )
     return linhas

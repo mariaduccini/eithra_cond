@@ -31,6 +31,8 @@ from apps.core.detalhe import (
 from django.utils.formats import number_format
 from django.views.decorators.http import require_POST
 
+from apps.balancos import vinculos
+from apps.balancos.permissoes import pode_corrigir_balanco
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.core import audio
@@ -1460,6 +1462,11 @@ def _render_detalhe(
         "frase_alerta": bool(frase_parada),
         "dados": dados,
         "dados_faltam": faltam_dos_dados(dados),
+        # Ligar um pagamento do balanço a esta manutenção é decidir pelo mês:
+        # a mesma autoridade que corrige o balanço.
+        "pode_ligar_pagamentos": pode_corrigir_balanco(
+            request.user, manutencao.condominio
+        ),
         # Os campos que o "Completar" mostra: só os vazios. O resto vai escondido,
         # com o valor atual, para a mesma gravação da edição completa.
         "campos_faltando": [item["campo"] for item in dados if item["vazio"]],
@@ -2379,6 +2386,13 @@ def _frase_da_manutencao(manutencao, historico) -> str:
 def _manutencao_para_detalhe(manutencao) -> dict:
     """A manutenção como a página dela precisa: os dados e o que dá para fazer."""
     dados = _manutencao_para_tela(manutencao)
+    # O que os balanços já pagaram por esta manutenção manda no custo real: se
+    # há vínculo, o valor é calculado; sem vínculo, vale o que foi digitado.
+    pago = vinculos.pago_da_manutencao(manutencao)
+    custo_real_calculado = pago > 0
+    custo_real = _dinheiro(pago if custo_real_calculado else manutencao.custo_real)
+    if custo_real_calculado:
+        custo_real = f"{custo_real} · calculado dos balanços"
     dados.update(
         {
             "referencia": _referencia_da_manutencao(manutencao),
@@ -2388,7 +2402,10 @@ def _manutencao_para_detalhe(manutencao) -> dict:
                 manutencao.fornecedor.nome_razao_social if manutencao.fornecedor else ""
             ),
             "custo_previsto": _dinheiro(manutencao.custo_previsto),
-            "custo_real": _dinheiro(manutencao.custo_real),
+            "custo_real": custo_real,
+            "custo_real_calculado": custo_real_calculado,
+            "pago": _dinheiro(pago),
+            "pagamentos": vinculos.pagamentos_para_tela(manutencao, "manutencao"),
             "inicio": _momento_por_extenso(manutencao.data_inicio),
             "conclusao": _momento_por_extenso(manutencao.data_conclusao),
             "execucao": _momento_por_extenso(manutencao.data_execucao),

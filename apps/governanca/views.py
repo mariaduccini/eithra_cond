@@ -79,7 +79,6 @@ from .models import (
     HistoricoItemAta,
     ImportacaoAta,
     ItemAta,
-    PagamentoItemAta,
     Projeto,
     ProjetoDemanda,
     ProjetoItem,
@@ -1133,6 +1132,22 @@ def _bloco_propostas_item(request, projeto, item) -> dict:
     return propostas_tela.bloco_do_item(request, projeto, item)
 
 
+def _bloco_pagamentos_item(request, projeto, item) -> dict:
+    """A seção "Pagamentos" de uma entrega ou etapa do projeto.
+
+    Traz as linhas do balanço já ligadas à entrega/etapa e o atalho para ligar
+    uma nova. A montagem é a mesma em toda tela: uma lista curta e o ícone.
+    """
+    from apps.balancos import vinculos
+    from apps.balancos.permissoes import pode_corrigir_balanco
+
+    return {
+        "itens": vinculos.pagamentos_para_tela(item, "projeto_item"),
+        "ligar_url": reverse("balancos:escolher_linha"),
+        "pode_ligar": pode_corrigir_balanco(request.user, projeto.condominio),
+    }
+
+
 def _bloco_propostas_demanda(request, demanda) -> dict:
     """O bloco de propostas de uma demanda."""
     return propostas_tela.bloco_da_demanda(request, demanda)
@@ -1442,10 +1457,17 @@ def _render_projeto(request, visiveis, alvo):
         item.pk: _bloco_propostas_item(request, alvo, item)
         for item in alvo.itens.all()
     }
+    # A seção "Pagamentos" segue o mesmo caminho: o que os balanços já ligaram.
+    pagamentos = {
+        item.pk: _bloco_pagamentos_item(request, alvo, item)
+        for item in alvo.itens.all()
+    }
     for etapa in etapas:
         etapa["propostas"] = blocos.get(etapa["pk"])
+        etapa["pagamentos"] = pagamentos.get(etapa["pk"])
         for entrega in etapa["entregas"]:
             entrega["propostas"] = blocos.get(entrega["pk"])
+            entrega["pagamentos"] = pagamentos.get(entrega["pk"])
     contexto = {
         **_base_dos_projetos(visiveis, alvo.condominio),
         "projeto": _projeto_para_tela(alvo),
@@ -1918,12 +1940,12 @@ def _linhas_de_pagamento(item) -> list[dict]:
     """As despesas mês a mês ligadas a um item, com o balanço de origem."""
     return [
         {
-            "mes": f"{pagamento.competencia:%m/%Y}",
-            "descricao": pagamento.descricao,
-            "valor": _moeda(pagamento.valor),
-            "balanco_pk": pagamento.balanco_id,
+            "mes": f"{vinculo.competencia:%m/%Y}",
+            "descricao": vinculo.descricao,
+            "valor": _moeda(vinculo.definido),
+            "balanco_pk": vinculo.balanco_id,
         }
-        for pagamento in item.pagamentos.all()
+        for vinculo in item.vinculos_de_pagamento.all()
     ]
 
 
@@ -1934,6 +1956,8 @@ def _pagamentos_a_ratificar(condominio) -> list[dict]:
     a assembleia mostra a ligação para a gestão confirmar, com o selo
     "Ratificar". Nunca um número a menos sem aviso.
     """
+    from apps.balancos.models import VinculoDePagamento
+
     corte = date.today() - timedelta(days=365)
     pendentes = ItemAta.objects.filter(
         ata__condominio=condominio,
@@ -1941,20 +1965,20 @@ def _pagamentos_a_ratificar(condominio) -> list[dict]:
         situacao__in=(SituacaoItemAta.ABERTO, SituacaoItemAta.AGUARDANDO),
     ).values_list("pk", flat=True)
     orfaos = (
-        PagamentoItemAta.objects.filter(item__ata__condominio=condominio)
-        .exclude(item_id__in=list(pendentes))
-        .select_related("item")
+        VinculoDePagamento.objects.filter(item_ata__ata__condominio=condominio)
+        .exclude(item_ata_id__in=list(pendentes))
+        .select_related("item_ata")
         .order_by("competencia", "descricao")
     )
     return [
         {
-            "item": pagamento.item.resumo,
-            "descricao": pagamento.descricao,
-            "valor": _moeda(pagamento.valor),
-            "mes": f"{pagamento.competencia:%m/%Y}",
-            "balanco_pk": pagamento.balanco_id,
+            "item": vinculo.item_ata.resumo,
+            "descricao": vinculo.descricao,
+            "valor": _moeda(vinculo.definido),
+            "mes": f"{vinculo.competencia:%m/%Y}",
+            "balanco_pk": vinculo.balanco_id,
         }
-        for pagamento in orfaos
+        for vinculo in orfaos
     ]
 
 
@@ -2389,6 +2413,9 @@ STATUS_SO_LEITURA = (StatusProjeto.CONCLUIDO, StatusProjeto.CANCELADO)
 
 def _projeto_para_tela(projeto) -> dict:
     """O projeto como a lista e o topo do detalhe o leem."""
+    from apps.balancos import vinculos
+
+    pago = vinculos.pago_do_projeto(projeto)
     return {
         "pk": projeto.pk,
         "nome": projeto.nome,
@@ -2402,6 +2429,7 @@ def _projeto_para_tela(projeto) -> dict:
         "contratado_total": _moeda(projeto.contratado_total),
         "previsto_texto": _moeda_se_houver(projeto.previsto_total),
         "contratado_texto": _moeda_se_houver(projeto.contratado_total),
+        "pago_texto": _moeda_se_houver(pago),
         "so_leitura": projeto.status in STATUS_SO_LEITURA,
         "pendentes": projeto.total_de_entregas - projeto.entregas_concluidas,
         "entregas_concluidas": projeto.entregas_concluidas,
@@ -2425,6 +2453,8 @@ def _valor_editavel(valor) -> str:
 
 def _entrega_para_tela(entrega) -> dict:
     """Uma entrega: o nome, o selo do andamento e o que se edita na linha."""
+    from apps.balancos import vinculos
+
     return {
         "pk": entrega.pk,
         "nome": entrega.nome,
@@ -2437,6 +2467,7 @@ def _entrega_para_tela(entrega) -> dict:
         "valor_contratado": _valor_editavel(entrega.valor_contratado),
         "previsto_texto": _moeda_se_houver(entrega.valor_previsto),
         "contratado_texto": _moeda_se_houver(entrega.valor_contratado),
+        "pago_texto": _moeda_se_houver(vinculos.pago_do_projeto_item(entrega)),
         "fornecedor": entrega.fornecedor_id,
         "fornecedor_nome": str(entrega.fornecedor) if entrega.fornecedor_id else "",
         "cancelada": entrega.status == StatusProjeto.CANCELADO,
@@ -2455,6 +2486,8 @@ def _entrega_para_tela(entrega) -> dict:
 
 def _etapa_para_tela(etapa, entregas) -> dict:
     """Uma etapa: o nome, o subtotal dos valores e as suas entregas."""
+    from apps.balancos import vinculos
+
     concluidas = sum(1 for e in entregas if e.status == StatusProjeto.CONCLUIDO)
     previsto = _soma_de_valores(entregas, "valor_previsto") + (
         etapa.valor_previsto or Decimal("0")
@@ -2480,6 +2513,8 @@ def _etapa_para_tela(etapa, entregas) -> dict:
         "contratado_subtotal": _moeda(contratado),
         "previsto_texto": _moeda_se_houver(previsto),
         "contratado_texto": _moeda_se_houver(contratado),
+        # O pago da etapa já soma as entregas dela.
+        "pago_texto": _moeda_se_houver(vinculos.pago_do_projeto_item(etapa)),
         "url_demanda": reverse(
             "projetos:abrir_demanda", args=[etapa.projeto_id, etapa.pk]
         ),
@@ -3518,12 +3553,12 @@ def _dinheiro_para_tela(item) -> dict:
         ],
         "pagamentos": [
             {
-                "pk": pagamento.pk,
-                "descricao": pagamento.descricao,
-                "valor": _moeda(pagamento.valor),
-                "competencia": pagamento.competencia.strftime("%m/%Y"),
+                "pk": vinculo.pk,
+                "descricao": vinculo.descricao,
+                "valor": _moeda(vinculo.definido),
+                "competencia": vinculo.competencia.strftime("%m/%Y"),
             }
-            for pagamento in item.pagamentos.all()
+            for vinculo in item.vinculos_de_pagamento.all()
         ],
     }
 

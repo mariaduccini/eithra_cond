@@ -1,0 +1,119 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Pagamentos sem destino · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-4">
+    <div>
+      <a
+        href="{% url 'balancos:importacoes' %}"
+        class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-2">
+        <i class="bx bx-chevron-left" aria-hidden="true"></i> Balanços
+      </a>
+      <h1 class="h4 mb-1">Pagamentos sem destino</h1>
+      <p class="text-body-secondary mb-0">
+        As despesas do balanço que ainda não pagam nada. A sugestão é só uma
+        proposta: nada muda até você ligar.
+      </p>
+    </div>
+    {% if condominios|length > 1 %}
+      <form method="get" class="d-flex align-items-center gap-2" data-eithra-filtro>
+        <label class="form-label mb-0 small text-body-secondary" for="filtro-condominio">Condomínio</label>
+        <select class="form-select form-select-sm" id="filtro-condominio" name="condominio" onchange="this.form.submit()">
+          {% for opcao in condominios %}
+            <option value="{{ opcao.pk }}" {% if opcao.pk == condominio.pk %}selected{% endif %}>{{ opcao.nome }}</option>
+          {% endfor %}
+        </select>
+      </form>
+    {% endif %}
+  </div>
+
+  {% if linhas %}
+    <div class="d-flex flex-column gap-3">
+      {% for linha in linhas %}
+        <div class="card">
+          <div class="card-body">
+            <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
+              <div>
+                <div class="fw-semibold">{{ linha.descricao|default:"Sem descrição" }}</div>
+                <div class="text-body-secondary small">
+                  {{ linha.mes }}{% if linha.fornecedor %} · {{ linha.fornecedor }}{% endif %}
+                </div>
+              </div>
+              <div class="fw-semibold">R$ {{ linha.valor }}</div>
+            </div>
+
+            {% if linha.sugestoes %}
+              <div class="d-flex flex-column gap-2 mb-3">
+                {% for sugestao in linha.sugestoes %}
+                  <div class="border rounded-3 p-3">
+                    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+                      <div>
+                        <div class="small text-body-secondary">
+                          {% if sugestao.tipo == "manutencao" %}Manutenção
+                          {% elif sugestao.tipo == "demanda" %}Demanda
+                          {% elif sugestao.tipo == "projeto_item" %}Entrega de projeto
+                          {% elif sugestao.tipo == "item_ata" %}Item de ata{% endif %}
+                          <span class="badge bg-label-primary ms-1">{{ sugestao.pontuacao }} pontos</span>
+                        </div>
+                        <div class="fw-semibold">{{ sugestao.titulo|default:"Sem título" }}</div>
+                        <div class="text-body-secondary small">{{ sugestao.motivo }}</div>
+                      </div>
+                      <form method="post" action="{% url 'balancos:ligar_pagamento' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="voltar" value="{{ request.get_full_path }}">
+                        <input type="hidden" name="balanco" value="{{ linha.balanco_id }}">
+                        <input type="hidden" name="linha" value="{{ linha.linha_id }}">
+                        <input type="hidden" name="alvo_tipo" value="{{ sugestao.tipo }}">
+                        <input type="hidden" name="alvo_pk" value="{{ sugestao.pk }}">
+                        <input type="hidden" name="origem" value="sugestao_aceita">
+                        <button type="submit" class="btn btn-sm btn-primary">
+                          <i class="bx bx-link me-1" aria-hidden="true"></i> Ligar
+                        </button>
+                      </form>
+                    </div>
+                  </div>
+                {% endfor %}
+              </div>
+            {% else %}
+              <p class="text-body-secondary small mb-3">Nenhuma sugestão. Procure o destino pelo título.</p>
+            {% endif %}
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <a
+                class="btn btn-sm btn-label-secondary"
+                href="{% url 'balancos:escolher_alvo' %}?balanco={{ linha.balanco_id }}&linha={{ linha.linha_id }}&voltar={{ request.get_full_path|urlencode }}">
+                <i class="bx bx-search me-1" aria-hidden="true"></i> Escolher outro
+              </a>
+              <form
+                method="post"
+                action="{% url 'balancos:criar_manutencao_do_pagamento' %}">
+                {% csrf_token %}
+                <input type="hidden" name="voltar" value="{{ request.get_full_path }}">
+                <input type="hidden" name="balanco" value="{{ linha.balanco_id }}">
+                <input type="hidden" name="linha" value="{{ linha.linha_id }}">
+                <button type="submit" class="btn btn-sm btn-label-secondary">
+                  <i class="bx bx-wrench me-1" aria-hidden="true"></i> Criar manutenção com este pagamento
+                </button>
+              </form>
+              <form
+                class="ms-auto"
+                method="post"
+                action="{% url 'balancos:marcar_sem_destino' %}">
+                {% csrf_token %}
+                <input type="hidden" name="voltar" value="{{ request.get_full_path }}">
+                <input type="hidden" name="balanco" value="{{ linha.balanco_id }}">
+                <input type="hidden" name="linha" value="{{ linha.linha_id }}">
+                <button type="submit" class="btn btn-sm btn-text-secondary">
+                  <i class="bx bx-block me-1" aria-hidden="true"></i> Não é de nada
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    {% include "components/state.html" with state_icon="bx-check-circle" state_title="Nenhum pagamento sem destino" state_message="Toda despesa do balanço já paga algo ou não se liga a nada." %}
+  {% endif %}
+{% endblock %}

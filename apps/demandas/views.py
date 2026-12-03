@@ -31,6 +31,8 @@ from apps.core.detalhe import (
 from django.utils.formats import number_format
 from django.views.decorators.http import require_POST
 
+from apps.balancos import vinculos
+from apps.balancos.permissoes import pode_corrigir_balanco
 from apps.comunicacao.constants import OrigemComunicado, PublicoComunicado
 from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.comunicacao.services import criar_comunicacao
@@ -2098,6 +2100,11 @@ def _render_detalhe(
         "propostas": _propostas_da_demanda(request, demanda),
         "relacionadas": _relacionadas_para_tela(demanda, manutencao),
         "pode_editar": pode_editar,
+        # Ligar um pagamento do balanço a esta demanda é decidir pelo mês: a
+        # mesma autoridade que corrige o balanço do condomínio.
+        "pode_ligar_pagamentos": pode_corrigir_balanco(
+            request.user, demanda.condominio
+        ),
         "pode_observar": pode_observar,
         "pode_atualizar": bool(permitidos or pode_observar),
         # Acompanhar é dizer o que se sabe sobre a demanda — por quem ela espera,
@@ -4002,6 +4009,10 @@ def _dados_da_demanda(demanda):
         itens.append({"rotulo": "Impacto", "valor": demanda["impacto"], "vazio": False})
     if demanda["risco"]:
         itens.append({"rotulo": "Risco", "valor": demanda["risco"], "vazio": False})
+    # O "Pago" só existe quando os balanços ligaram algo a esta demanda: campo
+    # vazio não aparece.
+    if demanda["tem_pago"]:
+        itens.append({"rotulo": "Pago", "valor": demanda["pago"], "vazio": False})
     return itens
 
 
@@ -4053,6 +4064,12 @@ def _demanda_para_detalhe(demanda):
     """
     area = area_do_contexto(demanda.local, demanda.equipamento)
     dados = _demanda_para_tela(demanda)
+    # O que os balanços já pagaram por esta demanda. O pagamento liga à demanda
+    # ou à manutenção que ela gerou — nunca aos dois —, então não há soma dupla:
+    # o valor da manutenção é mostrado à parte, só para a gestão saber onde está.
+    pago = vinculos.pago_da_demanda(demanda)
+    manutencao_gerada = _manutencao_da_demanda(demanda)
+    pago_na_manutencao = vinculos.pago_da_manutencao(manutencao_gerada) if manutencao_gerada else None
     dados.update(
         {
             "descricao": demanda.descricao,
@@ -4094,6 +4111,20 @@ def _demanda_para_detalhe(demanda):
             # unidade de quem pediu. Sem a marca, ela continua só da operação.
             "sugestao_para_plano": demanda.sugestao_para_plano,
             "assunto_do_plano": demanda.assunto_curto_do_plano,
+            # O "Pago" desta demanda e o que os balanços ligaram à manutenção que
+            # ela gerou, quando houver — o dinheiro aparece uma vez só.
+            "pago": _dinheiro(pago),
+            "tem_pago": pago > 0,
+            "pagamentos": vinculos.pagamentos_para_tela(demanda, "demanda"),
+            "pago_na_manutencao": (
+                {
+                    "titulo": manutencao_gerada.titulo,
+                    "valor": _dinheiro(pago_na_manutencao),
+                    "pk": manutencao_gerada.pk,
+                }
+                if pago_na_manutencao
+                else None
+            ),
         }
     )
     return dados
@@ -4296,6 +4327,13 @@ def _compra_da_demanda(demanda):
 def _dinheiro_da_compra(compra) -> str:
     """O total da compra como a gestão o lê."""
     return f"R$ {number_format(compra.total_calculado(), decimal_pos=2, force_grouping=True)}"
+
+
+def _dinheiro(valor) -> str:
+    """O dinheiro como a gestão o lê, ou a ausência dele."""
+    if valor is None:
+        return "Sem valor"
+    return f"R$ {number_format(valor, decimal_pos=2, force_grouping=True)}"
 
 
 def _fornecedor_da_compra(compra) -> str:

@@ -696,6 +696,7 @@ def publicar_nova_versao(
             versao=(anterior.versao or 1) + 1,
             substitui=anterior,
         )
+        _levar_vinculos(anterior, novo)
         if documento is not None:
             # O arquivo é o mesmo da versão anterior; muda só o vínculo, para o
             # mês novo continuar com a sua própria referência ao PDF.
@@ -715,6 +716,42 @@ def publicar_nova_versao(
             )
 
     return novo
+
+
+def _levar_vinculos(anterior, novo) -> None:
+    """Leva os vínculos de pagamento para a versão nova do mês.
+
+    O vínculo segue a mesma linha pela descrição normalizada e pelo valor — o
+    mesmo critério das correções. Quando a linha não existe na versão nova, o
+    vínculo não se perde: continua no mês, marcado com o aviso, para a
+    conferência apontar.
+    """
+    from apps.balancos.models import VinculoDePagamento
+    from apps.balancos.normalizadores import chave_de_comparacao
+
+    vinculos = list(VinculoDePagamento.objects.filter(balanco=anterior))
+    if not vinculos:
+        return
+
+    leitura = de_dicionario_validado(novo.dados_validados).leitura or {}
+    indice: dict[tuple[str, str], str] = {}
+    for despesa in correcoes.despesas_efetivas(leitura):
+        chave = (
+            chave_de_comparacao(despesa.get("descricao") or ""),
+            str(texto_para_decimal(despesa.get("valor"))),
+        )
+        indice.setdefault(chave, despesa["id"])
+
+    for vinculo in vinculos:
+        linha_id = indice.get((vinculo.descricao_normalizada, str(vinculo.valor)))
+        if linha_id:
+            vinculo.linha_id = linha_id
+            vinculo.balanco = novo
+            vinculo.aviso = ""
+        else:
+            vinculo.balanco = novo
+            vinculo.aviso = f"linha não encontrada na versão {novo.versao}"
+        vinculo.save(update_fields=["linha_id", "balanco", "aviso"])
 
 
 def publicar_balanco_da_conferencia(

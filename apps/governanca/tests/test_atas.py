@@ -257,12 +257,12 @@ class LigacaoTests(TestCase):
         services.ligar_pagamentos(
             item=primeiro, selecionados=[chave], usuario=self.gestao
         )
-        self.assertEqual(primeiro.pagamentos.count(), 1)
+        self.assertEqual(primeiro.vinculos_de_pagamento.count(), 1)
         with self.assertRaises(services.ErroDeGovernanca):
             services.ligar_pagamentos(
                 item=segundo, selecionados=[chave], usuario=self.gestao
             )
-        self.assertEqual(segundo.pagamentos.count(), 0)
+        self.assertEqual(segundo.vinculos_de_pagamento.count(), 0)
 
     def test_criar_demanda_liga_as_duas_pontas_e_grava_historico(self):
         item = criar_item(self.ata, tipo=TipoItemAta.ENCAMINHAMENTO, numero=1)

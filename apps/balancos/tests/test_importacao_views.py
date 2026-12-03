@@ -949,7 +949,11 @@ class ConfirmacaoTests(BaseConfirmacaoTests):
         resposta = self._confirmar(importacao)
         balanco = self._balanco()
 
-        self.assertRedirects(resposta, reverse("balancos:balanco", args=[balanco.pk]))
+        esperado = (
+            reverse("balancos:pagamentos_sem_destino")
+            + f"?condominio={balanco.condominio_id}"
+        )
+        self.assertRedirects(resposta, esperado)
         self.assertEqual(balanco.condominio, self.condominio_a)
         self.assertEqual(balanco.competencia, date(2026, 8, 1))
         self.assertEqual(balanco.versao, 1)

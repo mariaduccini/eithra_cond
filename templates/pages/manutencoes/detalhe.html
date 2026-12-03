@@ -178,6 +178,54 @@
         {% endif %}
       </section>
 
+      <section class="eithra-doc-secao{% if not manutencao.pagamentos %} eithra-doc-secao--curta{% endif %}">
+        {% include "components/_secao.html" with titulo="Pagamentos" %}
+        <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
+          <p class="text-body-secondary small mb-0">O que os balanços já pagaram por esta manutenção.</p>
+          {% if pode_ligar_pagamentos %}
+            <a
+              class="eithra-acao-icone"
+              href="{% url 'balancos:escolher_linha' %}?alvo_tipo=manutencao&alvo_pk={{ manutencao.pk }}&voltar={{ request.get_full_path|urlencode }}"
+              title="Ligar pagamento"
+              aria-label="Ligar pagamento do balanço a esta manutenção">
+              <i class="bx bx-link" aria-hidden="true"></i>
+            </a>
+          {% endif %}
+        </div>
+        {% if manutencao.pagamentos %}
+          <ul class="eithra-doc-lista">
+            {% for pagamento in manutencao.pagamentos %}
+              <li class="eithra-doc-lista-item">
+                <div>
+                  <div class="eithra-doc-lista-titulo">{{ pagamento.descricao|default:"Sem descrição" }}</div>
+                  <div class="eithra-doc-lista-nota">{{ pagamento.mes }}</div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <span class="fw-medium text-nowrap">R$ {{ pagamento.valor }}</span>
+                  <form
+                    method="post"
+                    action="{% url 'balancos:desligar_pagamento' pagamento.pk %}"
+                    data-eithra-confirm
+                    data-eithra-confirm-title="Desligar pagamento"
+                    data-eithra-confirm-message="Desligar este pagamento da manutenção? O vínculo é desfeito."
+                    data-eithra-confirm-label="Desligar"
+                    data-eithra-cancel-label="Cancelar"
+                    data-eithra-confirm-class="btn-danger">
+                    {% csrf_token %}
+                    <input type="hidden" name="voltar" value="{{ request.get_full_path }}">
+                    <button type="submit" class="eithra-acao-icone" title="Desligar pagamento" aria-label="Desligar este pagamento">
+                      <i class="bx bx-unlink" aria-hidden="true"></i>
+                    </button>
+                  </form>
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="text-body-secondary mb-0">Nenhum pagamento do balanço ligado ainda.</p>
+        {% endif %}
+      </section>
+
       {% if pode_administrar and manutencao.criada_por %}
         <section class="eithra-doc-secao d-flex justify-content-end">
           <form method="post" action="{% url 'manutencoes:alternar_ativo' manutencao.pk %}">

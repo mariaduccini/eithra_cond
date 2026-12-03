@@ -1,0 +1,96 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Escolher destino · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-4">
+    <div>
+      <a
+        href="{% if request.GET.voltar %}{{ request.GET.voltar }}{% else %}{% url 'balancos:pagamentos_sem_destino' %}{% endif %}"
+        class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-2">
+        <i class="bx bx-chevron-left" aria-hidden="true"></i> Voltar
+      </a>
+      <h1 class="h4 mb-1">Escolher destino</h1>
+      <p class="text-body-secondary mb-0">
+        A que serviço esta linha do balanço corresponde? Procure pelo título.
+      </p>
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-body">
+      <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+        <div>
+          <div class="fw-semibold">{{ linha.descricao|default:"Sem descrição" }}</div>
+          <div class="text-body-secondary small">{{ mes }} · {{ condominio.nome }}</div>
+        </div>
+        <div class="fw-semibold">R$ {{ linha.valor }}</div>
+      </div>
+    </div>
+  </div>
+
+  <form method="get" class="card mb-4">
+    <div class="card-body">
+      <input type="hidden" name="balanco" value="{{ balanco.pk }}">
+      <input type="hidden" name="linha" value="{{ linha.id }}">
+      {% if request.GET.voltar %}<input type="hidden" name="voltar" value="{{ request.GET.voltar }}">{% endif %}
+      <div class="d-flex flex-wrap align-items-end gap-2">
+        <div class="flex-grow-1">
+          <label class="form-label" for="busca-destino">Buscar por título</label>
+          <input
+            type="search"
+            class="form-control"
+            id="busca-destino"
+            name="termo"
+            value="{{ termo }}"
+            placeholder="Título da manutenção, demanda, entrega ou item de ata">
+        </div>
+        <button type="submit" class="btn btn-primary">
+          <i class="bx bx-search me-1" aria-hidden="true"></i> Buscar
+        </button>
+      </div>
+    </div>
+  </form>
+
+  {% if alvos %}
+    <div class="d-flex flex-column gap-2">
+      {% for alvo in alvos %}
+        <div class="card">
+          <div class="card-body">
+            <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+              <div>
+                <div class="small text-body-secondary">
+                  {% if alvo.tipo == "manutencao" %}Manutenção
+                  {% elif alvo.tipo == "demanda" %}Demanda
+                  {% elif alvo.tipo == "projeto_item" %}Entrega de projeto
+                  {% elif alvo.tipo == "item_ata" %}Item de ata{% endif %}
+                </div>
+                <div class="fw-semibold">{{ alvo.titulo|default:"Sem título" }}</div>
+                {% if alvo.fornecedor %}
+                  <div class="text-body-secondary small">{{ alvo.fornecedor }}</div>
+                {% endif %}
+                {% if alvo.valor_previsto %}
+                  <div class="text-body-secondary small">Previsto: R$ {{ alvo.valor_previsto }}</div>
+                {% endif %}
+              </div>
+              <form method="post" action="{% url 'balancos:ligar_pagamento' %}">
+                {% csrf_token %}
+                {% if request.GET.voltar %}<input type="hidden" name="voltar" value="{{ request.GET.voltar }}">{% endif %}
+                <input type="hidden" name="balanco" value="{{ balanco.pk }}">
+                <input type="hidden" name="linha" value="{{ linha.id }}">
+                <input type="hidden" name="alvo_tipo" value="{{ alvo.tipo }}">
+                <input type="hidden" name="alvo_pk" value="{{ alvo.pk }}">
+                <input type="hidden" name="origem" value="manual">
+                <button type="submit" class="btn btn-sm btn-primary">
+                  <i class="bx bx-link me-1" aria-hidden="true"></i> Ligar
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    {% include "components/state.html" with state_icon="bx-search" state_title="Nenhum destino encontrado" state_message="Ajuste a busca pelo título do serviço." %}
+  {% endif %}
+{% endblock %}
