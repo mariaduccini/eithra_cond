@@ -82,6 +82,8 @@ def _verificacao_para_tela(proposta) -> list[dict]:
                 "categoria": categoria,
                 "categoria_rotulo": ROTULO_DA_CATEGORIA.get(categoria, ""),
                 "papel": papel_do_achado(nivel, categoria),
+                "trecho": linha.get("trecho", ""),
+                "secao": linha.get("secao", ""),
                 "tom": TOM_POR_NIVEL.get(nivel, "secondary"),
                 "icone": ICONE_POR_NIVEL.get(nivel, "bx-circle"),
                 "ok": nivel == NivelDaVerificacao.OK,
@@ -166,11 +168,13 @@ def proposta_para_tela(
     url_contrato = ""
     if contrato_url is not None:
         url_contrato = contrato_url(proposta)
+    documento = proposta.documento if proposta.documento_id else None
     return {
         "pk": proposta.pk,
         "fornecedor": proposta.fornecedor_nome or "Fornecedor não identificado",
         "tem_cadastro": proposta.fornecedor_id is not None,
         "cnpj": _cnpj_texto(proposta.cnpj),
+        "documento": getattr(documento, "titulo", "") if documento else "",
         "total": _moeda(proposta.valor_total_declarado),
         "situacao": proposta.situacao,
         "situacao_texto": ROTULO_POR_SITUACAO.get(proposta.situacao, ""),

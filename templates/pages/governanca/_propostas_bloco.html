@@ -64,10 +64,21 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
                 <span class="{% if linha.ok %}text-body-secondary{% endif %}">
                   {% if linha.categoria_rotulo and not linha.ok %}<span class="badge bg-label-secondary me-1">{{ linha.categoria_rotulo }}</span>{% endif %}
                   {{ linha.rotulo }}{% if linha.pergunta %} — {{ linha.pergunta }}{% endif %}
+                  {% if linha.trecho %}
+                    <span class="d-block text-body-secondary eithra-proposta-trecho">
+                      {% if linha.secao %}Item {{ linha.secao }} · {% endif %}{{ linha.trecho }}
+                    </span>
+                  {% endif %}
                 </span>
               </li>
             {% endfor %}
           </ul>
+
+          {% if proposta.documento %}
+            <div class="small text-body-secondary mt-1">
+              <i class="bx bx-file me-1" aria-hidden="true"></i>Documento de origem: {{ proposta.documento }}
+            </div>
+          {% endif %}
 
           {% if proposta.escopo %}
             <div class="eithra-proposta-escopo mt-3">

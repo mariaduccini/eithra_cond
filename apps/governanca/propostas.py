@@ -59,6 +59,17 @@ _COMPROMISSO = re.compile(
 _CNPJ = re.compile(r"\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}")
 _EMPRESA = re.compile(r"\b(ltda|eireli|epp|s\.?\s?a\.?|me)\b", re.IGNORECASE)
 
+# Uma linha fala de prazo quando trata de prazo, entrega, execução, conclusão,
+# vigência ou duração — e traz um tempo em dias, meses, semanas, horas ou anos.
+# Nem toda linha com número é prazo: "30 dias" de validade não é prazo de execução.
+_MENCAO_DE_PRAZO = re.compile(
+    r"\bprazo\b|entrega|execu[cç][aã]o|conclus[aã]o|vig[êe]ncia|dura[cç][aã]o"
+)
+_UNIDADE_DE_TEMPO = re.compile(r"\b\d{1,4}\s*(?:dias?|meses?|semanas?|horas?|anos?)")
+# O que torna o prazo parcial: depende de um marco, e não diz quando o serviço
+# termina. Sem isso, o prazo é global.
+_PRAZO_CONDICIONADO = re.compile(r"apos|a contar|condicionad|ultima vistoria")
+
 # Frases que deixam o custo em aberto. Cada uma diz uma coisa diferente: o que
 # fica de fora do preço, o que depende de uma condição, ou o que o preço não
 # fecha. Vão em conferências separadas — a gestão precisa saber qual é qual.
@@ -388,13 +399,23 @@ def ler_proposta(texto: str) -> LeituraProposta:
 
 
 def _linha(
-    chave: str, nivel: str, rotulo: str, pergunta: str = "", categoria: str = ""
+    chave: str,
+    nivel: str,
+    rotulo: str,
+    pergunta: str = "",
+    categoria: str = "",
+    trecho: str = "",
+    secao: str = "",
 ) -> dict:
     """Uma conferência no formato guardado na proposta.
 
     A ``categoria`` separa o que a conferência representa — preço, prazo,
     exclusão de escopo, condição de execução, limitação técnica, risco comercial.
     É o que permite apresentar cada achado com o peso que ele tem.
+
+    O ``trecho`` e a ``secao`` são a fundamentação: onde, no documento, está o
+    que sustenta o achado. Um achado de ausência não tem trecho — e é justamente
+    a ausência que ele afirma.
     """
     return {
         "chave": chave,
@@ -402,7 +423,65 @@ def _linha(
         "rotulo": rotulo,
         "pergunta": pergunta,
         "categoria": categoria,
+        "trecho": trecho,
+        "secao": secao,
     }
+
+
+# A numeração de seção ou cláusula no começo da linha ("3.4 ...", "9.1 ...").
+_SECAO = re.compile(r"^\s*(\d+(?:\.\d+)*)\s")
+
+# Quanto do trecho de origem cabe na fundamentação, sem virar parágrafo.
+LIMITE_DO_TRECHO = 240
+
+
+def _recorte(linha: str) -> str:
+    """O trecho que fundamenta um achado, em uma linha e num tamanho legível."""
+    return " ".join((linha or "").split())[:LIMITE_DO_TRECHO]
+
+
+def _trechos(texto: str) -> list[tuple[str, str, str]]:
+    """As linhas da proposta com a seção vigente, para fundamentar cada achado.
+
+    Cada item é ``(linha original, linha sem acento, seção)``. A seção é a última
+    numeração de cláusula vista antes da linha — o "onde" do achado no documento.
+    A leitura roda sobre o texto inteiro: a informação não se perde por estar numa
+    tabela, num parágrafo ou depois de outro assunto.
+    """
+    secao = ""
+    itens: list[tuple[str, str, str]] = []
+    for bruto in (texto or "").splitlines():
+        limpa = bruto.strip()
+        if not limpa:
+            continue
+        achado = _SECAO.match(limpa)
+        if achado:
+            secao = achado.group(1)
+        itens.append((limpa, _sem_acento(limpa), secao))
+    return itens
+
+
+def _onde(texto: str, padrao: str) -> tuple[str, str]:
+    """O primeiro trecho que casa com o padrão e a seção onde ele está.
+
+    É a rastreabilidade do achado. Quando nada casa, devolve vazio — e o achado
+    que usar isso é um achado de ausência, que se sustenta justamente por não
+    haver trecho em nenhuma parte do documento.
+    """
+    for linha, baixa, secao in _trechos(texto):
+        if re.search(padrao, baixa):
+            return _recorte(linha), secao
+    return "", ""
+
+
+def _onde_valor(texto: str, valores) -> tuple[str, str]:
+    """O trecho onde um dos valores aparece — a origem de um valor solto."""
+    alvos = {str(valor) for valor in valores}
+    for linha, _, secao in _trechos(texto):
+        for achado in _VALOR.findall(linha):
+            if str(_decimal_do_token(achado)) in alvos:
+                return _recorte(linha), secao
+    return "", ""
 
 
 def _moeda(valor: Decimal) -> str:
@@ -482,23 +561,39 @@ def _palavras_aplicaveis(natureza: str) -> list[str]:
     return chaves
 
 
+def _eh_linha_de_prazo(linha: str) -> bool:
+    """Diz se a linha traz um prazo: fala de prazo e dá um tempo em dias ou meses."""
+    return bool(_MENCAO_DE_PRAZO.search(linha) and _UNIDADE_DE_TEMPO.search(linha))
+
+
 def _tem_prazo_global(baixo: str) -> tuple[bool, bool]:
     """Diz se há prazo global e se há apenas prazo condicionado.
 
     "Prazo de execução: 30 dias" é global. "60 dias após a última vistoria para
     entregar o laudo" é parcial: depende de um marco, e não diz quando o serviço
-    termina.
+    termina. A busca vale para o documento inteiro — o prazo não se perde por
+    estar escrito como "entrega em 45 dias", sem a palavra "prazo".
     """
     tem_global = False
     tem_parcial = False
     for linha in baixo.splitlines():
-        if not re.search(r"\bprazo\b", linha):
+        if not _eh_linha_de_prazo(linha):
             continue
-        if re.search(r"apos|a contar|condicionad|ultima vistoria", linha):
+        if _PRAZO_CONDICIONADO.search(linha):
             tem_parcial = True
         else:
             tem_global = True
     return tem_global, tem_parcial
+
+
+def _trecho_do_prazo(texto: str, *, parcial: bool) -> tuple[str, str]:
+    """O trecho do prazo global ou do prazo condicionado, e a seção de origem."""
+    for linha, baixa, secao in _trechos(texto):
+        if not _eh_linha_de_prazo(baixa):
+            continue
+        if bool(_PRAZO_CONDICIONADO.search(baixa)) == parcial:
+            return _recorte(linha), secao
+    return "", ""
 
 
 def _percentuais_de_pagamento(texto: str) -> list[int]:
@@ -582,6 +677,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
     total = leitura.valor_total_declarado
     itens_com_valor = [item for item in leitura.itens if item.valor is not None]
     soma = sum((item.valor for item in itens_com_valor), Decimal("0"))
+    trecho_do_total, secao_do_total = _onde(texto, _TOTAL.pattern)
     if itens_com_valor:
         if total is None:
             resultado.append(
@@ -602,17 +698,37 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     f"A soma dos {len(itens_com_valor)} itens (R$ {_moeda(soma)}) não "
                     f"bate com o total declarado (R$ {_moeda(total)}). Pode revisar?",
                     CategoriaDoAchado.PRECO,
+                    trecho_do_total,
+                    secao_do_total,
                 )
             )
         else:
             resultado.append(
-                _linha("soma", NivelDaVerificacao.OK, "Soma confere", "", CategoriaDoAchado.PRECO)
+                _linha(
+                    "soma",
+                    NivelDaVerificacao.OK,
+                    "Soma confere",
+                    "",
+                    CategoriaDoAchado.PRECO,
+                    trecho_do_total,
+                    secao_do_total,
+                )
             )
     elif total is not None:
         # Preço global: não há item a somar, e isso não é falta. O escopo técnico
         # faz o papel do detalhamento quando não há composição de preço.
         rotulo = "Preço global declarado" if modelo == "global" else "Total declarado"
-        resultado.append(_linha("soma", NivelDaVerificacao.OK, rotulo, "", CategoriaDoAchado.PRECO))
+        resultado.append(
+            _linha(
+                "soma",
+                NivelDaVerificacao.OK,
+                rotulo,
+                "",
+                CategoriaDoAchado.PRECO,
+                trecho_do_total,
+                secao_do_total,
+            )
+        )
     elif tem_escopo:
         resultado.append(
             _linha(
@@ -638,6 +754,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
     #     alerta — é destaque do que a gestão precisa ter à vista.
     compromissos = _compromissos_quantitativos(texto)
     if compromissos:
+        trecho_do_compromisso, secao_do_compromisso = _onde(texto, _COMPROMISSO.pattern)
         resultado.append(
             _linha(
                 "compromissos",
@@ -645,10 +762,13 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 "Compromissos: " + " · ".join(compromissos),
                 "",
                 CategoriaDoAchado.COMPROMISSO,
+                trecho_do_compromisso,
+                secao_do_compromisso,
             )
         )
 
     # 2. O CNPJ: presente, válido e igual ao do cadastro.
+    trecho_do_cnpj, secao_do_cnpj = _onde(texto, _CNPJ.pattern)
     if not leitura.cnpj:
         resultado.append(
             _linha(
@@ -667,6 +787,8 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 "CNPJ inválido",
                 "O CNPJ da proposta não é válido. Pode confirmar o CNPJ?",
                 CategoriaDoAchado.CADASTRO,
+                trecho_do_cnpj,
+                secao_do_cnpj,
             )
         )
     elif (
@@ -682,11 +804,21 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 "O CNPJ da proposta é diferente do cadastro do fornecedor. "
                 "Pode confirmar qual está certo?",
                 CategoriaDoAchado.CADASTRO,
+                trecho_do_cnpj,
+                secao_do_cnpj,
             )
         )
     else:
         resultado.append(
-            _linha("cnpj", NivelDaVerificacao.OK, "CNPJ confere", "", CategoriaDoAchado.CADASTRO)
+            _linha(
+                "cnpj",
+                NivelDaVerificacao.OK,
+                "CNPJ confere",
+                "",
+                CategoriaDoAchado.CADASTRO,
+                trecho_do_cnpj,
+                secao_do_cnpj,
+            )
         )
 
     # 3. O que a proposta precisa dizer — conforme a natureza do objeto.
@@ -696,6 +828,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
         if chave == "prazo":
             tem_global, tem_parcial = _tem_prazo_global(baixo)
             if tem_global:
+                trecho, secao = _trecho_do_prazo(texto, parcial=False)
                 resultado.append(
                     _linha(
                         "prazo",
@@ -703,9 +836,12 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                         "Prazo de execução informado",
                         "",
                         categoria,
+                        trecho,
+                        secao,
                     )
                 )
             elif tem_parcial:
+                trecho, secao = _trecho_do_prazo(texto, parcial=True)
                 resultado.append(
                     _linha(
                         "prazo",
@@ -714,6 +850,8 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                         "A proposta traz prazo só para uma etapa, condicionado a um "
                         "marco. Qual é o prazo global do serviço?",
                         categoria,
+                        trecho,
+                        secao,
                     )
                 )
             else:
@@ -727,8 +865,17 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     )
                 )
         elif re.search(padrao, baixo):
+            trecho, secao = _onde(texto, padrao)
             resultado.append(
-                _linha(chave, NivelDaVerificacao.OK, f"{assunto} informado", "", categoria)
+                _linha(
+                    chave,
+                    NivelDaVerificacao.OK,
+                    f"{assunto} informado",
+                    "",
+                    categoria,
+                    trecho,
+                    secao,
+                )
             )
         else:
             resultado.append(
@@ -773,11 +920,23 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
             pergunta = (
                 f'A proposta usa "{frase}". Pode fechar o valor total, sem valores a parte?'
             )
-        resultado.append(_linha(chave, NivelDaVerificacao.ATENCAO, rotulo, pergunta, categoria))
+        trecho, secao = _onde(texto, re.escape(frase))
+        resultado.append(
+            _linha(
+                chave,
+                NivelDaVerificacao.ATENCAO,
+                rotulo,
+                pergunta,
+                categoria,
+                trecho,
+                secao,
+            )
+        )
 
     # 5b. Limitações técnicas: reduzem o alcance sem serem exclusão nem condição.
     for frase in LIMITACOES_TECNICAS:
         if frase in baixo:
+            trecho, secao = _onde(texto, re.escape(frase))
             resultado.append(
                 _linha(
                     "limitacao_tecnica",
@@ -786,12 +945,17 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     f'A proposta registra uma limitação ("{frase}"). Isso reduz a '
                     "cobertura do serviço. Vale esclarecer o alcance?",
                     CategoriaDoAchado.LIMITACAO,
+                    trecho,
+                    secao,
                 )
             )
 
     # 6. O pagamento: os percentuais e o adiantamento.
     percentuais = _percentuais_de_pagamento(texto)
     if percentuais:
+        trecho, secao = _onde(
+            texto, r"(?=.*(?:pagamento|parcela|entrada|sinal))(?=.*\d+\s*%)"
+        )
         if sum(percentuais) == 100:
             resultado.append(
                 _linha(
@@ -800,6 +964,8 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     "Percentuais de pagamento somam 100%",
                     "",
                     CategoriaDoAchado.PAGAMENTO,
+                    trecho,
+                    secao,
                 )
             )
         else:
@@ -812,10 +978,13 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     f"Os percentuais de pagamento ({lista}) somam {sum(percentuais)}%. "
                     "Pode ajustar as parcelas?",
                     CategoriaDoAchado.PAGAMENTO,
+                    trecho,
+                    secao,
                 )
             )
     adiantado = _pagamento_adiantado(baixo)
     if adiantado is not None:
+        trecho, secao = _onde(texto, r"antes|antecipad|adiantad")
         resultado.append(
             _linha(
                 "risco_pagamento",
@@ -824,6 +993,8 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                 f"A proposta paga {adiantado}% antes da entrega. Pode vincular as "
                 "parcelas às etapas efetivamente entregues?",
                 CategoriaDoAchado.RISCO_COMERCIAL,
+                trecho,
+                secao,
             )
         )
 
@@ -831,6 +1002,7 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
     #    Quando a soma deles fecha com o total, são parcelas — não divergência.
     if leitura.valores_soltos:
         soma_soltos = sum(leitura.valores_soltos, Decimal("0"))
+        trecho, secao = _onde_valor(texto, leitura.valores_soltos)
         if total is not None and abs(soma_soltos - total) <= TOLERANCIA_DA_SOMA:
             resultado.append(
                 _linha(
@@ -839,6 +1011,8 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     "Parcelas do pagamento conferem",
                     "",
                     CategoriaDoAchado.PRECO,
+                    trecho,
+                    secao,
                 )
             )
         else:
@@ -851,6 +1025,8 @@ def verificar(leitura: LeituraProposta, texto: str, *, fornecedor=None) -> list[
                     f"Estes valores não entram no total nem nos itens: {rotulo}. "
                     "Pode esclarecer a que se referem?",
                     CategoriaDoAchado.PRECO,
+                    trecho,
+                    secao,
                 )
             )
     return resultado

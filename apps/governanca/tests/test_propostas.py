@@ -476,3 +476,111 @@ class TaxonomiaDosAchadosTests(TestCase):
         self.assertEqual(
             [linha["chave"] for linha in linhas], ["risco_pagamento", "cnpj", "soma"]
         )
+
+
+class RastreabilidadeTests(TestCase):
+    """Cada achado mostra de onde veio: o trecho e a seção do documento.
+
+    A conferência só afirma o que o texto sustenta — e aponta a parte do documento
+    que sustenta. O achado de ausência não tem trecho: é a própria ausência que
+    ele afirma, e a busca cobriu o documento inteiro.
+    """
+
+    def _analisar(self, texto):
+        leitura = propostas.ler_proposta(texto)
+        return _por_chave(propostas.verificar(leitura, texto))
+
+    def test_achado_com_evidencia_traz_trecho_e_secao(self):
+        linha = self._analisar(PRECO_GLOBAL)["soma"]
+        self.assertEqual(linha["secao"], "9.1")
+        self.assertIn("49.449,00", linha["trecho"])
+
+    def test_prazo_condicionado_aponta_o_trecho_do_marco(self):
+        linha = self._analisar(PRECO_GLOBAL)["prazo"]
+        self.assertIn("última vistoria", linha["trecho"])
+
+    def test_achado_de_ausencia_nao_tem_trecho(self):
+        linha = self._analisar("Fornecedor Sem Detalhe Ltda\n")["cnpj"]
+        self.assertEqual(linha["nivel"], NivelDaVerificacao.FALTA)
+        self.assertEqual(linha["trecho"], "")
+        self.assertEqual(linha["secao"], "")
+
+    def test_prazo_sem_a_palavra_prazo_e_encontrado(self):
+        # A informação não se perde por estar escrita como "entrega em 45 dias",
+        # sem a palavra "prazo": a busca vale para o documento inteiro.
+        texto = (
+            "Serviços Epsilon Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "Instalação elétrica 1 VB R$ 2.000,00\n"
+            "VALOR TOTAL R$ 2.000,00\n"
+            "Entrega em até 45 dias após a aprovação.\n"
+            "Pagamento: 50% na aprovação e 50% na entrega.\n"
+        )
+        linha = self._analisar(texto)["prazo"]
+        self.assertIn("45 dias", linha["trecho"])
+        # Depende da aprovação: é prazo condicionado, não global.
+        self.assertEqual(linha["nivel"], NivelDaVerificacao.ATENCAO)
+
+    def test_valor_solto_aponta_a_linha_do_valor(self):
+        texto = (
+            "Serviços Beta Ltda\n"
+            f"CNPJ {CNPJ_VALIDO}\n"
+            "Instalação de portão 1 UN R$ 5.000,00\n"
+            "VALOR TOTAL R$ 5.000,00\n"
+            "- R$ 300,00 (taxa de urgência)\n"
+        )
+        linha = self._analisar(texto)["valores_soltos"]
+        self.assertIn("300,00", linha["trecho"])
+
+    def test_onde_devolve_a_secao_vigente(self):
+        texto = "1. OBJETO\nInspeção geral.\n3.4 Cobre só as áreas pintadas.\n"
+        trecho, secao = propostas._onde(texto, r"areas pintadas")
+        self.assertEqual(secao, "3.4")
+        self.assertIn("pintadas", trecho)
+
+    def test_tela_expoe_trecho_e_documento(self):
+        from apps.governanca import propostas_tela
+
+        class DocumentoFalso:
+            titulo = "Proposta LN.pdf"
+
+        class PropostaFalsa:
+            pk = "1"
+            fornecedor_nome = "LN"
+            fornecedor_id = None
+            cnpj = ""
+            valor_total_declarado = None
+            situacao = SituacaoProposta.RECEBIDA
+            documento_id = "x"
+            documento = DocumentoFalso()
+            itens = []
+
+            def conferencias(self):
+                return [
+                    {
+                        "chave": "prazo",
+                        "nivel": "atencao",
+                        "rotulo": "Prazo global não definido",
+                        "categoria": "prazo",
+                        "trecho": "Prazo de 60 dias após a última vistoria.",
+                        "secao": "9.1",
+                    }
+                ]
+
+            def resumo_dos_itens(self):
+                return 0
+
+            def escopo_da_ia(self):
+                return None
+
+            def atencoes(self):
+                return 1
+
+        tela = propostas_tela.proposta_para_tela(
+            PropostaFalsa(),
+            escolher_url=lambda proposta: "",
+            descartar_url=lambda proposta: "",
+        )
+        self.assertEqual(tela["documento"], "Proposta LN.pdf")
+        self.assertEqual(tela["verificacao"][0]["secao"], "9.1")
+        self.assertIn("última vistoria", tela["verificacao"][0]["trecho"])
