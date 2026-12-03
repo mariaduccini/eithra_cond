@@ -1959,6 +1959,18 @@ def _render_listagem(
     return render(request, "pages/demandas/listagem.html", contexto, status=status)
 
 
+def _propostas_da_demanda(request, demanda):
+    """O bloco de propostas desta demanda, montado pela Governança.
+
+    A leitura, a conferência e a comparação são do módulo de propostas. Aqui só
+    se pergunta pelo bloco, para a tela da demanda mostrar a mesma lista que a
+    etapa do projeto mostra.
+    """
+    from apps.governanca import propostas_tela
+
+    return propostas_tela.bloco_da_demanda(request, demanda)
+
+
 def _render_detalhe(
     request,
     demanda,
@@ -2080,6 +2092,10 @@ def _render_detalhe(
         "contexto_governanca": contexto_de_governanca(
             demanda=demanda, usuario=request.user
         ),
+        # As propostas de fornecedor desta demanda: o que chegou em arquivo, o
+        # que a leitura por regras conferiu e o toque de escolher uma. Vem da
+        # Governança e só aparece para quem responde por lá.
+        "propostas": _propostas_da_demanda(request, demanda),
         "relacionadas": _relacionadas_para_tela(demanda, manutencao),
         "pode_editar": pode_editar,
         "pode_observar": pode_observar,

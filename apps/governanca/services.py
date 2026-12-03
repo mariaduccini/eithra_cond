@@ -31,6 +31,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.balancos.models import BalancoMensal
+from apps.cadastros.models import Fornecedor
 from apps.core.constants import (
     EntidadeImportacaoHistorica,
     ResultadoImportacaoHistorica,
@@ -39,12 +40,13 @@ from apps.core.models import ItemImportacaoHistorica, VinculoImportacaoHistorica
 from apps.demandas.models import Demanda
 from apps.estoque.models import ItemCompra
 
-from . import arquivos, importacao
+from . import arquivos, importacao, propostas
 from .constants import (
     OrigemDoPrazo,
     SituacaoAta,
     SituacaoImportacaoAta,
     SituacaoItemAta,
+    SituacaoProposta,
     StatusProjeto,
     TipoItemAta,
     TipoItemProjeto,
@@ -71,6 +73,7 @@ from .models import (
     Projeto,
     ProjetoDemanda,
     ProjetoItem,
+    PropostaFornecedor,
     TipoContrato,
     TipoDocumento,
 )
@@ -1362,3 +1365,187 @@ def descartar_importacao(*, importacao) -> ImportacaoAta:
     importacao.situacao = SituacaoImportacaoAta.DESCARTADA
     importacao.save(update_fields=["situacao", "atualizado_em"])
     return importacao
+
+
+# -- Propostas de fornecedor ----------------------------------------------------
+#
+# A proposta chega em arquivo para uma entrega de projeto ou uma demanda. Ela é
+# lida por regras — sem IA —, conferida automaticamente e comparada com as
+# demais. Nada aqui vira gasto: escolher uma escreve o valor contratado na
+# entrega, e é o projeto que soma.
+
+
+def _tipo_de_documento_da_proposta(condominio, criado_por) -> TipoDocumento:
+    """O tipo de documento "Proposta" do condomínio, criado na primeira vez."""
+    tipo, _ = TipoDocumento.objects.get_or_create(
+        condominio=condominio,
+        nome="Proposta",
+        defaults={"criado_por": criado_por},
+    )
+    return tipo
+
+
+def _destino_da_proposta(projeto_item, demanda):
+    """Recolhe o destino: exatamente um entre a entrega e a demanda."""
+    if (projeto_item is None) == (demanda is None):
+        raise ErroDeGovernanca(
+            "Uma proposta responde a uma entrega de projeto ou a uma demanda — "
+            "não às duas nem a nenhuma."
+        )
+    return projeto_item, demanda
+
+
+def _fornecedor_por_cnpj(condominio, cnpj):
+    """O fornecedor cadastrado com este CNPJ, se houver."""
+    if not cnpj:
+        return None
+    return Fornecedor.objects.filter(condominio=condominio, documento=cnpj).first()
+
+
+def _valor_em_texto(valor) -> str:
+    """O valor escrito à brasileira, para a observação ficar legível."""
+    if valor is None:
+        return ""
+    inteiro, _, centavos = f"{valor:.2f}".partition(".")
+    casas = []
+    while len(inteiro) > 3:
+        casas.insert(0, inteiro[-3:])
+        inteiro = inteiro[:-3]
+    casas.insert(0, inteiro)
+    return f"{'.'.join(casas)},{centavos}"
+
+
+@transaction.atomic
+def registrar_proposta(
+    *, condominio, criado_por, texto: str, documento=None, projeto_item=None, demanda=None
+) -> PropostaFornecedor:
+    """Lê o texto da proposta e guarda a leitura com a conferência.
+
+    O fornecedor é casado pelo CNPJ no cadastro. Sem cadastro, fica o nome lido
+    e a tela oferece o atalho para cadastrá-lo.
+    """
+    _exigir_condominio(condominio)
+    _exigir_autor(criado_por)
+    projeto_item, demanda = _destino_da_proposta(projeto_item, demanda)
+    leitura = propostas.ler_proposta(texto)
+    fornecedor = _fornecedor_por_cnpj(condominio, leitura.cnpj)
+    verificacao = propostas.verificar(leitura, texto, fornecedor=fornecedor)
+    return PropostaFornecedor.objects.create(
+        condominio=condominio,
+        projeto_item=projeto_item,
+        demanda=demanda,
+        documento=documento,
+        fornecedor=fornecedor,
+        fornecedor_nome=leitura.fornecedor_nome,
+        cnpj=leitura.cnpj,
+        valor_total_declarado=leitura.valor_total_declarado,
+        itens=[item.como_dicionario() for item in leitura.itens],
+        verificacao=verificacao,
+        situacao=SituacaoProposta.RECEBIDA,
+        criado_por=criado_por,
+    )
+
+
+@transaction.atomic
+def importar_proposta_do_arquivo(
+    *, condominio, criado_por, arquivo, projeto_item=None, demanda=None
+) -> PropostaFornecedor:
+    """Lê uma proposta que chegou em arquivo e guarda a leitura e a conferência.
+
+    O arquivo vira um documento do condomínio e o texto é lido dele: da camada
+    textual do PDF, ou do OCR local quando não houver. Nenhuma regra nova de
+    arquivo entra aqui — é o mesmo caminho da ata.
+    """
+    _exigir_condominio(condominio)
+    _exigir_autor(criado_por)
+    projeto_item, demanda = _destino_da_proposta(projeto_item, demanda)
+
+    arquivo.seek(0)
+    conteudo = arquivo.read()
+    arquivo.seek(0)
+    detectado = arquivos.tipo_do_arquivo(conteudo)
+    mime = detectado[0] if detectado else ""
+
+    documento = criar_documento(
+        condominio=condominio,
+        criado_por=criado_por,
+        dados={
+            "tipo_documento": _tipo_de_documento_da_proposta(condominio, criado_por),
+            "titulo": (getattr(arquivo, "name", "") or "Proposta")[:180],
+        },
+    )
+    anexo = arquivos.anexar_arquivo(
+        documento=documento, arquivo=arquivo, usuario=criado_por
+    )
+
+    texto = importacao.texto_do_arquivo(conteudo, mime or anexo.mime_type)
+    return registrar_proposta(
+        condominio=condominio,
+        criado_por=criado_por,
+        texto=texto,
+        documento=documento,
+        projeto_item=projeto_item,
+        demanda=demanda,
+    )
+
+
+@transaction.atomic
+def escolher_proposta(*, proposta: PropostaFornecedor, usuario) -> PropostaFornecedor:
+    """Adota a proposta para a entrega e descarta as demais do mesmo destino.
+
+    É a decisão de um toque: a escolhida vira a do item, as outras caem, e a
+    entrega recebe o valor contratado e o fornecedor. A observação registra
+    quando, por quanto e quantas foram comparadas — o rastro da escolha.
+    """
+    _exigir_autor(usuario)
+    if proposta.situacao == SituacaoProposta.ESCOLHIDA:
+        raise ErroDeGovernanca("Esta proposta já foi escolhida.")
+
+    irmaos = PropostaFornecedor.objects.select_for_update().filter(
+        condominio=proposta.condominio
+    )
+    if proposta.projeto_item_id:
+        irmaos = irmaos.filter(projeto_item_id=proposta.projeto_item_id)
+    else:
+        irmaos = irmaos.filter(demanda_id=proposta.demanda_id)
+    comparadas = irmaos.count()
+    irmaos.exclude(pk=proposta.pk).update(
+        situacao=SituacaoProposta.DESCARTADA, escolhida_em=None
+    )
+
+    proposta.situacao = SituacaoProposta.ESCOLHIDA
+    proposta.escolhida_em = timezone.now()
+    proposta.save(update_fields=["situacao", "escolhida_em", "atualizado_em"])
+
+    item = proposta.projeto_item
+    if item is not None:
+        if proposta.valor_total_declarado is not None:
+            item.valor_contratado = proposta.valor_total_declarado
+        if proposta.fornecedor_id:
+            item.fornecedor = proposta.fornecedor
+        linha = (
+            f"Escolhida em {timezone.localdate():%d/%m}: "
+            f"{proposta.fornecedor_nome or 'fornecedor'}, "
+            f"R$ {_valor_em_texto(proposta.valor_total_declarado) or '—'} "
+            f"({comparadas} propostas comparadas)"
+        )
+        item.observacao = f"{item.observacao}\n{linha}".strip() if item.observacao else linha
+        item.save(
+            update_fields=[
+                "valor_contratado",
+                "fornecedor",
+                "observacao",
+                "atualizado_em",
+            ]
+        )
+    return proposta
+
+
+@transaction.atomic
+def descartar_proposta(*, proposta: PropostaFornecedor) -> PropostaFornecedor:
+    """Tira a proposta da comparação sem apagá-la."""
+    if proposta.situacao == SituacaoProposta.ESCOLHIDA:
+        raise ErroDeGovernanca("Uma proposta escolhida não é descartada.")
+    proposta.situacao = SituacaoProposta.DESCARTADA
+    proposta.save(update_fields=["situacao", "atualizado_em"])
+    return proposta

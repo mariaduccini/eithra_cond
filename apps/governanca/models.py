@@ -38,7 +38,7 @@ from django.utils import timezone
 
 from apps.balancos.models import BalancoMensal
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
-from apps.condominios.models import Condominio
+from apps.condominios.models import Condominio, somente_digitos
 from apps.core.storage import FORMATO_SHA256, erros_de_referencia_de_storage
 from apps.demandas.models import Demanda
 from apps.estoque.models import ItemCompra
@@ -51,12 +51,14 @@ from .constants import (
     ClasseProjeto,
     FonteDaAprovacao,
     FonteDoValor,
+    NivelDaVerificacao,
     OrigemDoPrazo,
     PeriodicidadeCobranca,
     RateioItemAta,
     SituacaoAta,
     SituacaoImportacaoAta,
     SituacaoItemAta,
+    SituacaoProposta,
     SituacaoVigencia,
     StatusProjeto,
     TipoAta,
@@ -2822,4 +2824,164 @@ class ImportacaoAta(models.Model):
         return self.situacao in (
             SituacaoImportacaoAta.LENDO,
             SituacaoImportacaoAta.PARA_CONFERIR,
+        )
+
+
+class PropostaFornecedor(models.Model):
+    """O orçamento que chegou em arquivo para uma entrega ou uma demanda.
+
+    A proposta não é o contrato: é o que se lê, se confere e se compara antes de
+    escolher. Por isso ela pertence a uma entrega de projeto **ou** a uma
+    demanda — nunca às duas, nunca a nenhuma.
+
+    O que a leitura tirou do arquivo fica em ``itens``; o que ela não conseguiu
+    fechar sozinha fica em ``verificacao``, como pergunta pronta. O arquivo
+    original é o documento. Nada aqui vira gasto: escolher a proposta escreve o
+    valor contratado na entrega, e é o projeto que soma.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="propostas_de_fornecedor",
+        verbose_name="Condomínio",
+    )
+    projeto_item = models.ForeignKey(
+        ProjetoItem,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="propostas",
+        verbose_name="Entrega ou etapa",
+        help_text="A entrega do projeto a que esta proposta responde.",
+    )
+    demanda = models.ForeignKey(
+        Demanda,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="propostas_de_fornecedor",
+        verbose_name="Demanda",
+        help_text="A demanda a que esta proposta responde.",
+    )
+    documento = models.ForeignKey(
+        DocumentoOperacional,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="propostas",
+        verbose_name="Documento",
+        help_text="O arquivo original da proposta.",
+    )
+    fornecedor = models.ForeignKey(
+        Fornecedor,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="propostas",
+        verbose_name="Fornecedor",
+        help_text="O cadastro casado pelo CNPJ, quando ele existe.",
+    )
+    fornecedor_nome = models.CharField(
+        "Fornecedor (como lido)",
+        max_length=180,
+        blank=True,
+        default="",
+        help_text="O nome lido do arquivo, mesmo sem cadastro.",
+    )
+    cnpj = models.CharField(
+        "CNPJ",
+        max_length=20,
+        blank=True,
+        default="",
+        help_text="Guardado só com os dígitos, como lido no arquivo.",
+    )
+    valor_total_declarado = models.DecimalField(
+        "Total declarado",
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="O total que a proposta declara. Vazio não é zero.",
+    )
+    itens = models.JSONField(
+        "Itens",
+        default=list,
+        blank=True,
+        help_text="O que a leitura reconheceu: descrição, quantidade, unidade, valor.",
+    )
+    verificacao = models.JSONField(
+        "Verificação",
+        default=list,
+        blank=True,
+        help_text="As conferências automáticas, com a pergunta de cada atenção.",
+    )
+    situacao = models.CharField(
+        "Situação",
+        max_length=20,
+        choices=SituacaoProposta.choices,
+        default=SituacaoProposta.RECEBIDA,
+    )
+    escolhida_em = models.DateTimeField(
+        "Escolhida em",
+        null=True,
+        blank=True,
+        help_text="Quando a gestão escolheu esta proposta.",
+    )
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="propostas_registradas",
+        verbose_name="Registrada por",
+    )
+    criado_em = models.DateTimeField("Recebida em", auto_now_add=True)
+    atualizado_em = models.DateTimeField("Atualizado em", auto_now=True)
+
+    class Meta:
+        verbose_name = "Proposta de fornecedor"
+        verbose_name_plural = "Propostas de fornecedor"
+        ordering = ["criado_em", "id"]
+        constraints = [
+            # Ou responde a uma entrega, ou a uma demanda — exatamente um destino.
+            models.CheckConstraint(
+                condition=(
+                    Q(projeto_item__isnull=False, demanda__isnull=True)
+                    | Q(projeto_item__isnull=True, demanda__isnull=False)
+                ),
+                name="proposta_um_destino",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["condominio", "situacao"], name="proposta_cond_sit_idx"
+            ),
+            models.Index(fields=["projeto_item"], name="proposta_item_idx"),
+            models.Index(fields=["demanda"], name="proposta_demanda_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return self.fornecedor_nome or f"Proposta de {self.criado_em:%d/%m/%Y}"
+
+    def save(self, *args, **kwargs):
+        """Guarda a proposta já normalizada."""
+        self.fornecedor_nome = _texto(self.fornecedor_nome)
+        self.cnpj = somente_digitos(self.cnpj)
+        super().save(*args, **kwargs)
+
+    @property
+    def total_para_contrato(self) -> Decimal | None:
+        """O valor que a proposta leva ao contrato: o que ela declara."""
+        return self.valor_total_declarado
+
+    def resumo_dos_itens(self) -> int:
+        """Quantas linhas a leitura reconheceu na proposta."""
+        return len(self.itens or [])
+
+    def atencoes(self) -> int:
+        """Quantas conferências pedem atenção ou apontam falta."""
+        return sum(
+            1
+            for linha in (self.verificacao or [])
+            if linha.get("nivel") in (NivelDaVerificacao.ATENCAO, NivelDaVerificacao.FALTA)
         )

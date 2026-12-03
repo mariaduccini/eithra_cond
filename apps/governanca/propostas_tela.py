@@ -1,0 +1,249 @@
+"""Tradução das propostas para a tela.
+
+A tela do projeto e a da demanda mostram a mesma leitura: quem ofereceu, por
+quanto, o que a conferência apontou e o toque de escolher. O que muda é o
+destino — e, com ele, os endereços. Aqui a lista e a comparação são montadas
+uma vez só, para aparecerem iguais nos dois lugares.
+
+Nada aqui decide nada: o que pode e o que não pode já foi decidido no serviço.
+Esta camada só escreve, em linguagem de tela, o que a leitura guardou.
+"""
+from . import propostas as regras
+from .constants import NivelDaVerificacao, SituacaoProposta
+
+TOM_POR_NIVEL = {
+    NivelDaVerificacao.OK: "success",
+    NivelDaVerificacao.ATENCAO: "warning",
+    NivelDaVerificacao.FALTA: "danger",
+}
+
+ICONE_POR_NIVEL = {
+    NivelDaVerificacao.OK: "bx-check-circle",
+    NivelDaVerificacao.ATENCAO: "bx-error-circle",
+    NivelDaVerificacao.FALTA: "bx-x-circle",
+}
+
+TOM_POR_SITUACAO = {
+    SituacaoProposta.RECEBIDA: "secondary",
+    SituacaoProposta.ESCOLHIDA: "success",
+    SituacaoProposta.DESCARTADA: "secondary",
+}
+
+ROTULO_POR_SITUACAO = dict(SituacaoProposta.choices)
+
+
+def _moeda(valor) -> str:
+    """O valor escrito à brasileira, para a tela. Vazio continua vazio."""
+    if valor is None:
+        return ""
+    inteiro, _, centavos = f"{valor:.2f}".partition(".")
+    casas = []
+    while len(inteiro) > 3:
+        casas.insert(0, inteiro[-3:])
+        inteiro = inteiro[:-3]
+    casas.insert(0, inteiro)
+    return f"R$ {'.'.join(casas)},{centavos}"
+
+
+def _cnpj_texto(cnpj: str) -> str:
+    """O CNPJ pontuado, quando tem os 14 dígitos. Fora disso, como veio."""
+    digitos = "".join(caractere for caractere in (cnpj or "") if caractere.isdigit())
+    if len(digitos) != 14:
+        return cnpj or ""
+    return f"{digitos[:2]}.{digitos[2:5]}.{digitos[5:8]}/{digitos[8:12]}-{digitos[12:]}"
+
+
+def _verificacao_para_tela(proposta) -> list[dict]:
+    """Cada conferência com o ícone, o tom e a pergunta que ela levanta."""
+    linhas = []
+    for linha in proposta.verificacao or []:
+        nivel = linha.get("nivel", "")
+        linhas.append(
+            {
+                "chave": linha.get("chave", ""),
+                "rotulo": linha.get("rotulo", ""),
+                "pergunta": linha.get("pergunta", ""),
+                "nivel": nivel,
+                "tom": TOM_POR_NIVEL.get(nivel, "secondary"),
+                "icone": ICONE_POR_NIVEL.get(nivel, "bx-circle"),
+                "ok": nivel == NivelDaVerificacao.OK,
+            }
+        )
+    return linhas
+
+
+def _perguntas(proposta) -> str:
+    """As perguntas prontas juntas num texto, para copiar e mandar ao fornecedor."""
+    partes = [
+        linha.get("pergunta", "")
+        for linha in (proposta.verificacao or [])
+        if linha.get("pergunta")
+        and linha.get("nivel") in (NivelDaVerificacao.ATENCAO, NivelDaVerificacao.FALTA)
+    ]
+    return "\n".join(parte for parte in partes if parte)
+
+
+def url_do_contrato(condominio, proposta, objeto: str = "") -> str:
+    """O cadastro de contrato aberto e preenchido, quando a proposta é mensal.
+
+    O atalho só existe para quem já tem fornecedor cadastrado: um contrato sem
+    fornecedor não diz com quem o condomínio contratou. O valor é o declarado na
+    proposta — informação operacional, não contábil.
+    """
+    from django.urls import reverse
+    from urllib.parse import urlencode
+
+    if proposta.fornecedor_id is None:
+        return ""
+    if not regras.servico_mensal(proposta.itens):
+        return ""
+    parametros = {
+        "condominio": condominio.pk,
+        "abrir": "criar",
+        "fornecedor": proposta.fornecedor_id,
+    }
+    if objeto:
+        parametros["objeto"] = objeto[:120]
+    if proposta.valor_total_declarado is not None:
+        parametros["valor"] = f"{proposta.valor_total_declarado:.2f}"
+    return f"{reverse('governanca:contratos')}?{urlencode(parametros)}"
+
+
+def proposta_para_tela(
+    proposta, *, escolher_url, descartar_url, contrato_url=None
+) -> dict:
+    """Uma proposta como a lista a mostra, com os toques já resolvidos."""
+    url_contrato = ""
+    if contrato_url is not None:
+        url_contrato = contrato_url(proposta)
+    return {
+        "pk": proposta.pk,
+        "fornecedor": proposta.fornecedor_nome or "Fornecedor não identificado",
+        "tem_cadastro": proposta.fornecedor_id is not None,
+        "cnpj": _cnpj_texto(proposta.cnpj),
+        "total": _moeda(proposta.valor_total_declarado),
+        "situacao": proposta.situacao,
+        "situacao_texto": ROTULO_POR_SITUACAO.get(proposta.situacao, ""),
+        "situacao_tom": TOM_POR_SITUACAO.get(proposta.situacao, "secondary"),
+        "escolhida": proposta.situacao == SituacaoProposta.ESCOLHIDA,
+        "descartada": proposta.situacao == SituacaoProposta.DESCARTADA,
+        "atencoes": proposta.atencoes(),
+        "itens": proposta.resumo_dos_itens(),
+        "verificacao": _verificacao_para_tela(proposta),
+        "perguntas": _perguntas(proposta),
+        "url_escolher": escolher_url(proposta),
+        "url_descartar": descartar_url(proposta),
+        "url_contrato": url_contrato,
+    }
+
+
+def bloco_de_propostas(
+    propostas_baixadas,
+    *,
+    condominio_pk,
+    pode_operar,
+    anexar_url,
+    comparar_url,
+    escolher_url,
+    descartar_url,
+    contrato_url=None,
+) -> dict:
+    """O bloco inteiro — o envio, a lista e a comparação — para um destino."""
+    itens = [
+        proposta_para_tela(
+            proposta,
+            escolher_url=escolher_url,
+            descartar_url=descartar_url,
+            contrato_url=contrato_url,
+        )
+        for proposta in propostas_baixadas
+    ]
+    return {
+        "condominio_pk": condominio_pk,
+        "pode_operar": pode_operar,
+        "quantidade": len(itens),
+        "anexar_url": anexar_url,
+        "comparar_url": comparar_url,
+        "pode_comparar": len(itens) >= 2,
+        "itens": itens,
+        "tem_escolhida": any(item["escolhida"] for item in itens),
+    }
+
+
+def bloco_do_item(request, projeto, item) -> dict:
+    """O bloco de propostas de uma entrega ou etapa do projeto."""
+    from django.urls import reverse
+
+    from .models import PropostaFornecedor
+    from .permissoes import pode_operar
+
+    propostas = list(
+        PropostaFornecedor.objects.filter(projeto_item=item)
+        .select_related("fornecedor")
+        .order_by("-criado_em")
+    )
+    return bloco_de_propostas(
+        propostas,
+        condominio_pk=projeto.condominio_id,
+        pode_operar=pode_operar(request.user, projeto.condominio),
+        anexar_url=reverse("projetos:anexar_proposta", args=[projeto.pk, item.pk]),
+        comparar_url=reverse("projetos:comparar_propostas", args=[projeto.pk, item.pk]),
+        escolher_url=lambda proposta: reverse(
+            "projetos:escolher_proposta", args=[projeto.pk, item.pk, proposta.pk]
+        ),
+        descartar_url=lambda proposta: reverse(
+            "projetos:descartar_proposta", args=[projeto.pk, item.pk, proposta.pk]
+        ),
+        contrato_url=lambda proposta: url_do_contrato(
+            projeto.condominio, proposta, item.nome
+        ),
+    )
+
+
+def bloco_da_demanda(request, demanda) -> dict:
+    """O bloco de propostas de uma demanda."""
+    from django.urls import reverse
+
+    from .models import PropostaFornecedor
+    from .permissoes import pode_operar
+
+    propostas = list(
+        PropostaFornecedor.objects.filter(demanda=demanda)
+        .select_related("fornecedor")
+        .order_by("-criado_em")
+    )
+    return bloco_de_propostas(
+        propostas,
+        condominio_pk=demanda.condominio_id,
+        pode_operar=pode_operar(request.user, demanda.condominio),
+        anexar_url=reverse("governanca:anexar_proposta_demanda", args=[demanda.pk]),
+        comparar_url=reverse(
+            "governanca:comparar_propostas_demanda", args=[demanda.pk]
+        ),
+        escolher_url=lambda proposta: reverse(
+            "governanca:escolher_proposta_demanda", args=[demanda.pk, proposta.pk]
+        ),
+        descartar_url=lambda proposta: reverse(
+            "governanca:descartar_proposta_demanda", args=[demanda.pk, proposta.pk]
+        ),
+        contrato_url=lambda proposta: url_do_contrato(
+            demanda.condominio, proposta, demanda.titulo
+        ),
+    )
+
+
+def comparacao_para_tela(propostas_baixadas) -> dict:
+    """As propostas lado a lado, em colunas, com os itens alinhados.
+
+    Cada célula diz também se o item aparece só naquela proposta — o que uma
+    tem e a outra não é parte da resposta da comparação.
+    """
+    comparacao = regras.comparar(propostas_baixadas)
+    for coluna in comparacao["colunas"]:
+        coluna["situacao_texto"] = ROTULO_POR_SITUACAO.get(coluna["situacao"], "")
+        coluna["situacao_tom"] = TOM_POR_SITUACAO.get(coluna["situacao"], "secondary")
+    for linha in comparacao["linhas"]:
+        so_em = linha.get("so_em") or []
+        for indice, celula in enumerate(linha["celulas"]):
+            celula["so_nesta"] = len(so_em) == 1 and indice == so_em[0]
+    return comparacao

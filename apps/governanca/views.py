@@ -42,7 +42,7 @@ from apps.core.storage import ErroDeStorage
 from apps.demandas.constants import StatusDemanda
 from apps.demandas.models import Demanda
 
-from . import arquivos, assembleia, atas, importacao, services
+from . import arquivos, assembleia, atas, importacao, propostas_tela, services
 from .constants import (
     TOM_POR_SITUACAO_ITEM,
     ClasseProjeto,
@@ -83,6 +83,7 @@ from .models import (
     Projeto,
     ProjetoDemanda,
     ProjetoItem,
+    PropostaFornecedor,
     TipoContrato,
     TipoDocumento,
 )
@@ -230,6 +231,12 @@ def _render_contratos(
     elif modal is None:
         modal = "editar"
 
+    # O atalho de uma proposta mensal abre o cadastro já preenchido. Isto não
+    # dispensa a validação: o formulário continua conferindo contra o condomínio.
+    iniciais_do_contrato = _iniciais_do_contrato(request)
+    if modal is None and iniciais_do_contrato:
+        modal = "criar"
+
     pagina_contratos = paginar_do_pedido(
         _contratos_do_condominio(atual, base["termo"]), request.GET
     )
@@ -239,13 +246,35 @@ def _render_contratos(
         "pode_operar": pode_operar_aqui,
         "contratos": [_contrato_para_tela(item) for item in pagina_contratos],
         "pagina_contratos": pagina_contratos,
-        "formulario_contrato": formulario_criacao or ContratoForm(condominio=atual),
+        "formulario_contrato": formulario_criacao
+        or ContratoForm(condominio=atual, initial=iniciais_do_contrato),
         "formulario_edicao": formulario_edicao
         or (ContratoForm(instance=item_edicao, condominio=atual) if item_edicao else None),
         "item_edicao": item_edicao,
         "modal_aberto": modal,
     }
     return render(request, "pages/governanca/contratos.html", contexto, status=status)
+
+
+def _iniciais_do_contrato(request) -> dict:
+    """O contrato que o atalho de uma proposta mensal deixa já preenchido.
+
+    Vem do endereço: o fornecedor, o valor e o objeto da proposta. Nada é
+    aceito pelo que diz — o formulário continua conferindo contra o condomínio.
+    """
+    if request.GET.get("abrir") != "criar":
+        return {}
+    iniciais = {}
+    fornecedor = request.GET.get("fornecedor")
+    if fornecedor and _eh_uuid(fornecedor):
+        iniciais["fornecedor"] = fornecedor
+    valor = (request.GET.get("valor") or "").strip()
+    if valor:
+        iniciais["valor"] = valor
+    objeto = (request.GET.get("objeto") or "").strip()
+    if objeto:
+        iniciais["objeto"] = objeto[:120]
+    return iniciais
 
 
 # -- Tipos de contrato ----------------------------------------------------------
@@ -1073,6 +1102,249 @@ def renomear_item(request, pk, item_pk):
     return redirect("projetos:detalhe", pk=alvo.pk)
 
 
+# -- Propostas de fornecedor ----------------------------------------------------
+#
+# A proposta chega em arquivo para uma entrega do projeto ou uma demanda. Ela é
+# lida por regras — sem IA —, conferida e comparada com as demais. A tela só
+# mostra a leitura; escolher é a decisão de um toque, e é o item que passa a
+# valer o valor contratado.
+
+
+def _propostas_do_item(item):
+    """As propostas que respondem a uma entrega ou etapa, do mais recente."""
+    return list(
+        PropostaFornecedor.objects.filter(projeto_item=item)
+        .select_related("fornecedor")
+        .order_by("-criado_em")
+    )
+
+
+def _propostas_da_demanda(demanda):
+    """As propostas que respondem a uma demanda, do mais recente."""
+    return list(
+        PropostaFornecedor.objects.filter(demanda=demanda)
+        .select_related("fornecedor")
+        .order_by("-criado_em")
+    )
+
+
+def _bloco_propostas_item(request, projeto, item) -> dict:
+    """O bloco de propostas de uma entrega ou etapa do projeto."""
+    return propostas_tela.bloco_do_item(request, projeto, item)
+
+
+def _bloco_propostas_demanda(request, demanda) -> dict:
+    """O bloco de propostas de uma demanda."""
+    return propostas_tela.bloco_da_demanda(request, demanda)
+
+
+def _demanda_para_propostas(request, pk):
+    """A demanda cujas propostas esta pessoa mantém, ou a recusa devida."""
+    visiveis = _condominios_para_ver(request)
+    demanda = _obter_ou_404(Demanda.objects.filter(condominio__in=visiveis), pk)
+    if not pode_operar(request.user, demanda.condominio):
+        raise PermissionDenied(
+            "Esta pessoa não mantém as propostas deste condomínio."
+        )
+    return demanda
+
+
+def _render_propostas(request, *, titulo, url_voltar, bloco, base):
+    """A tela das propostas de um destino: o envio, a lista e a comparação."""
+    contexto = {
+        **base,
+        "titulo": titulo,
+        "url_voltar": url_voltar,
+        "bloco": bloco,
+    }
+    return render(request, "pages/governanca/propostas.html", contexto)
+
+
+def _render_comparacao(request, propostas_baixadas, *, titulo, url_voltar, base):
+    """A comparação lado a lado das propostas de um destino."""
+    contexto = {
+        **base,
+        "titulo": titulo,
+        "url_voltar": url_voltar,
+        "comparacao": propostas_tela.comparacao_para_tela(propostas_baixadas),
+    }
+    return render(request, "pages/governanca/propostas_comparar.html", contexto)
+
+
+@login_required
+def propostas_item(request, pk, item_pk):
+    """As propostas de uma entrega ou etapa, abertas para ler e escolher."""
+    projeto_em_vista, item = _item_para_operar(request, pk, item_pk)
+    base = _base_dos_projetos(
+        _condominios_dos_projetos(request), projeto_em_vista.condominio
+    )
+    return _render_propostas(
+        request,
+        titulo=f"Propostas — {item.nome}",
+        url_voltar=reverse("projetos:detalhe", args=[projeto_em_vista.pk]),
+        bloco=_bloco_propostas_item(request, projeto_em_vista, item),
+        base=base,
+    )
+
+
+@login_required
+@require_POST
+def anexar_proposta(request, pk, item_pk):
+    """Lê uma proposta que chegou em arquivo para uma entrega ou etapa."""
+    projeto_em_vista, item = _item_para_operar(request, pk, item_pk)
+    destino = reverse("projetos:propostas_item", args=[projeto_em_vista.pk, item.pk])
+    arquivo = request.FILES.get("arquivo")
+    if arquivo is None:
+        messages.error(request, "Escolha o arquivo da proposta.")
+        return redirect(destino)
+    try:
+        services.importar_proposta_do_arquivo(
+            condominio=projeto_em_vista.condominio,
+            criado_por=request.user,
+            arquivo=arquivo,
+            projeto_item=item,
+        )
+    except (arquivos.ErroDeArquivo, ErroDeStorage, services.ErroDeGovernanca) as erro:
+        messages.error(request, str(erro))
+        return redirect(destino)
+    messages.success(request, "Proposta lida. Confira as contas e o que falta.")
+    return redirect(destino)
+
+
+@login_required
+def comparar_propostas(request, pk, item_pk):
+    """As propostas da entrega, lado a lado."""
+    projeto_em_vista, item = _item_para_operar(request, pk, item_pk)
+    base = _base_dos_projetos(
+        _condominios_dos_projetos(request), projeto_em_vista.condominio
+    )
+    return _render_comparacao(
+        request,
+        _propostas_do_item(item),
+        titulo=f"Comparar propostas — {item.nome}",
+        url_voltar=reverse("projetos:propostas_item", args=[projeto_em_vista.pk, item.pk]),
+        base=base,
+    )
+
+
+@login_required
+@require_POST
+def escolher_proposta(request, pk, item_pk, proposta_pk):
+    """Adota a proposta para a entrega e descarta as demais do mesmo destino."""
+    projeto_em_vista, item = _item_para_operar(request, pk, item_pk)
+    proposta = _obter_ou_404(
+        PropostaFornecedor.objects.filter(projeto_item=item), proposta_pk
+    )
+    try:
+        services.escolher_proposta(proposta=proposta, usuario=request.user)
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(request, "Proposta escolhida para a entrega.")
+    return redirect("projetos:propostas_item", pk=projeto_em_vista.pk, item_pk=item.pk)
+
+
+@login_required
+@require_POST
+def descartar_proposta(request, pk, item_pk, proposta_pk):
+    """Tira a proposta da comparação sem apagá-la."""
+    projeto_em_vista, item = _item_para_operar(request, pk, item_pk)
+    proposta = _obter_ou_404(
+        PropostaFornecedor.objects.filter(projeto_item=item), proposta_pk
+    )
+    try:
+        services.descartar_proposta(proposta=proposta)
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(request, "Proposta descartada.")
+    return redirect("projetos:propostas_item", pk=projeto_em_vista.pk, item_pk=item.pk)
+
+
+@login_required
+def propostas_demanda(request, pk):
+    """As propostas de uma demanda, abertas para ler e escolher."""
+    demanda = _demanda_para_propostas(request, pk)
+    return _render_propostas(
+        request,
+        titulo=f"Propostas — {demanda.titulo}",
+        url_voltar=reverse("demandas:detalhe", args=[demanda.pk]),
+        bloco=_bloco_propostas_demanda(request, demanda),
+        base=_base_da_pagina(request),
+    )
+
+
+@login_required
+@require_POST
+def anexar_proposta_demanda(request, pk):
+    """Lê uma proposta que chegou em arquivo para uma demanda."""
+    demanda = _demanda_para_propostas(request, pk)
+    destino = reverse("governanca:propostas_demanda", args=[demanda.pk])
+    arquivo = request.FILES.get("arquivo")
+    if arquivo is None:
+        messages.error(request, "Escolha o arquivo da proposta.")
+        return redirect(destino)
+    try:
+        services.importar_proposta_do_arquivo(
+            condominio=demanda.condominio,
+            criado_por=request.user,
+            arquivo=arquivo,
+            demanda=demanda,
+        )
+    except (arquivos.ErroDeArquivo, ErroDeStorage, services.ErroDeGovernanca) as erro:
+        messages.error(request, str(erro))
+        return redirect(destino)
+    messages.success(request, "Proposta lida. Confira as contas e o que falta.")
+    return redirect(destino)
+
+
+@login_required
+def comparar_propostas_demanda(request, pk):
+    """As propostas da demanda, lado a lado."""
+    demanda = _demanda_para_propostas(request, pk)
+    return _render_comparacao(
+        request,
+        _propostas_da_demanda(demanda),
+        titulo=f"Comparar propostas — {demanda.titulo}",
+        url_voltar=reverse("governanca:propostas_demanda", args=[demanda.pk]),
+        base=_base_da_pagina(request),
+    )
+
+
+@login_required
+@require_POST
+def escolher_proposta_demanda(request, pk, proposta_pk):
+    """Adota a proposta para a demanda e descarta as demais do mesmo destino."""
+    demanda = _demanda_para_propostas(request, pk)
+    proposta = _obter_ou_404(
+        PropostaFornecedor.objects.filter(demanda=demanda), proposta_pk
+    )
+    try:
+        services.escolher_proposta(proposta=proposta, usuario=request.user)
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(request, "Proposta escolhida para a demanda.")
+    return redirect("governanca:propostas_demanda", pk=demanda.pk)
+
+
+@login_required
+@require_POST
+def descartar_proposta_demanda(request, pk, proposta_pk):
+    """Tira a proposta da demanda da comparação sem apagá-la."""
+    demanda = _demanda_para_propostas(request, pk)
+    proposta = _obter_ou_404(
+        PropostaFornecedor.objects.filter(demanda=demanda), proposta_pk
+    )
+    try:
+        services.descartar_proposta(proposta=proposta)
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(request, "Proposta descartada.")
+    return redirect("governanca:propostas_demanda", pk=demanda.pk)
+
+
 @login_required
 @require_POST
 def transcrever_audio(request):
@@ -1163,10 +1435,21 @@ def _render_projetos(request, visiveis, atual):
 
 def _render_projeto(request, visiveis, alvo):
     """O detalhe: o topo com os totais, as etapas e as demandas ligadas."""
+    etapas = _etapas_para_tela(alvo)
+    # As propostas de cada etapa e entrega, montadas uma vez e penduradas na
+    # própria linha — a lista aparece no lugar, sem uma tela a mais.
+    blocos = {
+        item.pk: _bloco_propostas_item(request, alvo, item)
+        for item in alvo.itens.all()
+    }
+    for etapa in etapas:
+        etapa["propostas"] = blocos.get(etapa["pk"])
+        for entrega in etapa["entregas"]:
+            entrega["propostas"] = blocos.get(entrega["pk"])
     contexto = {
         **_base_dos_projetos(visiveis, alvo.condominio),
         "projeto": _projeto_para_tela(alvo),
-        "etapas": _etapas_para_tela(alvo),
+        "etapas": etapas,
         "demandas": _demandas_do_projeto(alvo),
         "fornecedores": Fornecedor.objects.filter(
             condominio=alvo.condominio

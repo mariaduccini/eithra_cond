@@ -161,6 +161,7 @@
                           </form>
                         </li>
                       {% endif %}
+                      <li><button type="button" class="dropdown-item" data-eithra-abrir="propostas-{{ etapa.pk }}"><i class="bx bx-file me-1" aria-hidden="true"></i>Propostas{% if etapa.propostas.quantidade %} ({{ etapa.propostas.quantidade }}){% endif %}</button></li>
                       <li><button type="button" class="dropdown-item" data-eithra-abrir="nova-entrega-{{ etapa.pk }}"><i class="bx bx-plus me-1" aria-hidden="true"></i>Adicionar entrega</button></li>
                       <li><button type="button" class="dropdown-item" data-eithra-abrir="renomear-{{ etapa.pk }}"><i class="bx bx-rename me-1" aria-hidden="true"></i>Renomear etapa</button></li>
                       <li>
@@ -184,6 +185,11 @@
                   </form>
                 </td>
               </tr>
+              <tr class="eithra-projeto-grade-form" id="propostas-{{ etapa.pk }}" data-eithra-painel hidden>
+                <td colspan="6">
+                  {% include "pages/governanca/_propostas_bloco.html" with bloco=etapa.propostas %}
+                </td>
+              </tr>
             {% endif %}
             {% for entrega in etapa.entregas %}
               <tr class="eithra-projeto-grade-entrega">
@@ -205,6 +211,7 @@
                             <button type="submit" class="dropdown-item"><i class="bx {{ entrega.icone }} me-1" aria-hidden="true"></i>Avançar situação</button>
                           </form>
                         </li>
+                        <li><button type="button" class="dropdown-item" data-eithra-abrir="propostas-{{ entrega.pk }}"><i class="bx bx-file me-1" aria-hidden="true"></i>Propostas{% if entrega.propostas.quantidade %} ({{ entrega.propostas.quantidade }}){% endif %}</button></li>
                         <li><button type="button" class="dropdown-item" data-eithra-abrir="valores-{{ entrega.pk }}"><i class="bx bx-dollar-circle me-1" aria-hidden="true"></i>Valores e fornecedor</button></li>
                         <li><button type="button" class="dropdown-item" data-eithra-abrir="renomear-{{ entrega.pk }}"><i class="bx bx-rename me-1" aria-hidden="true"></i>Renomear</button></li>
                         <li><hr class="dropdown-divider"></li>
@@ -243,6 +250,11 @@
                       <input type="text" name="nome" value="{{ entrega.nome }}" class="form-control form-control-sm" autocomplete="off" aria-label="Novo nome da entrega" required>
                       <button type="submit" class="eithra-acao-icone" title="Salvar" aria-label="Salvar nome"><i class="bx bx-check" aria-hidden="true"></i></button>
                     </form>
+                  </td>
+                </tr>
+                <tr class="eithra-projeto-grade-form" id="propostas-{{ entrega.pk }}" data-eithra-painel hidden>
+                  <td colspan="6">
+                    {% include "pages/governanca/_propostas_bloco.html" with bloco=entrega.propostas %}
                   </td>
                 </tr>
               {% endif %}

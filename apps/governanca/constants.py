@@ -229,3 +229,34 @@ class SituacaoImportacaoAta(models.TextChoices):
     PARA_CONFERIR = "para_conferir", "Para conferir"
     GRAVADA = "gravada", "Gravada"
     DESCARTADA = "descartada", "Descartada"
+
+
+# -- Propostas de fornecedor ----------------------------------------------------
+#
+# A proposta é o orçamento que chegou de arquivo para uma entrega de projeto ou
+# uma demanda. Ela não é o contrato: é o que se lê e se compara antes de
+# escolher. A verificação é o que a leitura não conseguiu fechar sozinha.
+
+
+class SituacaoProposta(models.TextChoices):
+    """O que já se decidiu sobre a proposta.
+
+    Nasce "recebida"; vira "escolhida" quando a gestão a adota para a entrega; e
+    as demais do mesmo item viram "descartadas" nesse mesmo ato.
+    """
+
+    RECEBIDA = "recebida", "Recebida"
+    ESCOLHIDA = "escolhida", "Escolhida"
+    DESCARTADA = "descartada", "Descartada"
+
+
+class NivelDaVerificacao(models.TextChoices):
+    """O peso de cada conferência automática da proposta.
+
+    ``OK`` é o que confere; ``ATENCAO`` pede uma pergunta ao fornecedor;
+    ``FALTA`` é o que não dá para aceitar sem corrigir.
+    """
+
+    OK = "ok", "Confere"
+    ATENCAO = "atencao", "Atenção"
+    FALTA = "falta", "Falta"

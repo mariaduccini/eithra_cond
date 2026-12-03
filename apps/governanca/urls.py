@@ -76,6 +76,32 @@ urlpatterns = [
         views.ligar_pagamentos,
         name="ligar_pagamentos",
     ),
+    # As propostas de uma demanda: a leitura, a comparação e a escolha de um toque.
+    path(
+        "propostas/demanda/<uuid:pk>/",
+        views.propostas_demanda,
+        name="propostas_demanda",
+    ),
+    path(
+        "propostas/demanda/<uuid:pk>/anexar/",
+        views.anexar_proposta_demanda,
+        name="anexar_proposta_demanda",
+    ),
+    path(
+        "propostas/demanda/<uuid:pk>/comparar/",
+        views.comparar_propostas_demanda,
+        name="comparar_propostas_demanda",
+    ),
+    path(
+        "propostas/demanda/<uuid:pk>/<uuid:proposta_pk>/escolher/",
+        views.escolher_proposta_demanda,
+        name="escolher_proposta_demanda",
+    ),
+    path(
+        "propostas/demanda/<uuid:pk>/<uuid:proposta_pk>/descartar/",
+        views.descartar_proposta_demanda,
+        name="descartar_proposta_demanda",
+    ),
     path("contratos/", views.contratos, name="contratos"),
     path("contratos/registrar/", views.criar_contrato, name="criar_contrato"),
     path("contratos/<uuid:pk>/editar/", views.editar_contrato, name="editar_contrato"),

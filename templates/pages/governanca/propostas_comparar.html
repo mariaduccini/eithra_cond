@@ -1,0 +1,78 @@
+{% extends "layouts/app.html" %}
+
+{# As propostas lado a lado. Cada coluna é uma proposta; cada linha é um item,
+   alinhado pela descrição. "—" é o que aquela proposta não apresenta, e "só
+   nesta" marca o item que aparece em uma só. Nada é somado entre colunas: a
+   comparação é leitura, e a escolha continua sendo um toque na lista. #}
+
+{% block title %}{{ titulo }} · Eithra{% endblock %}
+
+{% block content %}
+  <header class="eithra-pagina-topo">
+    <div class="eithra-pagina-topo-texto">
+      <span class="eithra-eyebrow">Governança</span>
+      <h1 class="eithra-pagina-titulo">Comparar propostas</h1>
+      <p class="eithra-pagina-sub">{{ titulo }}</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+      <a class="btn btn-label-secondary" href="{{ url_voltar }}">
+        <i class="bx bx-arrow-back me-1" aria-hidden="true"></i> Voltar
+      </a>
+    </div>
+  </header>
+
+  {% if comparacao.linhas %}
+    <div class="table-responsive card">
+      <table class="table align-middle mb-0">
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            {% for coluna in comparacao.colunas %}
+              <th scope="col">
+                <div class="fw-medium text-truncate">{{ coluna.fornecedor }}</div>
+                <div class="small text-body-secondary">{{ coluna.total|default:"Sem total declarado" }}</div>
+                {% if coluna.atencoes %}
+                  <span class="badge bg-label-warning">{{ coluna.atencoes }} atenção{{ coluna.atencoes|pluralize }}</span>
+                {% else %}
+                  <span class="badge bg-label-success">Confere</span>
+                {% endif %}
+              </th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for linha in comparacao.linhas %}
+            <tr>
+              <th scope="row" class="fw-normal">
+                {{ linha.descricao }}
+                {% if linha.unidade %}<span class="text-body-secondary small">({{ linha.unidade }})</span>{% endif %}
+              </th>
+              {% for celula in linha.celulas %}
+                <td>
+                  {% if celula.presente %}
+                    <div>{{ celula.valor|default:"—" }}</div>
+                    {% if celula.quantidade %}
+                      <div class="small text-body-secondary">
+                        {{ celula.quantidade }} {{ celula.unidade }}
+                        {% if celula.unitario %} · {{ celula.unitario }}/un{% endif %}
+                      </div>
+                    {% endif %}
+                    {% if celula.so_nesta %}
+                      <span class="badge bg-label-info">Só nesta</span>
+                    {% endif %}
+                  {% else %}
+                    <span class="text-body-secondary">—</span>
+                  {% endif %}
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="small text-body-secondary mt-2 mb-0">“—” é o que esta proposta não apresenta.</p>
+  {% else %}
+    {% include "components/state.html" with state_icon="bx-git-compare" state_title="Nada para comparar" state_message="São precisas pelo menos duas propostas com itens lidos." %}
+  {% endif %}
+{% endblock %}

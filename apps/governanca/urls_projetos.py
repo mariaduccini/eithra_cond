@@ -52,4 +52,30 @@ urlpatterns = [
         views.abrir_demanda,
         name="abrir_demanda",
     ),
+    # As propostas da entrega: a leitura, a comparação e a escolha de um toque.
+    path(
+        "<uuid:pk>/itens/<uuid:item_pk>/propostas/",
+        views.propostas_item,
+        name="propostas_item",
+    ),
+    path(
+        "<uuid:pk>/itens/<uuid:item_pk>/propostas/anexar/",
+        views.anexar_proposta,
+        name="anexar_proposta",
+    ),
+    path(
+        "<uuid:pk>/itens/<uuid:item_pk>/propostas/comparar/",
+        views.comparar_propostas,
+        name="comparar_propostas",
+    ),
+    path(
+        "<uuid:pk>/itens/<uuid:item_pk>/propostas/<uuid:proposta_pk>/escolher/",
+        views.escolher_proposta,
+        name="escolher_proposta",
+    ),
+    path(
+        "<uuid:pk>/itens/<uuid:item_pk>/propostas/<uuid:proposta_pk>/descartar/",
+        views.descartar_proposta,
+        name="descartar_proposta",
+    ),
 ]

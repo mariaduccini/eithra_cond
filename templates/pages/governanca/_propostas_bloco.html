@@ -1,0 +1,134 @@
+{% comment %}
+As propostas deste destino: o que chegou em arquivo, quanto pede e o que a
+conferência apontou. O envio é só de arquivo — orçamento de fornecedor não se
+dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
+{% endcomment %}
+<div class="eithra-propostas">
+  {% if bloco.pode_operar %}
+    <form class="d-flex flex-wrap gap-2 align-items-center mb-3" method="post" action="{{ bloco.anexar_url }}" enctype="multipart/form-data">
+      {% csrf_token %}
+      <input
+        type="file"
+        name="arquivo"
+        class="form-control form-control-sm eithra-propostas-arquivo"
+        accept="application/pdf,image/png,image/jpeg"
+        required
+        aria-label="Arquivo da proposta, em PDF ou foto">
+      <button type="submit" class="btn btn-sm btn-primary">
+        <i class="bx bx-upload me-1" aria-hidden="true"></i> Anexar proposta
+      </button>
+    </form>
+  {% endif %}
+
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+    <span class="small text-body-secondary">
+      {{ bloco.quantidade }} proposta{{ bloco.quantidade|pluralize }}
+      {% if bloco.tem_escolhida %} · já há uma escolhida{% endif %}
+    </span>
+    {% if bloco.pode_comparar %}
+      <a class="btn btn-sm btn-label-secondary" href="{{ bloco.comparar_url }}">
+        <i class="bx bx-git-compare me-1" aria-hidden="true"></i> Comparar
+      </a>
+    {% endif %}
+  </div>
+
+  {% if bloco.itens %}
+    <ul class="list-unstyled mb-0">
+      {% for proposta in bloco.itens %}
+        <li class="eithra-proposta py-3{% if not forloop.last %} border-bottom{% endif %}{% if proposta.descartada %} text-body-secondary{% endif %}">
+          <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+            <div class="min-w-0">
+              <div class="fw-medium text-truncate">{{ proposta.fornecedor }}</div>
+              <div class="small text-body-secondary">
+                {{ proposta.total|default:"Sem total declarado" }}
+                {% if proposta.cnpj %} · CNPJ {{ proposta.cnpj }}{% endif %}
+                {% if not proposta.tem_cadastro %}
+                  · <a href="{% url 'cadastros:fornecedores' %}?condominio={{ bloco.condominio_pk }}">Cadastrar fornecedor</a>
+                {% endif %}
+              </div>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <span class="badge bg-label-{{ proposta.situacao_tom }}">{{ proposta.situacao_texto }}</span>
+              {% if proposta.atencoes %}
+                <span class="badge bg-label-warning">{{ proposta.atencoes }} atenção{{ proposta.atencoes|pluralize }}</span>
+              {% else %}
+                <span class="badge bg-label-success">Confere</span>
+              {% endif %}
+            </div>
+          </div>
+
+          <ul class="list-unstyled small mt-2 mb-0">
+            {% for linha in proposta.verificacao %}
+              <li class="d-flex align-items-start gap-2">
+                <i class="bx {{ linha.icone }} text-{{ linha.tom }} mt-1" aria-hidden="true"></i>
+                <span class="{% if linha.ok %}text-body-secondary{% endif %}">{{ linha.rotulo }}{% if linha.pergunta %} — {{ linha.pergunta }}{% endif %}</span>
+              </li>
+            {% endfor %}
+          </ul>
+
+          {% if proposta.perguntas %}
+            <div class="mt-2">
+              <button type="button" class="btn btn-sm btn-label-secondary" data-copiar-perguntas>
+                <i class="bx bx-copy me-1" aria-hidden="true"></i> Copiar perguntas
+              </button>
+              <span class="eithra-proposta-perguntas visually-hidden">{{ proposta.perguntas }}</span>
+            </div>
+          {% endif %}
+
+          {% if bloco.pode_operar %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+              {% if not proposta.escolhida %}
+                <form method="post" action="{{ proposta.url_escolher }}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-primary">
+                    <i class="bx bx-check me-1" aria-hidden="true"></i> Escolher esta
+                  </button>
+                </form>
+              {% endif %}
+              {% if not proposta.escolhida and not proposta.descartada %}
+                <form method="post" action="{{ proposta.url_descartar }}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-label-secondary">
+                    <i class="bx bx-x me-1" aria-hidden="true"></i> Descartar
+                  </button>
+                </form>
+              {% endif %}
+              {% if proposta.url_contrato %}
+                <a class="btn btn-sm btn-label-secondary" href="{{ proposta.url_contrato }}">
+                  <i class="bx bx-file me-1" aria-hidden="true"></i> Virar contrato fixo
+                </a>
+              {% endif %}
+            </div>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="text-body-secondary mb-0">
+      <i class="bx bx-file-blank me-1" aria-hidden="true"></i>Nenhuma proposta anexada ainda.
+    </p>
+  {% endif %}
+
+  <script>
+    // "Copiar perguntas": junta as perguntas desta proposta num texto e põe na
+    // área de transferência, para mandar ao fornecedor. O alvo é só este bloco —
+    // a mesma tela pode ter vários.
+    (function () {
+      var raiz = document.currentScript.closest(".eithra-propostas");
+      if (!raiz) {
+        return;
+      }
+      raiz.querySelectorAll("[data-copiar-perguntas]").forEach(function (botao) {
+        botao.addEventListener("click", function () {
+          var alvo = botao.parentElement.querySelector(".eithra-proposta-perguntas");
+          if (!alvo || !navigator.clipboard) {
+            return;
+          }
+          navigator.clipboard.writeText(alvo.textContent.trim()).then(function () {
+            botao.innerHTML = '<i class="bx bx-check me-1" aria-hidden="true"></i> Perguntas copiadas';
+          });
+        });
+      });
+    })();
+  </script>
+</div>

@@ -220,6 +220,15 @@
         </section>
       {% endif %}{% endif %}
 
+      {% comment %}As propostas de fornecedor desta demanda, quando quem vê
+      responde pela Governança do condomínio.{% endcomment %}
+      {% if propostas.pode_operar %}
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Propostas de fornecedor" %}
+          {% include "pages/governanca/_propostas_bloco.html" with bloco=propostas %}
+        </section>
+      {% endif %}
+
       {% if relacionadas %}
         <section class="eithra-doc-secao">
           {% include "components/_secao.html" with titulo="Relacionadas" %}
