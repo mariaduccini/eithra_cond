@@ -1,17 +1,25 @@
+{% load eithra_forms %}
 {% comment %}
-	Os campos de um plano preventivo, na ordem em que a gestão decide.
+	Os campos de um plano preventivo, no padrão curto: só o essencial à vista.
+
+	O essencial responde às perguntas do dia a dia — o que precisa ser feito
+	(título), de quanto em quanto tempo (Repete), onde (local ou equipamento) e
+	quando volta (próxima data). O resto — quem presta o serviço e como a
+	execução será conferida — vive atrás de "+ Mais detalhes", que abre sozinho
+	quando um campo de dentro volta com erro. Campo obrigatório nunca fica
+	escondido.
 
 	O mesmo conjunto serve ao cadastro e à edição: o que muda é só para onde o
 	formulário envia, e isso fica com quem inclui este bloco. "Quem acompanha" e
 	a conferência não são campos — são decisões do domínio. Aparecem aqui como
 	leitura, para a tela dizer o que vai ser gravado sem oferecer escolha.
 
-	A frequência é perguntada em linguagem humana. As respostas prontas cobrem o
-	que se repete; "Personalizar" abre o número e a unidade, e os dois guardam
-	nos mesmos campos do plano. O bloco de personalizar nasce escondido e é o
-	próprio campo que o revela, pelo atributo data-eithra-frequencia.
+	O ritmo é escolhido em botões, pelo componente compartilhado _repete.html —
+	os mesmos campos de verdade do plano (frequencia, intervalo, unidade)
+	continuam sendo gravados.
 
-	Variáveis: formulario (obrigatória), acompanhamento, erro_acompanhamento.
+	Variáveis: formulario (obrigatória), prefixo (obrigatória), acompanhamento,
+	erro_acompanhamento.
 {% endcomment %}
 
 {% if formulario.condominio.is_hidden %}
@@ -38,6 +46,11 @@
   {% endfor %}
 </div>
 
+{% comment %}O ritmo em botões: "todo mês", "a cada 6 meses", "outra". O
+componente cuida das escolhas e da prévia; o formulário guarda o número e a
+unidade, como sempre.{% endcomment %}
+{% include "components/_repete.html" with formulario=formulario modo="plano" prefixo=prefixo %}
+
 <div class="row g-3 mb-6">
   <div class="col-12 col-sm-6">
     <label class="form-label" for="{{ formulario.local.id_for_label }}">
@@ -60,49 +73,6 @@
 </div>
 
 <div class="mb-6">
-  <label class="form-label" for="{{ formulario.fornecedor.id_for_label }}">
-    {{ formulario.fornecedor.label }}
-  </label>
-  {{ formulario.fornecedor }}
-  {% for erro in formulario.fornecedor.errors %}
-    <div class="text-danger small mt-1">{{ erro }}</div>
-  {% endfor %}
-</div>
-
-<div class="mb-6">
-  <label class="form-label" for="{{ formulario.frequencia.id_for_label }}">
-    {{ formulario.frequencia.label }}
-  </label>
-  {{ formulario.frequencia }}
-  {% for erro in formulario.frequencia.errors %}
-    <div class="text-danger small mt-1">{{ erro }}</div>
-  {% endfor %}
-</div>
-
-<div
-  class="row g-3 mb-6{% if formulario.frequencia.value != 'personalizar' %} d-none{% endif %}"
-  data-eithra-frequencia-personalizada>
-  <div class="col-6">
-    <label class="form-label" for="{{ formulario.frequencia_intervalo_personalizado.id_for_label }}">
-      A cada
-    </label>
-    {{ formulario.frequencia_intervalo_personalizado }}
-    {% for erro in formulario.frequencia_intervalo_personalizado.errors %}
-      <div class="text-danger small mt-1">{{ erro }}</div>
-    {% endfor %}
-  </div>
-  <div class="col-6">
-    <label class="form-label" for="{{ formulario.frequencia_unidade_personalizada.id_for_label }}">
-      Unidade
-    </label>
-    {{ formulario.frequencia_unidade_personalizada }}
-    {% for erro in formulario.frequencia_unidade_personalizada.errors %}
-      <div class="text-danger small mt-1">{{ erro }}</div>
-    {% endfor %}
-  </div>
-</div>
-
-<div class="mb-6">
   <label class="form-label" for="{{ formulario.proxima_data_prevista.id_for_label }}">
     {{ formulario.proxima_data_prevista.label }}
   </label>
@@ -112,80 +82,107 @@
   {% endfor %}
 </div>
 
-{% comment %}
-	As duas decisões que não se perguntam. A tela mostra o que vai ser gravado,
-	sem oferecer escolha: quem acompanha é a Administradora do condomínio, lida
-	do vínculo, e a conferência depois da execução é exigida sempre. Quando o
-	condomínio não tem uma administradora resolvida, o motivo aparece aqui — e o
-	cadastro recusa ao gravar, em vez de escolher alguém por conta própria.
-{% endcomment %}
-<div class="border rounded p-3 mb-3">
-  <div class="text-body-secondary small">Quem acompanha</div>
-  <div class="fw-medium">Administradora</div>
-  {% if erro_acompanhamento %}
-    <div class="text-danger small mt-1">{{ erro_acompanhamento }}</div>
-  {% endif %}
-</div>
+{% comment %}O resto fica atrás de "+ Mais detalhes", que abre sozinho quando um
+campo de dentro volta com erro — ou quando falta a administradora, que é o
+motivo de recusa que a tela precisa mostrar.{% endcomment %}
+{% with detalhes_com_erro=formulario|tem_erro:"fornecedor,modelo_de_conferencia,substituir_conferencia" %}
+  <button
+    type="button"
+    class="btn btn-text-secondary px-0"
+    data-bs-toggle="collapse"
+    data-bs-target="#{{ prefixo }}-mais-detalhes"
+    aria-expanded="{% if detalhes_com_erro or erro_acompanhamento %}true{% else %}false{% endif %}"
+    aria-controls="{{ prefixo }}-mais-detalhes">
+    <i class="bx bx-chevron-down me-1" aria-hidden="true"></i> + Mais detalhes (fornecedor, conferência)
+  </button>
 
-<div class="border rounded p-3">
-  <div class="text-body-secondary small">Conferência após execução</div>
-  <div>A administradora deverá conferir o serviço após a execução.</div>
-</div>
-
-{% comment %}
-	Como a execução será conferida. A conferência é sempre exigida; o que se
-	escolhe aqui é o roteiro reutilizável de onde os itens serão copiados. Só os
-	modelos ativos do mesmo condomínio aparecem, e a cópia acontece na gravação —
-	o plano fica com os próprios itens, sem vínculo vivo com o modelo. Trocar uma
-	lista que já existe nunca é silencioso: a substituição precisa de confirmação.
-{% endcomment %}
-<div class="border rounded p-3 mt-3" data-eithra-conferencia>
-  <div class="fw-medium mb-2">Como a execução será conferida?</div>
-
-  {% if modelos_disponiveis %}
-    <div class="mb-3">
-      <label class="form-label" for="{{ formulario.modelo_de_conferencia.id_for_label }}">
-        {{ formulario.modelo_de_conferencia.label }}
+  <div class="collapse{% if detalhes_com_erro or erro_acompanhamento %} show{% endif %}" id="{{ prefixo }}-mais-detalhes">
+    <div class="mb-6 mt-3">
+      <label class="form-label" for="{{ formulario.fornecedor.id_for_label }}">
+        {{ formulario.fornecedor.label }}
       </label>
-      {{ formulario.modelo_de_conferencia }}
-      {% for erro in formulario.modelo_de_conferencia.errors %}
+      {{ formulario.fornecedor }}
+      {% for erro in formulario.fornecedor.errors %}
         <div class="text-danger small mt-1">{{ erro }}</div>
       {% endfor %}
     </div>
 
-    <div class="border rounded p-3 mb-3 d-none" data-eithra-previa-modelo>
-      <div class="text-body-secondary small">Critérios deste modelo</div>
-      <div class="fw-medium" data-previa-nome></div>
-      <ul class="mb-0 mt-2 ps-3" data-previa-criterios></ul>
+    {% comment %}
+      As duas decisões que não se perguntam. A tela mostra o que vai ser gravado,
+      sem oferecer escolha: quem acompanha é a Administradora do condomínio, lida
+      do vínculo, e a conferência depois da execução é exigida sempre. Quando o
+      condomínio não tem uma administradora resolvida, o motivo aparece aqui — e o
+      cadastro recusa ao gravar, em vez de escolher alguém por conta própria.
+    {% endcomment %}
+    <div class="border rounded p-3 mb-3">
+      <div class="text-body-secondary small">Quem acompanha</div>
+      <div class="fw-medium">Administradora</div>
+      {% if erro_acompanhamento %}
+        <div class="text-danger small mt-1">{{ erro_acompanhamento }}</div>
+      {% endif %}
     </div>
 
-    <div class="form-check d-none" data-eithra-usar-modelo>
-      {{ formulario.usar_modelo_de_conferencia }}
-      <label class="form-check-label" for="{{ formulario.usar_modelo_de_conferencia.id_for_label }}">
-        {{ formulario.usar_modelo_de_conferencia.label }}
-      </label>
+    <div class="border rounded p-3 mb-3">
+      <div class="text-body-secondary small">Conferência após execução</div>
+      <div>A administradora deverá conferir o serviço após a execução.</div>
     </div>
 
-    {% if criterios_do_plano %}
-      <div class="alert alert-warning mt-3 mb-0">
-        <p class="mb-2">Este plano já possui itens de conferência. Deseja substituí-los pelo modelo selecionado?</p>
-        <div class="form-check">
-          {{ formulario.substituir_conferencia }}
-          <label class="form-check-label" for="{{ formulario.substituir_conferencia.id_for_label }}">
-            Sim, substituir os itens de conferência deste plano
+    {% comment %}
+      Como a execução será conferida. A conferência é sempre exigida; o que se
+      escolhe aqui é o roteiro reutilizável de onde os itens serão copiados. Só os
+      modelos ativos do mesmo condomínio aparecem, e a cópia acontece na gravação —
+      o plano fica com os próprios itens, sem vínculo vivo com o modelo. Trocar uma
+      lista que já existe nunca é silencioso: a substituição precisa de confirmação.
+    {% endcomment %}
+    <div class="border rounded p-3" data-eithra-conferencia>
+      <div class="fw-medium mb-2">Como a execução será conferida?</div>
+
+      {% if modelos_disponiveis %}
+        <div class="mb-3">
+          <label class="form-label" for="{{ formulario.modelo_de_conferencia.id_for_label }}">
+            {{ formulario.modelo_de_conferencia.label }}
+          </label>
+          {{ formulario.modelo_de_conferencia }}
+          {% for erro in formulario.modelo_de_conferencia.errors %}
+            <div class="text-danger small mt-1">{{ erro }}</div>
+          {% endfor %}
+        </div>
+
+        <div class="border rounded p-3 mb-3 d-none" data-eithra-previa-modelo>
+          <div class="text-body-secondary small">Critérios deste modelo</div>
+          <div class="fw-medium" data-previa-nome></div>
+          <ul class="mb-0 mt-2 ps-3" data-previa-criterios></ul>
+        </div>
+
+        <div class="form-check d-none" data-eithra-usar-modelo>
+          {{ formulario.usar_modelo_de_conferencia }}
+          <label class="form-check-label" for="{{ formulario.usar_modelo_de_conferencia.id_for_label }}">
+            {{ formulario.usar_modelo_de_conferencia.label }}
           </label>
         </div>
-      </div>
-    {% endif %}
-  {% else %}
-    <p class="mb-1">Nenhum modelo definido ainda.</p>
-    <p class="text-body-secondary small mb-2">
-      Os itens de conferência deste plano ainda precisam ser definidos.
-    </p>
-    {% if pode_administrar_modelos %}
-      <a class="btn btn-sm btn-label-secondary" href="{% url 'manutencoes:modelos_conferencia' %}">
-        <i class="bx bx-plus me-1" aria-hidden="true"></i> Criar modelo de conferência
-      </a>
-    {% endif %}
-  {% endif %}
-</div>
+
+        {% if criterios_do_plano %}
+          <div class="alert alert-warning mt-3 mb-0">
+            <p class="mb-2">Este plano já possui itens de conferência. Deseja substituí-los pelo modelo selecionado?</p>
+            <div class="form-check">
+              {{ formulario.substituir_conferencia }}
+              <label class="form-check-label" for="{{ formulario.substituir_conferencia.id_for_label }}">
+                Sim, substituir os itens de conferência deste plano
+              </label>
+            </div>
+          </div>
+        {% endif %}
+      {% else %}
+        <p class="mb-1">Nenhum modelo definido ainda.</p>
+        <p class="text-body-secondary small mb-2">
+          Os itens de conferência deste plano ainda precisam ser definidos.
+        </p>
+        {% if pode_administrar_modelos %}
+          <a class="btn btn-sm btn-label-secondary" href="{% url 'manutencoes:modelos_conferencia' %}">
+            <i class="bx bx-plus me-1" aria-hidden="true"></i> Criar modelo de conferência
+          </a>
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+{% endwith %}

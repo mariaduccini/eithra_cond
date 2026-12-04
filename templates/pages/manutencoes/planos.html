@@ -139,7 +139,7 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
           </div>
           <div class="modal-body">
-            {% include "pages/manutencoes/_campos_do_plano.html" with formulario=formulario_criacao acompanhamento=acompanhamento erro_acompanhamento=erro_acompanhamento %}
+            {% include "pages/manutencoes/_campos_do_plano.html" with formulario=formulario_criacao prefixo="repete-plano-criacao" acompanhamento=acompanhamento erro_acompanhamento=erro_acompanhamento %}
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
@@ -167,7 +167,7 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
           </div>
           <div class="modal-body">
-            {% include "pages/manutencoes/_campos_do_plano.html" with formulario=formulario_edicao acompanhamento=acompanhamento erro_acompanhamento=erro_acompanhamento %}
+            {% include "pages/manutencoes/_campos_do_plano.html" with formulario=formulario_edicao prefixo="repete-plano-edicao" acompanhamento=acompanhamento erro_acompanhamento=erro_acompanhamento %}
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
@@ -182,26 +182,6 @@
 {% block scripts %}
   {{ block.super }}
   <script>
-    // "Personalizar" só faz sentido quando a resposta pronta não serve. O campo
-    // do número e da unidade nasce escondido e aparece quando a escolha pede —
-    // nada de mostrar um campo técnico para quem só quer dizer "todo mês".
-    document.addEventListener("DOMContentLoaded", function () {
-      document.querySelectorAll("form").forEach(function (formulario) {
-        var escolha = formulario.querySelector("[data-eithra-frequencia='escolha']");
-        var bloco = formulario.querySelector("[data-eithra-frequencia-personalizada]");
-        if (!escolha || !bloco) {
-          return;
-        }
-
-        function sincronizar() {
-          bloco.classList.toggle("d-none", escolha.value !== "personalizar");
-        }
-
-        escolha.addEventListener("change", sincronizar);
-        sincronizar();
-      });
-    });
-
     // O modelo de conferência é uma referência de onde os itens serão copiados.
     // Ao escolher um, a tela mostra a prévia do que será copiado e libera a ação
     // de usar o modelo — sem prometer vínculo nenhum depois de salvar.
