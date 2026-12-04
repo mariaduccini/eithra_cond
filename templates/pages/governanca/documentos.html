@@ -1,5 +1,5 @@
 {% extends "layouts/app.html" %}
-{% load eithra_forms %}
+{% load eithra_forms static %}
 
 {# Os documentos deste condomínio, com a validade quando ela existe. Um mesmo
    documento pode valer para um contrato e para um equipamento ao mesmo tempo —
@@ -182,6 +182,25 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
           </div>
           <div class="modal-body">
+            <div class="mb-6">
+              <label class="form-label" for="documento-arquivo-ler">Ler de um arquivo</label>
+              <input
+                class="form-control"
+                type="file"
+                id="documento-arquivo-ler"
+                accept=".pdf,.jpg,.jpeg,.png"
+                data-eithra-leitura
+                data-eithra-leitura-url="{% url 'governanca:ler_validade_arquivo' %}"
+                aria-describedby="documento-arquivo-ler-ajuda">
+              <div class="form-text" id="documento-arquivo-ler-ajuda">
+                Opcional. Escolha o PDF ou a foto do documento: o tipo, o emissor,
+                o número e a validade vêm preenchidos para você conferir. Nada é
+                salvo até você clicar em Registrar.
+              </div>
+              <p class="small text-body-secondary mt-1 mb-0" data-eithra-leitura-recado hidden aria-live="polite"></p>
+              <div class="mt-2" data-eithra-leitura-sugestoes></div>
+            </div>
+
             {% include "pages/cadastros/_campo.html" with campo=formulario_documento.titulo %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_documento.tipo_documento %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_documento.emissor %}
@@ -245,6 +264,21 @@
               <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
             </div>
             <div class="modal-body">
+              {% if item_edicao.arquivos.exists %}
+                <div class="mb-6">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-label-secondary"
+                    data-eithra-leitura-botao
+                    data-eithra-leitura-documento="{{ item_edicao.pk }}"
+                    data-eithra-leitura-url="{% url 'governanca:ler_validade_arquivo' %}">
+                    <i class="bx bx-file-find me-1" aria-hidden="true"></i> Ler do arquivo
+                  </button>
+                  <p class="small text-body-secondary mt-1 mb-0" data-eithra-leitura-recado hidden aria-live="polite"></p>
+                  <div class="mt-2" data-eithra-leitura-sugestoes></div>
+                </div>
+              {% endif %}
+
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.titulo %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.tipo_documento %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.emissor %}
@@ -376,4 +410,9 @@
       </div>
     {% endif %}
   {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <script src="{% static 'js/eithra-leitura-arquivo.js' %}"></script>
 {% endblock %}

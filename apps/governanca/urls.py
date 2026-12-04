@@ -164,6 +164,11 @@ urlpatterns = [
     path("documentos/", views.documentos, name="documentos"),
     path("documentos/registrar/", views.criar_documento, name="criar_documento"),
     path(
+        "documentos/ler-validade/",
+        views.ler_validade_arquivo,
+        name="ler_validade_arquivo",
+    ),
+    path(
         "documentos/<uuid:pk>/editar/",
         views.editar_documento,
         name="editar_documento",

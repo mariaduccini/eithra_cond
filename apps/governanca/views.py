@@ -43,7 +43,16 @@ from apps.core.storage import ErroDeStorage
 from apps.demandas.constants import StatusDemanda
 from apps.demandas.models import Demanda
 
-from . import arquivos, assembleia, atas, convencao, importacao, propostas_tela, services
+from . import (
+    arquivos,
+    assembleia,
+    atas,
+    convencao,
+    importacao,
+    leitura_validade,
+    propostas_tela,
+    services,
+)
 from .constants import (
     TOM_POR_SITUACAO_ITEM,
     ClasseProjeto,
@@ -656,6 +665,63 @@ def anexar_arquivo(request, pk):
 
     messages.success(request, "Arquivo anexado.")
     return redirect(_destino_dos_arquivos(atual, documento))
+
+
+@login_required
+@require_POST
+def ler_validade_arquivo(request):
+    """Lê o arquivo de um documento e devolve o que ele registra, sem guardar.
+
+    Atende às duas conferências do documento: o arquivo recém-escolhido, que
+    ainda não tem registro, e o arquivo já guardado de um documento sem
+    validade. A resposta é só uma proposta — quem grava é a síndica, no botão
+    de salvar. Por isso nada aqui toca o banco.
+    """
+    atual = _condominio_para_operar(request)
+
+    try:
+        conteudo, mime = _conteudo_a_ler(
+            atual, request.FILES.get("arquivo"), request.POST.get("documento", "")
+        )
+    except (arquivos.ErroDeArquivo, ErroDeStorage) as erro:
+        return JsonResponse({"erro": str(erro)}, status=400)
+
+    leitura = leitura_validade.ler_arquivo(
+        conteudo, mime, **leitura_validade.configuracao_do_inspetor()
+    )
+    tipos = [
+        (str(tipo.pk), tipo.nome)
+        for tipo in TipoDocumento.objects.do_condominio(atual).filter(ativo=True)
+    ]
+    leitura["tipo"] = leitura_validade.tipo_no_catalogo(leitura.get("tipo", ""), tipos)
+    return JsonResponse(leitura)
+
+
+def _conteudo_a_ler(condominio, arquivo, documento_id):
+    """O conteúdo a ler: o arquivo recém-escolhido ou o que já está guardado.
+
+    O arquivo enviado pela tela passa pela mesma conferência do anexo — o que
+    vale é a assinatura real, nunca a extensão. Sem arquivo novo, a leitura cai
+    no primeiro arquivo do documento indicado, buscado no bucket privado.
+    """
+    if arquivo is not None:
+        conteudo, mime, _extensao, _nome = arquivos.validar_arquivo(arquivo)
+        return conteudo, mime
+
+    if not _eh_uuid(documento_id):
+        raise arquivos.ErroDeArquivo(
+            "Escolha o arquivo que acompanha este documento."
+        )
+
+    documento = _obter_ou_404(
+        DocumentoOperacional.objects.filter(condominio=condominio), documento_id
+    )
+    registro = documento.arquivos.order_by("enviado_em").first()
+    if registro is None or not registro.storage_key:
+        raise arquivos.ErroDeArquivo("Este documento ainda não tem arquivo para ler.")
+
+    conteudo = arquivos.provedor_dos_documentos().baixar(key=registro.storage_key)
+    return conteudo, registro.mime_type
 
 
 def _render_documentos(

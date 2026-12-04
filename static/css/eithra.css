@@ -7757,6 +7757,42 @@ a:not(.btn):not(.menu-link):hover {
   text-decoration: none;
 }
 
+/* O valor lido do arquivo é proposta, não fato: o ponto lilás ao lado do
+   rótulo diz de onde ele veio, para a síndica olhar antes de salvar. */
+.eithra-lido-arquivo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-inline-start: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--eithra-lilas-profundo, #58487c);
+}
+
+.eithra-lido-arquivo::before {
+  content: "";
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--eithra-lilas, #8e7ab5);
+}
+
+/* O que o arquivo não trouxe fica lembrado num chip âmbar, e o chip leva ao
+   campo: a validade que faltou é a única coisa que a leitura não adivinha. */
+.eithra-validade-pendente {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2rem;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--eithra-ambar, #b89252);
+  border-radius: 999px;
+  background: var(--eithra-atencao-fundo, #f6f0e4);
+  color: var(--eithra-ambar, #b89252);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .eithra-barra-itens {
   display: flex;
   align-items: stretch;
