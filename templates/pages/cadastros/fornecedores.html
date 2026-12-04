@@ -166,8 +166,7 @@
           </div>
           <div class="modal-body">
             {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.nome_razao_social %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.tipo_pessoa %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.documento %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.telefone %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.especialidades %}
 
             <a
@@ -175,15 +174,18 @@
               data-bs-toggle="collapse"
               href="#mais-detalhes-fornecedor"
               role="button"
-              aria-expanded="false"
+              aria-expanded="{% if formulario_fornecedor.tipo_pessoa.errors or formulario_fornecedor.documento.errors or formulario_fornecedor.nome_fantasia.errors or formulario_fornecedor.contato.errors or formulario_fornecedor.email.errors or formulario_fornecedor.observacao.errors %}true{% else %}false{% endif %}"
               aria-controls="mais-detalhes-fornecedor">
-              Mais detalhes
+              + Mais detalhes (tipo, documento, fantasia, contato, e-mail)
             </a>
-            <div class="collapse" id="mais-detalhes-fornecedor">
+            <div
+              class="collapse{% if formulario_fornecedor.tipo_pessoa.errors or formulario_fornecedor.documento.errors or formulario_fornecedor.nome_fantasia.errors or formulario_fornecedor.contato.errors or formulario_fornecedor.email.errors or formulario_fornecedor.observacao.errors %} show{% endif %}"
+              id="mais-detalhes-fornecedor">
+              {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_fornecedor.tipo_pessoa %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.documento %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.nome_fantasia %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.contato %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.email %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.telefone %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.observacao %}
             </div>
 
@@ -192,11 +194,13 @@
               data-bs-toggle="collapse"
               href="#moradores-fornecedor"
               role="button"
-              aria-expanded="false"
+              aria-expanded="{% if formulario_fornecedor.descricao_publica.errors or formulario_fornecedor.telefone_publico.errors or formulario_fornecedor.whatsapp_publico.errors or formulario_fornecedor.site_publico.errors or formulario_fornecedor.observacao_publica.errors %}true{% else %}false{% endif %}"
               aria-controls="moradores-fornecedor">
               Disponibilização para moradores
             </a>
-            <div class="collapse" id="moradores-fornecedor">
+            <div
+              class="collapse{% if formulario_fornecedor.descricao_publica.errors or formulario_fornecedor.telefone_publico.errors or formulario_fornecedor.whatsapp_publico.errors or formulario_fornecedor.site_publico.errors or formulario_fornecedor.observacao_publica.errors %} show{% endif %}"
+              id="moradores-fornecedor">
               {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.indicado_para_moradores %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.ativo_para_moradores %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.descricao_publica %}
@@ -239,25 +243,41 @@
             </div>
             <div class="modal-body">
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.nome_razao_social %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.nome_fantasia %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.tipo_pessoa %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.documento %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.especialidades %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.contato %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.email %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.telefone %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.observacao %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.especialidades %}
+
+              <a
+                class="small text-decoration-none d-inline-block mb-6"
+                data-bs-toggle="collapse"
+                href="#mais-detalhes-fornecedor-edicao"
+                role="button"
+                aria-expanded="{% if formulario_edicao.tipo_pessoa.errors or formulario_edicao.documento.errors or formulario_edicao.nome_fantasia.errors or formulario_edicao.contato.errors or formulario_edicao.email.errors or formulario_edicao.observacao.errors %}true{% else %}false{% endif %}"
+                aria-controls="mais-detalhes-fornecedor-edicao">
+                + Mais detalhes (tipo, documento, fantasia, contato, e-mail)
+              </a>
+              <div
+                class="collapse{% if formulario_edicao.tipo_pessoa.errors or formulario_edicao.documento.errors or formulario_edicao.nome_fantasia.errors or formulario_edicao.contato.errors or formulario_edicao.email.errors or formulario_edicao.observacao.errors %} show{% endif %}"
+                id="mais-detalhes-fornecedor-edicao">
+                {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_edicao.tipo_pessoa %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.documento %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.nome_fantasia %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.contato %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.email %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.observacao %}
+              </div>
 
               <a
                 class="small text-decoration-none d-inline-block mb-6"
                 data-bs-toggle="collapse"
                 href="#moradores-fornecedor-edicao"
                 role="button"
-                aria-expanded="false"
+                aria-expanded="{% if formulario_edicao.descricao_publica.errors or formulario_edicao.telefone_publico.errors or formulario_edicao.whatsapp_publico.errors or formulario_edicao.site_publico.errors or formulario_edicao.observacao_publica.errors %}true{% else %}false{% endif %}"
                 aria-controls="moradores-fornecedor-edicao">
                 Disponibilização para moradores
               </a>
-              <div class="collapse" id="moradores-fornecedor-edicao">
+              <div
+                class="collapse{% if formulario_edicao.descricao_publica.errors or formulario_edicao.telefone_publico.errors or formulario_edicao.whatsapp_publico.errors or formulario_edicao.site_publico.errors or formulario_edicao.observacao_publica.errors %} show{% endif %}"
+                id="moradores-fornecedor-edicao">
                 {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.indicado_para_moradores %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.ativo_para_moradores %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.descricao_publica %}

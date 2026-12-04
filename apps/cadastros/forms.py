@@ -686,7 +686,9 @@ class FornecedorForm(forms.ModelForm):
                 }
             ),
             "nome_fantasia": forms.TextInput(attrs={**TEXTO, "autocomplete": "off"}),
-            "tipo_pessoa": forms.Select(attrs=SELECAO, choices=TipoPessoa.choices),
+            # Poucas alternativas que mudam o sentido do cadastro: os botões
+            # ficam visíveis o tempo todo, em vez de escondidos em uma lista.
+            "tipo_pessoa": forms.RadioSelect(attrs={"class": "btn-check"}),
             "documento": forms.TextInput(
                 attrs={**TEXTO, "placeholder": "CPF ou CNPJ", "autocomplete": "off"}
             ),

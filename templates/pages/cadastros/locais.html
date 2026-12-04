@@ -148,7 +148,18 @@
           <div class="modal-body">
             {% include "pages/cadastros/_campo.html" with campo=formulario_local.nome %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_local.tipo_local %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_local.descricao %}
+            <a
+              class="small text-decoration-none d-inline-block mb-6"
+              data-bs-toggle="collapse"
+              href="#mais-detalhes-local"
+              role="button"
+              aria-expanded="{% if formulario_local.descricao.errors %}true{% else %}false{% endif %}"
+              aria-controls="mais-detalhes-local">
+              + Mais detalhes (descrição)
+            </a>
+            <div class="collapse{% if formulario_local.descricao.errors %} show{% endif %}" id="mais-detalhes-local">
+              {% include "pages/cadastros/_campo.html" with campo=formulario_local.descricao %}
+            </div>
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
@@ -184,7 +195,18 @@
             <div class="modal-body">
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.nome %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.tipo_local %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.descricao %}
+              <a
+                class="small text-decoration-none d-inline-block mb-6"
+                data-bs-toggle="collapse"
+                href="#mais-detalhes-local-edicao"
+                role="button"
+                aria-expanded="{% if formulario_edicao.descricao.errors %}true{% else %}false{% endif %}"
+                aria-controls="mais-detalhes-local-edicao">
+                + Mais detalhes (descrição)
+              </a>
+              <div class="collapse{% if formulario_edicao.descricao.errors %} show{% endif %}" id="mais-detalhes-local-edicao">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.descricao %}
+              </div>
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
