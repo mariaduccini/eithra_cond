@@ -1,5 +1,6 @@
 {% extends "layouts/app.html" %}
 {% load static %}
+{% load eithra_forms %}
 
 {% block title %}{{ demanda.titulo }} · Demandas · Eithra{% endblock %}
 
@@ -96,7 +97,7 @@
       <section class="eithra-doc-secao">
         {% include "components/_secao.html" with titulo="Informações principais" %}
         {% if pode_editar %}
-          {% include "components/_dados.html" with itens=dados faltam=dados_faltam dados_completar_alvo="#editar-demanda" %}
+          {% include "components/_dados.html" with itens=dados faltam=dados_faltam dados_completar_alvo="#completar-demanda" %}
         {% else %}
           {% include "components/_dados.html" with itens=dados faltam=dados_faltam %}
         {% endif %}
@@ -391,41 +392,55 @@
               acontece no Atualizar demanda.
             {% endcomment %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.titulo %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.relato %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.local_texto %}
             <datalist id="id_local_texto_lista">
               {% for local in formulario_demanda.local.field.queryset %}
                 <option value="{{ local.nome }}"></option>
               {% endfor %}
             </datalist>
-            {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.equipamento %}
-            {% comment %}Os lugares que a demanda alcança. O local acima continua
-            sendo o primeiro; aqui se acrescentam os demais e se corrige a lista.{% endcomment %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.alvos %}
-            {% include "pages/demandas/_atalhos_alvos.html" with atalhos_alvos=formulario_demanda.atalhos_de_alvos campo_alvos=formulario_demanda.alvos %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.tipo_problema %}
-            {% comment %}O peso da demanda é escolha de quem acompanha: editar traz o
-            valor de hoje e deixa quem tem permissão mudá-lo como qualquer campo.{% endcomment %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.prioridade %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.prazo %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.responsavel %}
-            {% comment %}Quem pediu: o morador por trás da demanda. É ele que
-            sustenta a origem "Morador" e o link de acompanhamento.{% endcomment %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.solicitante %}
 
-            {% comment %}Impacto e risco descrevem a consequência. Aparecem direto
-            quando há o que corrigir; sem nada avaliado, não ocupam espaço no
-            modal.{% endcomment %}
-            {% if formulario_demanda.impacto.value or formulario_demanda.risco.value %}
-              <div class="row g-3">
-                <div class="col-12 col-lg-6">
-                  {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.impacto %}
-                </div>
-                <div class="col-12 col-lg-6">
-                  {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.risco %}
-                </div>
+            {% with detalhes_com_erro=formulario_demanda|tem_erro:"relato,equipamento,alvos,tipo_problema,prioridade,prazo,solicitante,impacto,risco" %}
+              <a
+                class="small text-decoration-none d-inline-block"
+                data-bs-toggle="collapse"
+                href="#mais-detalhes-demanda-edicao"
+                role="button"
+                aria-expanded="{% if detalhes_com_erro %}true{% else %}false{% endif %}"
+                aria-controls="mais-detalhes-demanda-edicao">
+                + Mais detalhes (relato, tipo, prazo, equipamento)
+              </a>
+              <div class="collapse mt-3{% if detalhes_com_erro %} show{% endif %}" id="mais-detalhes-demanda-edicao">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.relato %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.equipamento %}
+                {% comment %}Os lugares que a demanda alcança. O local acima continua
+                sendo o primeiro; aqui se acrescentam os demais e se corrige a lista.{% endcomment %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.alvos %}
+                {% include "pages/demandas/_atalhos_alvos.html" with atalhos_alvos=formulario_demanda.atalhos_de_alvos campo_alvos=formulario_demanda.alvos %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.tipo_problema %}
+                {% comment %}O peso da demanda é escolha de quem acompanha: editar traz o
+                valor de hoje e deixa quem tem permissão mudá-lo como qualquer campo.{% endcomment %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.prioridade %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.prazo %}
+                {% comment %}Quem pediu: o morador por trás da demanda. É ele que
+                sustenta a origem "Morador" e o link de acompanhamento.{% endcomment %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.solicitante %}
+
+                {% comment %}Impacto e risco descrevem a consequência. Aparecem direto
+                quando há o que corrigir; sem nada avaliado, não ocupam espaço no
+                modal.{% endcomment %}
+                {% if formulario_demanda.impacto.value or formulario_demanda.risco.value %}
+                  <div class="row g-3">
+                    <div class="col-12 col-lg-6">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.impacto %}
+                    </div>
+                    <div class="col-12 col-lg-6">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.risco %}
+                    </div>
+                  </div>
+                {% endif %}
               </div>
-            {% endif %}
+            {% endwith %}
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
@@ -434,6 +449,56 @@
         </form>
       </div>
     </div>
+
+    {% if campos_faltando %}
+      <script>
+        // O botão "+ Responsável" abre o Completar já no campo que faltava.
+        document.addEventListener("shown.bs.modal", function (evento) {
+          if (evento.target.id !== "completar-demanda") {
+            return;
+          }
+          var origem = evento.relatedTarget;
+          var nome = origem && origem.getAttribute("data-eithra-foco");
+          var campo = nome && evento.target.querySelector("[name='" + nome + "']");
+          if (campo) {
+            campo.focus();
+          }
+        });
+      </script>
+      {% comment %}Completar: só o que falta, em poucos campos. Os demais dados
+      seguem escondidos com o valor atual, para a mesma gravação da edição.{% endcomment %}
+      <div class="modal fade" id="completar-demanda" tabindex="-1" aria-labelledby="completar-demanda-titulo" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+          <form class="modal-content" method="post" action="{% url 'demandas:editar' demanda.pk %}" novalidate>
+            {% csrf_token %}
+            <div class="modal-header">
+              <h5 class="modal-title" id="completar-demanda-titulo">Completar</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+              {% for campo in formulario_demanda %}
+                {% if campo.name in campos_faltando %}
+                  <div class="mb-3">
+                    <label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+                    {{ campo }}
+                  </div>
+                {% elif campo.name == "alvos" %}
+                  {% for valor in campo.value %}
+                    <input type="hidden" name="alvos" value="{{ valor }}">
+                  {% endfor %}
+                {% else %}
+                  {{ campo.as_hidden }}
+                {% endif %}
+              {% endfor %}
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+              <button type="submit" class="btn btn-primary">Salvar</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    {% endif %}
 
     <div
       class="modal fade{% if modal_aberto == 'sugerir' %} show eithra-modal-reaberto{% endif %}"

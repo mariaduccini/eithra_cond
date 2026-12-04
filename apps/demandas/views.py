@@ -2068,6 +2068,12 @@ def _render_detalhe(
         "frase_alerta": bool(frase_parada),
         "dados": dados,
         "dados_faltam": faltam_dos_dados(dados),
+        # O que o "Completar" mostra: só os campos vazios, com o nome do campo
+        # do formulário. O resto segue escondido, com o valor atual, para a
+        # mesma gravação da edição completa.
+        "campos_faltando": [
+            item["campo"] for item in dados if item["vazio"] and item.get("campo")
+        ],
         "evidencias": provas,
         # O acompanhamento dos lugares, quando a demanda alcança mais de um: cada
         # lugar com o próprio estado, e o ícone que o faz andar de um toque.
@@ -3976,8 +3982,11 @@ def _dados_da_demanda(demanda):
     itens = [
         {
             "rotulo": "Responsável",
+            "campo": "responsavel",
             "valor": demanda["responsavel"],
-            "vazio": demanda["responsavel"] in ("", "Ninguém"),
+            # Sem responsável, o valor chega como "Sem responsável": é falta,
+            # e vira botão no "Completar" em vez de fato preenchido.
+            "vazio": demanda["responsavel"] in ("", "Ninguém", "Sem responsável"),
         },
         {
             "rotulo": "Registrada em",
@@ -4010,12 +4019,31 @@ def _dados_da_demanda(demanda):
         itens.append({"rotulo": "Área", "valor": demanda["area"], "vazio": False})
     if demanda["tipo_problema"]:
         itens.append(
-            {"rotulo": "Tipo", "valor": demanda["tipo_problema"], "vazio": False}
+            {
+                "rotulo": "Tipo",
+                "campo": "tipo_problema",
+                "valor": demanda["tipo_problema"],
+                "vazio": False,
+            }
         )
     if demanda["impacto"]:
-        itens.append({"rotulo": "Impacto", "valor": demanda["impacto"], "vazio": False})
+        itens.append(
+            {
+                "rotulo": "Impacto",
+                "campo": "impacto",
+                "valor": demanda["impacto"],
+                "vazio": False,
+            }
+        )
     if demanda["risco"]:
-        itens.append({"rotulo": "Risco", "valor": demanda["risco"], "vazio": False})
+        itens.append(
+            {
+                "rotulo": "Risco",
+                "campo": "risco",
+                "valor": demanda["risco"],
+                "vazio": False,
+            }
+        )
     # O "Pago" só existe quando os balanços ligaram algo a esta demanda: campo
     # vazio não aparece.
     if demanda["tem_pago"]:
