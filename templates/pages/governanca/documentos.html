@@ -1,4 +1,5 @@
 {% extends "layouts/app.html" %}
+{% load eithra_forms %}
 
 {# Os documentos deste condomínio, com a validade quando ela existe. Um mesmo
    documento pode valer para um contrato e para um equipamento ao mesmo tempo —
@@ -183,32 +184,34 @@
           <div class="modal-body">
             {% include "pages/cadastros/_campo.html" with campo=formulario_documento.titulo %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_documento.tipo_documento %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_documento.numero_referencia %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_documento.data_emissao %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_documento.data_validade %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_documento.emissor %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_documento.data_validade %}
 
-            <p class="text-body-secondary small mb-3">
-              Um documento pode valer para mais de um contexto. Deixar tudo em
-              branco também vale: uma ata pertence só ao condomínio.
-            </p>
-            {% include "pages/cadastros/_campo.html" with campo=formulario_documento.contratos %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_documento.equipamentos %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_documento.garantias %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_documento.fornecedores %}
+            {% with detalhes_com_erro=formulario_documento|tem_erro:"numero_referencia,data_emissao,contratos,equipamentos,garantias,fornecedores,observacao" %}
+              <a
+                class="small text-decoration-none d-inline-block"
+                data-bs-toggle="collapse"
+                href="#mais-detalhes-documento-novo"
+                role="button"
+                aria-expanded="{% if detalhes_com_erro %}true{% else %}false{% endif %}"
+                aria-controls="mais-detalhes-documento-novo">
+                + Mais detalhes (referência, emissão, vínculos)
+              </a>
+              <div class="collapse mt-3{% if detalhes_com_erro %} show{% endif %}" id="mais-detalhes-documento-novo">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_documento.numero_referencia %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_documento.data_emissao %}
 
-            <a
-              class="small text-decoration-none d-inline-block"
-              data-bs-toggle="collapse"
-              href="#mais-detalhes-documento-novo"
-              role="button"
-              aria-expanded="false"
-              aria-controls="mais-detalhes-documento-novo">
-              Mais detalhes
-            </a>
-            <div class="collapse mt-3" id="mais-detalhes-documento-novo">
-              {% include "pages/cadastros/_campo.html" with campo=formulario_documento.observacao %}
-            </div>
+                <p class="text-body-secondary small mb-3">
+                  Um documento pode valer para mais de um contexto. Deixar tudo em
+                  branco também vale: uma ata pertence só ao condomínio.
+                </p>
+                {% include "pages/cadastros/_campo.html" with campo=formulario_documento.contratos %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_documento.equipamentos %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_documento.garantias %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_documento.fornecedores %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_documento.observacao %}
+              </div>
+            {% endwith %}
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
@@ -244,32 +247,34 @@
             <div class="modal-body">
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.titulo %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.tipo_documento %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.numero_referencia %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.data_emissao %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.data_validade %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.emissor %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.data_validade %}
 
-              <p class="text-body-secondary small mb-3">
-                Um documento pode valer para mais de um contexto. Deixar tudo em
-                branco também vale: uma ata pertence só ao condomínio.
-              </p>
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.contratos %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.equipamentos %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.garantias %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.fornecedores %}
+              {% with detalhes_com_erro=formulario_edicao|tem_erro:"numero_referencia,data_emissao,contratos,equipamentos,garantias,fornecedores,observacao" %}
+                <a
+                  class="small text-decoration-none d-inline-block"
+                  data-bs-toggle="collapse"
+                  href="#mais-detalhes-documento-edicao"
+                  role="button"
+                  aria-expanded="{% if detalhes_com_erro %}true{% else %}false{% endif %}"
+                  aria-controls="mais-detalhes-documento-edicao">
+                  + Mais detalhes (referência, emissão, vínculos)
+                </a>
+                <div class="collapse mt-3{% if detalhes_com_erro %} show{% endif %}" id="mais-detalhes-documento-edicao">
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.numero_referencia %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.data_emissao %}
 
-              <a
-                class="small text-decoration-none d-inline-block"
-                data-bs-toggle="collapse"
-                href="#mais-detalhes-documento-edicao"
-                role="button"
-                aria-expanded="false"
-                aria-controls="mais-detalhes-documento-edicao">
-                Mais detalhes
-              </a>
-              <div class="collapse mt-3" id="mais-detalhes-documento-edicao">
-                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.observacao %}
-              </div>
+                  <p class="text-body-secondary small mb-3">
+                    Um documento pode valer para mais de um contexto. Deixar tudo em
+                    branco também vale: uma ata pertence só ao condomínio.
+                  </p>
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.contratos %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.equipamentos %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.garantias %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.fornecedores %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.observacao %}
+                </div>
+              {% endwith %}
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">

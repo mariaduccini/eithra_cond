@@ -1,4 +1,5 @@
 {% extends "layouts/app.html" %}
+{% load eithra_forms %}
 
 {# As garantias deste condomínio. Uma garantia em uso responde a uma pergunta
    só: o que ela cobre. Por isso a lista diz o que cada uma assegura, e a tela
@@ -145,31 +146,32 @@
           <div class="modal-body">
             {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.descricao %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.fornecedor %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.numero_referencia %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.data_inicio %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.data_fim %}
 
-            <p class="text-body-secondary small mb-3">
-              Uma garantia em uso precisa cobrir pelo menos um equipamento, uma
-              manutenção ou um item de compra.
-            </p>
-            {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.equipamentos %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.manutencoes %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.itens_de_compra %}
-
-            <a
-              class="small text-decoration-none d-inline-block"
-              data-bs-toggle="collapse"
-              href="#mais-detalhes-garantia-nova"
-              role="button"
-              aria-expanded="false"
-              aria-controls="mais-detalhes-garantia-nova">
-              Mais detalhes
-            </a>
-            <div class="collapse mt-3" id="mais-detalhes-garantia-nova">
-              {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.antecedencia_alerta_dias %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.observacao %}
-            </div>
+            {% with detalhes_com_erro=formulario_garantia|tem_erro:"numero_referencia,equipamentos,manutencoes,itens_de_compra,antecedencia_alerta_dias,observacao" %}
+              <a
+                class="small text-decoration-none d-inline-block"
+                data-bs-toggle="collapse"
+                href="#mais-detalhes-garantia-nova"
+                role="button"
+                aria-expanded="{% if detalhes_com_erro %}true{% else %}false{% endif %}"
+                aria-controls="mais-detalhes-garantia-nova">
+                + Mais detalhes (referência, cobertura)
+              </a>
+              <div class="collapse mt-3{% if detalhes_com_erro %} show{% endif %}" id="mais-detalhes-garantia-nova">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.numero_referencia %}
+                <p class="text-body-secondary small mb-3">
+                  Uma garantia em uso precisa cobrir pelo menos um equipamento, uma
+                  manutenção ou um item de compra.
+                </p>
+                {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.equipamentos %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.manutencoes %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.itens_de_compra %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.antecedencia_alerta_dias %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_garantia.observacao %}
+              </div>
+            {% endwith %}
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
@@ -205,31 +207,32 @@
             <div class="modal-body">
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.descricao %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.fornecedor %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.numero_referencia %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.data_inicio %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.data_fim %}
 
-              <p class="text-body-secondary small mb-3">
-                Uma garantia em uso precisa cobrir pelo menos um equipamento, uma
-                manutenção ou um item de compra.
-              </p>
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.equipamentos %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.manutencoes %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.itens_de_compra %}
-
-              <a
-                class="small text-decoration-none d-inline-block"
-                data-bs-toggle="collapse"
-                href="#mais-detalhes-garantia-edicao"
-                role="button"
-                aria-expanded="false"
-                aria-controls="mais-detalhes-garantia-edicao">
-                Mais detalhes
-              </a>
-              <div class="collapse mt-3" id="mais-detalhes-garantia-edicao">
-                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.antecedencia_alerta_dias %}
-                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.observacao %}
-              </div>
+              {% with detalhes_com_erro=formulario_edicao|tem_erro:"numero_referencia,equipamentos,manutencoes,itens_de_compra,antecedencia_alerta_dias,observacao" %}
+                <a
+                  class="small text-decoration-none d-inline-block"
+                  data-bs-toggle="collapse"
+                  href="#mais-detalhes-garantia-edicao"
+                  role="button"
+                  aria-expanded="{% if detalhes_com_erro %}true{% else %}false{% endif %}"
+                  aria-controls="mais-detalhes-garantia-edicao">
+                  + Mais detalhes (referência, cobertura)
+                </a>
+                <div class="collapse mt-3{% if detalhes_com_erro %} show{% endif %}" id="mais-detalhes-garantia-edicao">
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.numero_referencia %}
+                  <p class="text-body-secondary small mb-3">
+                    Uma garantia em uso precisa cobrir pelo menos um equipamento, uma
+                    manutenção ou um item de compra.
+                  </p>
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.equipamentos %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.manutencoes %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.itens_de_compra %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.antecedencia_alerta_dias %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.observacao %}
+                </div>
+              {% endwith %}
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">

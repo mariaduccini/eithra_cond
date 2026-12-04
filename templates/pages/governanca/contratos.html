@@ -1,4 +1,5 @@
 {% extends "layouts/app.html" %}
+{% load eithra_forms %}
 
 {# Os contratos deste condomínio. A lista não guarda situação: vencido,
    vencendo e em vigor são lidos do prazo na hora, e por isso ela nunca
@@ -202,35 +203,37 @@
           <div class="modal-body">
             {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.objeto %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.fornecedor %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.tipo_contrato %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.numero_referencia %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.data_inicio %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.data_fim %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.valor %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.periodicidade_cobranca %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.equipamentos %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.locais %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.rotinas %}
 
-            <a
-              class="small text-decoration-none d-inline-block"
-              data-bs-toggle="collapse"
-              href="#mais-detalhes-contrato-novo"
-              role="button"
-              aria-expanded="false"
-              aria-controls="mais-detalhes-contrato-novo">
-              Mais detalhes
-            </a>
-            <div class="collapse mt-3" id="mais-detalhes-contrato-novo">
-              {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.renovacao_automatica %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.antecedencia_alerta_dias %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.prazo_aviso_rescisao_dias %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.data_proximo_reajuste %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.indice_reajuste_texto %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.responsavel_interno %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.descricao %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.observacao %}
-            </div>
+            {% with detalhes_com_erro=formulario_contrato|tem_erro:"tipo_contrato,numero_referencia,valor,periodicidade_cobranca,equipamentos,locais,rotinas,renovacao_automatica,antecedencia_alerta_dias,prazo_aviso_rescisao_dias,data_proximo_reajuste,indice_reajuste_texto,responsavel_interno,descricao,observacao" %}
+              <a
+                class="small text-decoration-none d-inline-block"
+                data-bs-toggle="collapse"
+                href="#mais-detalhes-contrato-novo"
+                role="button"
+                aria-expanded="{% if detalhes_com_erro %}true{% else %}false{% endif %}"
+                aria-controls="mais-detalhes-contrato-novo">
+                + Mais detalhes (tipo, valores, cobertura)
+              </a>
+              <div class="collapse mt-3{% if detalhes_com_erro %} show{% endif %}" id="mais-detalhes-contrato-novo">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.tipo_contrato %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.numero_referencia %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.valor %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.periodicidade_cobranca %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.equipamentos %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.locais %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.rotinas %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.renovacao_automatica %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.antecedencia_alerta_dias %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.prazo_aviso_rescisao_dias %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.data_proximo_reajuste %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.indice_reajuste_texto %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.responsavel_interno %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.descricao %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_contrato.observacao %}
+              </div>
+            {% endwith %}
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
@@ -266,35 +269,37 @@
             <div class="modal-body">
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.objeto %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.fornecedor %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.tipo_contrato %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.numero_referencia %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.data_inicio %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.data_fim %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.valor %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.periodicidade_cobranca %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.equipamentos %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.locais %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.rotinas %}
 
-              <a
-                class="small text-decoration-none d-inline-block"
-                data-bs-toggle="collapse"
-                href="#mais-detalhes-contrato-edicao"
-                role="button"
-                aria-expanded="false"
-                aria-controls="mais-detalhes-contrato-edicao">
-                Mais detalhes
-              </a>
-              <div class="collapse mt-3" id="mais-detalhes-contrato-edicao">
-                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.renovacao_automatica %}
-                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.antecedencia_alerta_dias %}
-                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.prazo_aviso_rescisao_dias %}
-                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.data_proximo_reajuste %}
-                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.indice_reajuste_texto %}
-                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.responsavel_interno %}
-                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.descricao %}
-                {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.observacao %}
-              </div>
+              {% with detalhes_com_erro=formulario_edicao|tem_erro:"tipo_contrato,numero_referencia,valor,periodicidade_cobranca,equipamentos,locais,rotinas,renovacao_automatica,antecedencia_alerta_dias,prazo_aviso_rescisao_dias,data_proximo_reajuste,indice_reajuste_texto,responsavel_interno,descricao,observacao" %}
+                <a
+                  class="small text-decoration-none d-inline-block"
+                  data-bs-toggle="collapse"
+                  href="#mais-detalhes-contrato-edicao"
+                  role="button"
+                  aria-expanded="{% if detalhes_com_erro %}true{% else %}false{% endif %}"
+                  aria-controls="mais-detalhes-contrato-edicao">
+                  + Mais detalhes (tipo, valores, cobertura)
+                </a>
+                <div class="collapse mt-3{% if detalhes_com_erro %} show{% endif %}" id="mais-detalhes-contrato-edicao">
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.tipo_contrato %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.numero_referencia %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.valor %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.periodicidade_cobranca %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.equipamentos %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.locais %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.rotinas %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.renovacao_automatica %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.antecedencia_alerta_dias %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.prazo_aviso_rescisao_dias %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.data_proximo_reajuste %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.indice_reajuste_texto %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.responsavel_interno %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.descricao %}
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.observacao %}
+                </div>
+              {% endwith %}
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
