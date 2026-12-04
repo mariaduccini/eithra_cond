@@ -140,13 +140,12 @@ class AcessoAsTelasTests(BaseDeTelas):
 class CriacaoTests(BaseDeTelas):
     """Registrar a rotina pela tela, já com a primeira ocorrência."""
 
-    def test_modal_de_criacao_guia_descricao_classificacao_e_revisao(self):
+    def test_modal_de_criacao_mostra_o_essencial_e_os_detalhes(self):
         resposta = self.client.get(reverse("rotinas:listagem"))
 
         self.assertEqual(resposta.status_code, 200)
         html = resposta.content.decode()
-        for etapa in ("Descrição", "Classificação", "Revisão"):
-            self.assertIn(etapa, html)
+        # Todos os campos continuam no formulário; o que muda é onde ficam.
         for campo in (
             "titulo",
             "descricao",
@@ -167,8 +166,10 @@ class CriacaoTests(BaseDeTelas):
             "gera_manutencao",
         ):
             self.assertIn(f'name="{campo}"', html)
-        self.assertIn('data-rotina-wizard', html)
-        self.assertIn("js/eithra-rotina-wizard.js", html)
+        # O ritmo é escolhido em botões, e o resto fica atrás dos detalhes.
+        self.assertIn("data-repete", html)
+        self.assertIn('data-repete-opcao="semana"', html)
+        self.assertIn("+ Mais detalhes", html)
         self.assertIn(reverse("rotinas:criar"), html)
 
     @patch("apps.rotinas.views.audio.disponivel", return_value=True)

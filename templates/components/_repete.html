@@ -1,0 +1,470 @@
+{% comment %}
+O ritmo de uma repetição, em botões.
+
+A mesma régua serve à atividade programada e ao plano preventivo — e nenhuma
+delas é uma expressão de calendário: diz-se "todo dia", "toda quarta", "todo
+dia 18", "a cada 6 meses", "todo ano em 18/11" ou "outra" com número e unidade.
+O detalhe do caso só aparece quando é o caso, e a prévia repete a escolha em
+linguagem simples, com as próximas datas.
+
+Os campos de verdade do formulário continuam sendo os mesmos — aqui eles ficam
+escondidos e são os botões que os escrevem —, então a gravação não muda.
+
+Uso:
+  {% include "components/_repete.html" with formulario=formulario_rotina modo="rotina" prefixo="repete-rotina-nova" %}
+  {% include "components/_repete.html" with formulario=formulario_edicao modo="plano" prefixo="repete-plano-edicao" %}
+
+`formulario` — o formulário dono dos campos de repetição.
+`modo` — "rotina" (periodicidade_tipo, intervalo, dia_semana, dia_mes, mes_ano)
+         ou "plano" (frequencia, frequencia_intervalo_personalizado,
+         frequencia_unidade_personalizada).
+`prefixo` — identificador único na página, para dois modais não colidirem.
+{% endcomment %}
+<div
+  class="{{ classe|default:'mb-6' }}"
+  data-repete
+  data-repete-modo="{{ modo }}"
+  data-repete-inicio="{% if formulario.data_inicio.value %}{{ formulario.data_inicio.value }}{% else %}{% now 'Y-m-d' %}{% endif %}">
+
+  <span class="form-label d-block">
+    Repete
+    <span class="text-danger ms-1" aria-hidden="true">*</span>
+  </span>
+
+  {% comment %}Os campos de verdade, escondidos: os botões escrevem neles e a
+  submissão segue idêntica à do formulário antigo.{% endcomment %}
+  {% if modo == "plano" %}
+    <input type="hidden" name="frequencia" value="{{ formulario.frequencia.value|default_if_none:'todo_mes' }}" data-repete-campo="frequencia">
+    <input type="hidden" name="frequencia_intervalo_personalizado" value="{{ formulario.frequencia_intervalo_personalizado.value|default_if_none:'' }}" data-repete-campo="intervalo">
+    <input type="hidden" name="frequencia_unidade_personalizada" value="{{ formulario.frequencia_unidade_personalizada.value|default_if_none:'meses' }}" data-repete-campo="unidade">
+  {% else %}
+    <input type="hidden" name="periodicidade_tipo" value="{{ formulario.periodicidade_tipo.value|default_if_none:'mensal' }}" data-repete-campo="tipo">
+    <input type="hidden" name="intervalo" value="{{ formulario.intervalo.value|default_if_none:'1' }}" data-repete-campo="intervalo">
+    <input type="hidden" name="dia_semana" value="{{ formulario.dia_semana.value|default_if_none:'' }}" data-repete-campo="dia_semana">
+    <input type="hidden" name="dia_mes" value="{{ formulario.dia_mes.value|default_if_none:'' }}" data-repete-campo="dia_mes">
+    <input type="hidden" name="mes_ano" value="{{ formulario.mes_ano.value|default_if_none:'' }}" data-repete-campo="mes_ano">
+  {% endif %}
+
+  <div class="eithra-situacao-relato" role="group" aria-label="Repete">
+    <div class="d-flex flex-wrap gap-2" data-repete-opcoes>
+      <button type="button" class="eithra-chip-opcao" data-repete-opcao="dia">Todo dia</button>
+      <button type="button" class="eithra-chip-opcao" data-repete-opcao="semana">Toda semana</button>
+      <button type="button" class="eithra-chip-opcao" data-repete-opcao="mes">Todo mês</button>
+      <button type="button" class="eithra-chip-opcao" data-repete-opcao="3meses">A cada 3 meses</button>
+      <button type="button" class="eithra-chip-opcao" data-repete-opcao="6meses">A cada 6 meses</button>
+      <button type="button" class="eithra-chip-opcao" data-repete-opcao="ano">Todo ano</button>
+      <button type="button" class="eithra-chip-opcao" data-repete-opcao="outra">Outra</button>
+    </div>
+  </div>
+
+  {% comment %}O dia da semana, quando a repetição é semanal — em botões, porque
+  são sete e cabem à vista. No plano preventivo a semana não escolhe dia: é a
+  cada sete dias, e por isso este bloco só existe na atividade programada.{% endcomment %}
+  {% if modo == "rotina" %}
+    <div class="mt-3" data-repete-detalhe="semana" hidden>
+      <span class="form-label small text-body-secondary d-block">No dia</span>
+      <div class="d-flex flex-wrap gap-2" role="group" aria-label="Dia da semana">
+        {% for valor, nome in dia_semana_opcoes %}
+          <button type="button" class="eithra-chip-opcao" data-repete-dia="{{ valor }}">{{ nome }}</button>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
+  {% comment %}O dia do mês, quando a repetição cai num dia fixo.{% endcomment %}
+  <div class="mt-3" data-repete-detalhe="dia_mes" hidden>
+    <label class="form-label" for="{{ prefixo }}-dia-mes">No dia</label>
+    <input type="number" min="1" max="31" class="form-control" id="{{ prefixo }}-dia-mes" data-repete-entrada="dia_mes">
+  </div>
+
+  {% comment %}O dia e o mês, quando a repetição é anual.{% endcomment %}
+  <div class="mt-3" data-repete-detalhe="ano" hidden>
+    <div class="row g-2 align-items-end">
+      <div class="col-6">
+        <label class="form-label" for="{{ prefixo }}-ano-dia">No dia</label>
+        <input type="number" min="1" max="31" class="form-control" id="{{ prefixo }}-ano-dia" data-repete-entrada="ano_dia">
+      </div>
+      <div class="col-6">
+        <label class="form-label" for="{{ prefixo }}-ano-mes">Do mês</label>
+        <input type="number" min="1" max="12" class="form-control" id="{{ prefixo }}-ano-mes" data-repete-entrada="ano_mes">
+      </div>
+    </div>
+  </div>
+
+  {% comment %}O caso livre: a cada quanto, e em que unidade.{% endcomment %}
+  <div class="mt-3" data-repete-detalhe="outra" hidden>
+    <div class="row g-2 align-items-end">
+      <div class="col-6">
+        <label class="form-label" for="{{ prefixo }}-n">A cada</label>
+        <input type="number" min="1" class="form-control" id="{{ prefixo }}-n" data-repete-entrada="n">
+      </div>
+      <div class="col-6">
+        <label class="form-label" for="{{ prefixo }}-unidade">Unidade</label>
+        <select class="form-select" id="{{ prefixo }}-unidade" data-repete-entrada="unidade">
+          <option value="dias">dias</option>
+          {% if modo == "plano" %}
+            <option value="meses">meses</option>
+            <option value="anos">anos</option>
+          {% else %}
+            <option value="semanas">semanas</option>
+            <option value="meses">meses</option>
+          {% endif %}
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <p class="form-text mb-0 mt-2" data-repete-previa aria-live="polite"></p>
+
+  {% for erro in formulario.periodicidade_tipo.errors %}
+    <div class="text-danger small mt-1" data-eithra-erro-de-campo>{{ erro }}</div>
+  {% endfor %}
+  {% for erro in formulario.dia_semana.errors %}
+    <div class="text-danger small mt-1" data-eithra-erro-de-campo>{{ erro }}</div>
+  {% endfor %}
+  {% for erro in formulario.dia_mes.errors %}
+    <div class="text-danger small mt-1" data-eithra-erro-de-campo>{{ erro }}</div>
+  {% endfor %}
+  {% for erro in formulario.mes_ano.errors %}
+    <div class="text-danger small mt-1" data-eithra-erro-de-campo>{{ erro }}</div>
+  {% endfor %}
+</div>
+
+<script>
+  (function () {
+    "use strict";
+    // A prévia é só leitura: as mesmas regras de recorrência do domínio, em
+    // versão curta, para responder à pergunta "quando isso volta?" enquanto se
+    // escolhe. Quem grava é o backend, com a conta de verdade.
+    var DIAS = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
+    var DIAS_MIN = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
+
+    function hoje() {
+      var agora = new Date();
+      return new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+    }
+
+    function lerData(texto) {
+      if (!texto) return hoje();
+      var partes = texto.split("-");
+      if (partes.length !== 3) return hoje();
+      return new Date(Number(partes[0]), Number(partes[1]) - 1, Number(partes[2]));
+    }
+
+    function ddmm(d) {
+      return ("0" + d.getDate()).slice(-2) + "/" + ("0" + (d.getMonth() + 1)).slice(-2);
+    }
+
+    function somaDias(d, n) {
+      var x = new Date(d.getTime());
+      x.setDate(x.getDate() + n);
+      return x;
+    }
+
+    function diaValido(ano, mes, dia) {
+      var ultimo = new Date(ano, mes + 1, 0).getDate();
+      return Math.min(dia, ultimo);
+    }
+
+    function proximas(chave, cfg, inicio) {
+      var datas = [];
+      var i, total, ano, mes;
+      if (chave === "dia") {
+        for (i = 1; i <= 3; i++) datas.push(somaDias(inicio, cfg.n * i));
+      } else if (chave === "semana") {
+        var alvoJs = (cfg.dow + 1) % 7;
+        var primeira = somaDias(inicio, (alvoJs - inicio.getDay() + 7) % 7);
+        for (i = 0; i < 3; i++) datas.push(somaDias(primeira, 7 * cfg.n * i));
+      } else if (chave === "meses") {
+        for (i = 1; i <= 3; i++) {
+          total = inicio.getFullYear() * 12 + inicio.getMonth() + cfg.n * i;
+          ano = Math.floor(total / 12);
+          mes = total % 12;
+          datas.push(new Date(ano, mes, diaValido(ano, mes, cfg.dia)));
+        }
+      } else if (chave === "ano") {
+        for (i = 1; i <= 3; i++) {
+          ano = inicio.getFullYear() + cfg.n * i;
+          mes = cfg.mes - 1;
+          datas.push(new Date(ano, mes, diaValido(ano, mes, cfg.dia)));
+        }
+      }
+      return datas;
+    }
+
+    function iniciar(raiz) {
+      if (raiz.dataset.repetePronto) return;
+      raiz.dataset.repetePronto = "1";
+
+      var modo = raiz.dataset.repeteModo;
+      var inicio = lerData(raiz.dataset.repeteInicio);
+      var campo = {};
+      raiz.querySelectorAll("[data-repete-campo]").forEach(function (item) {
+        campo[item.dataset.repeteCampo] = item;
+      });
+      var opcoes = raiz.querySelectorAll("[data-repete-opcao]");
+      var detalhes = raiz.querySelectorAll("[data-repete-detalhe]");
+      var dias = raiz.querySelectorAll("[data-repete-dia]");
+      var entrada = {};
+      raiz.querySelectorAll("[data-repete-entrada]").forEach(function (item) {
+        entrada[item.dataset.repeteEntrada] = item;
+      });
+      var previa = raiz.querySelector("[data-repete-previa]");
+      var ativa = null;
+
+      function numero(campoTexto, padrao) {
+        var n = parseInt(campoTexto && campoTexto.value, 10);
+        return isNaN(n) ? padrao : n;
+      }
+
+      // A escolha inicial vem do próprio formulário: a edição reabre com o
+      // ritmo já guardado, sem a tela adivinhar outra coisa.
+      function escolhaInicial() {
+        var n = numero(campo.intervalo, 1);
+        if (modo === "plano") {
+          var frequencia = campo.frequencia.value;
+          var unidade = campo.unidade.value;
+          if (frequencia === "todo_mes") return "mes";
+          if (frequencia === "todo_ano") return "ano";
+          if (frequencia === "toda_semana") return "semana";
+          if (frequencia === "a_cada_15_dias" || frequencia === "a_cada_2_meses") return "outra";
+          if (unidade === "dias" && n === 1) return "dia";
+          if (unidade === "dias" && n === 7) return "semana";
+          if (unidade === "meses" && n === 1) return "mes";
+          if (unidade === "meses" && n === 3) return "3meses";
+          if (unidade === "meses" && n === 6) return "6meses";
+          if (unidade === "anos" && n === 1) return "ano";
+          return "outra";
+        }
+        var tipo = campo.tipo.value;
+        if (tipo === "diaria") return n === 1 ? "dia" : "outra";
+        if (tipo === "intervalo_dias") return "outra";
+        if (tipo === "semanal") return n === 1 ? "semana" : "outra";
+        if (tipo === "mensal") {
+          if (n === 1) return "mes";
+          if (n === 3) return "3meses";
+          if (n === 6) return "6meses";
+          return "outra";
+        }
+        if (tipo === "anual") return "ano";
+        return "mes";
+      }
+
+      function valorDia() {
+        var marcado = raiz.querySelector("[data-repete-dia].is-active");
+        if (marcado) return parseInt(marcado.dataset.repeteDia, 10);
+        var hojeDow = (hoje().getDay() + 6) % 7;
+        return hojeDow;
+      }
+
+      function diaDoMes(padrao) {
+        var numero = parseInt(entrada.dia_mes && entrada.dia_mes.value, 10);
+        return isNaN(numero) ? padrao : Math.min(Math.max(numero, 1), 31);
+      }
+
+      function mostrar(nome, visivel) {
+        detalhes.forEach(function (bloco) {
+          if (bloco.dataset.repeteDetalhe === nome) bloco.hidden = !visivel;
+        });
+      }
+
+      function unidadeOutra() {
+        return entrada.unidade.value;
+      }
+
+      function aplicar(chave) {
+        ativa = chave;
+        opcoes.forEach(function (botao) {
+          botao.classList.toggle("is-active", botao.dataset.repeteOpcao === chave);
+        });
+
+        var mostraSemana = chave === "semana";
+        var mostraDiaMes = chave === "mes" || chave === "3meses" || chave === "6meses";
+        var mostraAno = chave === "ano";
+        var mostraOutra = chave === "outra";
+        if (mostraOutra && modo !== "plano") {
+          if (unidadeOutra() === "semanas") mostraSemana = true;
+          if (unidadeOutra() === "meses") mostraDiaMes = true;
+        }
+        mostrar("semana", mostraSemana);
+        mostrar("dia_mes", mostraDiaMes);
+        mostrar("ano", mostraAno);
+        mostrar("outra", mostraOutra);
+
+        escrever(chave);
+        prever(chave);
+      }
+
+      function escrever(chave) {
+        var dow = valorDia();
+        var dia = diaDoMes(hoje().getDate());
+        var mes = parseInt(entrada.ano_mes && entrada.ano_mes.value, 10) || hoje().getMonth() + 1;
+        var n = numero(entrada.n, 1);
+
+        if (modo === "plano") {
+          var unidadePlano = "meses";
+          var intervalo = 1;
+          if (chave === "dia") { intervalo = 1; unidadePlano = "dias"; }
+          else if (chave === "semana") { intervalo = 7; unidadePlano = "dias"; }
+          else if (chave === "mes") { intervalo = 1; unidadePlano = "meses"; }
+          else if (chave === "3meses") { intervalo = 3; unidadePlano = "meses"; }
+          else if (chave === "6meses") { intervalo = 6; unidadePlano = "meses"; }
+          else if (chave === "ano") { intervalo = 1; unidadePlano = "anos"; }
+          else if (chave === "outra") { intervalo = n; unidadePlano = unidadeOutra(); }
+
+          if (chave === "mes") {
+            campo.frequencia.value = "todo_mes";
+          } else if (chave === "ano") {
+            campo.frequencia.value = "todo_ano";
+          } else if (chave === "semana") {
+            campo.frequencia.value = "personalizar";
+          } else if (chave === "dia") {
+            campo.frequencia.value = "personalizar";
+          } else if (chave === "3meses" || chave === "6meses") {
+            campo.frequencia.value = "personalizar";
+          } else {
+            campo.frequencia.value = "personalizar";
+          }
+          campo.intervalo.value = intervalo;
+          campo.unidade.value = unidadePlano;
+          return;
+        }
+
+        // modo rotina
+        if (chave === "dia") {
+          campo.tipo.value = "diaria"; campo.intervalo.value = 1;
+          campo.dia_semana.value = ""; campo.dia_mes.value = ""; campo.mes_ano.value = "";
+        } else if (chave === "semana") {
+          campo.tipo.value = "semanal"; campo.intervalo.value = 1; campo.dia_semana.value = dow;
+          campo.dia_mes.value = ""; campo.mes_ano.value = "";
+        } else if (chave === "mes") {
+          campo.tipo.value = "mensal"; campo.intervalo.value = 1; campo.dia_mes.value = dia;
+          campo.dia_semana.value = ""; campo.mes_ano.value = "";
+        } else if (chave === "3meses") {
+          campo.tipo.value = "mensal"; campo.intervalo.value = 3; campo.dia_mes.value = dia;
+          campo.dia_semana.value = ""; campo.mes_ano.value = "";
+        } else if (chave === "6meses") {
+          campo.tipo.value = "mensal"; campo.intervalo.value = 6; campo.dia_mes.value = dia;
+          campo.dia_semana.value = ""; campo.mes_ano.value = "";
+        } else if (chave === "ano") {
+          campo.tipo.value = "anual"; campo.intervalo.value = 1;
+          campo.dia_mes.value = parseInt(entrada.ano_dia && entrada.ano_dia.value, 10) || hoje().getDate();
+          campo.mes_ano.value = mes;
+          campo.dia_semana.value = "";
+        } else {
+          var unidade = unidadeOutra();
+          campo.intervalo.value = n;
+          campo.dia_semana.value = ""; campo.dia_mes.value = ""; campo.mes_ano.value = "";
+          if (unidade === "dias") {
+            campo.tipo.value = n === 1 ? "diaria" : "intervalo_dias";
+          } else if (unidade === "semanas") {
+            campo.tipo.value = "semanal"; campo.dia_semana.value = dow;
+          } else { campo.tipo.value = "mensal"; campo.dia_mes.value = dia; }
+        }
+      }
+
+      function prever(chave) {
+        var n = numero(entrada.n, 1);
+        var cfg, texto, alvo;
+        if (chave === "dia") {
+          cfg = { n: 1 }; texto = "Todo dia"; alvo = "dia";
+        } else if (chave === "semana") {
+          cfg = { n: 1, dow: valorDia() }; texto = "Toda " + DIAS_MIN[cfg.dow]; alvo = "semana";
+        } else if (chave === "mes") {
+          cfg = { n: 1, dia: diaDoMes(hoje().getDate()) }; texto = "Todo dia " + cfg.dia; alvo = "meses";
+        } else if (chave === "3meses") {
+          cfg = { n: 3, dia: diaDoMes(hoje().getDate()) }; texto = "A cada 3 meses"; alvo = "meses";
+        } else if (chave === "6meses") {
+          cfg = { n: 6, dia: diaDoMes(hoje().getDate()) }; texto = "A cada 6 meses"; alvo = "meses";
+        } else if (chave === "ano") {
+          var diaAno = parseInt(entrada.ano_dia && entrada.ano_dia.value, 10) || hoje().getDate();
+          var mesAno = parseInt(entrada.ano_mes && entrada.ano_mes.value, 10) || hoje().getMonth() + 1;
+          cfg = { n: 1, dia: diaAno, mes: mesAno };
+          texto = "Todo ano em " + ("0" + diaAno).slice(-2) + "/" + ("0" + mesAno).slice(-2);
+          alvo = "ano";
+        } else {
+          var unidade = entrada.unidade.value;
+          var rotulo = unidade;
+          if (modo !== "plano" && unidade === "semanas") {
+            cfg = { n: n, dow: valorDia() };
+            texto = "A cada " + n + " " + rotulo;
+            alvo = "semana";
+          } else if (unidade === "dias") {
+            cfg = { n: n }; texto = "A cada " + n + " " + rotulo; alvo = "dia";
+          } else if (unidade === "meses") {
+            cfg = { n: n, dia: diaDoMes(hoje().getDate()) }; texto = "A cada " + n + " " + rotulo; alvo = "meses";
+          } else {
+            cfg = { n: n, dia: hoje().getDate(), mes: hoje().getMonth() + 1 };
+            texto = "A cada " + n + " " + rotulo; alvo = "ano";
+          }
+        }
+        var datas = proximas(alvo, cfg, inicio).map(ddmm);
+        previa.textContent = datas.length ? texto + " · próximas: " + datas.join(", ") : texto;
+      }
+
+      opcoes.forEach(function (botao) {
+        botao.addEventListener("click", function () { aplicar(botao.dataset.repeteOpcao); });
+      });
+      dias.forEach(function (botao) {
+        botao.addEventListener("click", function () {
+          dias.forEach(function (outro) { outro.classList.remove("is-active"); });
+          botao.classList.add("is-active");
+          escrever(ativa);
+          prever(ativa);
+        });
+      });
+      Object.keys(entrada).forEach(function (nome) {
+        entrada[nome].addEventListener("input", function () {
+          if (nome === "unidade") { aplicar(ativa); return; }
+          escrever(ativa);
+          prever(ativa);
+        });
+        entrada[nome].addEventListener("change", function () {
+          if (nome === "unidade") { aplicar(ativa); return; }
+          escrever(ativa);
+          prever(ativa);
+        });
+      });
+
+      // Estado inicial: marca o dia guardado e preenche os detalhes com ele.
+      var dowInicial = campo.dia_semana && campo.dia_semana.value !== "" ? parseInt(campo.dia_semana.value, 10) : ((hoje().getDay() + 6) % 7);
+      dias.forEach(function (botao) {
+        botao.classList.toggle("is-active", parseInt(botao.dataset.repeteDia, 10) === dowInicial);
+      });
+      if (entrada.dia_mes) entrada.dia_mes.value = campo.dia_mes && campo.dia_mes.value !== "" ? campo.dia_mes.value : hoje().getDate();
+      if (entrada.ano_dia) entrada.ano_dia.value = campo.dia_mes && campo.dia_mes.value !== "" ? campo.dia_mes.value : hoje().getDate();
+      if (entrada.ano_mes) entrada.ano_mes.value = campo.mes_ano && campo.mes_ano.value !== "" ? campo.mes_ano.value : hoje().getMonth() + 1;
+      if (entrada.n) entrada.n.value = numero(campo.intervalo, 1);
+      if (entrada.unidade) {
+        // No plano a unidade vem do próprio formulário; na atividade programada
+        // ela é deduzida do tipo, para reabrir "a cada 2 semanas" como semanas.
+        var unidadeGuardada = "dias";
+        if (modo === "plano") {
+          unidadeGuardada = campo.unidade ? campo.unidade.value : "dias";
+        } else {
+          var tipoAtual = campo.tipo ? campo.tipo.value : "mensal";
+          if (tipoAtual === "semanal") unidadeGuardada = "semanas";
+          else if (tipoAtual === "mensal" || tipoAtual === "anual") unidadeGuardada = "meses";
+        }
+        var opcao = Array.prototype.find.call(entrada.unidade.options, function (o) { return o.value === unidadeGuardada; });
+        entrada.unidade.value = opcao ? unidadeGuardada : entrada.unidade.options[0].value;
+      }
+
+      aplicar(escolhaInicial());
+    }
+
+    function iniciarTodos(raiz) {
+      (raiz || document).querySelectorAll("[data-repete]").forEach(iniciar);
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", function () { iniciarTodos(); });
+    } else {
+      iniciarTodos();
+    }
+    // O modal pode ser reaberto depois: reaplica o estado guardado.
+    document.addEventListener("shown.bs.modal", function (evento) {
+      iniciarTodos(evento.target);
+    });
+  })();
+</script>

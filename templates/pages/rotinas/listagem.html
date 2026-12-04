@@ -1,5 +1,6 @@
 {% extends "layouts/app.html" %}
 {% load static %}
+{% load eithra_forms %}
 
 {# O cadastro das rotinas: o que precisa voltar a acontecer, com o ritmo e a
    próxima data. Cada linha leva à rotina; não há botão "visualizar". #}
@@ -205,214 +206,82 @@
       aria-labelledby="registrar-rotina-titulo"
       aria-hidden="{% if modal_aberto == 'criar' %}false{% else %}true{% endif %}"
       {% if modal_aberto == 'criar' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
-      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg eithra-modal-wizard">
-        <form class="modal-content" method="post" action="{% url 'rotinas:criar' %}" novalidate data-rotina-wizard>
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" method="post" action="{% url 'rotinas:criar' %}" novalidate>
           {% csrf_token %}
+          {{ formulario_rotina.condominio }}
+          {# O início assume hoje: quem precisa de outra data abre os detalhes para o fim. #}
+          <input
+            type="hidden"
+            name="data_inicio"
+            value="{% if formulario_rotina.data_inicio.value %}{{ formulario_rotina.data_inicio.value }}{% else %}{% now 'Y-m-d' %}{% endif %}">
 
-          <div class="eithra-modal-hero">
-            <div class="d-flex align-items-start justify-content-between gap-3">
-              <div class="d-flex align-items-center gap-3">
-                <span class="eithra-detalhe-icone"><i class="bx bx-calendar-check" aria-hidden="true"></i></span>
-                <div>
-                  <h5 class="eithra-modal-hero-titulo" id="registrar-rotina-titulo">Nova atividade programada</h5>
-                  <p class="eithra-modal-hero-subtitulo">Cadastre o que precisa voltar a acontecer e com que ritmo.</p>
-                </div>
-              </div>
-              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
-            </div>
-            <div class="eithra-step-wizard mt-4">
-              <div class="eithra-step is-active" data-rotina-indicador="0"><span class="eithra-step-number">1</span><span class="eithra-step-label">Descrição</span></div>
-              <div class="eithra-step" data-rotina-indicador="1"><span class="eithra-step-number">2</span><span class="eithra-step-label">Classificação</span></div>
-              <div class="eithra-step" data-rotina-indicador="2"><span class="eithra-step-number">3</span><span class="eithra-step-label">Revisão</span></div>
-            </div>
+          <div class="modal-header">
+            <h5 class="modal-title" id="registrar-rotina-titulo">Nova atividade programada</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
           </div>
 
           <div class="modal-body">
-            {% if formulario_rotina.condominio.is_hidden %}
-              {{ formulario_rotina.condominio }}
-            {% endif %}
-
             {% url 'rotinas:transcrever' as url_da_transcricao %}
 
-            <section data-rotina-etapa="0">
-              <h2 class="eithra-modal-pergunta">O que precisa acontecer?</h2>
-              <p class="eithra-modal-apoio">Descreva a atividade de forma natural, como você falaria no dia a dia. A gente te ajuda a classificar e organizar tudo direitinho.</p>
+            {# O essencial fica à vista: o que se repete, de quanto em quanto tempo,
+               quem responde e onde. #}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_rotina.titulo voz_url=url_da_transcricao %}
 
-              {% if not formulario_rotina.condominio.is_hidden %}
-                {% include "pages/cadastros/_campo.html" with campo=formulario_rotina.condominio %}
-              {% endif %}
+            {% include "components/_repete.html" with formulario=formulario_rotina modo="rotina" prefixo="repete-rotina-nova" dia_semana_opcoes=formulario_rotina.dia_semana.field.choices %}
 
-              <div class="eithra-campo-hero-wrapper"{% if voz_disponivel %} data-eithra-campo-voz{% endif %}>
-                <label class="form-label" for="{{ formulario_rotina.titulo.id_for_label }}">
-                  {{ formulario_rotina.titulo.label }}
-                  {% if formulario_rotina.titulo.field.required %}<span class="text-danger ms-1" aria-hidden="true">*</span>{% endif %}
-                </label>
-                {% if voz_disponivel %}
-                  <div class="eithra-campo-voz">
-                    <textarea
-                      name="{{ formulario_rotina.titulo.name }}"
-                      id="{{ formulario_rotina.titulo.id_for_label }}"
-                      class="form-control"
-                      rows="4"
-                      maxlength="{{ formulario_rotina.titulo.field.max_length }}"
-                      placeholder="Ex.: Limpeza da caixa d'água, manutenção do elevador, revisão do portão da garagem..."
-                      autocomplete="off"
-                    >{% if formulario_rotina.titulo.value %}{{ formulario_rotina.titulo.value }}{% endif %}</textarea>
-                    <button type="button" class="eithra-ditar" data-eithra-ditar
-                      data-eithra-ditar-url="{{ url_da_transcricao }}"
-                      data-eithra-ditar-campo="#{{ formulario_rotina.titulo.id_for_label }}"
-                      aria-label="Gravar relato por voz" title="Gravar relato por voz"
-                      aria-pressed="false" hidden>
-                      <i class="bx bx-microphone" aria-hidden="true"></i>
-                    </button>
-                  </div>
-                {% else %}
-                  <textarea
-                    name="{{ formulario_rotina.titulo.name }}"
-                    id="{{ formulario_rotina.titulo.id_for_label }}"
-                    class="form-control"
-                    rows="4"
-                    maxlength="{{ formulario_rotina.titulo.field.max_length }}"
-                    placeholder="Ex.: Limpeza da caixa d'água, manutenção do elevador, revisão do portão da garagem..."
-                    autocomplete="off"
-                  >{% if formulario_rotina.titulo.value %}{{ formulario_rotina.titulo.value }}{% endif %}</textarea>
-                {% endif %}
-                {% for erro in formulario_rotina.titulo.errors %}
-                  <div class="text-danger small mt-1" data-eithra-erro-de-campo>{{ erro }}</div>
-                {% endfor %}
+            <div class="row g-3">
+              <div class="col-12 col-sm-6">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_rotina.responsavel %}
               </div>
-              {% if voz_disponivel %}
-                <p class="eithra-ditar-recado" data-eithra-ditar-recado hidden aria-live="polite"></p>
-              {% endif %}
-
-              {% comment %}Classificações sugeridas: leitura rápida dos padrões iniciais. O
-              valor real é definido na etapa de classificação; aqui a pessoa vê o resumo.{% endcomment %}
-              <div class="mt-4">
-                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-                  <h3 class="h6 mb-0 fw-bold">Classificações sugeridas</h3>
-                  <span class="eithra-chip eithra-chip--lilas"><i class="bx bx-sparkles" aria-hidden="true"></i> Sugeridas pela sua descrição</span>
-                </div>
-                <div class="eithra-classificacao-grid">
-                  <div class="eithra-classificacao-bloco">
-                    <span class="eithra-classificacao-rotulo"><i class="bx bx-calendar" aria-hidden="true"></i> Periodicidade</span>
-                    <div class="eithra-classificacao-valor" data-rotina-sugestao="periodicidade">Mensal</div>
-                  </div>
-                  <div class="eithra-classificacao-bloco">
-                    <span class="eithra-classificacao-rotulo"><i class="bx bx-layer" aria-hidden="true"></i> Tipo</span>
-                    <div class="eithra-classificacao-valor" data-rotina-sugestao="tipo">Operacional</div>
-                  </div>
-                  <div class="eithra-classificacao-bloco">
-                    <span class="eithra-classificacao-rotulo"><i class="bx bx-flag" aria-hidden="true"></i> Prioridade</span>
-                    <div class="eithra-classificacao-valor" data-rotina-sugestao="prioridade">Normal</div>
-                  </div>
-                  <div class="eithra-classificacao-bloco">
-                    <span class="eithra-classificacao-rotulo"><i class="bx bx-map-pin" aria-hidden="true"></i> Local</span>
-                    <div class="eithra-classificacao-valor">Sem local</div>
-                  </div>
-                  <div class="eithra-classificacao-bloco">
-                    <span class="eithra-classificacao-rotulo"><i class="bx bx-cog" aria-hidden="true"></i> Equipamento</span>
-                    <div class="eithra-classificacao-valor">Sem equipamento</div>
-                  </div>
-                  <div class="eithra-classificacao-bloco">
-                    <span class="eithra-classificacao-rotulo"><i class="bx bx-user" aria-hidden="true"></i> Responsável</span>
-                    <div class="eithra-classificacao-valor">Sem responsável</div>
-                  </div>
-                  <div class="eithra-classificacao-bloco">
-                    <span class="eithra-classificacao-rotulo"><i class="bx bx-truck" aria-hidden="true"></i> Fornecedor</span>
-                    <div class="eithra-classificacao-valor">Sem fornecedor</div>
-                  </div>
-                  <div class="eithra-classificacao-bloco">
-                    <span class="eithra-classificacao-rotulo"><i class="bx bx-check-square" aria-hidden="true"></i> Checklist</span>
-                    <div class="eithra-classificacao-valor">Sem checklist</div>
-                  </div>
-                </div>
+              <div class="col-12 col-sm-6">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_rotina.local %}
               </div>
+            </div>
 
-              {% comment %}Ajustes iniciais: só o essencial da recorrência fica visível aqui;
-              o restante (tipo, prioridade, responsável, etc.) fica na etapa de classificação.{% endcomment %}
+            {# O resto não precisa estar à vista para registrar. Abre sozinho se
+               algum campo de dentro tiver erro. #}
+            {% with detalhes_com_erro=formulario_rotina|tem_erro:"descricao,tipo,prioridade,equipamento,fornecedor,checklist_modelo,data_fim,gera_manutencao" %}
               <div class="mt-4">
-                <button type="button" class="btn btn-text-secondary p-0 d-flex align-items-center gap-2 fw-bold eithra-ajustes-toggle" data-bs-toggle="collapse" data-bs-target="#rotina-ajustes" aria-expanded="false" aria-controls="rotina-ajustes">
-                  Ajustes iniciais <span class="text-body-secondary fw-normal small">(opcional)</span>
+                <button
+                  type="button"
+                  class="btn btn-text-secondary p-0 d-flex align-items-center gap-2 fw-bold"
+                  data-bs-toggle="collapse"
+                  data-bs-target="#mais-detalhes-rotina"
+                  aria-expanded="{% if detalhes_com_erro %}true{% else %}false{% endif %}"
+                  aria-controls="mais-detalhes-rotina">
+                  + Mais detalhes
+                  <span class="text-body-secondary fw-normal small">(descrição, tipo, prioridade, equipamento, fornecedor, checklist, fim)</span>
                   <i class="bx bx-chevron-down" aria-hidden="true"></i>
                 </button>
-                <div class="collapse mt-3" id="rotina-ajustes">
+                <div class="collapse{% if detalhes_com_erro %} show{% endif %} mt-3" id="mais-detalhes-rotina">
                   <div class="row g-3">
                     <div class="col-12">
-                      <label class="form-label small text-body-secondary">Periodicidade</label>
-                      <div class="eithra-chips-exemplos" data-rotina-chips="periodicidade">
-                        {% for valor, rotulo in formulario_rotina.periodicidade_tipo.field.choices %}
-                          <button type="button" class="eithra-chip-opcao" data-rotina-chip-campo="periodicidade_tipo" data-rotina-chip-valor="{{ valor }}">{{ rotulo }}</button>
-                        {% endfor %}
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_rotina.descricao voz_url=url_da_transcricao %}
+                    </div>
+                    <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.tipo %}</div>
+                    <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.prioridade %}</div>
+                    <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.equipamento %}</div>
+                    <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.fornecedor %}</div>
+                    <div class="col-12">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.checklist_modelo %}</div>
+                    <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.data_fim %}</div>
+                    <div class="col-12 col-sm-6 d-flex align-items-end">
+                      <div class="form-check">
+                        {{ formulario_rotina.gera_manutencao }}
+                        <label class="form-check-label" for="{{ formulario_rotina.gera_manutencao.id_for_label }}">
+                          {{ formulario_rotina.gera_manutencao.label }}
+                        </label>
                       </div>
                     </div>
-                    <div class="col-12 col-sm-6">
-                      {% include "pages/cadastros/_campo.html" with campo=formulario_rotina.data_inicio %}
-                    </div>
-                    <div class="col-12 col-sm-6">
-                      {% include "pages/cadastros/_campo.html" with campo=formulario_rotina.intervalo %}
-                    </div>
                   </div>
                 </div>
               </div>
-
-              <div class="mt-4">
-                {% include "pages/cadastros/_campo.html" with campo=formulario_rotina.descricao %}
-              </div>
-            </section>
-
-            <section data-rotina-etapa="1" hidden>
-              <h2 class="eithra-modal-pergunta">Como classificar essa atividade?</h2>
-              <p class="eithra-modal-apoio">Defina o contexto operacional, a prioridade e os detalhes da recorrência.</p>
-              <div class="row g-3">
-                <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.tipo %}</div>
-                <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.prioridade %}</div>
-                <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.periodicidade_tipo %}</div>
-                <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.intervalo %}</div>
-                <div class="col-12 col-sm-4">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.dia_semana %}</div>
-                <div class="col-6 col-sm-4">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.dia_mes %}</div>
-                <div class="col-6 col-sm-4">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.mes_ano %}</div>
-                <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.data_inicio %}</div>
-                <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.data_fim %}</div>
-                <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.responsavel %}</div>
-                <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.local %}</div>
-                <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.equipamento %}</div>
-                <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.fornecedor %}</div>
-                <div class="col-12">
-                  {% include "pages/cadastros/_campo.html" with campo=formulario_rotina.checklist_modelo %}
-                  <div class="form-text">A lista é copiada para cada ocorrência nova. Mudar depois não altera o que já foi feito.</div>
-                </div>
-                <div class="col-12">
-                  <div class="form-check">
-                    {{ formulario_rotina.gera_manutencao }}
-                    <label class="form-check-label" for="{{ formulario_rotina.gera_manutencao.id_for_label }}">{{ formulario_rotina.gera_manutencao.label }}</label>
-                    {% for erro in formulario_rotina.gera_manutencao.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <section data-rotina-etapa="2" hidden>
-              <h2 class="eithra-modal-pergunta">Revisão</h2>
-              <p class="eithra-modal-apoio">Confira os dados antes de registrar. A primeira ocorrência será criada junto com a atividade.</p>
-              <div class="eithra-review-card">
-                <dl class="eithra-vg-info mb-0">
-                  {% for nome, rotulo in resumo_da_rotina %}
-                    <div class="eithra-vg-par" data-rotina-resumo-linha>
-                      <dt>{{ rotulo }}</dt>
-                      <dd data-rotina-resumo="{{ nome }}">Não informado</dd>
-                    </div>
-                  {% endfor %}
-                </dl>
-              </div>
-            </section>
+            {% endwith %}
           </div>
 
           <div class="modal-footer">
-            <span class="eithra-modal-rodape-aviso me-auto"><i class="bx bx-check-shield" aria-hidden="true"></i> Você pode revisar tudo antes de salvar.</span>
-            <button type="button" class="btn btn-label-secondary eithra-btn-secundario" data-bs-dismiss="modal">Cancelar</button>
-            <button type="button" class="btn btn-label-secondary eithra-btn-secundario" data-rotina-voltar hidden>Voltar</button>
-            <button type="button" class="btn btn-primary eithra-btn-primario" data-rotina-avancar>Continuar</button>
-            <button type="submit" class="btn btn-primary eithra-btn-primario" data-rotina-enviar hidden>Registrar atividade</button>
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Registrar atividade</button>
           </div>
         </form>
       </div>
@@ -422,79 +291,7 @@
 
 {% block scripts %}
   {{ block.super }}
-  {% if pode_criar %}
-    <script src="{% static 'js/eithra-rotina-wizard.js' %}"></script>
-    {% if voz_disponivel %}<script src="{% static 'js/eithra-ditar.js' %}"></script>{% endif %}
-    <script>
-      (function () {
-        "use strict";
-        // Chips de periodicidade: clicando no chip, o campo real do formulário
-        // (que fica na etapa de classificação) é atualizado. Assim a submissão
-        // continua usando o select original, sem duplicar campos.
-        document.querySelectorAll("[data-rotina-chip-campo]").forEach(function (chip) {
-          chip.addEventListener("click", function () {
-            var form = chip.closest("form");
-            if (!form) return;
-            var nome = chip.dataset.rotinaChipCampo;
-            var valor = chip.dataset.rotinaChipValor;
-            var campo = form.elements.namedItem(nome);
-            if (!campo) return;
-            campo.value = valor;
-            campo.dispatchEvent(new Event("change", { bubbles: true }));
-            var grupo = chip.closest("[data-rotina-chips]");
-            if (grupo) {
-              grupo.querySelectorAll("[data-rotina-chip-campo]").forEach(function (c) {
-                c.classList.toggle("is-active", c === chip);
-              });
-            }
-          });
-        });
-
-        // Marca o chip ativo conforme o valor inicial do campo e sincroniza
-        // o bloco de "classificações sugeridas" com o valor real.
-        function sincronizarSugestoes() {
-          document.querySelectorAll("[data-rotina-chips]").forEach(function (grupo) {
-            var primeiroChip = grupo.querySelector("[data-rotina-chip-campo]");
-            if (!primeiroChip) return;
-            var form = grupo.closest("form");
-            if (!form) return;
-            var nome = primeiroChip.dataset.rotinaChipCampo;
-            var campo = form.elements.namedItem(nome);
-            if (!campo) return;
-            var valorAtual = campo.value;
-            grupo.querySelectorAll("[data-rotina-chip-campo]").forEach(function (chip) {
-              chip.classList.toggle("is-active", chip.dataset.rotinaChipValor === valorAtual);
-            });
-          });
-
-          // Atualiza os blocos de sugestão (Periodicidade / Tipo / Prioridade)
-          // a partir do valor selecionado nos campos da etapa de classificação.
-          document.querySelectorAll("[data-rotina-sugestao]").forEach(function (bloco) {
-            var nome = bloco.dataset.rotinaSugestao;
-            var form = bloco.closest("form");
-            if (!form) return;
-            var campo = form.elements.namedItem(nome);
-            if (!campo) return;
-            var atualizar = function () {
-              if (campo.tagName === "SELECT") {
-                var opcao = campo.selectedOptions[0];
-                bloco.textContent = opcao ? opcao.text.trim() : "Não informado";
-              } else {
-                bloco.textContent = campo.value || "Não informado";
-              }
-            };
-            atualizar();
-            campo.addEventListener("change", atualizar);
-            campo.addEventListener("input", atualizar);
-          });
-        }
-
-        if (document.readyState === "loading") {
-          document.addEventListener("DOMContentLoaded", sincronizarSugestoes);
-        } else {
-          sincronizarSugestoes();
-        }
-      })();
-    </script>
+  {% if pode_criar and voz_disponivel %}
+    <script src="{% static 'js/eithra-ditar.js' %}"></script>
   {% endif %}
 {% endblock %}
