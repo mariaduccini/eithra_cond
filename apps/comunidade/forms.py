@@ -172,7 +172,9 @@ class PessoaForm(forms.ModelForm):
             "observacao_interna",
         )
         widgets = {
-            "tipo_pessoa": forms.Select(attrs=SELECAO, choices=TipoPessoa.choices),
+            # Três alternativas que mudam o sentido do cadastro: os botões ficam
+            # visíveis o tempo todo, em vez de escondidos numa lista suspensa.
+            "tipo_pessoa": forms.RadioSelect(attrs={"class": "btn-check"}),
             "nome": forms.TextInput(
                 attrs={
                     **TEXTO,

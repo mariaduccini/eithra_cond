@@ -1,4 +1,5 @@
 {% extends "layouts/app.html" %}
+{% load eithra_forms %}
 
 {# As pessoas do condomínio, com as unidades a que cada uma se liga hoje. A
    busca é a mesma pergunta de sempre: quem é esta pessoa — pelo nome, pelo
@@ -162,26 +163,28 @@
           </div>
           <div class="modal-body">
             {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.nome %}
-            {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.telefone %}
+            {% include "pages/cadastros/_campo_botoes.html" with campo=formulario_pessoa.tipo_pessoa %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.whatsapp %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.aceita_avisos_whatsapp %}
 
-            <a
-              class="small text-decoration-none d-inline-block mb-6"
-              data-bs-toggle="collapse"
-              href="#mais-detalhes-pessoa"
-              role="button"
-              aria-expanded="false"
-              aria-controls="mais-detalhes-pessoa">
-              Mais detalhes
-            </a>
-            <div class="collapse" id="mais-detalhes-pessoa">
-              {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.tipo_pessoa %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.nome_social %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.whatsapp %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.aceita_avisos_whatsapp %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.email %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.documento %}
-              {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.observacao_interna %}
-            </div>
+            {% with detalhes_com_erro=formulario_pessoa|tem_erro:"nome_social,telefone,email,documento,observacao_interna" %}
+              <a
+                class="small text-decoration-none d-inline-block mb-6"
+                data-bs-toggle="collapse"
+                href="#mais-detalhes-pessoa"
+                role="button"
+                aria-expanded="{% if detalhes_com_erro %}true{% else %}false{% endif %}"
+                aria-controls="mais-detalhes-pessoa">
+                + Mais detalhes (telefone, nome social, e-mail, documento)
+              </a>
+              <div class="collapse{% if detalhes_com_erro %} show{% endif %}" id="mais-detalhes-pessoa">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.nome_social %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.telefone %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.email %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.documento %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.observacao_interna %}
+              </div>
+            {% endwith %}
             {% for erro in formulario_pessoa.non_field_errors %}
               <div class="text-danger small mb-2">{{ erro }}</div>
             {% endfor %}
