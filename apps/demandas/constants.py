@@ -289,6 +289,10 @@ class TipoEventoDemanda(models.TextChoices):
     # evento que a demanda recebe de fora: o fato pertence ao estoque, e a
     # demanda só lembra que ele existiu, sem copiar o histórico de lá.
     COMPRA = "compra", "Compra registrada"
+    # Outro morador relatou o mesmo problema que esta demanda já acompanha. O
+    # relato foi juntado a ela em vez de virar uma demanda repetida — a demanda
+    # é uma só, e o evento lembra que passou a ser pedida por mais gente.
+    PEDIDO_AGRUPADO = "pedido_agrupado", "Pedido agrupado"
     # O morador respondeu "Ficou resolvido?". Também vem de fora da operação — a
     # resposta é dele, não da gestão —, mas fica no histórico da demanda porque
     # é sobre ela, e é o que quem responde pelo condomínio vai querer reler.

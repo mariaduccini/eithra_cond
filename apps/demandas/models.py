@@ -1163,3 +1163,62 @@ class AcompanhamentoMorador(models.Model):
     def respondido(self) -> bool:
         """O morador já disse o que achou."""
         return bool(self.avaliacao)
+
+
+class PedidoAgrupado(models.Model):
+    """O relato de outro morador juntado a uma demanda que já está aberta.
+
+    Quando alguém reclama do mesmo problema que a demanda já acompanha — o mesmo
+    lugar, a mesma natureza —, não nasce uma demanda repetida: o relato vira um
+    pedido desta demanda. A demanda continua sendo uma só, e os pedidos dizem
+    quantos moradores a pediram e o que cada um escreveu.
+
+    O pedido não move nada: não muda a situação, o prazo nem o responsável da
+    demanda. Ele só acrescenta quem mais pediu, para que ninguém fique sem
+    retorno — e a lista de quem pediu é leitura da gestão, nunca do morador.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    demanda = models.ForeignKey(
+        Demanda,
+        on_delete=models.CASCADE,
+        related_name="pedidos_agrupados",
+        verbose_name="Demanda",
+    )
+    solicitante = models.ForeignKey(
+        Pessoa,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pedidos_agrupados",
+        verbose_name="Quem pediu (morador)",
+        help_text="O morador que relatou o mesmo problema. Fica vazio quando "
+        "quem registrou não sabe quem foi.",
+    )
+    relato = models.TextField(
+        "Relato",
+        blank=True,
+        help_text="O que o morador escreveu ao ser juntado a esta demanda.",
+    )
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="pedidos_agrupados_criados",
+        verbose_name="Registrado por",
+        help_text="Quem juntou o pedido à demanda. Preservado para rastreabilidade.",
+    )
+    criado_em = models.DateTimeField("Registrado em", default=timezone.now)
+
+    class Meta:
+        verbose_name = "Pedido agrupado"
+        verbose_name_plural = "Pedidos agrupados"
+        ordering = ["criado_em"]
+        indexes = [
+            models.Index(fields=["demanda", "criado_em"], name="pedido_agrup_dem_idx"),
+        ]
+
+    def __str__(self) -> str:
+        morador = (
+            self.solicitante if self.solicitante_id else "sem morador identificado"
+        )
+        return f"Pedido de {morador} · {self.demanda}"

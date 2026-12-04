@@ -98,6 +98,7 @@ from .models import (
     AlvoDemanda,
     Demanda,
     EvidenciaDemanda,
+    PedidoAgrupado,
     RascunhoDeEvidencia,
     TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS,
     peso_da_prioridade,
@@ -115,11 +116,13 @@ from .permissoes import (
 )
 from .services import (
     ErroDeDemanda,
+    agrupar_pedido,
     alterar_status,
     alterar_status_alvo,
     atualizar_acompanhamento,
     contexto_de_governanca,
     criar_demanda,
+    demandas_parecidas,
     editar_demanda,
     registrar_avaliacao_do_morador,
     registrar_comunicado,
@@ -352,6 +355,10 @@ def criar(request):
             modal="criar",
             registro_etapa="revisao",
             revisao=_resumo_do_registro(formulario, request.user),
+            # Antes de registrar, a revisão mostra se este problema já está em
+            # acompanhamento. Juntar os dois é uma decisão de quem registra —
+            # nada é agrupado sozinho.
+            parecidas=_parecidas_para_tela(formulario),
         )
 
     dados = formulario.cleaned_data
@@ -359,28 +366,34 @@ def criar(request):
     # tela, o mesmo clique. Se o arquivo for recusado, nada fica: nem a demanda
     # sem a prova, nem o objeto sem dono no bucket.
     arquivos = request.FILES.getlist("evidencias")
+    # "É a mesma" chega no envio da revisão apontando a demanda já aberta: o
+    # relato vira um pedido dela, e nenhuma demanda nova nasce.
+    agrupar_em = (request.POST.get("agrupar") or "").strip()
     try:
         with transaction.atomic():
-            demanda = criar_demanda(
-                condominio=dados["condominio"],
-                criado_por=request.user,
-                titulo=dados["titulo"],
-                descricao=dados["descricao"],
-                prioridade=dados["prioridade"],
-                responsavel=dados["responsavel"],
-                prazo=dados["prazo"],
-                local=dados["local"],
-                local_contexto=dados.get("local_contexto") or "",
-                equipamento=dados.get("equipamento"),
-                tipo_problema=dados.get("tipo_problema"),
-                impacto=dados.get("impacto"),
-                risco=dados.get("risco"),
-                area=dados.get("area"),
-                tipo_administrativo=dados.get("tipo_administrativo"),
-                solicitante=dados.get("solicitante"),
-                classificacao_sugerida=dados.get("classificacao_sugerida"),
-                alvos=dados.get("alvos"),
-            )
+            if agrupar_em:
+                demanda = _juntar_pedido_a_demanda(request, formulario, agrupar_em)
+            else:
+                demanda = criar_demanda(
+                    condominio=dados["condominio"],
+                    criado_por=request.user,
+                    titulo=dados["titulo"],
+                    descricao=dados["descricao"],
+                    prioridade=dados["prioridade"],
+                    responsavel=dados["responsavel"],
+                    prazo=dados["prazo"],
+                    local=dados["local"],
+                    local_contexto=dados.get("local_contexto") or "",
+                    equipamento=dados.get("equipamento"),
+                    tipo_problema=dados.get("tipo_problema"),
+                    impacto=dados.get("impacto"),
+                    risco=dados.get("risco"),
+                    area=dados.get("area"),
+                    tipo_administrativo=dados.get("tipo_administrativo"),
+                    solicitante=dados.get("solicitante"),
+                    classificacao_sugerida=dados.get("classificacao_sugerida"),
+                    alvos=dados.get("alvos"),
+                )
             if arquivos:
                 evento = registrar_evidencia_anexada(
                     demanda=demanda, usuario=request.user
@@ -403,6 +416,11 @@ def criar(request):
             status=400,
         )
 
+    if agrupar_em:
+        messages.success(request, "Pedido juntado à demanda já aberta.")
+        # Quem juntou precisa ver a demanda que passou a reunir as queixas —
+        # inclusive quem mais pediu, que é o que a tela do detalhe mostra.
+        return redirect("demandas:detalhe", pk=demanda.pk)
     messages.success(request, "Demanda registrada.")
     # A demanda recém-criada é uma demanda ativa: quem acabou de registrá-la
     # volta para o recorte operacional, onde ela aparece — sem filtros herdados
@@ -1885,6 +1903,7 @@ def _render_listagem(
     registro_etapa="descricao",
     sugestoes=None,
     revisao=None,
+    parecidas=None,
     formulario_conclusao=None,
     status=200,
 ):
@@ -1948,6 +1967,9 @@ def _render_listagem(
         "etapas_do_registro": _etapas_para_tela(ETAPAS_DO_REGISTRO, registro_etapa),
         "sugestoes": sugestoes,
         "revisao": revisao,
+        # As demandas abertas que parecem ser o mesmo problema que este relato.
+        # Vazio quando não há com o que parecer — e a revisão não mostra nada.
+        "parecidas": parecidas or [],
         "mostrar_condominio": condominios.count() > 1,
         # O que a tela pode dizer do arquivo de prova sem expor bytes nem termos
         # técnicos: os formatos aceitos e o tamanho de cada um. Vale para a
@@ -2105,6 +2127,9 @@ def _render_detalhe(
         # Governança e só aparece para quem responde por lá.
         "propostas": _propostas_da_demanda(request, demanda),
         "relacionadas": _relacionadas_para_tela(demanda, manutencao),
+        # Quem mais pediu por esta demanda, quando outros relatos foram juntados
+        # a ela. É leitura da gestão: o morador nunca vê o nome dos outros.
+        "pedidos_agrupados": _pedidos_agrupados_para_tela(demanda, pode_editar),
         "pode_editar": pode_editar,
         # Ligar um pagamento do balanço a esta demanda é decidir pelo mês: a
         # mesma autoridade que corrige o balanço do condomínio.
@@ -2775,6 +2800,67 @@ def _resumo_do_registro(formulario, usuario):
     }
 
 
+def _dias_aberta(demanda, hoje) -> str:
+    """Há quantos dias a demanda está aberta, na linguagem da tela."""
+    dias = (hoje - timezone.localtime(demanda.criado_em).date()).days
+    if dias <= 0:
+        return "aberta hoje"
+    if dias == 1:
+        return "aberta há 1 dia"
+    return f"aberta há {dias} dias"
+
+
+def _parecidas_para_tela(formulario):
+    """As demandas abertas que a revisão oferece para juntar este relato.
+
+    O casamento é do domínio — mesmo lugar e mesma natureza, sem IA. Aqui só se
+    monta o que a tela precisa para perguntar: o assunto, há quanto tempo está
+    aberta e o identificador que o botão "É a mesma" envia. Nada é agrupado sem
+    o toque de quem registra.
+    """
+    dados = formulario.cleaned_data
+    leitura = formulario.leitura
+    local = dados.get("local") or leitura.local
+    hoje = timezone.localdate()
+    return [
+        {
+            "id": str(demanda.pk),
+            "titulo": demanda.titulo,
+            "aberta": _dias_aberta(demanda, hoje),
+        }
+        for demanda in demandas_parecidas(
+            condominio=dados["condominio"],
+            local=local,
+            tipo_problema=dados.get("tipo_problema") or "",
+            titulo=dados.get("titulo") or leitura.assunto,
+        )
+    ]
+
+
+def _juntar_pedido_a_demanda(request, formulario, alvo_pk):
+    """Junta o relato desta tela a uma demanda já aberta, sem criar outra.
+
+    O alvo é conferido contra os condomínios que esta pessoa acompanha — o
+    endereço nunca decide por ela — e precisa continuar aberto: juntar a uma
+    demanda encerrada seria esconder a queixa. Sem alvo válido, é erro de
+    domínio, e a revisão volta com a frase do ocorrido.
+    """
+    condominios = _condominios_para_ver(request)
+    try:
+        alvo = Demanda.objects.filter(condominio__in=condominios).abertas().get(pk=alvo_pk)
+    except (Demanda.DoesNotExist, ValidationError, ValueError, TypeError):
+        raise ErroDeDemanda("A demanda escolhida não está mais aberta para juntar.")
+
+    dados = formulario.cleaned_data
+    agrupar_pedido(
+        demanda=alvo,
+        usuario=request.user,
+        relato=dados.get("descricao") or dados.get("relato") or dados.get("titulo"),
+        solicitante=dados.get("solicitante"),
+    )
+    return alvo
+
+
 def _manutencao_da_demanda(demanda):
     """A manutenção em andamento gerada por esta demanda, se houver alguma.
 
@@ -3233,6 +3319,11 @@ def _moradores_do_aviso(request, demanda, texto):
     candidatos = []
     if demanda.solicitante_id:
         candidatos.append(demanda.solicitante)
+    # Quem teve o pedido juntado a esta demanda também recebe o retorno: a
+    # queixa é dele, e ele não pode ficar sem saber o que aconteceu.
+    for pedido in demanda.pedidos_agrupados.select_related("solicitante"):
+        if pedido.solicitante_id:
+            candidatos.append(pedido.solicitante)
     for acompanhamento in demanda.acompanhamentos.select_related("pessoa"):
         if acompanhamento.pessoa_id:
             candidatos.append(acompanhamento.pessoa)
@@ -4357,6 +4448,34 @@ def _relacionadas_para_tela(demanda, manutencao):
 def _compra_da_demanda(demanda):
     """A compra mais recente ligada a esta demanda, quando existe uma."""
     return demanda.compras.order_by("-criado_em").first()
+
+
+def _pedidos_agrupados_para_tela(demanda, pode_editar):
+    """Quem pediu por esta demanda, somando o pedido original e os agrupados.
+
+    É leitura da gestão: a tela do morador nunca recebe esta lista, porque nela
+    estão os nomes de outras pessoas. Sem pedidos agrupados, não há bloco — uma
+    demanda pedida por uma pessoa só não precisa dizer isso.
+    """
+    if not pode_editar:
+        return None
+    pedidos = list(demanda.pedidos_agrupados.select_related("solicitante"))
+    if not pedidos:
+        return None
+
+    moradores, vistos = [], set()
+    if demanda.solicitante_id:
+        moradores.append(str(demanda.solicitante))
+        vistos.add(demanda.solicitante_id)
+    for pedido in pedidos:
+        if pedido.solicitante_id:
+            if pedido.solicitante_id in vistos:
+                continue
+            vistos.add(pedido.solicitante_id)
+            moradores.append(str(pedido.solicitante))
+        else:
+            moradores.append("Morador não identificado")
+    return {"total": len(moradores), "moradores": moradores}
 
 
 def _dinheiro_da_compra(compra) -> str:

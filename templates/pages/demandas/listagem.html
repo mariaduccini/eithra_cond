@@ -584,6 +584,35 @@
             {{ formulario_demanda.risco.as_hidden }}
             <div class="modal-body">
               <h6 class="mb-3">Revisar e registrar</h6>
+              {% comment %}Antes de registrar, a revisão diz se o problema já está
+              em acompanhamento. Se for o mesmo, "É a mesma" junta o relato à
+              demanda aberta; "Registrar demanda" abre uma nova. Nada é agrupado
+              sem o toque de quem registra.{% endcomment %}
+              {% if parecidas %}
+                <div class="eithra-review-card mb-3" role="note">
+                  <div class="fw-medium mb-1">Parece com uma demanda já aberta</div>
+                  <p class="small text-body-secondary mb-2">
+                    Se for o mesmo problema, junte este relato a ela em vez de abrir outra — assim todos
+                    recebem o retorno.
+                  </p>
+                  <ul class="list-unstyled mb-2">
+                    {% for parecida in parecidas %}
+                      <li class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <span>
+                          <span class="fw-medium">{{ parecida.titulo }}</span>
+                          <span class="small text-body-secondary">({{ parecida.aberta }})</span>
+                        </span>
+                        <button type="submit" name="agrupar" value="{{ parecida.id }}" class="btn eithra-btn-secundario btn-sm">
+                          <i class="bx bx-link me-1" aria-hidden="true"></i>É a mesma
+                        </button>
+                      </li>
+                    {% endfor %}
+                  </ul>
+                  <p class="small text-body-secondary mb-0">
+                    Não é o mesmo problema? Toque em “Registrar demanda” para abrir uma nova.
+                  </p>
+                </div>
+              {% endif %}
               <div class="eithra-review-card">
                 <div class="row g-3">
                   <div class="col-12 col-lg-6">

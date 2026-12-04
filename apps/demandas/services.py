@@ -5,7 +5,10 @@ histórico na mesma transação: ou a demanda e sua memória mudam juntas, ou na
 muda. Nenhuma regra de tela mora aqui — a view traduz o que a gestão decidiu, e
 o domínio decide e registra.
 """
+import unicodedata
+
 from datetime import timedelta
+from difflib import SequenceMatcher
 
 from django.db import transaction
 from django.utils import timezone
@@ -32,6 +35,7 @@ from .models import (
     AlvoDemanda,
     Demanda,
     HistoricoDemanda,
+    PedidoAgrupado,
 )
 
 # A descrição do evento cabe no histórico como uma frase curta. Observações
@@ -224,6 +228,91 @@ def criar_demanda(
     if alvos is not None:
         definir_alvos(demanda=demanda, alvos=alvos, usuario=criado_por)
     return demanda
+
+
+# Por quanto tempo uma demanda aberta ainda pode receber um pedido novo. Passada
+# a janela, o problema já não é o mesmo acontecimento e o relato merece registro
+# próprio — juntá-lo seria esconder uma queixa atrás de um caso antigo.
+DIAS_PARA_JUNTAR_PEDIDOS = 30
+
+
+def _sem_acento(texto: str) -> str:
+    """O texto em minúsculas e sem acento, para que palavras iguais se encontrem."""
+    base = unicodedata.normalize("NFKD", _texto(texto).lower())
+    return "".join(letra for letra in base if not unicodedata.combining(letra))
+
+
+def _semelhanca(assunto: str, outro: str) -> float:
+    """O quanto dois títulos se parecem, de 0 a 1.
+
+    Serve só para desempatar pares que o local e a categoria já sustentaram: a
+    semelhança do texto nunca inventa um casamento que a classificação não
+    confirmou. Sem IA: é comparação de palavras, não leitura de sentido.
+    """
+    primeiro, segundo = _sem_acento(assunto), _sem_acento(outro)
+    if not primeiro or not segundo:
+        return 0.0
+    return SequenceMatcher(None, primeiro, segundo).ratio()
+
+
+def demandas_parecidas(
+    *,
+    condominio,
+    local=None,
+    tipo_problema=None,
+    titulo: str = "",
+    ignorar=None,
+    dias: int = DIAS_PARA_JUNTAR_PEDIDOS,
+):
+    """As demandas abertas que parecem ser o mesmo problema que este relato.
+
+    O casamento é determinístico e sem IA: mesmo condomínio, mesmo lugar e mesma
+    natureza, dentro dos últimos ``dias``. Quando falta o lugar ou a categoria, a
+    resposta é vazia — sem os dois não há como afirmar que é o mesmo problema. O
+    título só ordena os candidatos por semelhança de palavras, para que o mais
+    provável apareça primeiro.
+    """
+    if local is None or not tipo_problema:
+        return []
+    desde = timezone.now() - timedelta(days=dias)
+    consulta = (
+        Demanda.objects.filter(condominio=condominio)
+        .abertas()
+        .filter(local=local, tipo_problema=tipo_problema, criado_em__gte=desde)
+    )
+    if ignorar is not None:
+        consulta = consulta.exclude(pk=ignorar)
+    candidatas = list(consulta)
+    candidatas.sort(
+        key=lambda item: (-_semelhanca(titulo, item.titulo), -item.criado_em.timestamp())
+    )
+    return candidatas
+
+
+@transaction.atomic
+def agrupar_pedido(
+    *, demanda: Demanda, usuario, relato: str = "", solicitante=None
+) -> PedidoAgrupado:
+    """Junta o relato de um novo morador a uma demanda que já está aberta.
+
+    A demanda continua sendo uma só: o pedido não cria registro paralelo nem
+    move o ciclo. O que ele faz é guardar quem pediu e o que escreveu, e deixar
+    no histórico a lembrança de que a demanda passou a ser pedida por mais gente
+    — sem copiar o relato interno para a linha do tempo.
+    """
+    pedido = PedidoAgrupado.objects.create(
+        demanda=demanda,
+        solicitante=solicitante,
+        relato=_texto_longo(relato),
+        criado_por=usuario,
+    )
+    _registrar(
+        demanda,
+        usuario,
+        TipoEventoDemanda.PEDIDO_AGRUPADO,
+        f"Pedido de {_nome_da_pessoa(solicitante)} juntado a esta demanda",
+    )
+    return pedido
 
 
 @transaction.atomic

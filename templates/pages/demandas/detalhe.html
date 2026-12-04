@@ -15,6 +15,29 @@
   recente sobre a demanda.{% endcomment %}
   {% include "components/_frase_resumo.html" with frase=frase frase_alerta=frase_alerta %}
 
+  {% comment %}Quantos moradores pediram pela mesma coisa. Só a gestão vê esta
+  lista: juntar pedidos não pode expor o nome de um morador a outro.{% endcomment %}
+  {% if pedidos_agrupados %}
+    <section class="eithra-doc-secao">
+      <h2 class="h6 mb-2">
+        <i class="bx bx-group me-1" aria-hidden="true"></i>
+        {% if pedidos_agrupados.total > 1 %}
+          Pedido por {{ pedidos_agrupados.total }} moradores
+        {% else %}
+          Pedido agrupado
+        {% endif %}
+      </h2>
+      <p class="small text-body-secondary mb-2">
+        Relatos do mesmo problema foram juntados a esta demanda para que todos recebam o retorno.
+      </p>
+      <ul class="mb-0 ps-3 small">
+        {% for morador in pedidos_agrupados.moradores %}
+          <li>{{ morador }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
   {% comment %}O painel "Avisar" abre logo depois de uma atualização que mudou a
   situação: mostra o texto que o morador vai ler e para quem dá para avisar.
   Fechado, resta o ícone discreto "Avisar agora". Nada é enviado daqui — cada
