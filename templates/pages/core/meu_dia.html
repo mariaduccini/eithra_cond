@@ -48,6 +48,13 @@
         </form>
       {% endif %}
       {% include "pages/cadastros/_seletor_condominio.html" %}
+      {% if pode_ver_resumo %}
+        {% comment %}A prévia, na tela, do resumo que a síndica e a supervisão
+        recebem por e-mail — o mesmo conteúdo, lido pela mesma regra.{% endcomment %}
+        <a class="btn btn-sm btn-label-secondary" href="{% url 'core:resumo_da_manha' %}">
+          <i class="bx bx-sun me-1" aria-hidden="true"></i>Ver o resumo de hoje
+        </a>
+      {% endif %}
       {% if pode_retirar_material %}
         {% comment %}O ícone "Peguei do estoque": a retirada sem trabalho
         atrelado, registrada em um passo, sem sair da tela do dia.{% endcomment %}

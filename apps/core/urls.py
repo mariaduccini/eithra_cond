@@ -12,6 +12,9 @@ urlpatterns = [
     # Eithra subiu — o túnel, o monitor, a própria Maria — não tem sessão.
     path("saude/", saude, name="saude"),
     path("meu-dia/", views.meu_dia, name="meu_dia"),
+    # A prévia, na tela, do resumo que a síndica e a supervisão recebem por
+    # e-mail: o mesmo conteúdo, lido pela mesma regra.
+    path("meu-dia/resumo/", views.resumo_da_manha, name="resumo_da_manha"),
     path("predio/", views.predio, name="predio"),
     path("transparencia/<uuid:pk>/", views.transparencia, name="transparencia"),
     path("decisoes/<uuid:pk>/", views.confirmacao, name="confirmacao"),

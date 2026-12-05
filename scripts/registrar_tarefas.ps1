@@ -13,6 +13,7 @@
       - Eithra - Inspetor          03:00           -> manage.py inspecionar_predio
       - Eithra - Verificar backup  04:00 (domingo) -> manage.py verificar_backup
       - Eithra - Preventivas       05:00           -> manage.py gerar_programadas
+      - Eithra - Resumo da manhã   07:00           -> manage.py enviar_resumo_da_manha
       - Eithra - Fotos pendentes   a cada 30 min   -> manage.py ler_fotos_pendentes
 
     As duas tarefas de logon (servidor e tunel) reiniciam sozinhas a cada 5
@@ -116,6 +117,11 @@ Registrar-Tarefa -Nome 'Eithra - Verificar backup' `
 Registrar-Tarefa -Nome 'Eithra - Preventivas' `
     -Argumentos (ArgumentoPython -Comando 'gerar_programadas') `
     -Gatilho (New-ScheduledTaskTrigger -Daily -At '05:00') -Configuracao $configDiaria
+
+# --- Resumo da manha para a sindica e a supervisao --------------------------
+Registrar-Tarefa -Nome 'Eithra - Resumo da manhã' `
+    -Argumentos (ArgumentoPython -Comando 'enviar_resumo_da_manha') `
+    -Gatilho (New-ScheduledTaskTrigger -Daily -At '07:00') -Configuracao $configDiaria
 
 # --- Leitura das fotos pendentes (a cada 30 minutos) ------------------------
 if (ComandoExiste -Nome 'ler_fotos_pendentes') {

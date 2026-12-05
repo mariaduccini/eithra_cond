@@ -217,6 +217,11 @@ EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 
+# O endereço pelo qual o sistema é alcançado de fora (o túnel). Entra nos
+# e-mails — como o resumo da manhã — para que o link abra o sistema certo.
+# Vazio é um valor aceitável: sem túnel, o link do e-mail fica relativo.
+EITHRA_URL_PUBLICA = env("EITHRA_URL_PUBLICA", default="")
+
 # ---------------------------------------------------------------------------
 # Internacionalização
 # ---------------------------------------------------------------------------

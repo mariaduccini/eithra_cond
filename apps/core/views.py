@@ -58,6 +58,11 @@ from apps.core.meu_dia import (
     itens_do_meu_dia,
     pode_acompanhar_o_dia,
 )
+from apps.core.resumo_da_manha import (
+    FRASE_SEM_URGENCIA,
+    montar_resumo,
+    pode_ver_resumo,
+)
 from apps.core.supervisao import (
     ORIGEM_DEMANDA,
     ORIGEM_MANUTENCAO,
@@ -403,6 +408,37 @@ def meu_dia(request):
             # A retirada rápida só aparece para quem alcança o estoque deste
             # condomínio. O ícone é do dia a dia: pegar material sem trabalho.
             "pode_retirar_material": pode_ver_estoque(request.user, condominio),
+            # A prévia do resumo da manhã só aparece para quem o recebe.
+            "pode_ver_resumo": pode_ver_resumo(request.user, condominio),
+        },
+    )
+
+
+@login_required
+def resumo_da_manha(request):
+    """A prévia, na tela, do mesmo resumo que a síndica e a supervisão recebem.
+
+    Não decide o que é urgente: lê pela mesma regra do e-mail
+    (``apps.core.resumo_da_manha``) e só apresenta. Quem abre é quem recebe —
+    a síndica e a supervisão do condomínio em vista; os demais não entram.
+    """
+    condominios = list(condominios_do_meu_dia(request.user))
+    condominio = _condominio_da_home(request, condominios)
+    if not pode_ver_resumo(request.user, condominio):
+        raise PermissionDenied("Esta pessoa não recebe o resumo da manhã.")
+
+    resumo = montar_resumo(condominio)
+    return render(
+        request,
+        "pages/core/resumo_da_manha.html",
+        {
+            "condominios": condominios,
+            "condominio_atual": condominio,
+            "logo_do_condominio": logo.endereco(condominio),
+            "mostrar_seletor": len(condominios) > 1,
+            "resumo": resumo,
+            "blocos": resumo.blocos,
+            "frase_vazio": FRASE_SEM_URGENCIA,
         },
     )
 
