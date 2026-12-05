@@ -1,0 +1,133 @@
+{% extends "layouts/app.html" %}
+{% load static %}
+
+{% comment %}
+  "Pergunte ao prédio": a síndica pergunta em voz ou texto e a resposta vem das
+  consultas do próprio sistema — nunca da cabeça da IA. A IA local só escolhe
+  qual consulta roda; quem responde é o Eithra, com os números das fontes, e
+  cada resposta traz o link de onde ela veio.
+
+  A tela não calcula nada: recebe a resposta já montada por ``apps.core.pergunte``
+  e apenas a apresenta. O histórico das últimas perguntas é da própria pessoa e
+  vive na sessão — não há resposta guardada aqui.
+{% endcomment %}
+
+{% block title %}Pergunte ao prédio · Eithra{% endblock %}
+
+{% block content %}
+  <header class="eithra-pagina-topo">
+    <div class="eithra-pagina-topo-texto">
+      <span class="eithra-eyebrow">Pergunte ao prédio</span>
+      <h1 class="eithra-pagina-titulo">O que você quer saber?</h1>
+      <p class="eithra-pagina-sub">
+        Escreva ou fale a sua pergunta. A resposta vem das contas, das atas e das
+        manutenções do condomínio — com o link de onde ela saiu.
+      </p>
+    </div>
+    {% include "pages/cadastros/_seletor_condominio.html" %}
+  </header>
+
+  <div class="eithra-pergunte-barra" data-eithra-campo-voz>
+    <form method="get" action="{% url 'core:pergunte' %}" class="eithra-pergunte-form" role="search">
+      <i class="bx bx-search eithra-pergunte-icone" aria-hidden="true"></i>
+      <label class="visually-hidden" for="pergunta">Sua pergunta</label>
+      <input
+        type="search"
+        id="pergunta"
+        name="q"
+        class="form-control"
+        value="{{ termo }}"
+        placeholder="Ex.: quanto gastamos com a piscina em 2025?"
+        autocomplete="off">
+      {% if condominio_atual %}
+        <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+      {% endif %}
+      <button type="submit" class="btn btn-primary eithra-pergunte-enviar">
+        Perguntar
+      </button>
+    </form>
+
+    {% comment %}A fala é transcrita por uma porta própria (POST), porque a
+    pergunta por texto é uma leitura (GET, link compartilhável). O texto cai no
+    campo acima; a voz só preenche, e quem pergunta decide apertar Perguntar.{% endcomment %}
+    <form method="post" action="{% url 'core:pergunte_transcrever' %}" class="eithra-pergunte-voz-form">
+      {% csrf_token %}
+      {% if condominio_atual %}
+        <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+      {% endif %}
+      <button
+        type="button"
+        class="eithra-ditar eithra-pergunte-ditar"
+        data-eithra-ditar
+        data-eithra-ditar-url="{% url 'core:pergunte_transcrever' %}"
+        data-eithra-ditar-campo="#pergunta"
+        aria-label="Perguntar por voz"
+        title="Perguntar por voz"
+        aria-pressed="false"
+        hidden>
+        <i class="bx bx-microphone" aria-hidden="true"></i>
+      </button>
+    </form>
+    <p class="eithra-ditar-recado" data-eithra-ditar-recado hidden aria-live="polite"></p>
+  </div>
+
+  {% if resultado %}
+    <section class="eithra-pergunte-resposta" aria-live="polite">
+      <div class="eithra-pergunte-resposta-texto">
+        <i class="bx bx-message-square-dots" aria-hidden="true"></i>
+        <p class="mb-0">{{ resultado.resposta }}</p>
+      </div>
+      {% if resultado.fontes %}
+        <div class="eithra-pergunte-fontes">
+          <span class="eithra-pergunte-fontes-rotulo">De onde saiu:</span>
+          <ul class="eithra-pergunte-fontes-lista">
+            {% for fonte in resultado.fontes %}
+              <li>
+                <a href="{{ fonte.url }}">
+                  <i class="bx bx-link-external" aria-hidden="true"></i>{{ fonte.texto }}
+                </a>
+              </li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+    </section>
+  {% elif not termo %}
+    <div class="eithra-pergunte-exemplos">
+      <span class="eithra-pergunte-exemplos-rotulo">Experimente perguntar:</span>
+      <ul class="eithra-pergunte-exemplos-lista">
+        {% for exemplo in exemplos %}
+          <li>
+            <a href="{% url 'core:pergunte' %}?q={{ exemplo|urlencode }}{% if condominio_atual %}&amp;condominio={{ condominio_atual.pk }}{% endif %}">
+              {{ exemplo }}
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  {% if historico %}
+    <section class="eithra-cartao eithra-pergunte-historico">
+      <div class="eithra-cartao-cabecalho">
+        <i class="bx bx-history" aria-hidden="true"></i>
+        <h2 class="eithra-cartao-titulo">Suas últimas perguntas</h2>
+      </div>
+      <ul class="eithra-pergunte-historico-lista">
+        {% for item in historico %}
+          <li>
+            <a href="{% url 'core:pergunte' %}?q={{ item.pergunta|urlencode }}{% if condominio_atual %}&amp;condominio={{ condominio_atual.pk }}{% endif %}">
+              <span class="eithra-pergunte-historico-texto">{{ item.pergunta }}</span>
+              <span class="eithra-pergunte-historico-quando">{{ item.quando }}</span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <script src="{% static 'js/eithra-ditar.js' %}"></script>
+{% endblock %}

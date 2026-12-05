@@ -17,7 +17,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q, Sum
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -39,7 +39,8 @@ from apps.cadastros.permissoes import condominios_para_ver, pode_ver_cadastros
 from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.condominios import logo
 from apps.condominios.acesso import condominios_com_papel
-from apps.core import economia, email_acoes
+from apps.core import audio, economia, email_acoes
+from apps.core import pergunte as pergunte_servico
 from apps.core.predio import niveis_do_predio
 from apps.core.acompanhamento import (
     GESTO_ATUALIZAR,
@@ -500,6 +501,120 @@ def predio(request):
             "sem_local": leitura.sem_local,
         },
     )
+
+
+# -- Pergunte ao prédio ---------------------------------------------------------
+#
+# A pergunta em voz ou texto é respondida por consultas do sistema, não pela IA:
+# a IA local só escolhe qual consulta roda. Quem pergunta é quem responde pelo
+# condomínio — síndica, administradora e supervisão. O histórico recente fica na
+# sessão da própria pessoa e nunca guarda a resposta.
+
+PAPEIS_DA_PERGUNTA = pergunte_servico.PAPEIS_DA_PERGUNTA
+CHAVE_HISTORICO = "pergunte_ao_predio_historico"
+LIMITE_HISTORICO = 20
+
+
+@login_required
+def pergunte(request):
+    """A caixa de perguntas do prédio, respondida com as consultas do sistema.
+
+    A tela resolve o condomínio em vista pela mesma regra do resto — a escolha
+    do endereço conferida contra a lista autorizada — e barra quem não responde
+    pelo condomínio. A pergunta chega por texto ou por voz e é lida pelo
+    catálogo de ``apps.core.pergunte``; a resposta vem com os links de origem.
+    """
+    condominios = list(condominios_com_papel(request.user, PAPEIS_DA_PERGUNTA))
+    condominio = _condominio_da_home(request, condominios)
+    if condominio is None:
+        raise PermissionDenied("Esta pessoa não pode perguntar ao prédio.")
+
+    pergunta = (request.GET.get("q") or "").strip()
+    resultado = None
+    if pergunta:
+        resultado = pergunte_servico.escolher(pergunta, condominio)
+        pergunte_servico.registrar_escolha(pergunta, resultado, condominio)
+        _anotar_no_historico(request, pergunta, resultado.get("funcao") or "")
+
+    return render(
+        request,
+        "pages/core/pergunte.html",
+        {
+            "condominios": condominios,
+            "condominio_atual": condominio,
+            "logo_do_condominio": logo.endereco(condominio),
+            "mostrar_seletor": len(condominios) > 1,
+            "termo": pergunta,
+            "resultado": resultado,
+            "historico": request.session.get(CHAVE_HISTORICO, []),
+            "exemplos": [
+                "Quanto gastamos com a piscina em 2025?",
+                "Quando foi a última limpeza da caixa d'água?",
+                "O que a AGE decidiu sobre a fachada?",
+            ],
+        },
+    )
+
+
+@login_required
+@require_POST
+def pergunte_transcrever(request):
+    """Transforma a fala em texto da pergunta — e para aí.
+
+    É a mesma porta de áudio das outras telas, com a permissão da pergunta:
+    quem pergunta, dita. O texto cai no campo que a pessoa digitaria e o áudio é
+    descartado; interpretar a pergunta segue sendo trabalho do catálogo.
+    """
+    autorizados = condominios_com_papel(request.user, PAPEIS_DA_PERGUNTA)
+    if not autorizados.exists():
+        raise Http404("Nenhum condomínio disponível.")
+    escolhido = (request.POST.get("condominio") or "").strip()
+    condominio = autorizados.first()
+    if escolhido:
+        try:
+            condominio = autorizados.filter(pk=escolhido).first()
+        except (ValueError, TypeError):
+            condominio = None
+    if condominio is None:
+        raise Http404("Condomínio não autorizado.")
+
+    arquivo = request.FILES.get("audio")
+    resultado = audio.transcrever(
+        audio.PedidoDeAudio(
+            conteudo=audio.ler_conteudo(arquivo),
+            nome_do_arquivo=getattr(arquivo, "name", ""),
+            content_type=getattr(arquivo, "content_type", ""),
+            condominio=condominio,
+            usuario=request.user,
+            contexto="pergunte",
+        )
+    )
+    if resultado.obtida:
+        return JsonResponse({"texto": resultado.texto})
+    return JsonResponse({"mensagem": resultado.erro})
+
+
+def _anotar_no_historico(request, pergunta: str, funcao: str) -> None:
+    """Guarda a pergunta no histórico da própria pessoa, sem repetição.
+
+    A pergunta repetida sobe para o topo, em vez de aparecer duas vezes. Nada
+    da resposta entra aqui: o histórico guarda o que foi perguntado e a consulta
+    usada, e só as últimas são mantidas.
+    """
+    historico = [
+        item
+        for item in request.session.get(CHAVE_HISTORICO, [])
+        if item.get("pergunta") != pergunta
+    ]
+    historico.insert(
+        0,
+        {
+            "pergunta": pergunta,
+            "funcao": funcao,
+            "quando": timezone.localtime().strftime("%d/%m/%Y %H:%M"),
+        },
+    )
+    request.session[CHAVE_HISTORICO] = historico[:LIMITE_HISTORICO]
 
 
 @login_required

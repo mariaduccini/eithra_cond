@@ -25,6 +25,7 @@ from apps.comunicacao.permissoes import pode_ver_comunicacao_em_algum
 from apps.comunidade.permissoes import pode_ver_comunidade_em_algum
 from apps.condominios import logo
 from apps.core.meu_dia import pode_ver_meu_dia
+from apps.core.pergunte import pode_perguntar
 from apps.demandas.permissoes import pode_ver_alguma_demanda
 from apps.estoque.permissoes import (
     pode_gerenciar_estoque_em_algum,
@@ -428,3 +429,15 @@ def configuracao_da_voz(request):
             settings, "EITHRA_AUDIO_MAX_SEGUNDOS", 90
         )
     }
+
+
+# -- A caixa de perguntas ao prédio ---------------------------------------------
+#
+# O ícone de perguntar mora no alto do shell, em todas as telas. Ele só se
+# oferece a quem responde pelo condomínio — a mesma regra do backend, perguntada
+# ao domínio. O ícone não autoriza: a view é que decide.
+
+
+def acesso_ao_pergunte(request):
+    """Diz se o ícone de perguntar ao prédio aparece nesta sessão."""
+    return {"pode_perguntar": pode_perguntar(getattr(request, "user", None))}

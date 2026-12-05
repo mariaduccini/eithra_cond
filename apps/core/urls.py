@@ -16,6 +16,11 @@ urlpatterns = [
     # e-mail: o mesmo conteúdo, lido pela mesma regra.
     path("meu-dia/resumo/", views.resumo_da_manha, name="resumo_da_manha"),
     path("predio/", views.predio, name="predio"),
+    # A pergunta em voz ou texto, respondida pelas consultas do próprio sistema —
+    # a IA local só escolhe qual consulta roda. A fala é transcrita pela mesma
+    # porta de áudio das outras telas.
+    path("pergunte/", views.pergunte, name="pergunte"),
+    path("pergunte/transcrever/", views.pergunte_transcrever, name="pergunte_transcrever"),
     path("transparencia/<uuid:pk>/", views.transparencia, name="transparencia"),
     path("decisoes/<uuid:pk>/", views.confirmacao, name="confirmacao"),
     path("decisoes/<uuid:pk>/confirmar/", views.confirmar, name="confirmar"),

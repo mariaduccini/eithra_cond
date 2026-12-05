@@ -78,6 +78,22 @@
 
           <div class="navbar-nav-right d-flex align-items-center justify-content-end" id="navbar-collapse">
             <ul class="navbar-nav flex-row align-items-center ms-md-auto">
+              {% if pode_perguntar %}
+                {% comment %}
+                  A caixa de perguntas ao prédio: um ícone de busca no alto, ao
+                  lado da conta. Só aparece para quem responde pelo condomínio —
+                  a mesma regra do backend. O ícone não autoriza: a view decide.
+                {% endcomment %}
+                <li class="nav-item">
+                  <a
+                    class="nav-link eithra-navbar-pergunte"
+                    href="{% url 'core:pergunte' %}"
+                    aria-label="Perguntar ao prédio por voz ou texto"
+                    title="Perguntar ao prédio">
+                    <i class="icon-base bx bx-search-alt icon-md" aria-hidden="true"></i>
+                  </a>
+                </li>
+              {% endif %}
               <li class="nav-item navbar-dropdown dropdown-user dropdown">
                 <a
                   class="nav-link dropdown-toggle hide-arrow p-0"

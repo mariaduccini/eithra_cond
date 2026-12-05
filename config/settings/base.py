@@ -129,6 +129,7 @@ TEMPLATES = [
                 "apps.core.context_processors.navigation",
                 "apps.core.context_processors.marca_do_condominio",
                 "apps.core.context_processors.configuracao_da_voz",
+                "apps.core.context_processors.acesso_ao_pergunte",
             ],
         },
     },

@@ -7947,3 +7947,219 @@ a:not(.btn):not(.menu-link):hover {
 .eithra-projeto-grade-form > td {
   background: var(--bs-body-bg);
 }
+
+/* ==========================================================================
+   Eithra · Pergunte ao prédio
+   --------------------------------------------------------------------------
+   A barra de pergunta reúne o campo de texto e o microfone: um ícone de busca
+   no alto leva até aqui, e a fala preenche o mesmo campo que o teclado. A
+   resposta vem em bloco — o texto e, logo abaixo, o link de onde ela saiu — e o
+   histórico é uma lista de documento, sem cartões aninhados.
+   ========================================================================== */
+
+.eithra-navbar-pergunte {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: 50%;
+  color: var(--eithra-petroleo, #36545b);
+}
+
+.eithra-navbar-pergunte:hover,
+.eithra-navbar-pergunte:focus-visible {
+  background-color: var(--eithra-lilas-claro, #eee9f6);
+  color: var(--eithra-lilas-profundo, #58487c);
+}
+
+.eithra-pergunte-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-end: 1.5rem;
+}
+
+.eithra-pergunte-form {
+  position: relative;
+  display: flex;
+  flex: 1 1 22rem;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.eithra-pergunte-icone {
+  position: absolute;
+  inset-inline-start: 0.875rem;
+  color: var(--eithra-texto-suave, #637075);
+  font-size: 1.25rem;
+  pointer-events: none;
+}
+
+.eithra-pergunte-form .form-control {
+  min-block-size: 2.75rem;
+  padding-inline-start: 2.75rem;
+}
+
+.eithra-pergunte-enviar {
+  flex: none;
+  min-block-size: 2.75rem;
+}
+
+.eithra-pergunte-voz-form {
+  flex: none;
+  display: inline-flex;
+}
+
+/* Nesta tela o microfone não flutua sobre o campo: fica na linha, ao lado do
+   botão Perguntar, na mesma área de toque. */
+.eithra-pergunte-ditar {
+  position: static;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border: 1px solid var(--eithra-divisor, #e5ebeb);
+  border-radius: 50%;
+}
+
+.eithra-pergunte-resposta {
+  margin-block-end: 1.5rem;
+  padding: 1.125rem 1.25rem;
+  border: 1px solid var(--eithra-divisor, #e5ebeb);
+  border-radius: 1rem;
+  background-color: var(--eithra-bg-superficie, #fff);
+}
+
+.eithra-pergunte-resposta-texto {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  color: var(--eithra-grafite, #2f4146);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+
+.eithra-pergunte-resposta-texto .bx {
+  flex: none;
+  margin-block-start: 0.15rem;
+  font-size: 1.125rem;
+  color: var(--eithra-teal, #176f73);
+}
+
+.eithra-pergunte-fontes {
+  margin-block-start: 0.875rem;
+  padding-block-start: 0.875rem;
+  border-block-start: 1px solid var(--eithra-divisor, #e5ebeb);
+}
+
+.eithra-pergunte-fontes-rotulo {
+  display: block;
+  margin-block-end: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--eithra-texto-suave, #637075);
+}
+
+.eithra-pergunte-fontes-lista,
+.eithra-pergunte-exemplos-lista,
+.eithra-pergunte-historico-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.eithra-pergunte-fontes-lista {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+}
+
+.eithra-pergunte-fontes-lista a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--eithra-teal-escuro, #12595d);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.eithra-pergunte-fontes-lista a:hover,
+.eithra-pergunte-fontes-lista a:focus-visible {
+  text-decoration: underline;
+}
+
+.eithra-pergunte-exemplos {
+  margin-block-end: 1.5rem;
+}
+
+.eithra-pergunte-exemplos-rotulo {
+  display: block;
+  margin-block-end: 0.5rem;
+  color: var(--eithra-texto-suave, #637075);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.eithra-pergunte-exemplos-lista {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.eithra-pergunte-exemplos-lista a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.25rem;
+  padding: 0.25rem 0.875rem;
+  border: 1px solid var(--eithra-divisor, #e5ebeb);
+  border-radius: 999px;
+  background: var(--eithra-teal-suave, #e7f4f3);
+  color: var(--eithra-teal-escuro, #12595d);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.eithra-pergunte-exemplos-lista a:hover,
+.eithra-pergunte-exemplos-lista a:focus-visible {
+  border-color: var(--eithra-teal, #176f73);
+}
+
+.eithra-pergunte-historico-lista li {
+  border-block-start: 1px solid var(--eithra-divisor, #edf0f0);
+}
+
+.eithra-pergunte-historico-lista li:first-child {
+  border-block-start: 0;
+}
+
+.eithra-pergunte-historico-lista a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-block-size: 2.75rem;
+  padding: 0.625rem 1.25rem;
+  color: var(--eithra-grafite, #2f4146);
+  text-decoration: none;
+}
+
+.eithra-pergunte-historico-lista a:hover,
+.eithra-pergunte-historico-lista a:focus-visible {
+  background-color: var(--eithra-lilas-claro, #eee9f6);
+}
+
+.eithra-pergunte-historico-texto {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.eithra-pergunte-historico-quando {
+  flex: none;
+  color: var(--eithra-texto-suave, #637075);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
