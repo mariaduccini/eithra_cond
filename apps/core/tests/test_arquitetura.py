@@ -93,14 +93,26 @@ class DirecaoDosImportsTests(SimpleTestCase):
             "funcional; ela deve continuar valendo sozinha.",
         )
 
-    def test_manutencoes_nao_importa_balancos(self):
-        """A evidência de manutenção não lê o domínio de balanços."""
+    def test_manutencoes_nao_busca_a_regua_de_arquivo_em_balancos(self):
+        """A régua de arquivo da evidência vem da camada neutra, não de balanços.
+
+        O SHA-256 e a leitura de conteúdo vivem em ``apps.core.arquivos``;
+        balanços apenas os reexporta. Buscar essas contas no domínio de balanços
+        voltaria a dar duas donas à mesma régua.
+
+        Ler os pagamentos já ligados a uma manutenção, na tela, é outro vínculo:
+        de domínio, não de arquivo. Demandas e governança fazem o mesmo para o
+        próprio recurso de pagamentos, e por isso isso não entra neste guarda.
+        """
+        ofensores = []
+        for prefixo in ("apps.balancos.services", "apps.balancos.storage"):
+            ofensores.extend(_ofensores("manutencoes", prefixo))
         self.assertEqual(
-            _ofensores("manutencoes", "apps.balancos"),
+            ofensores,
             [],
-            "Manutenções passou a depender de Balanços; o que é neutro — como o "
-            "SHA-256 e a leitura do arquivo — vive na camada compartilhada, em "
-            "apps.core.arquivos.",
+            "Manutenções voltou a buscar a régua de arquivo (SHA-256, leitura de "
+            "conteúdo) no domínio de balanços; ela vive na camada compartilhada, "
+            "em apps.core.arquivos.",
         )
 
     def test_camada_neutra_de_arquivo_nao_importa_dominio_funcional(self):
