@@ -1,0 +1,293 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Prestação de contas · {{ competencia }} · Eithra{% endblock %}
+
+{% block extra_css %}
+  <style>
+    /* A folha da prestação de contas: barras simples e uma impressão limpa.
+       Na tela, o mesmo conteúdo; no papel, sem menu, sem botões e sem sombra. */
+    .eithra-barra {
+      background: #eef0f2;
+      border-radius: 4px;
+      height: 8px;
+      overflow: hidden;
+    }
+    .eithra-barra-mes {
+      background: #176f73;
+      height: 8px;
+    }
+    .eithra-barra-media {
+      background: #8e7ab5;
+      height: 8px;
+    }
+    .eithra-legenda-barra {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      margin-right: 4px;
+    }
+    @media print {
+      .layout-menu,
+      .layout-navbar,
+      .content-footer,
+      .layout-overlay,
+      .eithra-nao-imprime {
+        display: none !important;
+      }
+      .layout-wrapper,
+      .layout-container,
+      .layout-page,
+      .content-wrapper,
+      .container-xxl,
+      .container-p-y {
+        margin: 0 !important;
+        padding: 0 !important;
+        max-width: 100% !important;
+      }
+      body {
+        background: #fff !important;
+      }
+      .card {
+        border: 1px solid #ccc !important;
+        box-shadow: none !important;
+        break-inside: avoid;
+      }
+      a[href]:after {
+        content: "";
+      }
+    }
+  </style>
+{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-4 eithra-nao-imprime">
+    <div>
+      <a
+        href="{% url 'balancos:balanco' balanco.pk %}"
+        class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-2">
+        <i class="bx bx-chevron-left" aria-hidden="true"></i> Voltar ao balanço
+      </a>
+      <h1 class="h4 mb-1">Prestação de contas · {{ competencia }}</h1>
+      <p class="text-body-secondary mb-0">{{ condominio.nome }} · versão {{ versao_rotulo }}</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% if versao == 'conselho' %}
+        <a href="?versao=moradores" class="btn btn-label-secondary">
+          <i class="bx bx-group me-1" aria-hidden="true"></i> Ver versão moradores
+        </a>
+      {% else %}
+        <a href="?versao=conselho" class="btn btn-label-secondary">
+          <i class="bx bx-group me-1" aria-hidden="true"></i> Ver versão conselho
+        </a>
+      {% endif %}
+      <button type="button" class="btn btn-primary" onclick="window.print()">
+        <i class="bx bx-printer me-1" aria-hidden="true"></i> Imprimir / Salvar PDF
+      </button>
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-body">
+      <h2 class="h5 mb-1">Prestação de contas · {{ competencia }}</h2>
+      <p class="text-body-secondary small mb-3">{{ condominio.nome }} · versão {{ versao_rotulo }}</p>
+      <p class="mb-0">{{ texto_abertura }}</p>
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-body">
+      <h2 class="h6 mb-3">O mês em números</h2>
+      <div class="row g-4">
+        <div class="col-6 col-lg-3">
+          <div class="text-body-secondary small mb-1">Entrou</div>
+          <div class="h5 mb-0">{{ numeros.entrou_texto|default:"—" }}</div>
+        </div>
+        <div class="col-6 col-lg-3">
+          <div class="text-body-secondary small mb-1">Saiu</div>
+          <div class="h5 mb-0">{{ numeros.saiu_texto|default:"—" }}</div>
+        </div>
+        <div class="col-6 col-lg-3">
+          <div class="text-body-secondary small mb-1">Resultado</div>
+          <div class="h5 mb-0">{{ numeros.resultado_texto|default:"—" }}</div>
+        </div>
+        <div class="col-6 col-lg-3">
+          <div class="text-body-secondary small mb-1">Saldo final</div>
+          <div class="h5 mb-0">{{ numeros.saldo_texto|default:"—" }}</div>
+        </div>
+      </div>
+      {% if mes_anterior %}
+        <hr class="my-4">
+        <p class="text-body-secondary small mb-2">Em {{ mes_anterior }}, no mês anterior:</p>
+        <div class="row g-4">
+          <div class="col-6 col-lg-3">
+            <div class="small mb-0">Entrou: {{ numeros_anterior.entrou_texto|default:"—" }}</div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="small mb-0">Saiu: {{ numeros_anterior.saiu_texto|default:"—" }}</div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="small mb-0">Resultado: {{ numeros_anterior.resultado_texto|default:"—" }}</div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="small mb-0">Saldo: {{ numeros_anterior.saldo_texto|default:"—" }}</div>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-body">
+      <h2 class="h6 mb-1">Para onde foi o dinheiro</h2>
+      <p class="text-body-secondary small mb-3">
+        Cada categoria do mês ao lado da média dos últimos 12 meses.
+        <span class="ms-2"><span class="eithra-legenda-barra" style="background: #176f73;"></span>Este mês</span>
+        <span class="ms-2"><span class="eithra-legenda-barra" style="background: #8e7ab5;"></span>Média 12 meses</span>
+      </p>
+
+      {% if categorias %}
+        <div class="d-flex flex-column gap-4">
+          {% for categoria in categorias %}
+            <div>
+              <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
+                <span class="fw-semibold">{{ categoria.nome }}</span>
+                <span>{{ categoria.total_texto }}</span>
+              </div>
+              <div class="eithra-barra mb-1">
+                <div class="eithra-barra-mes" style="width: {{ categoria.largura_mes }}%"></div>
+              </div>
+              {% if categoria.media is not None %}
+                <div class="eithra-barra mb-1">
+                  <div class="eithra-barra-media" style="width: {{ categoria.largura_media }}%"></div>
+                </div>
+                <div class="text-body-secondary small mb-1">
+                  Média 12 meses: {{ categoria.media_texto }}
+                  {% if categoria.acima_da_media %}<span class="badge bg-label-warning ms-1">Acima da média</span>{% endif %}
+                </div>
+              {% endif %}
+              {% if categoria.lancamentos %}
+                <ul class="small text-body-secondary mb-0">
+                  {% for lancamento in categoria.lancamentos %}
+                    <li>
+                      {{ lancamento.descricao }}{% if lancamento.fornecedor %} — {{ lancamento.fornecedor }}{% endif %} · {{ lancamento.valor_texto }}
+                    </li>
+                  {% endfor %}
+                </ul>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-body-secondary small mb-0">Nenhuma despesa por categoria registrada neste mês.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-body">
+      <h2 class="h6 mb-3">O que foi feito</h2>
+      {% if foi_feito %}
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead>
+              <tr>
+                <th>Serviço</th>
+                <th>Onde</th>
+                {% if versao == 'conselho' %}<th>Fornecedor</th>{% endif %}
+                <th class="text-end">Custo</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in foi_feito %}
+                <tr>
+                  <td>{{ item.titulo }}</td>
+                  <td>{{ item.local|default:"—" }}</td>
+                  {% if versao == 'conselho' %}<td>{{ item.fornecedor|default:"—" }}</td>{% endif %}
+                  <td class="text-end">{{ item.valor_texto }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="text-body-secondary small mb-0">
+          Nenhum serviço concluído no mês tem custo ligado ao balanço.
+        </p>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if taxa_extra %}
+    <div class="card mb-4">
+      <div class="card-body">
+        <h2 class="h6 mb-3">Taxa extra aprovada em ata</h2>
+        <div class="row g-4">
+          <div class="col-6 col-lg-4">
+            <div class="text-body-secondary small mb-1">Aprovado</div>
+            <div class="h6 mb-0">{{ taxa_extra.aprovado_texto }}</div>
+          </div>
+          <div class="col-6 col-lg-4">
+            <div class="text-body-secondary small mb-1">Arrecadado</div>
+            <div class="h6 mb-0">{{ taxa_extra.arrecadado_texto }}</div>
+          </div>
+          <div class="col-6 col-lg-4">
+            <div class="text-body-secondary small mb-1">Já pago</div>
+            <div class="h6 mb-0">{{ taxa_extra.pago_texto }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  {% endif %}
+
+  <div class="card mb-4">
+    <div class="card-body">
+      <h2 class="h6 mb-3">O que vem</h2>
+      {% if o_que_vem %}
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead>
+              <tr>
+                <th>Quando</th>
+                <th>Tipo</th>
+                <th>O quê</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in o_que_vem %}
+                <tr>
+                  <td>{{ item.data|date:"d/m/Y" }}</td>
+                  <td>{{ item.tipo }}</td>
+                  <td>{{ item.titulo }}{% if item.origem %} · {{ item.origem }}{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="text-body-secondary small mb-0">Nada previsto para os próximos 30 dias.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-body small text-body-secondary">
+      <p class="mb-1">Fonte: balanço confirmado de {{ competencia }}.</p>
+      <p class="mb-0">
+        Valores conferidos com a administradora:
+        {% if conferencia.conferido is True %}
+          sim.
+        {% elif conferencia.conferido is False %}
+          não (diferença {{ conferencia.diferenca_texto }}).
+        {% else %}
+          não foi possível conferir.
+        {% endif %}
+      </p>
+      {% if gerado_por %}
+        <p class="mb-0 mt-2">
+          Gerado por {{ gerado_por.full_name|default:gerado_por.email }}{% if gerado_em %} em {{ gerado_em|date:"d/m/Y H:i" }}{% endif %}.
+        </p>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

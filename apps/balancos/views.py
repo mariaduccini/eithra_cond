@@ -38,6 +38,7 @@ from apps.balancos.constants import (
     StatusBalanco,
     StatusImportacao,
     TipoVinculoEvidencia,
+    VersaoDaPrestacao,
 )
 from apps.balancos.contratos import (
     StatusConferencia,
@@ -51,6 +52,7 @@ from apps.balancos.evidencias import ErroDeEvidencia
 from apps.balancos.extrator_legado import (
     montar_balanco_da_conferencia,
 )
+from apps.balancos.prestacao import gerar_prestacao
 from apps.balancos.forms import (
     MOTIVOS_DA_CORRECAO,
     ClassificarDespesaForm,
@@ -321,6 +323,26 @@ def balanco(request, pk):
                 request.user, instancia.condominio
             ),
         ),
+    )
+
+
+@login_required
+def prestacao_de_contas(request, pk):
+    """A prestação de contas do mês, pronta para imprimir.
+
+    Quem lê o mês confirmado gera o relatório — a mesma permissão de leitura do
+    balanço, nunca mais do que isso. A versão vem pelo endereço (conselho ou
+    moradores), com o conselho como padrão; qualquer outro valor cai no padrão.
+    A versão dos moradores só será exposta quando o acesso do morador existir.
+    """
+    instancia = _balanco_autorizado(request, pk)
+    versao = request.GET.get("versao")
+    if versao not in VersaoDaPrestacao.values:
+        versao = VersaoDaPrestacao.CONSELHO
+    return render(
+        request,
+        "pages/balancos/prestacao_de_contas.html",
+        gerar_prestacao(instancia, versao=versao, usuario=request.user),
     )
 
 

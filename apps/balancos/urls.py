@@ -71,6 +71,11 @@ urlpatterns = [
     path("<uuid:pk>/excluir/", views.excluir, name="excluir"),
     path("<uuid:pk>/confirmar/", views.confirmar, name="confirmar"),
     path("mes/<uuid:pk>/", views.balanco, name="balanco"),
+    path(
+        "mes/<uuid:pk>/prestacao/",
+        views.prestacao_de_contas,
+        name="prestacao_de_contas",
+    ),
     path("mes/<uuid:pk>/arquivo/", views.arquivo_do_balanco, name="balanco_arquivo"),
     path(
         "mes/<uuid:pk>/corrigir/",

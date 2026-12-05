@@ -27,6 +27,7 @@ from apps.balancos.constants import (
     StatusBalanco,
     StatusImportacao,
     TipoVinculoEvidencia,
+    VersaoDaPrestacao,
 )
 from apps.condominios.models import Condominio
 from apps.core.storage import FORMATO_SHA256, erros_de_referencia_de_storage
@@ -1026,3 +1027,59 @@ class PagamentoSemDestino(models.Model):
 
     def __str__(self) -> str:
         return f"{self.balanco} · {self.linha_id}"
+
+
+class PrestacaoDeContas(models.Model):
+    """Um relatório de prestação de contas gerado para um mês, em uma versão.
+
+    O relatório não recalcula nada: os números são lidos do balanço na hora, e o
+    que se guarda é o texto de abertura já escrito — o único trabalho que vale
+    não repetir —, junto de quem o gerou e quando. Como nas outras leituras do
+    domínio, o resto é derivado na hora, e por isso nunca fica velho.
+
+    A validade do relatório guardado é a versão do balanço. Se o mês ganhar uma
+    versão nova, o registro antigo continua no histórico, mas deixa de ser
+    reaproveitado: a leitura confere a versão antes de usar o texto.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    balanco = models.ForeignKey(
+        BalancoMensal,
+        on_delete=models.CASCADE,
+        related_name="prestacoes_de_contas",
+        verbose_name="balanço",
+    )
+    versao_do_balanco = models.PositiveIntegerField("versão do balanço", default=1)
+    versao = models.CharField(
+        "versão",
+        max_length=20,
+        choices=VersaoDaPrestacao.choices,
+        help_text="A quem o relatório se destina: conselho ou moradores.",
+    )
+    texto_abertura = models.TextField("texto de abertura", blank=True, default="")
+    gerado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="prestacoes_geradas",
+        verbose_name="gerado por",
+    )
+    gerado_em = models.DateTimeField("gerado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "prestação de contas"
+        verbose_name_plural = "prestações de contas"
+        ordering = ["-gerado_em"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["balanco", "versao_do_balanco", "versao"],
+                name="prestacao_unica_por_versao",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"Prestação {self.balanco.competencia:%m/%Y} "
+            f"v{self.versao_do_balanco} · {self.get_versao_display()}"
+        )

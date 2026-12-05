@@ -48,6 +48,11 @@
           <i class="bx bx-file me-1" aria-hidden="true"></i> Ver PDF original
         </a>
       {% endif %}
+      <a
+        href="{% url 'balancos:prestacao_de_contas' balanco.pk %}"
+        class="btn btn-label-secondary">
+        <i class="bx bx-receipt me-1" aria-hidden="true"></i> Prestação de contas
+      </a>
     </div>
   </div>
 

@@ -77,3 +77,15 @@ class TipoVinculoEvidencia(models.TextChoices):
     LANCAMENTO = "lancamento", "Lançamento"
     CATEGORIA = "categoria", "Categoria do balanço"
     DESTAQUE = "destaque", "Destaque do mês"
+
+
+class VersaoDaPrestacao(models.TextChoices):
+    """A quem um relatório de prestação de contas se destina.
+
+    A versão do conselho traz fornecedor e descrição de cada gasto; a versão dos
+    moradores esconde o que identifica pessoa ou unidade. As duas nascem do
+    mesmo mês: o que muda é o recorte, nunca o número.
+    """
+
+    CONSELHO = "conselho", "Conselho"
+    MORADORES = "moradores", "Moradores"
