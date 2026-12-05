@@ -28,7 +28,7 @@
     <script src="{% static 'vendor/sneat/js/helpers.js' %}"></script>
   </head>
 
-  <body>
+  <body data-eithra-audio-max-segundos="{{ eithra_audio_max_segundos }}">
     {% block body %}{% endblock %}
 
     {% block scripts %}{% endblock %}

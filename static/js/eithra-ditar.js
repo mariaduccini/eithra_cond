@@ -79,6 +79,32 @@
   var TEXTO_SEM_GRAVACAO =
     "Não foi possível gravar neste navegador. Escreva o que aconteceu.";
 
+  // O recado operacional é curto, e por isso a gravação tem fim. O limite não
+  // fica fixo aqui: a tela o informa pelo próprio documento, e o valor padrão
+  // só cobre uma tela que não o tenha informado. Perto do fim a pessoa é
+  // avisada, para que o recado não seja cortado sem que ela saiba.
+  var LIMITE_PADRAO_SEGUNDOS = 90;
+  var AVISO_AOS_SEGUNDOS = 75;
+  var TEXTO_AVISO = "Perto do fim da gravação.";
+
+  // O limite vem do documento, onde o template o escreve. Sem ele, vale o
+  // padrão; um valor inválido nunca deixa a gravação sem fim.
+  function limiteDaGravacao() {
+    var corpo = document.body;
+    var lido = corpo
+      ? parseInt(corpo.getAttribute("data-eithra-audio-max-segundos"), 10)
+      : 0;
+    return lido > 0 ? lido : LIMITE_PADRAO_SEGUNDOS;
+  }
+
+  // O tempo decorrido, em minuto e segundo, para a pessoa ver a gravação
+  // caminhar — e saber quando ela vai terminar sozinha.
+  function formatarTempo(segundos) {
+    var minutos = Math.floor(segundos / 60);
+    var resto = segundos % 60;
+    return minutos + ":" + (resto < 10 ? "0" : "") + resto;
+  }
+
   function podeGravar() {
     return (
       typeof window.MediaRecorder !== "undefined" &&
@@ -186,6 +212,39 @@
     // O que foi dito enquanto o modal estava de pé é do modal: quando ele sai,
     // o áudio já reunido perde o sentido e o microfone é liberado.
     var descartando = false;
+
+    // O relógio da gravação. Enquanto grava, o recado mostra o tempo decorrido;
+    // perto do fim, avisa; no limite, a gravação se encerra sozinha e segue o
+    // caminho de sempre — o mesmo de quem toca no botão para parar.
+    var relogio = null;
+    var inicioDaGravacao = 0;
+    var limiteAtual = LIMITE_PADRAO_SEGUNDOS;
+
+    function pararRelogio() {
+      if (relogio !== null) {
+        window.clearInterval(relogio);
+        relogio = null;
+      }
+    }
+
+    function contarTempo() {
+      var passados = Math.floor((Date.now() - inicioDaGravacao) / 1000);
+      if (passados >= limiteAtual) {
+        pararRelogio();
+        pararGravacao();
+        return;
+      }
+      if (!recado) {
+        return;
+      }
+      var texto = TEXTO_GRAVANDO + " " + formatarTempo(passados);
+      if (passados >= AVISO_AOS_SEGUNDOS) {
+        texto += " — " + TEXTO_AVISO;
+      }
+      recado.textContent = texto;
+      recado.hidden = false;
+      recado.classList.remove("text-danger", "text-success");
+    }
 
     // Enquanto a voz responde pelo campo, a cobrança do campo fica quieta: dois
     // avisos ao mesmo tempo dizem duas coisas e não ajudam em nenhuma. Se a
@@ -369,6 +428,7 @@
         }
       });
       gravador.addEventListener("stop", function () {
+        pararRelogio();
         var tipo = gravador ? gravador.mimeType || formato : formato;
         gravador = null;
         liberarMicrofone();
@@ -381,6 +441,12 @@
         transcrever(new Blob(pedacos, tipo ? { type: tipo } : undefined));
       });
       gravador.start();
+      // O limite chega da tela; o relógio começa a correr junto com a gravação
+      // e a encerra sozinho quando o tempo acaba.
+      inicioDaGravacao = Date.now();
+      limiteAtual = limiteDaGravacao();
+      pararRelogio();
+      relogio = window.setInterval(contarTempo, 1000);
       botao.classList.add("eithra-ditar--ouvindo");
       botao.setAttribute("aria-pressed", "true");
       botao.setAttribute("aria-label", ROTULO_GRAVANDO);
@@ -390,6 +456,7 @@
         icone.className = "bx bx-stop-circle";
       }
       avisar(TEXTO_GRAVANDO, "");
+      contarTempo();
     }
 
     function pararGravacao() {
@@ -406,6 +473,7 @@
     // e não é tocado aqui — a tela inteira está indo embora com o fechamento.
     function descartar() {
       descartando = true;
+      pararRelogio();
       var ativo = gravador;
       gravador = null;
       pedacos = [];

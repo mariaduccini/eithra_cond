@@ -1476,6 +1476,7 @@ def transcrever_audio(request):
             content_type=getattr(arquivo, "content_type", ""),
             condominio=condominio,
             usuario=request.user,
+            contexto="governanca",
         )
     )
     if resultado.obtida:

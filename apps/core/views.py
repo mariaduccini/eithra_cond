@@ -39,7 +39,7 @@ from apps.cadastros.permissoes import condominios_para_ver, pode_ver_cadastros
 from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.condominios import logo
 from apps.condominios.acesso import condominios_com_papel
-from apps.core import email_acoes
+from apps.core import economia, email_acoes
 from apps.core.predio import niveis_do_predio
 from apps.core.acompanhamento import (
     GESTO_ATUALIZAR,
@@ -220,6 +220,14 @@ def home(request):
     vencimentos_de_hoje = []
     tem_mais_vencimentos = False
     condominios_geridos = list(condominios_para_gerenciar(request.user).order_by("nome"))
+
+    # O uso da IA paga no mês: leitura de quem responde pelo condomínio — a
+    # administradora e a síndica. O contador não guarda conteúdo nenhum, por
+    # isso o bloco pode ser mostrado à gestão sem expor nada de ninguém.
+    uso_de_ia = (
+        economia.resumo_do_mes(condominios_geridos) if condominios_geridos else None
+    )
+
     if condominios_geridos:
         proximos_vencimentos = vencimentos_proximos(
             _condominio_da_home(request, condominios_geridos)
@@ -341,6 +349,7 @@ def home(request):
             "tem_mais_meu_dia": tem_mais_meu_dia,
             "retorno_moradores": retorno_dos_moradores_do_dia,
             "tem_mais_retorno": tem_mais_retorno,
+            "uso_de_ia": uso_de_ia,
         },
     )
 

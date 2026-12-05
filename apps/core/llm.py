@@ -65,7 +65,9 @@ def _endereco(base: str | None = None) -> str:
     return f"{base.rstrip('/')}/chat/completions"
 
 
-def pedir_json(*, sistema: str, pedido: str) -> dict | None:
+def pedir_json(
+    *, sistema: str, pedido: str, modulo: str = "", condominio=None
+) -> dict | None:
     """Pede uma leitura ao serviço e devolve o objeto JSON, ou ``None``.
 
     Qualquer coisa que dê errado — falta de configuração, serviço fora do ar,
@@ -78,18 +80,41 @@ def pedir_json(*, sistema: str, pedido: str) -> dict | None:
     respondeu da outra vez, então insistir uma vez costuma resolver. As demais
     — recusa HTTP, credencial, resposta ilegível — não melhoram por
     repetição, e repetir só seguraria quem está esperando.
+
+    Antes de falar com o serviço, procura o mesmo pedido no cache: a resposta
+    já paga não é cobrada de novo. Quando é preciso chamar, a resposta fica
+    guardada e a chamada entra no contador — com o módulo e o condomínio
+    informados, e sem guardar o texto. Só a leitura de texto usa este caminho;
+    áudio nunca entra no cache.
     """
     if not disponivel():
         return None
 
-    return _pedir(
+    from apps.core import economia
+
+    modelo = settings.EITHRA_LLM_MODEL
+    chave = economia.chave_do_pedido(pedido, modelo)
+    guardada = economia.ler_do_cache(chave)
+    if guardada is not None:
+        return guardada
+
+    resposta = _pedir(
         sistema=sistema,
         pedido=pedido,
         base_url=getattr(settings, "EITHRA_LLM_BASE_URL", ""),
-        modelo=settings.EITHRA_LLM_MODEL,
+        modelo=modelo,
         api_key=settings.EITHRA_LLM_API_KEY,
         timeout=getattr(settings, "EITHRA_LLM_TIMEOUT", 6.0),
     )
+    if resposta is not None:
+        economia.guardar_no_cache(chave, modelo, resposta)
+        economia.registrar_uso(
+            tipo="texto",
+            modulo=modulo,
+            condominio=condominio,
+            caracteres=len(pedido or ""),
+        )
+    return resposta
 
 
 def pedir_json_para(

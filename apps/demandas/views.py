@@ -459,6 +459,7 @@ def transcrever_audio(request):
             content_type=getattr(arquivo, "content_type", ""),
             condominio=condominio,
             usuario=request.user,
+            contexto="demandas",
         )
     )
     # Um recado que não pôde ser transcrito não é falha do sistema: é uma

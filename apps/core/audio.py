@@ -235,7 +235,20 @@ def transcrever(pedido: PedidoDeAudio) -> Transcricao:
         getattr(settings, "EITHRA_AUDIO_MODEL", ""),
         referencia,
     )
-    return _da_resposta(carga, referencia=referencia)
+    transcricao = _da_resposta(carga, referencia=referencia)
+    if transcricao.obtida:
+        # A chamada de áudio foi paga: entra no contador sem guardar nada do
+        # áudio nem da fala. O módulo vem do contexto do pedido; os segundos,
+        # da duração que o provedor informou, quando informou.
+        from apps.core import economia
+
+        economia.registrar_uso(
+            tipo="audio",
+            modulo=pedido.contexto,
+            condominio=pedido.condominio,
+            segundos=transcricao.duracao,
+        )
+    return transcricao
 
 
 def ler_conteudo(arquivo) -> bytes:

@@ -128,6 +128,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "apps.core.context_processors.navigation",
                 "apps.core.context_processors.marca_do_condominio",
+                "apps.core.context_processors.configuracao_da_voz",
             ],
         },
     },
@@ -520,6 +521,11 @@ EITHRA_AUDIO_IDIOMA = env("EITHRA_AUDIO_IDIOMA", default="pt").strip()
 EITHRA_AUDIO_TIMEOUT = env.float("EITHRA_AUDIO_TIMEOUT", default=30.0)
 # 10 MB. Recusa cedo o arquivo errado, sem apertar o recado legítimo.
 EITHRA_AUDIO_MAX_BYTES = env.int("EITHRA_AUDIO_MAX_BYTES", default=10 * 1024 * 1024)
+# 90 segundos. Um recado operacional é curto: a gravação se encerra sozinha
+# nesse limite (a tela mostra o contador e avisa perto do fim), para que o
+# áudio enviado — e pago — continue sendo um recado. O valor chega à tela pelo
+# template, não fica fixo no JavaScript.
+EITHRA_AUDIO_MAX_SEGUNDOS = env.int("EITHRA_AUDIO_MAX_SEGUNDOS", default=90)
 
 # ---------------------------------------------------------------------------
 # Gmail: leitura de fonte externa (opcional)

@@ -494,6 +494,44 @@
             </ul>
           </section>
         {% endif %}
+
+        {% if uso_de_ia %}
+          <section class="eithra-home-secao">
+            <div class="eithra-home-secao-topo">
+              <div class="eithra-home-secao-texto">
+                <h2 class="eithra-home-secao-titulo">Uso de IA este mês</h2>
+                <p class="eithra-home-secao-legenda">Chamadas pagas em {{ uso_de_ia.mes }}. Nenhum conteúdo é guardado.</p>
+              </div>
+            </div>
+
+            {% if uso_de_ia.total %}
+              <ul class="list-unstyled mb-0">
+                {% for tipo in uso_de_ia.por_tipo %}
+                  <li class="d-flex justify-content-between align-items-center py-1">
+                    <span>{{ tipo.rotulo }}</span>
+                    <span class="text-body-secondary">
+                      {% if tipo.tipo == "audio" %}
+                        {{ tipo.segundos|floatformat:0 }} s · {{ tipo.total }}
+                      {% else %}
+                        {{ tipo.caracteres }} caracteres · {{ tipo.total }}
+                      {% endif %}
+                    </span>
+                  </li>
+                {% endfor %}
+              </ul>
+
+              {% if uso_de_ia.por_modulo %}
+                <div class="d-flex flex-wrap gap-1 mt-2">
+                  {% for modulo in uso_de_ia.por_modulo %}
+                    <span class="badge bg-label-secondary">{{ modulo.modulo }}: {{ modulo.total }}</span>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            {% else %}
+              <p class="text-body-secondary mb-0">Nenhuma chamada paga neste mês.</p>
+            {% endif %}
+          </section>
+        {% endif %}
       </aside>
     </div>
     {% endif %}

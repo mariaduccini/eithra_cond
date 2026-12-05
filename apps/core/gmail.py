@@ -179,6 +179,12 @@ class MensagemGmail:
     texto: str = ""
     anexos: tuple[AnexoGmail, ...] = ()
     history_id: str = ""
+    # Sinais de correspondência de massa, lidos dos cabeçalhos: a mensagem com
+    # ``List-Unsubscribe`` é newsletter, e a marcada como envio em massa
+    # (``Precedence``) é promoção. Servem para descartar antes de qualquer
+    # leitura paga — o conteúdo não pesa nessa decisão.
+    lista_de_cancelamento: bool = False
+    precedencia: str = ""
 
 
 @dataclass(frozen=True)
@@ -518,6 +524,8 @@ def _mensagem_do_json(carga) -> MensagemGmail:
         momento=_momento(cabecalhos, carga.get("internalDate")),
         texto=texto,
         anexos=tuple(anexos),
+        lista_de_cancelamento=bool((cabecalhos.get("list-unsubscribe") or "").strip()),
+        precedencia=" ".join((cabecalhos.get("precedence") or "").split()),
     )
 
 

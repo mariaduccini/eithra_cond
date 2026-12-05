@@ -481,6 +481,7 @@ def transcrever_retirada(request):
             content_type=getattr(arquivo, "content_type", ""),
             condominio=condominio,
             usuario=request.user,
+            contexto="estoque",
         )
     )
     if resultado.obtida:

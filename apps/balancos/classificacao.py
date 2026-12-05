@@ -112,6 +112,7 @@ def _sugestao_da_ia(descricao: str) -> str:
             f"Descrição da despesa: {descricao}\n"
             f"Categorias possíveis (use o código): {', '.join(opcoes)}"
         ),
+        modulo="balancos",
     )
     if not resposta:
         return ""

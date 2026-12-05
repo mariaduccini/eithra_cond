@@ -1,4 +1,4 @@
-"""Testes do núcleo único de áudio, sem tocar a rede nem o banco (§28).
+"""Testes do núcleo único de áudio, sem tocar a rede (§28).
 
 A conversa HTTP é substituída por uma resposta falsa, como em
 ``apps/balancos/tests/test_storage.py``. O que se verifica é o contrato: o que o
@@ -6,16 +6,17 @@ núcleo aceita, o que ele recusa cedo, o que ele envia, como trata cada falha �
 o compromisso que atravessa tudo: nenhum caminho levanta, nenhum caminho registra
 áudio, texto ou credencial, e a transcrição não é reescrita.
 
-O núcleo não conhece domínio nenhum, então não há banco aqui: o condomínio e o
-usuário do pedido são objetos mínimos, suficientes para provar que o áudio só
-passa com dono.
+O contador de uso grava a chamada paga — tipo, medida e data —, nunca o áudio
+nem a fala. Por isso este módulo é ``TestCase``: a linha do contador é do banco,
+e o condomínio e o usuário do pedido são objetos mínimos, suficientes para
+provar que o áudio só passa com dono.
 """
 import json
 import urllib.error
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from django.test import SimpleTestCase, override_settings
+from django.test import TestCase, override_settings
 
 from apps.core import audio
 
@@ -67,7 +68,7 @@ def pedido(**campos) -> audio.PedidoDeAudio:
     return audio.PedidoDeAudio(**{**base, **campos})
 
 
-class DisponibilidadeTests(SimpleTestCase):
+class DisponibilidadeTests(TestCase):
     """Sem serviço configurado não há envio — e isso não é erro."""
 
     @override_settings(EITHRA_LLM_API_KEY="", EITHRA_AUDIO_MODEL=MODELO)
@@ -92,7 +93,7 @@ class DisponibilidadeTests(SimpleTestCase):
         self.assertTrue(audio.disponivel())
 
 
-class EnderecoProprioDoAudioTests(SimpleTestCase):
+class EnderecoProprioDoAudioTests(TestCase):
     """O áudio pode ter endereço e credencial próprios, sem mexer na leitura."""
 
     @override_settings(
@@ -130,7 +131,7 @@ class EnderecoProprioDoAudioTests(SimpleTestCase):
         self.assertEqual(requisicao.headers["Authorization"], "Bearer chave-llm")
 
 
-class RecusaAntesDoServicoTests(SimpleTestCase):
+class RecusaAntesDoServicoTests(TestCase):
     """O que não tem como dar certo é recusado aqui, sem chamar o provedor."""
 
     @patch("apps.core.audio.urllib.request.urlopen")
@@ -184,7 +185,7 @@ class RecusaAntesDoServicoTests(SimpleTestCase):
         urlopen.assert_not_called()
 
 
-class FormatoTests(SimpleTestCase):
+class FormatoTests(TestCase):
     """Reconhecer o formato pelo tipo declarado ou pela extensão — nunca pelos dois."""
 
     def test_tipo_do_navegador_com_codec_e_aceito(self):
@@ -197,7 +198,7 @@ class FormatoTests(SimpleTestCase):
         self.assertEqual(audio._formato("application/octet-stream", "arquivo.bin"), "")
 
 
-class TranscricaoValidaTests(SimpleTestCase):
+class TranscricaoValidaTests(TestCase):
     """O caminho feliz: o texto chega fiel e o que se sabe sobre ele vem junto."""
 
     @override_settings(**CONFIGURADO)
@@ -240,7 +241,7 @@ class TranscricaoValidaTests(SimpleTestCase):
         self.assertNotIn("8º", resultado.texto)
 
 
-class EnvioAoServicoTests(SimpleTestCase):
+class EnvioAoServicoTests(TestCase):
     """Como o áudio sai daqui — endereço, autenticação, formulário e limite de tempo."""
 
     @override_settings(**CONFIGURADO)
@@ -296,7 +297,7 @@ class EnvioAoServicoTests(SimpleTestCase):
         self.assertEqual(urlopen.call_args.kwargs["timeout"], 12.5)
 
 
-class FalhaControladaTests(SimpleTestCase):
+class FalhaControladaTests(TestCase):
     """Todo caminho de falha termina em resultado — nunca em exceção (§13)."""
 
     @override_settings(**CONFIGURADO)
@@ -364,7 +365,7 @@ class FalhaControladaTests(SimpleTestCase):
         self.assertEqual(resultado.falha, "sem_fala")
 
 
-class PrivacidadeTests(SimpleTestCase):
+class PrivacidadeTests(TestCase):
     """O que se registra é o fato técnico — nunca o áudio, o texto ou a chave (§35)."""
 
     @override_settings(**CONFIGURADO)

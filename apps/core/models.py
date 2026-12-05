@@ -641,3 +641,82 @@ class VinculoImportacaoHistorica(models.Model):
             erros["condominio"] = "O item da fonte pertence a outro condomínio."
         if erros:
             raise ValidationError(erros)
+
+
+# ---------------------------------------------------------------------------
+# Economia de IA paga: cache de leitura e contador de uso
+# ---------------------------------------------------------------------------
+
+
+class CacheDeLeitura(models.Model):
+    """A resposta já paga de uma leitura semântica, guardada por 30 dias.
+
+    O mesmo pedido — mesmo texto enviado e mesmo modelo — não é cobrado duas
+    vezes: a primeira resposta fica aqui e as seguintes vêm do banco. Só a
+    leitura semântica de texto entra no cache; áudio nunca é guardado, nem no
+    formato original nem na transcrição.
+
+    A ``chave`` é o hash do texto enviado junto do modelo, e é única: dois
+    pedidos idênticos compartilham a mesma linha. ``resposta`` guarda o objeto
+    JSON já lido — o mesmo que ``llm.pedir_json`` devolveria —, e ``criado_em``
+    é o marco da limpeza.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    chave = models.CharField("Chave", max_length=64, unique=True)
+    modelo = models.CharField("Modelo", max_length=120)
+    resposta = models.JSONField("Resposta")
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "leitura em cache"
+        verbose_name_plural = "leituras em cache"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["criado_em"], name="cacheleitura_criado_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.modelo} · {self.chave[:12]}"
+
+
+class UsoDeIA(models.Model):
+    """Cada chamada paga de IA, sem conteúdo nenhum.
+
+    O contador existe para responder "quanto a IA custou este mês" sem guardar
+    o que foi dito: registra o tipo (áudio ou texto), o módulo, o condomínio, a
+    medida da chamada — segundos de áudio ou caracteres de texto — e a data.
+    Nem o áudio, nem a transcrição, nem o texto enviado entram aqui.
+    """
+
+    class Tipo(models.TextChoices):
+        AUDIO = "audio", "Áudio"
+        TEXTO = "texto", "Texto"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tipo = models.CharField("Tipo", max_length=10, choices=Tipo.choices)
+    modulo = models.CharField("Módulo", max_length=40, blank=True, default="")
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="usos_de_ia",
+        verbose_name="Condomínio",
+    )
+    segundos = models.FloatField("Segundos", null=True, blank=True)
+    caracteres = models.IntegerField("Caracteres", null=True, blank=True)
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "uso de IA"
+        verbose_name_plural = "usos de IA"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["criado_em"], name="usodeia_criado_idx"),
+            models.Index(fields=["tipo", "criado_em"], name="usodeia_tipo_criado_idx"),
+            models.Index(fields=["modulo", "criado_em"], name="usodeia_mod_criado_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_tipo_display()} · {self.modulo or 'geral'}"

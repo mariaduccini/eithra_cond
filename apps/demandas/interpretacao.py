@@ -100,7 +100,10 @@ def interpretar(relato, *, condominio=None, hoje=None, ignorar=None) -> derivaca
         return leitura
 
     resposta = llm.pedir_json(
-        sistema=INSTRUCAO, pedido=_pedido(relato, leitura, condominio)
+        sistema=INSTRUCAO,
+        pedido=_pedido(relato, leitura, condominio),
+        modulo="demandas",
+        condominio=condominio,
     )
     if not resposta:
         return leitura

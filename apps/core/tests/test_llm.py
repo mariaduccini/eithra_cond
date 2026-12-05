@@ -6,15 +6,16 @@ o que sai no payload, o que o adaptador devolve quando a resposta é boa e o que
 ele faz quando a resposta é ruim — e o compromisso que atravessa tudo: nenhuma
 credencial entra no log e nenhuma exceção bruta da rede chega a quem chamou.
 
-O adaptador não conhece domínio nenhum, então não há banco aqui: ele monta a
-chamada, devolve o objeto JSON e desaparece.
+O adaptador não conhece domínio nenhum. Ele guarda a resposta paga no cache e
+anota a chamada no contador de uso — por isso este módulo é ``TestCase``: o
+cache e o contador vivem no banco, e o pedido em cache não volta ao provedor.
 """
 import io
 import json
 import urllib.error
 from unittest.mock import patch
 
-from django.test import SimpleTestCase, override_settings
+from django.test import TestCase, override_settings
 
 from apps.core import llm
 
@@ -91,7 +92,7 @@ def requisicao_enviada(urlopen):
 # ---------------------------------------------------------------------------
 
 
-class DisponibilidadeTests(SimpleTestCase):
+class DisponibilidadeTests(TestCase):
     """Sem serviço configurado não há chamada — e isso não é erro."""
 
     @override_settings(EITHRA_LLM_API_KEY="", EITHRA_LLM_MODEL=MODELO)
@@ -118,7 +119,7 @@ class DisponibilidadeTests(SimpleTestCase):
 # ---------------------------------------------------------------------------
 
 
-class PayloadTests(SimpleTestCase):
+class PayloadTests(TestCase):
     """O que sai no pedido — e o que deliberadamente não sai."""
 
     @override_settings(**CONFIGURADO)
@@ -186,7 +187,7 @@ class PayloadTests(SimpleTestCase):
 # ---------------------------------------------------------------------------
 
 
-class RespostaTests(SimpleTestCase):
+class RespostaTests(TestCase):
     """A resposta boa continua virando o objeto JSON, ou nada."""
 
     @override_settings(**CONFIGURADO)
@@ -228,7 +229,7 @@ class RespostaTests(SimpleTestCase):
 # ---------------------------------------------------------------------------
 
 
-class FalhasTests(SimpleTestCase):
+class FalhasTests(TestCase):
     """Nenhum caminho levanta: a leitura a menos não pode derrubar o registro."""
 
     @override_settings(**CONFIGURADO)
@@ -270,7 +271,7 @@ class FalhasTests(SimpleTestCase):
 # ---------------------------------------------------------------------------
 
 
-class RepeticaoTests(SimpleTestCase):
+class RepeticaoTests(TestCase):
     """Só a demora acima do limite vale uma segunda tentativa — e só uma."""
 
     @override_settings(**CONFIGURADO)
@@ -323,7 +324,7 @@ class RepeticaoTests(SimpleTestCase):
 # ---------------------------------------------------------------------------
 
 
-class PrivacidadeTests(SimpleTestCase):
+class PrivacidadeTests(TestCase):
     """O que se registra é o tipo da falha — nunca a credencial."""
 
     @override_settings(**CONFIGURADO)

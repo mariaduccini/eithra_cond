@@ -479,6 +479,13 @@ def interpretar(mensagem, *, condominio=None, pedir_json=None) -> LeituraEmail:
     """
     texto = _texto_da_mensagem(mensagem)
     fatos = _extrair_fatos(mensagem, texto=texto)
+
+    # Correspondência de massa — newsletter, promoção, aviso automático — não
+    # vira leitura paga: as regras abaixo a descartam antes de qualquer chamada.
+    # Remetente confiável do condomínio nunca é descartado por aqui.
+    if _vale_descartar(mensagem, condominio):
+        return _montar(fatos=fatos, consequencia=Consequencia.SEM_ACAO)
+
     consequencia = _consequencia_deterministica(fatos, texto=texto)
 
     if consequencia in {Consequencia.SEM_ACAO, Consequencia.CONCLUSAO_DECLARADA}:
@@ -486,7 +493,10 @@ def interpretar(mensagem, *, condominio=None, pedir_json=None) -> LeituraEmail:
 
     consultar = pedir_json or llm.pedir_json
     resposta = consultar(
-        sistema=INSTRUCAO, pedido=_pedido(mensagem, fatos, condominio=condominio)
+        sistema=INSTRUCAO,
+        pedido=_pedido(mensagem, fatos, condominio=condominio),
+        modulo="email",
+        condominio=condominio,
     )
     if not isinstance(resposta, dict):
         raise LeituraIndisponivel("A leitura da mensagem não respondeu.")
@@ -494,6 +504,50 @@ def interpretar(mensagem, *, condominio=None, pedir_json=None) -> LeituraEmail:
     return _montar(
         fatos=fatos, consequencia=consequencia, resposta=resposta, mensagem=mensagem
     )
+
+
+def _vale_descartar(mensagem, condominio) -> bool:
+    """Se a mensagem é correspondência de massa e não vale uma leitura paga.
+
+    Três sinais, todos conferíveis sem serviço de linguagem: o remetente que não
+    aceita resposta (``no-reply``), a mensagem com ``List-Unsubscribe``
+    (newsletter) e a marcada como envio em massa (promoção). Um remetente que já
+    é fornecedor cadastrado no condomínio — a lista de remetentes confiáveis —
+    passa por cima das três: dele sempre vale a pena ler.
+
+    O cadastro só é consultado quando há algum desses sinais: a mensagem comum
+    não paga o custo de uma consulta à toa.
+    """
+    endereco = normalizar_endereco_email(getattr(mensagem, "remetente", ""))
+    suspeita = (
+        bool(getattr(mensagem, "lista_de_cancelamento", False))
+        or (getattr(mensagem, "precedencia", "") or "").strip().lower()
+        in {"bulk", "list", "junk"}
+        or _parece_nao_respondivel(endereco)
+    )
+    if not suspeita:
+        return False
+    return not _remetente_de_confianca(endereco, condominio)
+
+
+def _remetente_de_confianca(endereco: str, condominio) -> bool:
+    """Se o remetente é um fornecedor cadastrado no condomínio em vista."""
+    if not endereco or condominio is None or not getattr(condominio, "pk", None):
+        return False
+    from apps.cadastros.models import Fornecedor
+
+    return Fornecedor.objects.do_condominio(condominio).filter(email=endereco).exists()
+
+
+def _parece_nao_respondivel(endereco: str) -> bool:
+    """Se o endereço é de uma caixa que claramente não recebe resposta."""
+    if not endereco or "@" not in endereco:
+        return False
+    caixa = endereco.split("@", 1)[0]
+    for marca in ("no-reply", "noreply", "no_reply", "nao-responda", "nao_responda", "donotreply"):
+        if marca in caixa:
+            return True
+    return False
 
 
 def _texto_da_mensagem(mensagem) -> str:

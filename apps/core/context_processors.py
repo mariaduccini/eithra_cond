@@ -17,6 +17,8 @@ logo do condomínio em vista, ou as iniciais dele quando não há logo.
 """
 import uuid
 
+from django.conf import settings
+
 from apps.balancos.permissoes import pode_importar_em_algum_condominio
 from apps.cadastros.permissoes import pode_ver_cadastros_em_algum
 from apps.comunicacao.permissoes import pode_ver_comunicacao_em_algum
@@ -410,3 +412,19 @@ def _eh_uuid(valor) -> bool:
     except (ValueError, TypeError, AttributeError):
         return False
     return True
+
+
+# -- O limite da gravação de voz ------------------------------------------------
+#
+# Um recado operacional é curto. O limite que encerra a gravação sozinha chega à
+# tela pelo template — o mesmo número que o servidor conhece —, para que o
+# JavaScript não carregue um valor fixo que ninguém ajusta.
+
+
+def configuracao_da_voz(request):
+    """O limite de gravação da voz, para o controlador ler da própria tela."""
+    return {
+        "eithra_audio_max_segundos": getattr(
+            settings, "EITHRA_AUDIO_MAX_SEGUNDOS", 90
+        )
+    }
