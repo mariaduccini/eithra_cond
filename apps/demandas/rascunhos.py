@@ -18,7 +18,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from apps.balancos.services import calcular_hash
+from apps.core.arquivos import calcular_hash
 
 from .constants import EtapaDoRascunho
 from .evidencias import (

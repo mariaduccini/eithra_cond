@@ -35,8 +35,13 @@ from django.db import transaction
 
 from PIL import Image, ImageOps
 
-from apps.balancos.services import calcular_hash, formatar_tamanho, ler_conteudo
-from apps.core.arquivos import ASSINATURA_PDF, MIME_PDF
+from apps.core.arquivos import (
+    ASSINATURA_PDF,
+    MIME_PDF,
+    calcular_hash,
+    formatar_tamanho,
+    ler_conteudo,
+)
 from apps.core import leitura_foto
 from apps.core.imagem import tipo_da_imagem, validar_imagem
 from apps.core.storage import ErroDeStorage, obter_provider

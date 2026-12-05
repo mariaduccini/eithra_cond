@@ -93,26 +93,28 @@ class DirecaoDosImportsTests(SimpleTestCase):
             "funcional; ela deve continuar valendo sozinha.",
         )
 
-    def test_manutencoes_nao_busca_a_regua_de_arquivo_em_balancos(self):
-        """A régua de arquivo da evidência vem da camada neutra, não de balanços.
+    def test_evidencias_buscam_a_regua_de_arquivo_na_camada_neutra(self):
+        """A régua de arquivo das evidências vem de ``apps.core.arquivos``.
 
-        O SHA-256 e a leitura de conteúdo vivem em ``apps.core.arquivos``;
-        balanços apenas os reexporta. Buscar essas contas no domínio de balanços
-        voltaria a dar duas donas à mesma régua.
+        O SHA-256, a leitura de conteúdo e a medida em linguagem comum vivem na
+        camada neutra; balanços apenas os reexporta. Manutenções e demandas
+        publicam e conferem suas provas com essas contas — buscar de novo no
+        domínio de balanços voltaria a dar duas donas à mesma régua.
 
-        Ler os pagamentos já ligados a uma manutenção, na tela, é outro vínculo:
-        de domínio, não de arquivo. Demandas e governança fazem o mesmo para o
-        próprio recurso de pagamentos, e por isso isso não entra neste guarda.
+        Ler os pagamentos já ligados a uma manutenção ou a uma demanda, na tela,
+        é outro vínculo: de domínio, não de arquivo. Por isso o guarda olha só a
+        régua de arquivo, e não qualquer import de balanços.
         """
         ofensores = []
-        for prefixo in ("apps.balancos.services", "apps.balancos.storage"):
-            ofensores.extend(_ofensores("manutencoes", prefixo))
+        for pacote in ("manutencoes", "demandas"):
+            for prefixo in ("apps.balancos.services", "apps.balancos.storage"):
+                ofensores.extend(_ofensores(pacote, prefixo))
         self.assertEqual(
             ofensores,
             [],
-            "Manutenções voltou a buscar a régua de arquivo (SHA-256, leitura de "
-            "conteúdo) no domínio de balanços; ela vive na camada compartilhada, "
-            "em apps.core.arquivos.",
+            "Uma evidência voltou a buscar a régua de arquivo (SHA-256, leitura "
+            "de conteúdo) no domínio de balanços; ela vive na camada "
+            "compartilhada, em apps.core.arquivos.",
         )
 
     def test_camada_neutra_de_arquivo_nao_importa_dominio_funcional(self):
@@ -133,11 +135,13 @@ class DirecaoDosImportsTests(SimpleTestCase):
             "funcional; ela deve continuar valendo sozinha.",
         )
 
-    def test_balancos_e_manutencoes_usam_o_mesmo_hash(self):
-        """Há uma só implementação de SHA-256, e os dois domínios consomem dela."""
+    def test_balancos_e_evidencias_usam_o_mesmo_hash(self):
+        """Há uma só implementação de SHA-256, e os domínios consomem dela."""
         from apps.balancos.services import calcular_hash as do_balanco
         from apps.core.arquivos import calcular_hash as do_core
+        from apps.demandas.evidencias import calcular_hash as da_demanda
         from apps.manutencoes.evidencias import calcular_hash as da_manutencao
 
         self.assertIs(do_balanco, do_core)
         self.assertIs(da_manutencao, do_core)
+        self.assertIs(da_demanda, do_core)
