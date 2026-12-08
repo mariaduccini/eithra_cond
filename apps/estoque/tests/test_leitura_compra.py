@@ -86,6 +86,31 @@ NOTA_DE_TRES_ITENS = "\n".join(
     ]
 )
 
+# O DANFE: os títulos das colunas vêm em uma fileira e os valores na linha de
+# baixo. O emitente aparece por extenso no canhoto, o CNPJ dele fica abaixo do
+# título "CNPJ", e a fileira do transportador começa com "RAZÃO SOCIAL" — que
+# não é o nome de ninguém. No rodapé, dentro das informações complementares,
+# ainda aparece o CNPJ de outro participante, que não é o emitente.
+DANFE = "\n".join(
+    [
+        "RECEBEMOS DE LOJA DE FERRAGENS CENTRAL LTDA OS PRODUTOS CONSTANTES "
+        "DA NOTA FISCAL INDICADA AO LADO",
+        "INSCRIÇÃO ESTADUAL INSC. ESTADUAL DO SUBST. TRIBUTÁRIO CNPJ",
+        "9111268182 11.222.333/0001-81",
+        "DESTINATÁRIO / REMETENTE",
+        "C.N.P.J / C.P.F.",
+        "Maria Fernanda Duccini 042.304.314-57",
+        "TRANSPORTADOR/VOLUME",
+        "RAZÃO SOCIAL FRETE POR CONTA CODIGO ANTT PLACA DO VEÍCULO UF CNPJ/CPF",
+        "TRANSPORTADOR DE TESTE LTDA",
+        "VALOR TOTAL DA NOTA",
+        "210,99",
+        "INFORMAÇÕES COMPLEMENTARES",
+        "Enviado do depósito temporário - operador logístico: "
+        "EBAZAR.COM.BR LTDA, Cnpj: 03007331007405",
+    ]
+)
+
 
 class ProcessarTextoTests(SimpleTestCase):
     """O parser puro: entra texto, saem propostas — sem banco e sem OCR."""
@@ -275,6 +300,31 @@ class ProcessarTextoTests(SimpleTestCase):
         )
 
         self.assertIsNone(dados["numero_documento"])
+
+    def test_danfe_le_o_emitente_do_canhoto_e_o_cnpj_dele(self):
+        # O nome vem da frase do canhoto e o CNPJ, da linha de valores abaixo do
+        # título da coluna — nunca do operador logístico citado no rodapé.
+        dados = processar_texto(DANFE)
+
+        self.assertEqual(dados["fornecedor"], "LOJA DE FERRAGENS CENTRAL LTDA")
+        self.assertEqual(dados["cnpj"], "11222333000181")
+        self.assertEqual(dados["valor_total"], "210.99")
+
+    def test_fileira_de_rotulos_do_transportador_nao_vira_emitente(self):
+        # Sem a frase do canhoto, a fileira de títulos de coluna não pode ser
+        # lida como o nome do emitente só porque começa com "RAZÃO SOCIAL".
+        dados = processar_texto(
+            "\n".join(
+                [
+                    "TRANSPORTADOR/VOLUME",
+                    "RAZÃO SOCIAL FRETE POR CONTA CODIGO ANTT "
+                    "PLACA DO VEÍCULO UF CNPJ/CPF",
+                    "VALOR TOTAL 100,00",
+                ]
+            )
+        )
+
+        self.assertIsNone(dados["fornecedor"])
 
 
 class SugerirDadosTests(SimpleTestCase):

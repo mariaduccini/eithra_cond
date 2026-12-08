@@ -59,6 +59,14 @@ _PADRAO_DATA = r"(?P<dia>\d{2})[/-](?P<mes>\d{2})[/-](?P<ano>\d{4})"
 _RE_SOMENTE_DINHEIRO = re.compile(rf"^\s*{_PADRAO_DINHEIRO}\s*$")
 _RE_CNPJ = re.compile(r"\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}")
 _RE_CPF = re.compile(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}")
+# O DANFE escreve o emitente por extenso na frase do canhoto: "RECEBEMOS DE
+# <emitente> OS PRODUTOS CONSTANTES DA NOTA FISCAL INDICADA AO LADO". É o lugar
+# em que o próprio formulário manda ler o nome — a fonte mais fiel que existe
+# antes de qualquer rótulo de coluna.
+_RE_EMITENTE_DANFE = re.compile(
+    r"recebemos\s+de\s+(?P<nome>.+?)\s+os\s+produtos\s+constantes",
+    re.IGNORECASE,
+)
 _RE_DATA_EM_TEXTO = re.compile(r"\d{2}/\d{2}/\d{4}")
 _RE_DATA_SOLTA = re.compile(
     rf"^\s*{_PADRAO_DATA}(?:\s+\d{{2}}:\d{{2}}(?::\d{{2}})?)?\s*$"
@@ -370,14 +378,38 @@ def _primeiro_numero_de_documento(texto: str) -> str | None:
     return None
 
 
+def _tem_rotulo_fiscal(texto: str) -> bool:
+    """Se o trecho traz "CNPJ" ou "CPF" soltos — um título, não um nome.
+
+    O DANFE alinha os títulos das colunas em uma fileira — "RAZÃO SOCIAL FRETE
+    POR CONTA CÓDIGO ANTT PLACA DO VEÍCULO UF CNPJ/CPF" — e a busca por rótulo
+    devolveria a fileira inteira como se fosse o emitente. Uma razão social de
+    verdade não escreve "CNPJ" no meio do próprio nome: quando a palavra vem sem
+    número ao lado, ela é rótulo, e rótulo não é nome.
+    """
+    compacta = _normalizar(texto).replace(" ", "")
+    return "cnpj" in compacta or "cpf" in compacta
+
+
 def _documento_fiscal(texto: str) -> str | None:
-    """CNPJ ou CPF do emitente, com ou sem máscara. Guardado só em dígitos."""
+    """CNPJ ou CPF do emitente, com ou sem máscara. Guardado só em dígitos.
+
+    No cupom o número acompanha o rótulo na mesma linha ("CNPJ: 12.345..."). No
+    DANFE, o rótulo é um título de coluna e o número vem na linha de baixo, junto
+    dos outros dados do emitente ("... TRIBUTÁRIO CNPJ" e, abaixo,
+    "9111268182 58.367.686/0001-33"). Por isso a linha seguinte também é olhada
+    antes de a busca seguir adiante — e a ordem do documento é o que faz o
+    emitente vencer o CNPJ do operador logístico, citado bem depois, no rodapé.
+    """
     linhas = _linhas(texto)
-    for linha in linhas:
+    for indice, linha in enumerate(linhas):
         compacta = _normalizar(linha).replace(" ", "")
         if "cnpj" not in compacta and "cpf" not in compacta:
             continue
         achado = _RE_CNPJ.search(linha) or _RE_CPF.search(linha)
+        if not achado and indice + 1 < len(linhas):
+            seguinte = linhas[indice + 1]
+            achado = _RE_CNPJ.search(seguinte) or _RE_CPF.search(seguinte)
         if achado:
             return re.sub(r"\D", "", achado.group(0))
     achado = _RE_CNPJ.search(texto) or _RE_CPF.search(texto)
@@ -385,16 +417,24 @@ def _documento_fiscal(texto: str) -> str | None:
 
 
 def _fornecedor(linhas: list[str], texto: str) -> str | None:
-    """O emitente: pelo rótulo e, quando ele falta, pela linha acima do CNPJ.
+    """O emitente: pela frase do DANFE, pelo rótulo e, sem ele, pela linha acima do CNPJ.
 
-    Cupons impressos quase nunca rotulam o emitente, mas imprimem o nome
-    imediatamente antes do CNPJ. É uma leitura de posição, não um palpite: se a
-    linha não parecer uma razão social, nada é sugerido.
+    O DANFE escreve o emitente por extenso no canhoto e é essa a leitura mais
+    fiel. Sem a frase, vale o rótulo; e, faltando o rótulo, a linha imediatamente
+    antes do CNPJ — como fazem os cupons. É leitura de posição, não palpite: se a
+    linha não parecer um nome, nada é sugerido.
     """
+    for linha in linhas:
+        achado = _RE_EMITENTE_DANFE.search(linha)
+        if achado:
+            nome = " ".join(achado.group("nome").split())[:200]
+            if nome:
+                return nome
+
     valor = _valor_apos_rotulo(linhas, _ROTULOS_DE_FORNECEDOR)
     if valor:
         limpo = " ".join(valor.split())[:200]
-        if limpo and not _RE_CNPJ.search(limpo) and not _RE_CPF.search(limpo):
+        if limpo and not _tem_rotulo_fiscal(limpo) and not _RE_CNPJ.search(limpo):
             return limpo
 
     for indice, linha in enumerate(linhas):
