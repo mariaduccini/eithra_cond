@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from apps.condominios.constants import Papel
+from apps.condominios.models import Condominio
 
 from .apoio import (
     criar_condominio,
@@ -16,6 +17,8 @@ from .apoio import (
     criar_pessoa,
     criar_vinculo,
 )
+from ..derivacao import equipamento_do_relato
+from ..forms import DemandaForm
 from ..services import criar_demanda
 
 
@@ -150,3 +153,89 @@ class BuscaDeEquipamentoTests(TestCase):
         self.assertIn("data-eithra-busca-equipamento", corpo)
         self.assertIn("data-eithra-equipamento-campo", corpo)
         self.assertIn("Nenhum equipamento do cadastro combina com a busca.", corpo)
+
+    def test_a_opcao_do_equipamento_traz_o_local_em_dados_proprios(self):
+        # A busca recorta pelo local escolhido; para isso a opção carrega o
+        # vínculo em dados próprios, sem depender de ler o rótulo.
+        campo = self._campo_equipamento(self._abrir())
+        self.assertIn(f'data-local="{self.decimo.pk}"', campo)
+        self.assertIn(f'data-local-nome="{self.decimo.nome}"', campo)
+
+    def test_a_lista_de_locais_traz_o_id_de_cada_um(self):
+        corpo = self._abrir()
+        self.assertIn(f'data-local-id="{self.decimo.pk}"', corpo)
+        self.assertIn(f'data-local-id="{self.terreo.pk}"', corpo)
+
+    def test_a_nota_do_recorte_esta_na_tela(self):
+        corpo = self._abrir()
+        self.assertIn("data-eithra-equipamento-local-nota", corpo)
+        self.assertIn("eithra-equipamento-local-nota", corpo)
+
+
+class VinculoLocalEquipamentoTests(TestCase):
+    """O local recorta os equipamentos, e o vínculo do cadastro não muda sozinho.
+
+    Escolher o lugar não escolhe equipamento por conta própria: uma compra para
+    a piscina pode ser do lugar, sem ser do filtro. Quando o equipamento vive em
+    outro sublocal, a tela mostra o caminho inteiro e recusa, sem tocar no
+    cadastro.
+    """
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = criar_pessoa("gestao-vinculo@exemplo.test", "Rita")
+        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+        self.client.force_login(self.gestao)
+        self.piscina = criar_local(self.condominio, "Playground · Piscina")
+        self.casa_de_bombas = criar_local(
+            self.condominio, "G2 · Casa de bombas da piscina"
+        )
+        self.filtro = criar_equipamento(
+            self.condominio, "Filtro da piscina", local=self.casa_de_bombas
+        )
+
+    def _montar(self, **campos):
+        dados = {
+            "condominio": str(self.condominio.pk),
+            "titulo": "Comprar cloro para a piscina",
+            "descricao": "Precisamos repor o cloro.",
+        }
+        dados.update(campos)
+        return DemandaForm(
+            dados,
+            condominios=Condominio.objects.filter(pk=self.condominio.pk),
+        )
+
+    def test_o_local_escolhido_nao_traz_equipamento_sozinho(self):
+        form = self._montar(local_texto=self.piscina.nome, equipamento="")
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["local"], self.piscina)
+        self.assertIsNone(form.cleaned_data["equipamento"])
+
+    def test_o_relato_da_compra_nao_vira_o_filtro_da_piscina(self):
+        # Mesmo sistema e mesma área não bastam: só o nome citado casa.
+        equipamento, _ = equipamento_do_relato(
+            "Comprar cloro e produto para a piscina.", self.condominio
+        )
+        self.assertIsNone(equipamento)
+
+    def test_o_equipamento_do_local_combina(self):
+        luz = criar_equipamento(
+            self.condominio, "Iluminação da piscina", local=self.piscina
+        )
+        form = self._montar(local_texto=self.piscina.nome, equipamento=str(luz.pk))
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["equipamento"], luz)
+
+    def test_equipamento_de_outro_sublocal_recusa_com_o_caminho(self):
+        form = self._montar(
+            local_texto=self.piscina.nome, equipamento=str(self.filtro.pk)
+        )
+        self.assertFalse(form.is_valid())
+        erro = " ".join(form.errors["equipamento"])
+        self.assertIn(self.casa_de_bombas.nome, erro)
+        self.assertIn(self.piscina.nome, erro)
+        self.assertIn("não foi alterado", erro)
+        # O vínculo cadastral segue intacto.
+        self.filtro.refresh_from_db()
+        self.assertEqual(self.filtro.local_id, self.casa_de_bombas.pk)

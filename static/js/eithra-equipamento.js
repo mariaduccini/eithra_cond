@@ -49,8 +49,20 @@
     this.campo = container.querySelector('[data-eithra-equipamento-campo]');
     this.lista = container.querySelector('[data-eithra-equipamento-sugestoes]');
     this.vazio = container.querySelector('[data-eithra-equipamento-vazio]');
+    this.nota = container.querySelector('[data-eithra-equipamento-local-nota]');
     if (!this.select || !this.painel || !this.campo || !this.lista || !this.vazio) {
       return;
+    }
+    // O local escolhido recorta as sugestões. O vínculo vem do próprio
+    // formulário: o campo de texto do lugar e a lista de locais do cadastro.
+    this.form = container.closest('form');
+    this.localInput = this.form
+      ? this.form.querySelector('input[name="local_texto"]')
+      : null;
+    this.datalist = null;
+    if (this.localInput) {
+      var listaId = this.localInput.getAttribute('list');
+      this.datalist = listaId ? document.getElementById(listaId) : null;
     }
     this.itens = this.ler();
     this.filtrados = [];
@@ -65,9 +77,38 @@
         return;
       }
       var rotulo = (opcao.textContent || '').trim();
-      itens.push({ pk: opcao.value, rotulo: rotulo, busca: semAcento(rotulo) });
+      itens.push({
+        pk: opcao.value,
+        rotulo: rotulo,
+        busca: semAcento(rotulo),
+        local: opcao.getAttribute('data-local') || '',
+        localNome: opcao.getAttribute('data-local-nome') || '',
+      });
     });
     return itens;
+  };
+
+  // O local do cadastro que combina com o que está escrito no campo do lugar.
+  // Sem cadastro correspondente não há recorte: o texto livre continua valendo
+  // como referência.
+  Equipamento.prototype.localEscolhido = function () {
+    if (!this.localInput || !this.datalist) {
+      return null;
+    }
+    var nome = semAcento(this.localInput.value);
+    if (!nome) {
+      return null;
+    }
+    var opcoes = this.datalist.options;
+    for (var i = 0; i < opcoes.length; i += 1) {
+      if (semAcento(opcoes[i].value) === nome) {
+        return {
+          id: opcoes[i].getAttribute('data-local-id') || '',
+          nome: opcoes[i].value,
+        };
+      }
+    }
+    return null;
   };
 
   Equipamento.prototype.ligar = function () {
@@ -107,6 +148,64 @@
         self.escolher(Number(botao.getAttribute('data-indice')));
       }
     });
+
+    // Trocar o local recorta as sugestões. A nota acompanha o recorte: diz
+    // quantos equipamentos o lugar tem e que ficar em branco é uma resposta.
+    if (this.localInput) {
+      var aoTrocarLocal = function () {
+        self.aoTrocarLocal();
+      };
+      this.localInput.addEventListener('input', aoTrocarLocal);
+      this.localInput.addEventListener('change', aoTrocarLocal);
+      this.atualizarNota();
+    }
+  };
+
+  Equipamento.prototype.aoTrocarLocal = function () {
+    this.atualizarNota();
+    // Só refaz a lista se ela estiver aberta: mexer no local não deve abrir
+    // sugestões por conta própria.
+    if (!this.lista.hidden) {
+      this.mostrar(this.filtrar(this.campo.value));
+    }
+  };
+
+  Equipamento.prototype.atualizarNota = function () {
+    if (!this.nota) {
+      return;
+    }
+    var escolhido = this.localEscolhido();
+    if (!escolhido || !escolhido.id) {
+      this.nota.hidden = true;
+      this.nota.textContent = '';
+      return;
+    }
+    var doLocal = this.itens.filter(function (item) {
+      return item.local === escolhido.id;
+    });
+    this.nota.hidden = false;
+    if (!doLocal.length) {
+      this.nota.textContent =
+        'O local ' +
+        escolhido.nome +
+        ' não tem equipamento cadastrado — o equipamento pode ficar em branco.';
+      return;
+    }
+    if (doLocal.length === 1) {
+      this.nota.textContent =
+        'Equipamento do local ' +
+        escolhido.nome +
+        ': ' +
+        doLocal[0].rotulo +
+        '.';
+      return;
+    }
+    this.nota.textContent =
+      'Mostrando os ' +
+      doLocal.length +
+      ' equipamentos de ' +
+      escolhido.nome +
+      '.';
   };
 
   Equipamento.prototype.atual = function () {
@@ -126,12 +225,26 @@
 
   // Filtra os itens do cadastro pelo que foi digitado. Todo termo digitado
   // precisa aparecer no rótulo — assim "10 andar" acha o equipamento do 10º
-  // andar e "al 10" acha pelo patrimônio.
+  // andar e "al 10" acha pelo patrimônio. Quando um local está escolhido, a
+  // lista se recorta aos equipamentos dele; o resto do cadastro continua
+  // alcançável pela busca, para a divergência aparecer em vez de ser escondida.
   Equipamento.prototype.filtrar = function (termo) {
     var alvos = termos(termo);
-    var encontrados = this.itens.filter(function (item) {
+    var escolhido = this.localEscolhido();
+    var dentro = this.itens;
+    if (escolhido && escolhido.id) {
+      dentro = this.itens.filter(function (item) {
+        return item.local === escolhido.id;
+      });
+    }
+    var encontrados = dentro.filter(function (item) {
       return combina(item, alvos);
     });
+    if (escolhido && escolhido.id && !encontrados.length && alvos.length) {
+      encontrados = this.itens.filter(function (item) {
+        return item.local !== escolhido.id && combina(item, alvos);
+      });
+    }
     return encontrados;
   };
 

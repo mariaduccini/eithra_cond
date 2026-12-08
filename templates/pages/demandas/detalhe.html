@@ -418,7 +418,7 @@
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.local_texto %}
             <datalist id="id_local_texto_lista">
               {% for local in formulario_demanda.local.field.queryset %}
-                <option value="{{ local.nome }}"></option>
+                <option value="{{ local.nome }}" data-local-id="{{ local.pk }}"></option>
               {% endfor %}
             </datalist>
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.responsavel %}
@@ -462,6 +462,7 @@
                     <p class="eithra-equipamento-vazio" data-eithra-equipamento-vazio role="status" hidden>
                       Nenhum equipamento do cadastro combina com a busca.
                     </p>
+                    <p class="eithra-equipamento-local-nota" data-eithra-equipamento-local-nota role="status" hidden></p>
                   </div>
                 </div>
                 {% comment %}Os lugares que a demanda alcança. O local acima continua

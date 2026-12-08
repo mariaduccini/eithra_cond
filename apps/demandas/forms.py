@@ -162,6 +162,32 @@ class _EquipamentoDoCondominio(forms.ModelChoiceField):
         return " — ".join(parte for parte in partes if parte)
 
 
+class _SelecaoDeEquipamento(forms.Select):
+    """O select de equipamento, com o local de cada opção em dados próprios.
+
+    A tela recorta as sugestões pelo local escolhido. Ler o rótulo para saber
+    a que lugar pertence cada equipamento seria adivinhar sobre um texto que já
+    junta nome, local e patrimônio; por isso o vínculo viaja em atributos da
+    própria opção, e a busca compara local com local.
+    """
+
+    def __init__(self, *args, locais=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.locais = locais or {}
+
+    def create_option(
+        self, name, value, label, selected, index, subindex=None, attrs=None
+    ):
+        opcao = super().create_option(
+            name, value, label, selected, index, subindex, attrs
+        )
+        dados = self.locais.get(str(value))
+        if dados:
+            opcao["attrs"]["data-local"] = dados["local"]
+            opcao["attrs"]["data-local-nome"] = dados["local_nome"]
+        return opcao
+
+
 class _SolicitanteDoCondominio(forms.ModelChoiceField):
     """A pessoa escolhida como solicitante, com a unidade à vista.
 
@@ -356,9 +382,10 @@ class DemandaForm(forms.Form):
         empty_label="Sem local definido",
         widget=forms.Select(attrs={"class": "form-select"}),
     )
-    # O lugar é uma busca, não uma lista longa: quem escreve o nome de um local
-    # do condomínio encontra o cadastro; quem escreve outro nome continua sendo
-    # entendido, porque o texto fica guardado como o que se sabe do lugar.
+    # O lugar é uma busca no cadastro: quem escreve o nome de um local do
+    # condomínio encontra e escolhe o registro; quem escreve outro nome
+    # continua sendo entendido, porque o texto fica guardado como o que se
+    # sabe do lugar. É o local escolhido que recorta os equipamentos dele.
     local_texto = forms.CharField(
         label="Onde aconteceu?",
         required=False,
@@ -369,18 +396,22 @@ class DemandaForm(forms.Form):
                 "autocomplete": "off",
             }
         ),
+        help_text="Busque e escolha um local do cadastro. O nome escolhido "
+        "recorta os equipamentos daquele lugar; um nome que não exista "
+        "continua valendo como referência.",
     )
     # A lista do cadastro é longa e repete nomes: o mesmo equipamento existe em
     # cada andar. O campo continua sendo uma escolha do cadastro — o local e o
     # patrimônio entram no rótulo para distinguir os homônimos —, e a tela o
-    # transforma numa busca com sugestões. Continua opcional: uma compra para a
-    # piscina não se refere a um equipamento.
+    # transforma numa busca com sugestões que se recortam pelo local escolhido.
+    # Continua opcional: uma compra para a piscina não se refere a um
+    # equipamento.
     equipamento = _EquipamentoDoCondominio(
         label="Equipamento",
         queryset=Equipamento.objects.none(),
         required=False,
         empty_label="Sem equipamento definido",
-        widget=forms.Select(attrs={"class": "form-select"}),
+        widget=_SelecaoDeEquipamento(attrs={"class": "form-select"}),
         help_text="Escreva para buscar. Cada equipamento aparece com o local "
         "onde fica, para separar os de mesmo nome.",
     )
@@ -473,7 +504,19 @@ class DemandaForm(forms.Form):
         self.fields["local"].queryset = _locais_do_condominio(
             self.condominio_efetivo, self._local_atual()
         )
-        self.fields["equipamento"].queryset = self._equipamentos_para_escolha()
+        equipamentos = self._equipamentos_para_escolha()
+        campo_equipamento = self.fields["equipamento"]
+        campo_equipamento.queryset = equipamentos
+        # O vínculo de cada equipamento com o seu local viaja em dados próprios
+        # da opção: a busca da tela recorta as sugestões pelo local escolhido
+        # sem ter de ler o rótulo. Ver _SelecaoDeEquipamento.
+        campo_equipamento.widget.locais = {
+            str(item.pk): {
+                "local": str(item.local_id) if item.local_id else "",
+                "local_nome": item.local.nome if item.local_id else "",
+            }
+            for item in equipamentos
+        }
         # A multi-seleção de lugares oferece os mesmos locais e equipamentos do
         # cadastro deste condomínio — os ativos, mais o que a demanda já aponta.
         self.fields["alvos"].choices = self._escolhas_de_alvos()
@@ -816,7 +859,9 @@ class DemandaForm(forms.Form):
         if getattr(local, "pk", None) != equipamento.local_id:
             self.add_error(
                 "equipamento",
-                f"O equipamento escolhido fica em {equipamento.local.nome}. "
+                f"O equipamento {equipamento.nome} está no local "
+                f"{equipamento.local.nome}, e a demanda apontou {local.nome}. "
+                "O vínculo do cadastro não foi alterado. "
                 "Escolha o mesmo local ou troque o equipamento.",
             )
 

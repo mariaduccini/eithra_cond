@@ -7224,6 +7224,19 @@ a:not(.btn):not(.menu-link):hover {
   display: none;
 }
 
+/* O local escolhido recorta as sugestões, e a nota diz o que está sendo
+   mostrado — quantos equipamentos o lugar tem, e que ficar em branco é uma
+   resposta. Tom de apoio: é orientação, não erro. */
+.eithra-equipamento-local-nota {
+  margin-block: 0.5rem 0.25rem;
+  color: var(--eithra-texto-suave, #637075);
+  font-size: 0.8125rem;
+}
+
+.eithra-equipamento-local-nota[hidden] {
+  display: none;
+}
+
 /* ==========================================================================
    Eithra · Prédio vivo
    --------------------------------------------------------------------------
