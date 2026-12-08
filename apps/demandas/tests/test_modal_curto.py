@@ -9,7 +9,13 @@ from django.urls import reverse
 
 from apps.condominios.constants import Papel
 
-from .apoio import criar_condominio, criar_local, criar_pessoa, criar_vinculo
+from .apoio import (
+    criar_condominio,
+    criar_equipamento,
+    criar_local,
+    criar_pessoa,
+    criar_vinculo,
+)
 from ..services import criar_demanda
 
 
@@ -77,3 +83,70 @@ class ModalCurtoDeDemandaTests(TestCase):
         self.assertNotIn(
             '<div class="eithra-doc-fato-valor">Sem responsável</div>', corpo
         )
+
+
+class BuscaDeEquipamentoTests(TestCase):
+    """O campo de equipamento distingue os homônimos do cadastro.
+
+    O cadastro tem vários equipamentos com o mesmo nome em lugares diferentes —
+    "Acionador e sirene de alarme" em cada andar. O rótulo de cada um passa a
+    trazer o local (e o patrimônio, quando existe), e a tela troca a lista
+    comprida por uma busca. Nenhum registro é unido nem apagado.
+    """
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = criar_pessoa("gestao-equip@exemplo.test", "Sandra")
+        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+        self.client.force_login(self.gestao)
+        self.decimo = criar_local(self.condominio, "10º andar")
+        self.terreo = criar_local(self.condominio, "Térreo")
+        criar_equipamento(
+            self.condominio,
+            "Acionador e sirene de alarme",
+            local=self.decimo,
+            patrimonio="AL-10",
+        )
+        criar_equipamento(
+            self.condominio,
+            "Acionador e sirene de alarme",
+            local=self.terreo,
+        )
+        self.demanda = criar_demanda(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="Alarme do 10º andar",
+            descricao="O acionador dispara sozinho.",
+            local=self.decimo,
+        )
+
+    def _abrir(self):
+        resposta = self.client.get(
+            reverse("demandas:detalhe", args=[self.demanda.pk]),
+            {"abrir": "editar"},
+        )
+        self.assertEqual(resposta.status_code, 200)
+        return resposta.content.decode()
+
+    def _campo_equipamento(self, corpo):
+        inicio = corpo.index('<select name="equipamento"')
+        return corpo[inicio : corpo.index("</select>", inicio)]
+
+    def test_o_rotulo_traz_o_local_e_o_patrimonio(self):
+        campo = self._campo_equipamento(self._abrir())
+        self.assertIn("Acionador e sirene de alarme — 10º andar — AL-10", campo)
+        self.assertIn("Acionador e sirene de alarme — Térreo", campo)
+
+    def test_sem_equipamento_continua_sendo_uma_escolha(self):
+        campo = self._campo_equipamento(self._abrir())
+        self.assertIn(">Sem equipamento definido</option>", campo)
+
+    def test_o_equipamento_do_local_da_demanda_vem_primeiro(self):
+        campo = self._campo_equipamento(self._abrir())
+        self.assertLess(campo.index("10º andar"), campo.index("Térreo"))
+
+    def test_a_busca_com_sugestoes_esta_na_tela(self):
+        corpo = self._abrir()
+        self.assertIn("data-eithra-busca-equipamento", corpo)
+        self.assertIn("data-eithra-equipamento-campo", corpo)
+        self.assertIn("Nenhum equipamento do cadastro combina com a busca.", corpo)

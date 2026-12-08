@@ -508,8 +508,34 @@
                       {% endfor %}
                     </datalist>
                   </div>
-                  <div class="col-12 col-lg-6">
+                  <div class="col-12 col-lg-6" data-eithra-busca-equipamento>
                     {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.equipamento classe="mb-0" %}
+                    {% comment %}A busca que substitui a lista comprida: as sugestões
+                    vêm do próprio select — o campo do formulário continua sendo ele —,
+                    e cada uma mostra o que distingue o equipamento. Sem JavaScript a
+                    lista antiga permanece.{% endcomment %}
+                    <div class="eithra-equipamento-painel" data-eithra-equipamento-painel>
+                      <input
+                        type="search"
+                        id="{{ formulario_demanda.equipamento.id_for_label }}_busca"
+                        class="form-control"
+                        data-eithra-equipamento-campo
+                        placeholder="Buscar por nome, local ou patrimônio"
+                        autocomplete="off"
+                        role="combobox"
+                        aria-expanded="false"
+                        aria-autocomplete="list"
+                        aria-controls="{{ formulario_demanda.equipamento.id_for_label }}_sugestoes">
+                      <ul
+                        class="eithra-equipamento-sugestoes"
+                        id="{{ formulario_demanda.equipamento.id_for_label }}_sugestoes"
+                        data-eithra-equipamento-sugestoes
+                        role="listbox"
+                        hidden></ul>
+                      <p class="eithra-equipamento-vazio" data-eithra-equipamento-vazio role="status" hidden>
+                        Nenhum equipamento do cadastro combina com a busca.
+                      </p>
+                    </div>
                   </div>
                   <div class="col-12">
                     {% comment %}Uma demanda nem sempre acontece num lugar só. O local

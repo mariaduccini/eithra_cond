@@ -26,7 +26,7 @@ domínio aceita, um responsável de outro condomínio é recusado pelo próprio
 formulário, e não por uma checagem solta na view.
 """
 from django import forms
-from django.db.models import Q
+from django.db.models import Case, IntegerField, Q, Value, When
 
 from apps.accounts.models import User
 from apps.cadastros.models import Equipamento, LocalOperacional
@@ -113,7 +113,7 @@ def _equipamentos_do_condominio(condominio, atual=None):
     if condominio is None or not getattr(condominio, "pk", None):
         return Equipamento.objects.none()
 
-    equipamentos = Equipamento.objects.do_condominio(condominio)
+    equipamentos = Equipamento.objects.do_condominio(condominio).select_related("local")
     if atual is not None and getattr(atual, "pk", None):
         return equipamentos.filter(Q(ativo=True) | Q(pk=atual.pk)).order_by("nome")
     return equipamentos.ativos().order_by("nome")
@@ -141,6 +141,25 @@ def _projetos_entre(condominios):
         condominio__in=condominios,
         ativo=True,
     ).order_by("nome")
+
+
+class _EquipamentoDoCondominio(forms.ModelChoiceField):
+    """O equipamento escolhido, lido com o que o distingue.
+
+    Nome sozinho não distingue: no cadastro há vários equipamentos com o mesmo
+    nome em lugares diferentes — "Acionador e sirene de alarme" em cada andar.
+    O local e, quando existe, o patrimônio são o que os separa, e por isso
+    acompanham o nome na escolha. A busca da tela lê este mesmo rótulo, então
+    o que a pessoa vê na lista é o que a distingue de verdade.
+    """
+
+    def label_from_instance(self, equipamento):
+        partes = [equipamento.nome]
+        if equipamento.local_id and equipamento.local is not None:
+            partes.append(equipamento.local.nome)
+        if equipamento.patrimonio:
+            partes.append(equipamento.patrimonio)
+        return " — ".join(parte for parte in partes if parte)
 
 
 class _SolicitanteDoCondominio(forms.ModelChoiceField):
@@ -351,12 +370,19 @@ class DemandaForm(forms.Form):
             }
         ),
     )
-    equipamento = forms.ModelChoiceField(
+    # A lista do cadastro é longa e repete nomes: o mesmo equipamento existe em
+    # cada andar. O campo continua sendo uma escolha do cadastro — o local e o
+    # patrimônio entram no rótulo para distinguir os homônimos —, e a tela o
+    # transforma numa busca com sugestões. Continua opcional: uma compra para a
+    # piscina não se refere a um equipamento.
+    equipamento = _EquipamentoDoCondominio(
         label="Equipamento",
         queryset=Equipamento.objects.none(),
         required=False,
         empty_label="Sem equipamento definido",
         widget=forms.Select(attrs={"class": "form-select"}),
+        help_text="Escreva para buscar. Cada equipamento aparece com o local "
+        "onde fica, para separar os de mesmo nome.",
     )
     tipo_problema = forms.ChoiceField(
         label="Tipo de problema",
@@ -447,9 +473,7 @@ class DemandaForm(forms.Form):
         self.fields["local"].queryset = _locais_do_condominio(
             self.condominio_efetivo, self._local_atual()
         )
-        self.fields["equipamento"].queryset = _equipamentos_do_condominio(
-            self.condominio_efetivo, self._equipamento_atual()
-        )
+        self.fields["equipamento"].queryset = self._equipamentos_para_escolha()
         # A multi-seleção de lugares oferece os mesmos locais e equipamentos do
         # cadastro deste condomínio — os ativos, mais o que a demanda já aponta.
         self.fields["alvos"].choices = self._escolhas_de_alvos()
@@ -481,6 +505,52 @@ class DemandaForm(forms.Form):
         if not equipamento_id:
             return None
         return Equipamento.objects.filter(pk=equipamento_id).first()
+
+    def _equipamentos_para_escolha(self):
+        """Os equipamentos oferecidos, com os do local em vista à frente.
+
+        Quando a demanda já aponta um lugar, os equipamentos de lá vêm primeiro
+        — é onde o problema costuma estar, e é o que separa os homônimos. Sem
+        lugar conhecido, a lista fica só com o nome, na ordem do cadastro.
+        """
+        equipamentos = _equipamentos_do_condominio(
+            self.condominio_efetivo, self._equipamento_atual()
+        )
+        local = self._local_em_vista()
+        if local is None:
+            return equipamentos
+        return equipamentos.order_by(
+            Case(
+                When(local=local, then=Value(0)),
+                default=Value(1),
+                output_field=IntegerField(),
+            ),
+            "nome",
+        )
+
+    def _local_em_vista(self):
+        """O lugar que a demanda já aponta, para priorizar os equipamentos dele.
+
+        Vale o local escolhido; na falta dele, o lugar digitado, resolvido no
+        cadastro. Sem lugar conhecido não há prioridade.
+        """
+        if not getattr(self.condominio_efetivo, "pk", None):
+            return None
+
+        if self.is_bound:
+            identificador = (self.data.get("local") or "").strip()
+            if identificador:
+                local = LocalOperacional.objects.filter(pk=identificador).first()
+                if local is not None:
+                    return local
+            texto = _linha(self.data.get("local_texto"))
+            if texto:
+                return local_do_relato(texto, self.condominio_efetivo)
+
+        local_id = (self.initial or {}).get("local")
+        if local_id:
+            return LocalOperacional.objects.filter(pk=local_id).first()
+        return None
 
     def _solicitante_atual(self):
         """O morador que a demanda já aponta, pela mesma razão do local."""

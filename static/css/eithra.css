@@ -7156,6 +7156,74 @@ a:not(.btn):not(.menu-link):hover {
   font-size: 0.86rem;
 }
 
+/* Busca de equipamento ---------------------------------------------------- */
+/* A lista do cadastro é longa e repete nomes: o mesmo "Acionador e sirene"
+   existe em cada andar. No lugar do select comprido vem um campo de busca com
+   sugestões — cada uma mostra o que distingue o equipamento (nome, local,
+   patrimônio). O select original continua no formulário e só é escondido
+   quando o JavaScript assume; sem ele, a lista antiga permanece. */
+[data-eithra-busca-equipamento] .eithra-equipamento-painel {
+  display: none;
+}
+
+[data-eithra-busca-equipamento].is-ligado .eithra-equipamento-painel {
+  display: block;
+}
+
+[data-eithra-busca-equipamento].is-ligado select[name="equipamento"] {
+  display: none;
+}
+
+.eithra-equipamento-sugestoes {
+  margin-block-start: 0.375rem;
+  max-block-size: 16rem;
+  overflow-y: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--eithra-divisor, #e7e3eb);
+  border-radius: 0.5rem;
+  background-color: var(--eithra-papel, #ffffff);
+  list-style: none;
+}
+
+.eithra-equipamento-sugestoes[hidden] {
+  display: none;
+}
+
+.eithra-equipamento-sugestao {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: 0.5rem 0.625rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: none;
+  color: var(--eithra-texto, #2f4146);
+  font-size: 0.875rem;
+  line-height: 1.3;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.eithra-equipamento-sugestao:hover,
+.eithra-equipamento-sugestao[aria-selected="true"],
+.eithra-equipamento-sugestao:focus-visible {
+  background-color: var(--eithra-lilas-claro, #eee9f6);
+}
+
+.eithra-equipamento-sugestao--limpar {
+  color: var(--eithra-texto-suave, #637075);
+}
+
+.eithra-equipamento-vazio {
+  margin-block: 0.5rem 0.25rem;
+  color: var(--eithra-texto-suave, #637075);
+  font-size: 0.8125rem;
+}
+
+.eithra-equipamento-vazio[hidden] {
+  display: none;
+}
+
 /* ==========================================================================
    Eithra · Prédio vivo
    --------------------------------------------------------------------------
