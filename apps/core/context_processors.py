@@ -66,6 +66,10 @@ NAVIGATION = [
         "view_name": "portaria:painel",
         "icon": "bx-door-open",
         "visivel_para": pode_ver_portaria_em_algum,
+        # O módulo inteiro acende: o item não some ao abrir uma tela de dentro
+        # dele (passagens de turno, por exemplo). O menu não autoriza — a view
+        # é que decide.
+        "active_prefixes": ("portaria:",),
     },
     {
         # As câmeras do condomínio, com o estado de cada uma. É infraestrutura
@@ -75,6 +79,7 @@ NAVIGATION = [
         "view_name": "vision:cameras",
         "icon": "bx-cctv",
         "visivel_para": pode_ver_vision_em_algum,
+        "active_prefixes": ("vision:",),
     },
     {
         "label": "Demandas",
@@ -83,6 +88,7 @@ NAVIGATION = [
         # Módulo de acompanhamento operacional: quem vê a demanda em algum
         # condomínio enxerga o item. O menu não autoriza — a view é que decide.
         "visivel_para": pode_ver_alguma_demanda,
+        "active_prefixes": ("demandas:",),
     },
     {
         "label": "Manutenções",
@@ -91,6 +97,7 @@ NAVIGATION = [
         # Módulo de quem executa e acompanha o serviço: quem vê a manutenção em
         # algum condomínio enxerga o item. O menu não autoriza — a view decide.
         "visivel_para": pode_ver_alguma_manutencao,
+        "active_prefixes": ("manutencoes:",),
     },
     {
         # A obra tocada aos poucos — o AVCB, a troca de bombas, a reforma do
@@ -101,6 +108,9 @@ NAVIGATION = [
         "view_name": "projetos:lista",
         "icon": "bx-briefcase-alt-2",
         "visivel_para": pode_ver_governanca_em_algum,
+        # A obra tem uma tela de detalhe por projeto: o item precisa acender
+        # nela, e não só na lista.
+        "active_prefixes": ("projetos:",),
     },
     {
         # O que a assembleia decide e o que vem dela: a tela da reunião, as
@@ -109,6 +119,10 @@ NAVIGATION = [
         "label": "Governança",
         "icon": "bx-group",
         "visivel_para": pode_ver_governanca_em_algum,
+        # O grupo acende enquanto qualquer tela dele está aberta — inclusive as
+        # de dentro (editar um contrato, por exemplo), para a seção não apagar
+        # ao sair da lista. Quem acende por dentro é o filho; o grupo acompanha.
+        "active_prefixes": ("governanca:",),
         "filhos": [
             {
                 # A tela que a síndica mostra na reunião: as contas, o plano e
@@ -147,16 +161,36 @@ NAVIGATION = [
                 "label": "Contratos",
                 "view_name": "governanca:contratos",
                 "visivel_para": pode_ver_governanca_em_algum,
+                "active_view_names": {
+                    "governanca:contratos",
+                    "governanca:criar_contrato",
+                    "governanca:editar_contrato",
+                    "governanca:alternar_contrato",
+                },
             },
             {
                 "label": "Garantias",
                 "view_name": "governanca:garantias",
                 "visivel_para": pode_ver_governanca_em_algum,
+                "active_view_names": {
+                    "governanca:garantias",
+                    "governanca:criar_garantia",
+                    "governanca:editar_garantia",
+                    "governanca:alternar_garantia",
+                },
             },
             {
                 "label": "Documentos",
                 "view_name": "governanca:documentos",
                 "visivel_para": pode_ver_governanca_em_algum,
+                "active_view_names": {
+                    "governanca:documentos",
+                    "governanca:criar_documento",
+                    "governanca:ler_validade_arquivo",
+                    "governanca:editar_documento",
+                    "governanca:alternar_documento",
+                    "governanca:anexar_arquivo",
+                },
             },
             {
                 # A infração ao regimento que vira advertência ou multa. Só a
@@ -166,6 +200,12 @@ NAVIGATION = [
                 "view_name": "governanca:ocorrencias",
                 "icon": "bx-error-circle",
                 "visivel_para": pode_ver_governanca_em_algum,
+                "active_view_names": {
+                    "governanca:ocorrencias",
+                    "governanca:registrar_ocorrencia",
+                    "governanca:aplicar_ocorrencia",
+                    "governanca:registrar_recurso",
+                },
             },
             {
                 # As regras do prédio em linguagem simples, cada uma com o
@@ -185,6 +225,7 @@ NAVIGATION = [
         # manutenção ou de nada. Quem acompanha a comunicação em algum
         # condomínio enxerga o item. O menu não autoriza — a view é que decide.
         "visivel_para": pode_ver_comunicacao_em_algum,
+        "active_prefixes": ("comunicacao:",),
     },
     {
         # O que se repete sem depender de alguém lembrar. O rótulo fala de
@@ -199,6 +240,7 @@ NAVIGATION = [
         # entra pela lista de ocorrências dela, com o conteúdo filtrado. O menu
         # não autoriza — a view é que decide.
         "visivel_para": pode_ver_alguma_rotina,
+        "active_prefixes": ("rotinas:",),
     },
     {
         "label": "Estoque",
@@ -208,6 +250,24 @@ NAVIGATION = [
         # enxerga o estoque — a operação entra para retirar material do serviço
         # que assume. O menu não autoriza: a view é que decide.
         "visivel_para": pode_ver_estoque_em_algum,
+        # O módulo de itens acende também nas telas de dentro (detalhe, retirada,
+        # movimentação). Os nomes são listados um a um porque a Contagem — que
+        # também vive no namespace ``estoque:`` — tem item próprio no menu, e um
+        # prefixo largo acenderia os dois ao mesmo tempo.
+        "active_prefixes": (
+            "estoque:itens",
+            "estoque:criar_item",
+            "estoque:item",
+            "estoque:editar_item",
+            "estoque:movimentar_item",
+            "estoque:retirar_para_manutencao",
+            "estoque:saidas_do_item",
+            "estoque:alternar_item",
+            "estoque:material_do_trabalho",
+            "estoque:historico_do_item",
+            "estoque:retirar_rapido",
+            "estoque:transcrever",
+        ),
     },
     {
         # A contagem fica ao lado do Estoque: é por ela que o saldo de verdade
@@ -225,6 +285,7 @@ NAVIGATION = [
         # Compras são de quem responde pela gestão. A operação não entra nesta
         # fase, e por isso não recebe o item. O menu não autoriza: a view decide.
         "visivel_para": pode_ver_compras_em_algum,
+        "active_prefixes": ("compras:",),
     },
     {
         "label": "Cadastros",
@@ -232,6 +293,11 @@ NAVIGATION = [
         # Módulo de quem responde pelo condomínio, em leitura para a supervisão.
         # Quem não enxerga os cadastros em nenhum condomínio não recebe o grupo.
         "visivel_para": pode_ver_cadastros_em_algum,
+        # O grupo acompanha as telas de dentro: ao abrir o cadastro de um
+        # equipamento ou de um fornecedor, a seção continua acesa. "Pessoas e
+        # unidades" é servida pelo namespace ``comunidade:``, e por isso ele
+        # também entra aqui.
+        "active_prefixes": ("cadastros:", "comunidade:"),
         "filhos": [
             {
                 "label": "Condomínios",
@@ -290,6 +356,7 @@ NAVIGATION = [
         # terá uma experiência própria de balanços publicados, em outra fase —
         # esta rota não é dele e não deve ser oferecida a ele.
         "visivel_para": pode_importar_em_algum_condominio,
+        "active_prefixes": ("balancos:",),
     },
     {
         # A conferência do prédio pelas fichas: o que está vencido, sem
@@ -299,6 +366,7 @@ NAVIGATION = [
         "label": "Gestão",
         "icon": "bx-slider-alt",
         "visivel_para": pode_ver_inspecao_em_algum,
+        "active_prefixes": ("inspecao:",),
         "filhos": [
             {
                 "label": "Inspetor do prédio",

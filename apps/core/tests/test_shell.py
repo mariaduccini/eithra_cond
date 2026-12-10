@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.condominios.constants import Papel
+from apps.core.context_processors import NAVIGATION, _esta_ativo
 from apps.portaria.tests.apoio import criar_condominio, criar_vinculo
 
 
@@ -183,3 +184,79 @@ class ErrorPageTests(TestCase):
             response, "Não encontramos esta página", status_code=404
         )
         self.assertContains(response, "Ir para o início", status_code=404)
+
+
+class MenuDestaqueTests(TestCase):
+    """O item aceso acompanha a tela aberta — inclusive nas telas de dentro.
+
+    Sem isto, abrir o detalhe de um projeto apagava o item "Projetos": só a
+    lista acendia. O destaque vale para o módulo inteiro, e não só para a
+    rota de lista.
+    """
+
+    def _item(self, label):
+        return next(item for item in NAVIGATION if item["label"] == label)
+
+    def _filho(self, label_pai, label_filho):
+        pai = self._item(label_pai)
+        return next(filho for filho in pai["filhos"] if filho["label"] == label_filho)
+
+    def test_o_modulo_acende_nas_telas_de_dentro(self):
+        casos = {
+            "Projetos": ("projetos:lista", "projetos:detalhe"),
+            "Demandas": ("demandas:listagem", "demandas:detalhe"),
+            "Manutenções": ("manutencoes:listagem", "manutencoes:detalhe"),
+            "Portaria": ("portaria:painel", "portaria:passagens"),
+            "Câmeras": ("vision:cameras", "vision:visao_geral"),
+            "Comunicação": ("comunicacao:listagem", "comunicacao:detalhe"),
+            "Atividades programadas": ("rotinas:listagem", "rotinas:execucao"),
+            "Compras": ("compras:listagem", "compras:detalhe"),
+            "Balanços": ("balancos:importacoes", "balancos:detalhe"),
+        }
+        for label, (lista, dentro) in casos.items():
+            item = self._item(label)
+            with self.subTest(label=label):
+                self.assertTrue(_esta_ativo(item, lista))
+                self.assertTrue(_esta_ativo(item, dentro))
+
+    def test_o_grupo_acende_numa_tela_de_dentro(self):
+        self.assertTrue(
+            _esta_ativo(self._item("Governança"), "governanca:editar_contrato")
+        )
+        self.assertTrue(
+            _esta_ativo(self._item("Cadastros"), "cadastros:editar_equipamento")
+        )
+        self.assertTrue(
+            _esta_ativo(self._item("Gestão"), "inspecao:painel")
+        )
+
+    def test_o_filho_acende_nas_telas_de_dentro(self):
+        self.assertTrue(
+            _esta_ativo(
+                self._filho("Governança", "Contratos"), "governanca:editar_contrato"
+            )
+        )
+        self.assertTrue(
+            _esta_ativo(
+                self._filho("Governança", "Documentos"), "governanca:editar_documento"
+            )
+        )
+        self.assertTrue(
+            _esta_ativo(
+                self._filho("Governança", "Ocorrências"),
+                "governanca:registrar_ocorrencia",
+            )
+        )
+
+    def test_estoque_nao_acende_na_contagem(self):
+        """Contagem tem item próprio: um prefixo largo acenderia os dois."""
+        estoque = self._item("Estoque")
+        contagem = self._item("Contagem do estoque")
+        self.assertTrue(_esta_ativo(estoque, "estoque:item_detalhe"))
+        self.assertFalse(_esta_ativo(estoque, "estoque:contagem"))
+        self.assertTrue(_esta_ativo(contagem, "estoque:contagem"))
+
+    def test_o_item_nao_acende_fora_do_modulo(self):
+        self.assertTrue(_esta_ativo(self._item("Painel"), "core:home"))
+        self.assertFalse(_esta_ativo(self._item("Painel"), "projetos:lista"))
+        self.assertFalse(_esta_ativo(self._item("Projetos"), "demandas:listagem"))
