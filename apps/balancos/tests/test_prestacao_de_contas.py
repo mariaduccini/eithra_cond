@@ -76,7 +76,9 @@ class PrestacaoDeContasTests(TestCase):
         linha_morador = moradores["categorias"][0]["lancamentos"][0]
         self.assertEqual(linha_conselho["descricao"], "Salário do zelador")
         self.assertEqual(linha_conselho["fornecedor"], "Zeladoria LTDA")
-        self.assertEqual(linha_morador["descricao"], "Outras despesas")
+        # Para os moradores a linha mostra o grupo do balanço, não o histórico
+        # do banco — que aqui traz "Salário do zelador" e o fornecedor.
+        self.assertEqual(linha_morador["descricao"], "Manutenção")
         self.assertEqual(linha_morador["fornecedor"], "")
         self.assertNotIn("Zeladoria", str(moradores["categorias"]))
         self.assertNotIn("Salário", str(moradores["categorias"]))

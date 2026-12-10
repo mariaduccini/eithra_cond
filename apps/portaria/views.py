@@ -1229,9 +1229,12 @@ def _dados_da_ocorrencia(relato: str, condominio, *, leitura=None) -> dict:
     fala, os dois voltam como candidatos e quem escolhe é a portaria.
     """
     if leitura is None:
-        from apps.demandas import interpretacao as interpretacao_demanda
+        # A fala da portaria traz nome de visitante, morador e funcionário:
+        # ela nunca vai para a IA externa. Aqui só roda a leitura por regras;
+        # a ajuda semântica, quando houver, é a IA local (``_sugestao_da_ia_local``).
+        from apps.demandas import derivacao as derivacao_demanda
 
-        leitura = interpretacao_demanda.interpretar(relato, condominio=condominio)
+        leitura = derivacao_demanda.interpretar(relato, condominio=condominio)
 
     local = getattr(leitura, "local", None)
     candidatos: list[LocalOperacional] = []
@@ -1444,11 +1447,14 @@ def _executar_demanda_da_portaria(
     Demandas fixou e, faltando os dois, o único lugar do cadastro que a fala
     nomeia — nunca um escolhido no chute entre dois.
     """
-    from apps.demandas import interpretacao as interpretacao_demanda
+    from apps.demandas import derivacao as derivacao_demanda
     from apps.demandas.constants import OrigemDemanda
     from apps.demandas.services import criar_demanda
 
-    leitura = interpretacao_demanda.interpretar(
+    # A Portaria lê o relato só pelas regras: a fala pode trazer nome de gente,
+    # e a IA externa está fora de cogitação aqui. A classificação do domínio de
+    # Demandas continua valendo — só não atravessa a rede.
+    leitura = derivacao_demanda.interpretar(
         relato,
         condominio=condominio,
     )

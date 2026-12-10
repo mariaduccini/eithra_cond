@@ -331,13 +331,20 @@ def prestacao_de_contas(request, pk):
     """A prestação de contas do mês, pronta para imprimir.
 
     Quem lê o mês confirmado gera o relatório — a mesma permissão de leitura do
-    balanço, nunca mais do que isso. A versão vem pelo endereço (conselho ou
-    moradores), com o conselho como padrão; qualquer outro valor cai no padrão.
-    A versão dos moradores só será exposta quando o acesso do morador existir.
+    balanço, nunca mais do que isso. A versão do conselho é da gestão: quem não
+    responde pelo balanço recebe sempre a versão dos moradores, ignorando o
+    endereço. Para a gestão, a versão vem pelo endereço (conselho ou moradores),
+    com o conselho como padrão; qualquer outro valor cai no padrão.
     """
     instancia = _balanco_autorizado(request, pk)
+    # A versão do conselho é da gestão. Quem lê o balanço sem responder por ele
+    # — o morador, quando ganhar acesso — recebe sempre a versão dos moradores,
+    # ignorando o ``?versao=``. Esconder a versão na tela não bastaria: a
+    # decisão é do backend, a partir do vínculo, nunca do endereço.
     versao = request.GET.get("versao")
-    if versao not in VersaoDaPrestacao.values:
+    if not condominios_para_ler(request.user).filter(pk=instancia.condominio_id).exists():
+        versao = VersaoDaPrestacao.MORADORES
+    elif versao not in VersaoDaPrestacao.values:
         versao = VersaoDaPrestacao.CONSELHO
     return render(
         request,

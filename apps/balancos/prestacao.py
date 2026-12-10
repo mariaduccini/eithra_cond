@@ -33,7 +33,7 @@ from apps.balancos.categorias import rotulo as rotulo_da_categoria
 from apps.balancos.correcoes import despesas_efetivas
 from apps.balancos.models import BalancoMensal, PrestacaoDeContas
 from apps.balancos.normalizadores import chave_de_comparacao, texto_para_decimal
-from apps.balancos.privacidade import ROTULO_PRIVADO, linha_privada
+from apps.balancos.privacidade import linha_para_o_morador
 from apps.balancos.services import saldo_final_conferido, saldo_final_gravado
 from apps.core import llm
 
@@ -224,8 +224,9 @@ def _categorias(balanco, leitura: dict, *, versao: str) -> list[dict]:
     """As categorias do mês, contra a média de doze meses.
 
     No conselho, cada categoria traz os seus maiores lançamentos com descrição e
-    fornecedor. Para os moradores, a descrição que identifica pessoa ou unidade
-    vira "Outras despesas" e o fornecedor não aparece.
+    fornecedor. Para os moradores, o lançamento mostra só o rótulo do grupo do
+    balanço — nunca o histórico do banco, que traz nome de pessoa, de fornecedor
+    e número de nota.
     """
     esperado = _medias_por_categoria(balanco.condominio, ate=balanco.competencia)
     lancamentos = _lancamentos_por_categoria(leitura)
@@ -266,13 +267,26 @@ def _categorias(balanco, leitura: dict, *, versao: str) -> list[dict]:
 
 
 def _lancamento_para_o_relatorio(item: dict, *, moradores: bool) -> dict:
-    descricao = item["descricao"] or ""
-    if moradores and linha_privada(descricao):
-        descricao = ROTULO_PRIVADO
+    """Um lançamento do mês, no recorte de quem vai ler.
+
+    No conselho, vem o histórico do banco e o fornecedor. Para os moradores, o
+    histórico não sai daqui: ele identifica pessoa (prestador pessoa física,
+    funcionária, matrícula) e fornecedor. Mostra-se só o rótulo do grupo do
+    balanço — "Manutenção de jardim", "Material de limpeza" —, que não
+    identifica ninguém.
+    """
+    if moradores:
+        descricao = (item.get("grupo") or "").strip() or rotulo_da_categoria(
+            item.get("categoria_eithra")
+        )
+        fornecedor = ""
+    else:
+        descricao = item["descricao"] or ""
+        fornecedor = item.get("fornecedor") or ""
     valor = _dec(item["valor"])
     return {
         "descricao": descricao,
-        "fornecedor": "" if moradores else (item.get("fornecedor") or ""),
+        "fornecedor": fornecedor,
         "valor": valor,
         "valor_texto": _moeda(valor),
     }
@@ -310,7 +324,11 @@ def _foi_feito(balanco, *, versao: str) -> list[dict]:
             continue
         itens.append(
             {
-                "titulo": manutencao.titulo,
+                "titulo": (
+                    linha_para_o_morador(manutencao.titulo)
+                    if moradores
+                    else manutencao.titulo
+                ),
                 "local": _local_do_servico(manutencao),
                 "fornecedor": "" if moradores else _nome_do_fornecedor(manutencao.fornecedor),
                 "valor": valor,
@@ -329,7 +347,11 @@ def _foi_feito(balanco, *, versao: str) -> list[dict]:
             continue
         itens.append(
             {
-                "titulo": demanda.titulo,
+                "titulo": (
+                    linha_para_o_morador(demanda.titulo)
+                    if moradores
+                    else demanda.titulo
+                ),
                 "local": _local_do_servico(demanda),
                 "fornecedor": "",
                 "valor": valor,
