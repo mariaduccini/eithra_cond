@@ -57,6 +57,7 @@ from apps.core.meu_dia import (
     condominios_do_meu_dia,
     equipe_do_condominio,
     itens_do_meu_dia,
+    perfil_so_operacional,
     pode_acompanhar_o_dia,
 )
 from apps.core.resumo_da_manha import (
@@ -179,7 +180,17 @@ def home(request):
     financeiro = _resumo_financeiro_da_home(request.user, condominio_home)
     experiencia_morador = bool(financeiro.get("morador"))
 
-    atencao = obter_atencoes_de_manutencoes(usuario=request.user)
+    # O perfil da operação vê um painel enxuto: só o que leva às Demandas e ao
+    # "Meu dia", mais o atalho grande de registrar demanda por voz. Nada de
+    # manutenção, vencimento, inspetor, financeiro, rotina ou portaria. Quem
+    # responde pelo condomínio ou supervisiona segue com a home completa.
+    so_operacional = perfil_so_operacional(request.user)
+
+    atencao = (
+        []
+        if so_operacional
+        else obter_atencoes_de_manutencoes(usuario=request.user)
+    )
     resumo = ResumoDeAtencoes.de(atencao)
 
     # "Hoje" reúne o que exige ação; "Próximos dias" guarda o que ainda está por
@@ -294,8 +305,10 @@ def home(request):
         "total_no_mes": 0,
     }
     tem_mais_retorno = False
-    condominios_do_retorno = list(
-        condominios_para_criar(request.user).order_by("nome")
+    condominios_do_retorno = (
+        []
+        if so_operacional
+        else list(condominios_para_criar(request.user).order_by("nome"))
     )
     if condominios_do_retorno:
         retorno = retorno_dos_moradores(
@@ -324,9 +337,10 @@ def home(request):
             "condominios_financeiros": condominios_financeiros,
             "financeiro": financeiro,
             "experiencia_morador": experiencia_morador,
+            "so_operacional": so_operacional,
             "pendencias": (
                 email_acoes.pendencias_para(request.user)
-                if not experiencia_morador
+                if not experiencia_morador and not so_operacional
                 else []
             ),
             "atencao_de_hoje": [

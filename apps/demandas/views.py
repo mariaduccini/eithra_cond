@@ -306,7 +306,9 @@ LIMITE_DAS_CONFIRMACOES = 20
 def listagem(request):
     """As demandas dos condomínios que esta pessoa pode acompanhar."""
     condominios = _condominios_para_ver(request)
-    return _render_listagem(request, condominios)
+    # O atalho do painel chega com "abrir=criar" e encontra a janela de registro
+    # já aberta, com o microfone à mão. Sem isso, a lista abre como sempre.
+    return _render_listagem(request, condominios, modal=request.GET.get("abrir"))
 
 
 @login_required
@@ -936,7 +938,14 @@ def atualizar(request, pk):
                 )
             if texto:
                 evento = registrar_observacao(
-                    demanda=demanda, usuario=request.user, texto=texto
+                    demanda=demanda,
+                    usuario=request.user,
+                    texto=texto,
+                    # O relato lido como "feito" fica marcado no evento. Quem
+                    # ainda não pode concluir (a operação) registra a novidade
+                    # sem encerrar: a marca é o que a supervisão lê depois como
+                    # "pronta para concluir".
+                    conclusao=leitura.conclusao,
                 )
             # O relato também pode dizer por quem a demanda passa a esperar, o
             # que vem depois e o que deixou de travar. Só o que ele sustenta é
@@ -1237,7 +1246,9 @@ def mudar_responsavel(request, pk):
     responsável não toca no resto: o histórico registra uma decisão, e não o ato
     de abrir e salvar a demanda.
     """
-    demanda = _demanda_para_observar(request, pk)
+    # Trocar o responsável é editar a demanda: exige o mesmo direito, e o
+    # OPERACIONAL — que atualiza mas não gerencia — fica de fora.
+    demanda = _demanda_para_editar(request, pk)
     escolhido = request.POST.get("alvo", "")
     if escolhido == "ninguem":
         # Tirar o responsável é uma decisão, não um erro: a demanda fica sem
@@ -2025,6 +2036,8 @@ def _render_detalhe(
     # Concluir é oferecido a quem tem a conclusão entre as situações que
     # alcança. Não há régua paralela: é a mesma do domínio.
     pode_concluir = StatusDemanda.CONCLUIDA in permitidos
+    # O sinal de "pronta para concluir": a operação já deu o trabalho por feito.
+    pronta_para_concluir = pode_concluir and _pronta_para_concluir(demanda)
     manutencao = _manutencao_da_demanda(demanda)
     aba_atual = _aba_da_demanda(aba)
     historico = _historico_para_tela(demanda)
@@ -2051,7 +2064,7 @@ def _render_detalhe(
     proximo_passo = _proximo_passo(demanda, request.user, manutencao)
     mais_acoes = _mais_acoes_da_demanda(demanda, request.user, permitidos, manutencao)
     acoes_rapidas = _acoes_rapidas(
-        request, demanda, permitidos, tem_evidencias=bool(provas)
+        request, demanda, permitidos, tem_evidencias=bool(provas), pode_editar=pode_editar
     )
     aviso_ao_morador = _aviso_ao_morador(request, demanda, pode_editar)
     previa_do_morador = _previa_do_morador(request, demanda, pode_editar)
@@ -2059,6 +2072,7 @@ def _render_detalhe(
         demanda_ctx,
         proximo_passo=proximo_passo,
         pode_concluir=pode_concluir,
+        pronta_para_concluir=pronta_para_concluir,
         pode_atualizar=bool(permitidos or pode_observar),
         aviso_ao_morador=aviso_ao_morador,
         previa_do_morador=previa_do_morador,
@@ -3134,17 +3148,22 @@ def _sugestoes_do_momento(
     return sugestoes[:3]
 
 
-def _acoes_rapidas(request, demanda, permitidos, *, tem_evidencias) -> dict:
+def _acoes_rapidas(
+    request, demanda, permitidos, *, tem_evidencias, pode_editar
+) -> dict:
     """Os atalhos do dia a dia: a barra do celular e os ícones do cabeçalho.
 
     São as mesmas ações nos dois lugares — atualizar, anexar, mover a situação e
     trocar o responsável —, cada uma só quando a pessoa pode fazê-la. O que
-    vive no menu de três pontos continua lá.
+    vive no menu de três pontos continua lá. Trocar o responsável é editar, e
+    por isso só aparece para quem pode editar a demanda.
     """
     pode_observar = pode_adicionar_observacao(request.user, demanda)
     destino = reverse("demandas:detalhe", args=[demanda.pk])
     situacoes = _situacoes_rapidas(permitidos, demanda)
-    responsaveis = _responsaveis_disponiveis(request.user, demanda) if pode_observar else []
+    responsaveis = (
+        _responsaveis_disponiveis(request.user, demanda) if pode_editar else []
+    )
 
     itens = []
     if pode_observar and not demanda.esta_encerrada:
@@ -3741,6 +3760,36 @@ def _projeto_do_vinculo(demanda):
     }
 
 
+def _pronta_para_concluir(demanda) -> bool:
+    """Diz se a demanda está pronta para a supervisão concluir.
+
+    A operação não conclui: quem encerra é a supervisão, a síndica ou a
+    administradora. Mas quando ela dá o trabalho por feito — muda a situação
+    para "Aguardando" ou conta a novidade que o domínio lê como "feito" —, a
+    demanda ganha um sinal para quem pode fechar o ciclo. Não há campo novo: o
+    sinal vem do último fato do histórico — quem o registrou e o que ele diz.
+    """
+    if demanda.esta_encerrada:
+        return False
+    evento = demanda.ultima_movimentacao
+    if evento is None or evento.usuario_id is None:
+        return False
+    # Só a operação acende o sinal: se a gestão mexeu por último, não é o caso.
+    eh_operacao = AcessoUsuarioCondominio.objects.filter(
+        usuario_id=evento.usuario_id,
+        condominio_id=demanda.condominio_id,
+        ativo=True,
+        papel=Papel.OPERACIONAL,
+    ).exists()
+    if not eh_operacao:
+        return False
+    if evento.tipo_evento == TipoEventoDemanda.OBSERVACAO:
+        return bool((evento.dados_novos or {}).get("conclusao"))
+    if evento.tipo_evento == TipoEventoDemanda.STATUS:
+        return (evento.dados_novos or {}).get("status") == StatusDemanda.AGUARDANDO
+    return False
+
+
 def _demanda_para_tela(demanda, usuario=None):
     """A demanda como a linha da lista precisa dela.
 
@@ -3830,6 +3879,9 @@ def _demanda_para_tela(demanda, usuario=None):
         # aparece para quem tem a conclusão entre as situações que alcança. A
         # mesma marca decide se a linha entra na conclusão em lote.
         "pode_concluir": pode_concluir,
+        # O sinal para quem fecha o ciclo: a operação deu o trabalho por feito,
+        # mas não concluiu. Só faz sentido para quem pode concluir a demanda.
+        "pronta_para_concluir": pode_concluir and _pronta_para_concluir(demanda),
         # A outra ação direta da linha: contar novidade. A janela que ela abre é
         # a mesma de registrar atualização, e é lá que a evidência entra.
         "contar_novidade": pode_contar,
@@ -3922,6 +3974,7 @@ def _topo_da_demanda(
     *,
     proximo_passo,
     pode_concluir,
+    pronta_para_concluir=False,
     pode_atualizar,
     aviso_ao_morador,
     previa_do_morador,
@@ -3956,6 +4009,16 @@ def _topo_da_demanda(
                 "texto": f"Prioridade {demanda['prioridade'].lower()}",
                 "tom": _chip_tom(demanda["prioridade_tom"]),
             },
+        )
+    # A operação deu o trabalho por feito e não concluiu: o chip lembra quem
+    # pode fechar o ciclo de que a demanda está esperando só a conclusão.
+    if pronta_para_concluir:
+        chips.append(
+            {
+                "icone": "bx-check-double",
+                "texto": "Pronta para concluir",
+                "tom": "teal",
+            }
         )
     if demanda["local_detalhe"]:
         chips.append(

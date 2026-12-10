@@ -77,10 +77,11 @@ class VisibilidadeTests(TestCase):
         self.assertTrue(condominios_para_criar(supervisora).exists())
         self.assertFalse(condominios_para_gerenciar(supervisora).exists())
 
-    def test_operacional_ve_mas_nao_cria(self):
+    def test_operacional_nao_ve(self):
+        # O módulo inteiro saiu do perfil da operação: ela não vê nem cria rotinas.
         operacional = criar_pessoa("op@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
-        self.assertTrue(condominios_para_ver(operacional).exists())
+        self.assertFalse(condominios_para_ver(operacional).exists())
         self.assertFalse(pode_criar_em_algum_condominio(operacional))
         self.assertFalse(pode_criar_rotina(operacional, self.condominio))
 
@@ -190,13 +191,15 @@ class DecisaoSobreAExecucaoTests(BaseDePermissoes):
             situacoes_permitidas_para(self.supervisora, execucao),
         )
 
-    def test_operacao_responsavel_alcanca_a_ocorrencia(self):
+    def test_operacao_nao_alcanca_a_ocorrencia_nem_sendo_responsavel(self):
+        # Mesmo sendo responsável, a operação saiu do módulo: quem conduz a
+        # ocorrência é a supervisão ou quem responde pelo condomínio.
         rotina = self._rotina(responsavel=self.operacional)
         execucao = self._pendente(rotina)
-        self.assertTrue(pode_ver_execucao(self.operacional, execucao))
-        self.assertTrue(pode_iniciar(self.operacional, execucao))
-        self.assertTrue(pode_concluir(self.operacional, execucao))
-        self.assertTrue(pode_ignorar(self.operacional, execucao))
+        self.assertFalse(pode_ver_execucao(self.operacional, execucao))
+        self.assertFalse(pode_iniciar(self.operacional, execucao))
+        self.assertFalse(pode_concluir(self.operacional, execucao))
+        self.assertFalse(pode_ignorar(self.operacional, execucao))
         self.assertFalse(pode_cancelar_execucao(self.operacional, execucao))
 
     def test_operacao_nao_responsavel_nao_alcanca(self):
@@ -298,7 +301,8 @@ class ResponsaveisElegiveisTests(TestCase):
         elegiveis = usuarios_elegiveis_como_responsavel(self.condominio)
         self.assertIn(sindica, elegiveis)
         self.assertIn(supervisora, elegiveis)
-        self.assertIn(operacional, elegiveis)
+        # A operação saiu do módulo: não pode responder por uma rotina.
+        self.assertNotIn(operacional, elegiveis)
         self.assertNotIn(morador, elegiveis)
         self.assertNotIn(de_fora, elegiveis)
 

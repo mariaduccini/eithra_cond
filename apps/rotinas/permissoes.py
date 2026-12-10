@@ -11,16 +11,16 @@ operacionais, gera ocorrência, inicia, conclui e ignora —, mas não desativa 
 rotina estrutural nem cancela execução: as duas coisas continuam sendo de quem
 responde pelo condomínio.
 
-A operação não administra rotina nenhuma. O que ela enxerga são as ocorrências
-atribuídas a ela, e só elas: iniciar, concluir e registrar o que encontrou. Sem
-vínculo com o condomínio, ou fora do papel que alcança o módulo, a resposta é
-negar — nunca abrir por conta própria.
+A operação não entra nesta fase: as rotinas e as ocorrências são de quem
+responde pelo condomínio ou supervisiona. Sem vínculo com o condomínio, ou fora
+do papel que alcança o módulo, a resposta é negar — nunca abrir por conta
+própria.
 
 A pergunta "esta pessoa acessa este condomínio?" continua em
 ``apps.condominios.acesso``, para não haver duas respostas para a mesma pergunta.
 """
 from django.contrib.auth import get_user_model
-from django.db.models import Q, QuerySet
+from django.db.models import QuerySet
 
 from apps.condominios.acesso import condominios_com_papel
 from apps.condominios.constants import Papel
@@ -35,16 +35,12 @@ PAPEIS_QUE_GERENCIAM = frozenset({Papel.ADMINISTRADORA, Papel.SINDICA})
 # A supervisão cria e opera a rotina, sem desativá-la nem cancelar ocorrência.
 PAPEIS_QUE_CRIAM = PAPEIS_QUE_GERENCIAM | {Papel.SUPERVISORA}
 
-# A operação só atua sobre as ocorrências que são dela.
-PAPEIS_QUE_OPERAM = frozenset({Papel.OPERACIONAL})
+# As rotinas são de quem responde pelo condomínio ou supervisiona. A operação
+# não entra nesta fase: o módulo inteiro sai do perfil dela.
+PAPEIS_QUE_OPERAM = frozenset()
 
 # Quem enxerga o módulo. Portaria e morador não entram nesta fase.
 PAPEIS_QUE_VEEM = PAPEIS_QUE_CRIAM | PAPEIS_QUE_OPERAM
-
-# Movimentos que a operação alcança em uma ocorrência que é dela.
-SITUACOES_DE_QUEM_OPERA = frozenset(
-    {StatusExecucao.EM_ANDAMENTO, StatusExecucao.CONCLUIDA, StatusExecucao.IGNORADA}
-)
 
 
 def _com_papel(usuario, papeis: frozenset[str]) -> QuerySet[Condominio]:
@@ -113,20 +109,11 @@ def rotinas_para_ver(usuario) -> QuerySet[RotinaRecorrente]:
 def execucoes_para_ver(usuario) -> QuerySet[ExecucaoRotina]:
     """Execuções que esta pessoa alcança agora.
 
-    É a mesma lista para todo mundo, com o conteúdo filtrado pela regra: quem
-    responde ou supervisiona vê as ocorrências dos condomínios em que opera; a
-    operação vê apenas aquelas em que é responsável. Sem vínculo, a resposta é
-    vazia.
+    São as ocorrências dos condomínios em que a pessoa responde ou supervisiona.
+    Sem vínculo, a resposta é vazia.
     """
-    criam = _com_papel(usuario, PAPEIS_QUE_CRIAM)
-    operacao = _com_papel(usuario, PAPEIS_QUE_OPERAM)
-
     return ExecucaoRotina.objects.filter(
-        Q(condominio__in=criam)
-        | Q(
-            condominio__in=operacao,
-            responsavel_id=getattr(usuario, "pk", None),
-        )
+        condominio__in=_com_papel(usuario, PAPEIS_QUE_CRIAM)
     )
 
 
@@ -209,9 +196,8 @@ def pode_administrar_rotina(usuario, rotina) -> bool:
 def pode_ver_execucao(usuario, execucao) -> bool:
     """Diz se a pessoa pode consultar esta ocorrência agora.
 
-    Quem responde ou supervisiona alcança todas as ocorrências do condomínio. A
-    operação alcança apenas aquelas em que é responsável. Sem certeza, a resposta
-    é negar.
+    Quem responde ou supervisiona alcança todas as ocorrências do condomínio.
+    Sem certeza, a resposta é negar.
     """
     if execucao is None or not getattr(execucao, "pk", None):
         return False
@@ -220,15 +206,7 @@ def pode_ver_execucao(usuario, execucao) -> bool:
     if condominio is None or not getattr(condominio, "pk", None):
         return False
 
-    papeis = _papeis_do_usuario(usuario, condominio)
-
-    if papeis & PAPEIS_QUE_CRIAM:
-        return True
-
-    if Papel.OPERACIONAL in papeis:
-        return execucao.responsavel_id == getattr(usuario, "pk", None)
-
-    return False
+    return bool(_papeis_do_usuario(usuario, condominio) & PAPEIS_QUE_CRIAM)
 
 
 def situacoes_permitidas_para(usuario, execucao) -> frozenset[str]:
@@ -255,11 +233,6 @@ def situacoes_permitidas_para(usuario, execucao) -> frozenset[str]:
             for situacao in StatusExecucao.values
             if situacao != StatusExecucao.CANCELADA
         )
-
-    if Papel.OPERACIONAL in papeis:
-        if execucao.responsavel_id != getattr(usuario, "pk", None):
-            return frozenset()
-        return frozenset(SITUACOES_DE_QUEM_OPERA)
 
     return frozenset()
 

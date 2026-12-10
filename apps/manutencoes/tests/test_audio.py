@@ -1,7 +1,8 @@
 """Falar uma manutenção: a fala vira o mesmo texto que seria digitado.
 
 A manutenção mostra o microfone a quem escreve o texto livre — quem a registra
-neste condomínio ou quem executa o serviço sob sua responsabilidade. O áudio
+neste condomínio. O módulo inteiro saiu do perfil da operação: o operacional,
+mesmo responsável, não abre a manutenção nem dita nela. O áudio
 tem uma responsabilidade única: transformar o recado falado no texto que a
 pessoa digitaria. Nada de interpretar, nada de registrar.
 
@@ -115,8 +116,8 @@ class ManutencaoPorAudioTests(TestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(resposta.json(), {"texto": SENTENCA})
 
-    def test_o_operacional_que_executa_a_manutencao_transcreve(self):
-        """O responsável pela execução escreve o que foi feito — e pode ditar."""
+    def test_o_operacional_nao_dita_nem_sendo_responsavel(self):
+        """A operação saiu do módulo: nem responsável, ela dita nesta manutenção."""
         manutencao = self._manutencao(responsavel=self.operacional)
         self.client.force_login(self.operacional)
 
@@ -125,13 +126,11 @@ class ManutencaoPorAudioTests(TestCase):
             with override_settings(**CONFIGURADO):
                 resposta = self._ditar(manutencao)
 
-        self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(resposta.json(), {"texto": SENTENCA})
+        self.assertEqual(resposta.status_code, 404)
 
     def test_a_resposta_nao_traz_o_sinal_de_avancar(self):
         """Só a transcrição de Demandas diz se a fala basta para seguir."""
-        manutencao = self._manutencao(responsavel=self.operacional)
-        self.client.force_login(self.operacional)
+        manutencao = self._manutencao()
 
         with patch("apps.core.audio.urllib.request.urlopen") as urlopen:
             urlopen.return_value = RespostaFalsa(corpo_json({"text": SENTENCA}))
@@ -196,8 +195,7 @@ class ManutencaoPorAudioTests(TestCase):
     @override_settings(**CONFIGURADO)
     @patch("apps.core.audio.urllib.request.urlopen")
     def test_sem_arquivo_e_recusado_antes_do_servico(self, urlopen):
-        self.client.force_login(self.operacional)
-        manutencao = self._manutencao(responsavel=self.operacional)
+        manutencao = self._manutencao()
 
         resposta = self._ditar(manutencao, audio=SimpleUploadedFile("vazio", b"", "audio/webm"))
 
@@ -223,8 +221,8 @@ class TelaDaManutencaoTests(TestCase):
         )
 
     @override_settings(**CONFIGURADO)
-    def test_o_operacional_ve_o_microfone_apontando_para_o_proprio_endpoint(self):
-        self.client.force_login(self.operacional)
+    def test_quem_registra_ve_o_microfone_apontando_para_o_proprio_endpoint(self):
+        self.client.force_login(self.gestao)
 
         resposta = self.client.get(
             reverse("manutencoes:detalhe", args=[self.manutencao.pk])
@@ -235,3 +233,12 @@ class TelaDaManutencaoTests(TestCase):
         self.assertIn(reverse("manutencoes:transcrever"), conteudo)
         self.assertIn(f"manutencao={self.manutencao.pk}", conteudo)
         self.assertNotIn(reverse("demandas:transcrever"), conteudo)
+
+    def test_o_operacional_nao_abre_o_detalhe_nem_sendo_responsavel(self):
+        self.client.force_login(self.operacional)
+
+        resposta = self.client.get(
+            reverse("manutencoes:detalhe", args=[self.manutencao.pk])
+        )
+
+        self.assertEqual(resposta.status_code, 404)

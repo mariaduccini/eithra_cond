@@ -23,18 +23,20 @@ from .constants import StatusDemanda
 PAPEIS_QUE_GERENCIAM = frozenset({Papel.ADMINISTRADORA, Papel.SINDICA})
 
 # A supervisão acompanha e registra, sem responder pelo condomínio: cria e move a
-# situação, mas não cancela e não edita o conteúdo alheio.
-PAPEIS_QUE_CRIAM = PAPEIS_QUE_GERENCIAM | {Papel.SUPERVISORA}
+# situação, mas não cancela e não edita o conteúdo alheio. A operação também cria
+# — registrar a demanda na ponta é o mesmo ato de contar o que aconteceu.
+PAPEIS_QUE_CRIAM = PAPEIS_QUE_GERENCIAM | {Papel.SUPERVISORA, Papel.OPERACIONAL}
 
-# A operação participa do dia a dia: vê as demandas do condomínio, move a
-# situação e conclui o que é dela. Não cancela nem edita o conteúdo.
+# A operação atualiza o que já está aberto: conta novidade e move a situação
+# entre as três de quem opera. Não conclui, não cancela e não edita o conteúdo.
 PAPEIS_QUE_OPERAM = frozenset({Papel.OPERACIONAL})
 
 # Quem enxerga o módulo. Portaria e morador não entram nesta fase.
 PAPEIS_QUE_VEEM = PAPEIS_QUE_CRIAM | PAPEIS_QUE_OPERAM
 
-# Situações que quem não responde pelo condomínio alcança. Concluir depende de
-# ser o responsável — por isso não entra aqui.
+# Situações que quem não responde pelo condomínio alcança. Concluir fica com a
+# supervisão, a síndica e a administradora — por isso não entra aqui, nem quando
+# a operação é a responsável.
 SITUACOES_DE_QUEM_OPERA = frozenset(
     {StatusDemanda.ABERTA, StatusDemanda.EM_ANDAMENTO, StatusDemanda.AGUARDANDO}
 )
@@ -180,10 +182,10 @@ def status_permitidos_para(usuario, demanda) -> frozenset[str]:
         )
 
     if Papel.OPERACIONAL in papeis:
-        permitidos = set(SITUACOES_DE_QUEM_OPERA)
-        if demanda.responsavel_id == getattr(usuario, "pk", None):
-            permitidos.add(StatusDemanda.CONCLUIDA)
-        return frozenset(permitidos)
+        # A operação move só entre as três situações de quem opera. Concluir
+        # fica com a supervisão, a síndica e a administradora — mesmo quando ela
+        # é a responsável pela demanda.
+        return frozenset(SITUACOES_DE_QUEM_OPERA)
 
     return frozenset()
 

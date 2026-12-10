@@ -236,7 +236,7 @@ class CompraConfirmadaDaManutencaoTests(BaseDeCompraDaDemanda):
         self.assertContains(resposta, "Comprar material")
         self.assertContains(resposta, f"manutencao={manutencao.pk}")
 
-        # Quem opera o estoque mas não registra compra não vê a ação.
+        # A operação saiu do módulo: nem abre a manutenção para ver a ação.
         operacional = criar_pessoa("operacional@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
         manutencao.responsavel = operacional
@@ -246,5 +246,4 @@ class CompraConfirmadaDaManutencaoTests(BaseDeCompraDaDemanda):
         sem_acao = self.client.get(
             reverse("manutencoes:detalhe", args=[manutencao.pk])
         )
-        self.assertEqual(sem_acao.status_code, 200)
-        self.assertNotContains(sem_acao, "Comprar material")
+        self.assertEqual(sem_acao.status_code, 404)

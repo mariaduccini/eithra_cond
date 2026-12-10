@@ -8,8 +8,8 @@ Administradora e síndica respondem pelo condomínio: criam, editam, atribuem,
 movem, concluem e cancelam. A supervisão acompanha e registra — cria, edita os
 dados operacionais, atribui responsável, define local, equipamento e fornecedor,
 registra custos, inicia, coloca em aguardando e conclui —, mas não cancela nem
-administra cadastros. A operação participa apenas daquilo que é dela: sem ser
-responsável, não mexe em nada.
+administra cadastros. A operação não entra nesta fase: o módulo inteiro sai do
+perfil dela.
 
 A pergunta "esta pessoa acessa este condomínio?" continua em
 ``apps.condominios.acesso``, para não haver duas respostas para a mesma pergunta.
@@ -36,22 +36,12 @@ PAPEIS_QUE_ADMINISTRAM_MODELOS = frozenset({Papel.ADMINISTRADORA})
 # A supervisão cria e opera a manutenção, sem cancelar nem administrar cadastros.
 PAPEIS_QUE_CRIAM = PAPEIS_QUE_GERENCIAM | {Papel.SUPERVISORA}
 
-# A operação só atua sobre o que está sob responsabilidade dela.
-PAPEIS_QUE_OPERAM = frozenset({Papel.OPERACIONAL})
+# As manutenções são de quem responde pelo condomínio ou supervisiona. A operação
+# não entra nesta fase: o módulo inteiro sai do perfil dela.
+PAPEIS_QUE_OPERAM = frozenset()
 
 # Quem enxerga o módulo. Portaria e morador não entram nesta fase.
 PAPEIS_QUE_VEEM = PAPEIS_QUE_CRIAM | PAPEIS_QUE_OPERAM
-
-# Movimentos que quem não responde pelo condomínio alcança. Concluir depende de
-# ser o responsável — por isso não entra aqui.
-SITUACOES_DE_QUEM_OPERA = frozenset(
-    {
-        StatusManutencao.ABERTA,
-        StatusManutencao.PROGRAMADA,
-        StatusManutencao.EM_ANDAMENTO,
-        StatusManutencao.AGUARDANDO,
-    }
-)
 
 
 def _com_papel(usuario, papeis: frozenset[str]) -> QuerySet[Condominio]:
@@ -225,13 +215,6 @@ def status_permitidos_para(usuario, manutencao) -> frozenset[str]:
             if situacao != StatusManutencao.CANCELADA
         )
 
-    if Papel.OPERACIONAL in papeis:
-        if manutencao.responsavel_id != getattr(usuario, "pk", None):
-            return frozenset()
-        permitidos = set(SITUACOES_DE_QUEM_OPERA)
-        permitidos.add(StatusManutencao.CONCLUIDA)
-        return frozenset(permitidos)
-
     return frozenset()
 
 
@@ -328,10 +311,7 @@ def pode_anexar_evidencia(usuario, manutencao) -> bool:
     """Diz se a pessoa pode anexar uma prova a esta manutenção.
 
     Anexar é o mesmo ato de quem opera a manutenção: quem responde pelo
-    condomínio, a supervisão e o responsável sob cuja mão o serviço acontece.
-    Não é privilégio novo, e não se amplia sozinho — o operacional só anexa ao
-    que é dele, e o fornecedor externo não tem acesso nesta fase. Sem certeza, a
-    resposta é negar.
+    condomínio ou supervisiona. Sem certeza, a resposta é negar.
     """
     if not pode_ver_manutencao(usuario, manutencao):
         return False
@@ -340,13 +320,7 @@ def pode_anexar_evidencia(usuario, manutencao) -> bool:
     if condominio is None or not getattr(condominio, "pk", None):
         return False
 
-    if condominios_para_criar(usuario).filter(pk=condominio.pk).exists():
-        return True
-
-    papeis = _papeis_do_usuario(usuario, condominio)
-    return Papel.OPERACIONAL in papeis and manutencao.responsavel_id == getattr(
-        usuario, "pk", None
-    )
+    return condominios_para_criar(usuario).filter(pk=condominio.pk).exists()
 
 
 def usuarios_elegiveis_como_responsavel(condominio) -> QuerySet:

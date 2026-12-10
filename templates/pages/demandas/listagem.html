@@ -193,6 +193,9 @@
                 <td class="eithra-col-responsavel small d-none d-xl-table-cell"><div class="eithra-duas-linhas" title="{{ demanda.responsavel }}">{{ demanda.responsavel }}</div></td>
                 <td class="eithra-col-situacao">
                   <span class="badge bg-label-{{ demanda.situacao_tom }}">{{ demanda.situacao_rotulo }}</span>
+                  {% if demanda.pronta_para_concluir %}
+                    <span class="eithra-chip eithra-chip--teal ms-1"><i class="bx bx-check-double" aria-hidden="true"></i>Pronta para concluir</span>
+                  {% endif %}
                   {% comment %}Quando o morador já respondeu, o sinal da avaliação fica
                   discreto ao lado da situação: só lembra quem olha a grade que já há
                   um retorno de quem pediu.{% endcomment %}

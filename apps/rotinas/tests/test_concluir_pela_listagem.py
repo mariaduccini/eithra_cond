@@ -73,18 +73,16 @@ class IconeDeConcluirTests(BaseDaListagem):
             resposta, reverse("rotinas:concluir", args=[execucao.pk])
         )
 
-    def test_sem_poder_sobre_a_ocorrencia_nao_ha_icone(self):
-        execucao = self._pendente(self._rotina())
+    def test_sem_poder_sobre_a_ocorrencia_nao_abre_a_lista(self):
+        # A operação saiu do módulo: não há lista de ocorrências para ela.
+        self._pendente(self._rotina())
         outra = criar_pessoa("op@exemplo.test", "Operacional")
         criar_vinculo(outra, self.condominio, papel=Papel.OPERACIONAL)
 
         self.client.force_login(outra)
         resposta = self.client.get(reverse("rotinas:execucoes"))
 
-        self.assertEqual(resposta.status_code, 200)
-        self.assertNotContains(
-            resposta, reverse("rotinas:concluir", args=[execucao.pk])
-        )
+        self.assertEqual(resposta.status_code, 404)
 
 
 class ConclusaoComPendenciaTests(BaseDaListagem):

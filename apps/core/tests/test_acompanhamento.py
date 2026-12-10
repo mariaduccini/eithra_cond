@@ -461,34 +461,32 @@ class SegurancaDaJornadaTests(BaseDaJornada):
         self.client.force_login(morador)
         self.assertEqual(self.tela(ORIGEM_MANUTENCAO, manutencao.pk).status_code, 404)
 
-    def test_quem_nao_pode_operar_nao_recebe_os_gestos(self):
-        manutencao = _manutencao(
-            self.condominio, self.supervisora, data_prevista=self.hoje
-        )
+    def test_quem_nao_pode_concluir_nao_recebe_o_gesto_de_encerrar(self):
+        # A operação acompanha a demanda — vê e registra o que sabe —, mas não
+        # conclui: o gesto de encerrar não é oferecido.
+        demanda = _demanda(self.condominio, self.supervisora)
         operacional = criar_pessoa("op@exemplo.test", "Operação")
         criar_vinculo(operacional, self.condominio, Papel.OPERACIONAL)
         self.client.force_login(operacional)
 
-        resposta = self.tela(ORIGEM_MANUTENCAO, manutencao.pk)
+        resposta = self.tela(ORIGEM_DEMANDA, demanda.pk)
         self.assertEqual(resposta.status_code, 200)
-        self.assertContains(resposta, manutencao.titulo)
-        self.assertNotContains(resposta, "Iniciar acompanhamento")
-        self.assertNotContains(resposta, "Registrar atualização")
+        self.assertContains(resposta, demanda.titulo)
+        self.assertContains(resposta, "Registrar atualização")
         self.assertNotContains(resposta, "Encerrar acompanhamento")
 
-    def test_quem_nao_pode_operar_tem_o_gesto_negado(self):
-        manutencao = _manutencao(
-            self.condominio, self.supervisora, data_prevista=self.hoje
-        )
+    def test_quem_nao_pode_concluir_tem_o_gesto_negado(self):
+        demanda = _demanda(self.condominio, self.supervisora)
         operacional = criar_pessoa("op@exemplo.test", "Operação")
         criar_vinculo(operacional, self.condominio, Papel.OPERACIONAL)
         self.client.force_login(operacional)
 
-        resposta = self.gesto(ORIGEM_MANUTENCAO, manutencao.pk, gesto="iniciar", follow=True)
-        self.assertContains(resposta, "Você não pode iniciar este acompanhamento.")
-        manutencao.refresh_from_db()
-        self.assertEqual(manutencao.status, StatusManutencao.ABERTA)
-        self.assertIsNone(manutencao.data_inicio)
+        resposta = self.gesto(
+            ORIGEM_DEMANDA, demanda.pk, gesto="encerrar", texto="Feito.", follow=True
+        )
+        self.assertContains(resposta, "Você não pode encerrar este acompanhamento.")
+        demanda.refresh_from_db()
+        self.assertEqual(demanda.status, StatusDemanda.ABERTA)
 
 
 class RegressaoDaJornadaTests(TestCase):

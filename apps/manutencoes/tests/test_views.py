@@ -296,16 +296,18 @@ class ListagemEFiltrosTests(BaseDeTelas):
         titulos = [linha["titulo"] for linha in resposta.context["manutencoes"]]
         self.assertNotIn("Fora da operação", titulos)
 
-    def test_minhas_manutencoes(self):
+    def test_operacao_nao_ve_as_manutencoes(self):
+        # O módulo saiu do perfil da operação: nem o filtro "minhas" a abre.
         operacional = criar_pessoa("op@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
         self._manutencao(titulo="Minha", responsavel=operacional)
         self._manutencao(titulo="De outro")
 
         self.client.force_login(operacional)
-        resposta = self.client.get(reverse("manutencoes:listagem"), {"minhas": "on"})
-        titulos = [linha["titulo"] for linha in resposta.context["manutencoes"]]
-        self.assertEqual(titulos, ["Minha"])
+        self.assertEqual(
+            self.client.get(reverse("manutencoes:listagem"), {"minhas": "on"}).status_code,
+            404,
+        )
 
     def test_filtro_por_local_e_equipamento(self):
         casa = criar_local(self.condominio, "Casa de máquinas")
@@ -452,9 +454,9 @@ class AcoesTests(BaseDeTelas):
             reverse("manutencoes:mudar_status", args=[manutencao.pk]),
             {"acao": StatusManutencao.EM_ANDAMENTO},
         )
-        self.assertEqual(resposta.status_code, 403)
+        self.assertEqual(resposta.status_code, 404)
 
-    def test_operacional_responsavel_conclui(self):
+    def test_operacional_nao_conclui_nem_sendo_responsavel(self):
         operacional = criar_pessoa("op@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
         manutencao = self._manutencao(responsavel=operacional)
@@ -463,9 +465,9 @@ class AcoesTests(BaseDeTelas):
             reverse("manutencoes:concluir", args=[manutencao.pk]),
             {"descricao_servico": "Serviço feito pelo operacional."},
         )
-        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(resposta.status_code, 404)
         manutencao.refresh_from_db()
-        self.assertEqual(manutencao.status, StatusManutencao.CONCLUIDA)
+        self.assertNotEqual(manutencao.status, StatusManutencao.CONCLUIDA)
 
     def test_alternar_ativo_retira_da_operacao(self):
         manutencao = self._manutencao()
@@ -540,12 +542,12 @@ class AcoesTests(BaseDeTelas):
 
 
 class VozNaExecucaoTests(BaseDeTelas):
-    """O microfone aparece também para quem executa, não só para quem cria.
+    """O microfone aparece para quem escreve o texto livre desta manutenção.
 
-    Ditar é escrever: o microfone segue a permissão de escrever o texto livre
-    desta manutenção. Quem a registra no condomínio já o via; quem executa o
-    serviço sob sua responsabilidade passa a vê-lo também. Quem não pode nada
-    com ela continua sem microfone, mesmo com o serviço de voz configurado.
+    Ditar é escrever: o microfone segue a permissão de escrever o texto livre.
+    Quem a registra no condomínio o vê; quem não pode nada com ela — inclusive a
+    operação, que saiu do módulo — não o vê, nem com o serviço de voz
+    configurado.
     """
 
     def _operacional(self, email="op@exemplo.test"):
@@ -557,27 +559,20 @@ class VozNaExecucaoTests(BaseDeTelas):
         return self.client.get(reverse("manutencoes:detalhe", args=[manutencao.pk]))
 
     @patch("apps.manutencoes.views.audio.disponivel", return_value=True)
-    def test_operacional_responsavel_ve_o_microfone(self, _disponivel):
+    def test_operacao_nao_abre_o_detalhe_nem_sendo_responsavel(self, _disponivel):
         operacional = self._operacional()
         manutencao = self._manutencao(responsavel=operacional)
         self.client.force_login(operacional)
 
-        resposta = self._detalhe(manutencao)
-
-        self.assertEqual(resposta.status_code, 200)
-        self.assertContains(resposta, "data-eithra-ditar")
-        self.assertContains(resposta, "js/eithra-ditar.js")
+        self.assertEqual(self._detalhe(manutencao).status_code, 404)
 
     @patch("apps.manutencoes.views.audio.disponivel", return_value=True)
-    def test_operacional_sem_responsabilidade_nao_ve_o_microfone(self, _disponivel):
+    def test_operacao_sem_responsabilidade_nao_abre_o_detalhe(self, _disponivel):
         operacional = self._operacional()
         manutencao = self._manutencao()
         self.client.force_login(operacional)
 
-        resposta = self._detalhe(manutencao)
-
-        self.assertEqual(resposta.status_code, 200)
-        self.assertNotContains(resposta, "js/eithra-ditar.js")
+        self.assertEqual(self._detalhe(manutencao).status_code, 404)
 
     @patch("apps.manutencoes.views.audio.disponivel", return_value=True)
     def test_quem_cria_continua_vendo_o_microfone(self, _disponivel):
@@ -589,13 +584,10 @@ class VozNaExecucaoTests(BaseDeTelas):
 
     @patch("apps.manutencoes.views.audio.disponivel", return_value=False)
     def test_sem_servico_de_voz_nao_ha_microfone(self, _disponivel):
-        operacional = self._operacional()
-        manutencao = self._manutencao(responsavel=operacional)
-        self.client.force_login(operacional)
+        manutencao = self._manutencao()
 
         resposta = self._detalhe(manutencao)
 
-        self.assertEqual(resposta.status_code, 200)
         self.assertNotContains(resposta, "js/eithra-ditar.js")
 
 

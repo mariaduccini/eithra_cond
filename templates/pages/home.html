@@ -33,7 +33,7 @@
         </p>
       </div>
 
-      {% if not experiencia_morador %}
+      {% if not experiencia_morador and not so_operacional %}
         <p class="eithra-home-marcador{% if total_de_hoje %} eithra-home-marcador--atencao{% else %} eithra-home-marcador--ok{% endif %}">
           <span class="eithra-home-marcador-icone{% if total_de_hoje %} eithra-home-marcador-icone--atencao{% endif %}" aria-hidden="true">
             <i class="bx {% if total_de_hoje %}bx-error-circle{% else %}bx-check-circle{% endif %}"></i>
@@ -44,6 +44,20 @@
         </p>
       {% endif %}
     </header>
+
+    {% comment %}
+      O atalho grande da operação: registrar uma demanda nova, de preferência
+      falando. É o gesto que abre o dia dela — leva ao registro com o microfone
+      já à mão. Os demais assuntos vivem nos blocos abaixo: o "Meu dia" e as
+      Demandas.
+    {% endcomment %}
+    {% if so_operacional %}
+      <section class="eithra-home-secao">
+        <a class="btn btn-primary w-100 py-3 eithra-atalho-voz" href="{% url 'demandas:listagem' %}?abrir=criar">
+          <i class="bx bx-microphone me-2" aria-hidden="true"></i> Registrar demanda por voz
+        </a>
+      </section>
+    {% endif %}
 
     {% if condominios_financeiros|length > 1 %}
       <form class="eithra-home-condominio" method="get">
@@ -285,6 +299,11 @@
           </section>
         {% endif %}
 
+        {% comment %}
+          O bloco "Hoje" é a leitura das manutenções — não é do perfil da
+          operação, que cuida só de demandas. Fica fora da home dela.
+        {% endcomment %}
+        {% if not so_operacional %}
         <section class="eithra-home-secao">
           <div class="eithra-home-secao-topo">
             <div class="eithra-home-secao-texto">
@@ -338,6 +357,7 @@
             </div>
           {% endif %}
         </section>
+        {% endif %}
       </div>
 
       <aside class="eithra-home-lateral">

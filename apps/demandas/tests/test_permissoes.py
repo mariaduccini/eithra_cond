@@ -76,8 +76,10 @@ class CriacaoTests(TestCase):
     def test_supervisora_cria(self):
         self.assertTrue(self._pode_criar(Papel.SUPERVISORA, "supervisora@exemplo.test"))
 
-    def test_operacional_nao_cria(self):
-        self.assertFalse(self._pode_criar(Papel.OPERACIONAL, "operacional@exemplo.test"))
+    def test_operacional_cria(self):
+        # Registrar a demanda na ponta é o mesmo ato de contar o que aconteceu:
+        # a operação inclui demanda, sem gerenciá-la.
+        self.assertTrue(self._pode_criar(Papel.OPERACIONAL, "operacional@exemplo.test"))
 
     def test_morador_nao_cria(self):
         self.assertFalse(self._pode_criar(Papel.MORADOR, "morador@exemplo.test"))
@@ -146,18 +148,20 @@ class StatusPermitidosTests(TestCase):
         self.assertNotIn(StatusDemanda.CANCELADA, permitidos)
         self.assertIn(StatusDemanda.CONCLUIDA, permitidos)
 
-    def test_operacional_move_mas_so_conclui_sendo_responsavel(self):
+    def test_operacional_move_entre_as_tres_de_quem_opera(self):
         operacional = self._pessoa_com(Papel.OPERACIONAL, "op@exemplo.test")
         permitidos = status_permitidos_para(operacional, self.demanda)
         self.assertIn(StatusDemanda.EM_ANDAMENTO, permitidos)
+        self.assertIn(StatusDemanda.AGUARDANDO, permitidos)
         self.assertNotIn(StatusDemanda.CONCLUIDA, permitidos)
         self.assertNotIn(StatusDemanda.CANCELADA, permitidos)
 
-    def test_operacional_responsavel_conclui(self):
+    def test_operacional_nao_conclui_nem_sendo_responsavel(self):
         operacional = self._pessoa_com(Papel.OPERACIONAL, "op@exemplo.test")
         self.demanda.responsavel = operacional
         self.demanda.save(update_fields=["responsavel"])
-        self.assertIn(
+        # Concluir fica com a supervisão, a síndica e a administradora.
+        self.assertNotIn(
             StatusDemanda.CONCLUIDA,
             status_permitidos_para(operacional, self.demanda),
         )

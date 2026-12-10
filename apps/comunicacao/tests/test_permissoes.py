@@ -63,9 +63,12 @@ class PermissoesDaComunicacaoTests(TestCase):
             permissoes.pode_editar_comunicacao(usuario, self.comunicacao)
         )
 
-    def test_operacao_apenas_acompanha(self):
+    def test_operacao_nao_enxerga_a_comunicacao(self):
         usuario = self._usuario_com(Papel.OPERACIONAL)
-        self.assertTrue(permissoes.pode_ver_comunicacao(usuario, self.comunicacao))
+        # O módulo saiu do perfil da operação: ela não vê nem acompanha.
+        self.assertFalse(
+            permissoes.pode_ver_comunicacao(usuario, self.comunicacao)
+        )
         self.assertFalse(permissoes.pode_criar_comunicacao(usuario, self.condominio))
         self.assertFalse(
             permissoes.pode_editar_comunicacao(usuario, self.comunicacao)

@@ -804,13 +804,27 @@ def alterar_status(
 
 
 @transaction.atomic
-def registrar_observacao(*, demanda: Demanda, usuario, texto: str):
-    """Registra o que se sabe sobre a demanda, sem mexer em nenhum campo dela."""
+def registrar_observacao(
+    *, demanda: Demanda, usuario, texto: str, conclusao: bool = False
+):
+    """Registra o que se sabe sobre a demanda, sem mexer em nenhum campo dela.
+
+    ``conclusao`` guarda, no próprio evento, que o relato foi lido como "feito".
+    Não muda a situação: serve para a supervisão enxergar, depois, que a
+    operação deu a novidade por encerrada e que a demanda está pronta para ela
+    concluir. Quem move a situação continua sendo a ação de situação.
+    """
     texto = _texto(texto)
     if not texto:
         raise ErroDeDemanda("Escreva a observação antes de registrar.")
 
-    return _registrar(demanda, usuario, TipoEventoDemanda.OBSERVACAO, texto)
+    return _registrar(
+        demanda,
+        usuario,
+        TipoEventoDemanda.OBSERVACAO,
+        texto,
+        novos={"conclusao": True} if conclusao else None,
+    )
 
 
 @transaction.atomic

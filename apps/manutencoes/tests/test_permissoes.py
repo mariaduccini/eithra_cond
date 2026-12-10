@@ -42,10 +42,11 @@ class VisibilidadeTests(TestCase):
         self.assertTrue(condominios_para_criar(supervisora).exists())
         self.assertTrue(pode_criar_manutencao(supervisora, self.condominio))
 
-    def test_operacional_ve_mas_nao_cria(self):
+    def test_operacional_nao_ve(self):
+        # O módulo inteiro saiu do perfil da operação: ela não vê nem cria.
         operacional = criar_pessoa("op@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
-        self.assertTrue(condominios_para_ver(operacional).exists())
+        self.assertFalse(condominios_para_ver(operacional).exists())
         self.assertFalse(condominios_para_criar(operacional).exists())
         self.assertFalse(pode_criar_manutencao(operacional, self.condominio))
 
@@ -116,14 +117,15 @@ class PapelTests(TestCase):
         self.assertFalse(pode_concluir(self.operacional, self.manutencao))
         self.assertFalse(pode_editar_manutencao(self.operacional, self.manutencao))
 
-    def test_operacional_responsavel_move_e_conclui(self):
+    def test_operacional_nao_move_nem_conclui_nem_sendo_responsavel(self):
+        # A operação saiu do módulo: mesmo como responsável, não move nem conclui.
         self.manutencao.responsavel = self.operacional
         self.manutencao.save(update_fields=["responsavel"])
-        self.assertTrue(pode_alterar_status(self.operacional, self.manutencao))
-        self.assertTrue(pode_concluir(self.operacional, self.manutencao))
-        self.assertNotIn(
-            StatusManutencao.CANCELADA,
+        self.assertFalse(pode_alterar_status(self.operacional, self.manutencao))
+        self.assertFalse(pode_concluir(self.operacional, self.manutencao))
+        self.assertEqual(
             status_permitidos_para(self.operacional, self.manutencao),
+            frozenset(),
         )
 
     def test_gestao_alcanca_todas_as_situacoes(self):

@@ -22,9 +22,9 @@ PAPEIS_QUE_GERENCIAM = frozenset({Papel.ADMINISTRADORA, Papel.SINDICA})
 # A supervisão acompanha e ajuda a escrever, sem responder pelo condomínio.
 PAPEIS_QUE_CRIAM = PAPEIS_QUE_GERENCIAM | {Papel.SUPERVISORA}
 
-# A operação participa do dia a dia: enxerga o que foi comunicado, e é dela que
-# costuma nascer o que precisa ser avisado.
-PAPEIS_QUE_OPERAM = frozenset({Papel.OPERACIONAL})
+# A comunicação é de quem responde pelo condomínio ou supervisiona. A operação
+# não entra nesta fase: o módulo inteiro sai do perfil dela.
+PAPEIS_QUE_OPERAM = frozenset()
 
 # Quem enxerga o módulo. Portaria e morador não entram nesta fase.
 PAPEIS_QUE_VEEM = PAPEIS_QUE_CRIAM | PAPEIS_QUE_OPERAM

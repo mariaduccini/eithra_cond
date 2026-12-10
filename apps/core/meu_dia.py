@@ -38,6 +38,48 @@ PAPEIS_DO_MEU_DIA = frozenset(
 # próprio dia. Não é um "meu dia" delas: é a leitura do dia de outra pessoa.
 PAPEIS_QUE_ACOMPANHAM = frozenset({Papel.ADMINISTRADORA, Papel.SINDICA})
 
+# Quem conduz só demandas: a operação. As rotinas e as manutenções saíram do
+# perfil dela nesta fase — o que ela conduz é a demanda que acompanha ou que
+# registrou.
+PAPEIS_DE_QUEM_SO_CONDUZ_DEMANDAS = frozenset({Papel.OPERACIONAL})
+
+# Quem responde pelo condomínio ou supervisiona nunca é lido como "só operação":
+# segue com o dia inteiro e com o painel completo, como sempre.
+PAPEIS_QUE_NAO_SAO_SO_OPERACAO = frozenset(
+    {Papel.ADMINISTRADORA, Papel.SINDICA, Papel.SUPERVISORA}
+)
+
+
+def _e_a_operacao(usuario, condominio) -> bool:
+    """Diz se, neste condomínio, a pessoa é só a operação.
+
+    A operação conduz apenas demandas. Quem também responde pelo condomínio ou
+    supervisiona no mesmo condomínio não entra aqui: continua com o dia
+    inteiro. Sem condomínio, a resposta é negar.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+    if not condominios_com_papel(usuario, PAPEIS_DE_QUEM_SO_CONDUZ_DEMANDAS).filter(
+        pk=condominio.pk
+    ).exists():
+        return False
+    return not condominios_com_papel(usuario, PAPEIS_QUE_NAO_SAO_SO_OPERACAO).filter(
+        pk=condominio.pk
+    ).exists()
+
+
+def perfil_so_operacional(usuario) -> bool:
+    """Diz se a pessoa tem apenas o perfil da operação no sistema.
+
+    É o recorte que enxuga o painel e o menu: painel, "meu dia" e demandas. Quem
+    responde pelo condomínio ou supervisiona em algum lugar não é assim lido —
+    segue com o sistema completo.
+    """
+    if not condominios_com_papel(usuario, PAPEIS_DE_QUEM_SO_CONDUZ_DEMANDAS).exists():
+        return False
+    return not condominios_com_papel(usuario, PAPEIS_QUE_NAO_SAO_SO_OPERACAO).exists()
+
+
 TIPO_ROTINA = "rotina"
 TIPO_MANUTENCAO = "manutencao"
 TIPO_DEMANDA = "demanda"
@@ -139,11 +181,16 @@ def itens_do_meu_dia(usuario, condominio, hoje=None) -> list[ItemDoMeuDia]:
     if condominio is None:
         return []
 
-    itens = [
-        *_das_rotinas(usuario, condominio, hoje),
-        *_das_manutencoes(usuario, condominio, hoje),
-        *_das_demandas(usuario, condominio, hoje),
-    ]
+    if _e_a_operacao(usuario, condominio):
+        # A operação conduz só demandas: as que acompanha e as que registrou.
+        # Rotinas e manutenções saíram do perfil dela nesta fase.
+        itens = _das_demandas(usuario, condominio, hoje, incluir_registradas=True)
+    else:
+        itens = [
+            *_das_rotinas(usuario, condominio, hoje),
+            *_das_manutencoes(usuario, condominio, hoje),
+            *_das_demandas(usuario, condominio, hoje),
+        ]
     # Atrasados primeiro, do mais antigo para o mais recente; depois os de
     # hoje. A referência de cada item é a data que o faz aparecer aqui.
     itens.sort(key=lambda item: (0 if item.atrasado else 1, item.referencia))
@@ -224,19 +271,29 @@ def _das_manutencoes(usuario, condominio, hoje) -> list[ItemDoMeuDia]:
     return itens
 
 
-def _das_demandas(usuario, condominio, hoje) -> list[ItemDoMeuDia]:
+def _das_demandas(usuario, condominio, hoje, incluir_registradas=False) -> list[ItemDoMeuDia]:
     """As demandas ativas em aberto que são minhas ou que eu acompanho.
 
     Entram as que têm prazo da próxima ação ou prazo já vencido hoje ou antes.
-    A data de referência é a mais urgente das duas que já chegaram.
+    A data de referência é a mais urgente das duas que já chegaram. Com
+    ``incluir_registradas``, entram também as demandas que a própria pessoa
+    registrou — é o que a operação conduz além do que acompanha.
     """
     if not demandas_que_vejo(usuario).filter(pk=condominio.pk).exists():
         return []
+    pessoas = Q(responsavel=usuario) | Q(responsavel_acompanhamento=usuario)
+    # A demanda só entra no "meu dia" quando o prazo já chegou — com uma exceção:
+    # a que a própria operação registrou entra desde o registro, porque é ela
+    # quem a conduz e não há prazo a esperar.
+    prazo = Q(prazo_proxima_acao__lte=hoje) | Q(prazo__lte=hoje)
+    if incluir_registradas:
+        pessoas |= Q(criado_por=usuario)
+        prazo |= Q(criado_por=usuario)
     demandas = (
         Demanda.objects.filter(condominio=condominio, ativo=True)
         .abertas()
-        .filter(Q(prazo_proxima_acao__lte=hoje) | Q(prazo__lte=hoje))
-        .filter(Q(responsavel=usuario) | Q(responsavel_acompanhamento=usuario))
+        .filter(prazo)
+        .filter(pessoas)
         .select_related("local")
     )
     itens = []

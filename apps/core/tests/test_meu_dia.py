@@ -77,18 +77,21 @@ class FiltroPorPessoaTests(BaseDoMeuDiaTests):
     """O "meu dia" é de cada um: só entra o que está sob a própria pessoa."""
 
     def test_nao_mostra_item_de_outra_pessoa(self):
-        self._manutencao(self.operador, "Ajustar portão", data_prevista=self.hoje)
-        self._manutencao(self.colega, "Pintar o muro", data_prevista=self.hoje)
+        self._demanda("Ajustar portão", responsavel=self.operador, prazo=self.hoje)
+        self._demanda("Pintar o muro", responsavel=self.colega, prazo=self.hoje)
         resposta = self.pagina(self.operador)
         self.assertContains(resposta, "Ajustar portão")
         self.assertNotContains(resposta, "Pintar o muro")
 
-    def test_mostra_rotina_e_demanda_minhas(self):
+    def test_a_operacao_nao_ve_rotina_nem_manutencao(self):
+        # A operação só conduz demandas: rotina e manutenção saíram do perfil.
         self._execucao(self.operador, "Conferir bomba", self.hoje)
+        self._manutencao(self.operador, "Ajustar portão", data_prevista=self.hoje)
         self._demanda("Trocar lâmpada", responsavel=self.operador, prazo=self.hoje)
         resposta = self.pagina(self.operador)
-        self.assertContains(resposta, "Conferir bomba")
         self.assertContains(resposta, "Trocar lâmpada")
+        self.assertNotContains(resposta, "Conferir bomba")
+        self.assertNotContains(resposta, "Ajustar portão")
 
     def test_mostra_demanda_que_apenas_acompanho(self):
         self._demanda(
@@ -122,23 +125,23 @@ class IsolamentoDoCondominioTests(TestCase):
         criar_vinculo(self.operador, self.beta, Papel.OPERACIONAL)
         self.client.force_login(self.operador)
 
-    def _manutencao_do_beta(self):
-        return Manutencao.objects.create(
+    def _demanda_do_beta(self):
+        return Demanda.objects.create(
             condominio=self.beta,
             criado_por=self.gestao,
             titulo="Só do Beta",
             responsavel=self.operador,
-            data_prevista=self.hoje,
+            prazo=self.hoje,
         )
 
     def test_item_de_outro_condominio_nao_aparece(self):
-        self._manutencao_do_beta()
+        self._demanda_do_beta()
         self.assertNotContains(
             self.client.get(reverse("core:meu_dia")), "Só do Beta"
         )
 
     def test_escolha_no_endereco_troca_o_condominio_em_vista(self):
-        self._manutencao_do_beta()
+        self._demanda_do_beta()
         resposta = self.client.get(
             reverse("core:meu_dia"), {"condominio": self.beta.pk}
         )
@@ -149,11 +152,11 @@ class OrdemDoMeuDiaTests(BaseDoMeuDiaTests):
     """Atrasados primeiro, do mais antigo ao mais recente; depois os de hoje."""
 
     def test_atrasado_vem_antes_do_de_hoje(self):
-        self._manutencao(self.operador, "Serviço de hoje", data_prevista=self.hoje)
-        self._manutencao(
-            self.operador,
+        self._demanda("Serviço de hoje", responsavel=self.operador, prazo=self.hoje)
+        self._demanda(
             "Serviço atrasado",
-            data_prevista=self.hoje - timedelta(days=3),
+            responsavel=self.operador,
+            prazo=self.hoje - timedelta(days=3),
         )
         texto = self.pagina(self.operador).content.decode()
         self.assertLess(
@@ -161,29 +164,29 @@ class OrdemDoMeuDiaTests(BaseDoMeuDiaTests):
         )
 
     def test_o_atraso_mais_antigo_vem_primeiro(self):
-        self._manutencao(
-            self.operador,
+        self._demanda(
             "Atraso recente",
-            data_prevista=self.hoje - timedelta(days=1),
+            responsavel=self.operador,
+            prazo=self.hoje - timedelta(days=1),
         )
-        self._manutencao(
-            self.operador,
+        self._demanda(
             "Atraso antigo",
-            data_prevista=self.hoje - timedelta(days=9),
+            responsavel=self.operador,
+            prazo=self.hoje - timedelta(days=9),
         )
         texto = self.pagina(self.operador).content.decode()
         self.assertLess(texto.index("Atraso antigo"), texto.index("Atraso recente"))
 
     def test_rotulo_de_atraso_conta_os_dias(self):
-        self._manutencao(
-            self.operador,
+        self._demanda(
             "Serviço atrasado",
-            data_prevista=self.hoje - timedelta(days=3),
+            responsavel=self.operador,
+            prazo=self.hoje - timedelta(days=3),
         )
         self.assertContains(self.pagina(self.operador), "Atrasado 3 dias")
 
     def test_rotulo_de_hoje(self):
-        self._manutencao(self.operador, "Serviço de hoje", data_prevista=self.hoje)
+        self._demanda("Serviço de hoje", responsavel=self.operador, prazo=self.hoje)
         self.assertContains(self.pagina(self.operador), "Hoje")
 
 
@@ -194,7 +197,7 @@ class VazioDoMeuDiaTests(BaseDoMeuDiaTests):
         self.assertContains(self.pagina(self.operador), "Tudo certo por hoje")
 
     def test_com_item_nao_mostra_a_mensagem_de_vazio(self):
-        self._manutencao(self.operador, "Ajustar portão", data_prevista=self.hoje)
+        self._demanda("Ajustar portão", responsavel=self.operador, prazo=self.hoje)
         self.assertNotContains(self.pagina(self.operador), "Tudo certo por hoje")
 
 
@@ -302,7 +305,7 @@ class BlocoDoMeuDiaNaHomeTests(BaseDoMeuDiaTests):
         )
 
     def test_a_operacao_recebe_o_bloco_na_home(self):
-        self._manutencao(self.operador, "Ajustar portão", data_prevista=self.hoje)
+        self._demanda("Ajustar portão", responsavel=self.operador, prazo=self.hoje)
         self.client.force_login(self.operador)
         self.assertContains(
             self.client.get(reverse("core:home")), "O que é seu para fazer hoje."

@@ -103,14 +103,14 @@ class AcessoAsTelasTests(BaseDeTelas):
             self.client.get(reverse("rotinas:listagem")).status_code, 404
         )
 
-    def test_operacao_nao_abre_o_cadastro_da_rotina(self):
+    def test_operacao_nao_abre_rotinas(self):
+        # O módulo inteiro saiu do perfil da operação: nem a lista de ocorrências.
         operacional = criar_pessoa("op@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
         rotina = self._rotina()
         self.client.force_login(operacional)
-        # A operação entra pela lista de ocorrências dela, não pelo cadastro.
         self.assertEqual(
-            self.client.get(reverse("rotinas:execucoes")).status_code, 200
+            self.client.get(reverse("rotinas:execucoes")).status_code, 404
         )
         self.assertEqual(
             self.client.get(reverse("rotinas:detalhe", args=[rotina.pk])).status_code,
@@ -368,16 +368,18 @@ class ExecucoesTests(BaseDeTelas):
         titulos = [linha["rotina"] for linha in resposta.context["execucoes"]]
         self.assertEqual(titulos, ["De hoje"])
 
-    def test_minhas_ocorrencias_por_responsavel(self):
+    def test_operacao_nao_ve_as_ocorrencias(self):
+        # A operação saiu do módulo: a lista de ocorrências não abre para ela,
+        # nem as que têm a operação como responsável.
         operacional = criar_pessoa("op@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
         self._rotina_diaria("Minha", timezone.localdate(), responsavel=operacional)
         self._rotina_diaria("De outro", timezone.localdate())
 
         self.client.force_login(operacional)
-        resposta = self.client.get(reverse("rotinas:execucoes"))
-        titulos = [linha["rotina"] for linha in resposta.context["execucoes"]]
-        self.assertEqual(titulos, ["Minha"])
+        self.assertEqual(
+            self.client.get(reverse("rotinas:execucoes")).status_code, 404
+        )
 
     def test_operacao_nao_alcanca_ocorrencia_alheia(self):
         operacional = criar_pessoa("op@exemplo.test", "Operacional")
@@ -541,7 +543,7 @@ class AcoesTests(BaseDeTelas):
         self.assertEqual(execucao.status, StatusExecucao.CANCELADA)
         self.assertTrue(rotina.ativo)
 
-    def test_operacional_responsavel_conclui(self):
+    def test_operacional_nao_conclui_nem_sendo_responsavel(self):
         operacional = criar_pessoa("op@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
         rotina = self._rotina(responsavel=operacional)
@@ -551,9 +553,9 @@ class AcoesTests(BaseDeTelas):
             reverse("rotinas:concluir", args=[execucao.pk]),
             {"resultado": ResultadoExecucao.ATENCAO},
         )
-        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(resposta.status_code, 404)
         execucao.refresh_from_db()
-        self.assertEqual(execucao.status, StatusExecucao.CONCLUIDA)
+        self.assertEqual(execucao.status, StatusExecucao.PENDENTE)
 
 
 class ConsequenciaTests(BaseDeTelas):
@@ -605,6 +607,7 @@ class ConsequenciaTests(BaseDeTelas):
         )
 
     def test_operacao_nao_abre_demanda(self):
+        # A operação saiu do módulo: a porta nem chega a ser alcançada.
         operacional = criar_pessoa("op@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
         rotina = self._rotina(responsavel=operacional)
@@ -614,7 +617,7 @@ class ConsequenciaTests(BaseDeTelas):
             reverse("rotinas:demanda", args=[execucao.pk]),
             {"titulo": "Tentativa", "prioridade": Prioridade.NORMAL},
         )
-        self.assertEqual(resposta.status_code, 403)
+        self.assertEqual(resposta.status_code, 404)
         self.assertEqual(Demanda.objects.count(), 0)
 
 

@@ -7,14 +7,13 @@ esconder o que não serve — esconder não é autorizar.
 Administradora e síndica respondem pelo condomínio: cadastram itens, registram
 movimentos, montam, confirmam e cancelam compras. A supervisão opera o estoque e
 as compras do mesmo modo, mas não cancela — cancelar é decisão de quem responde
-pelo condomínio. A operação não entra em compras nesta fase: não vê o módulo,
-não cria, não confirma e não cancela. O que ela alcança é uma coisa só —
-registrar a retirada de material para uma manutenção que é dela.
+pelo condomínio. A operação não entra nesta fase: o módulo inteiro — estoque e
+compras — sai do perfil dela.
 
 A pergunta "esta pessoa acessa este condomínio?" continua em
 ``apps.condominios.acesso``, para não haver duas respostas para a mesma pergunta.
 """
-from django.db.models import Q, QuerySet
+from django.db.models import QuerySet
 
 from apps.condominios.acesso import condominios_com_papel
 from apps.condominios.constants import Papel
@@ -29,9 +28,8 @@ PAPEIS_QUE_GERENCIAM = frozenset({Papel.ADMINISTRADORA, Papel.SINDICA})
 # A supervisão opera estoque e compras, mas não cancela compra.
 PAPEIS_QUE_OPERAM = PAPEIS_QUE_GERENCIAM | {Papel.SUPERVISORA}
 
-# Quem enxerga o estoque. A operação entra porque precisa retirar material para
-# as manutenções que assume — sem acesso a compras.
-PAPEIS_QUE_VEEM_ESTOQUE = PAPEIS_QUE_OPERAM | {Papel.OPERACIONAL}
+# Quem enxerga o estoque. A operação não entra nesta fase.
+PAPEIS_QUE_VEEM_ESTOQUE = PAPEIS_QUE_OPERAM
 
 # Compras são de quem responde pela gestão. A operação não entra nesta fase.
 PAPEIS_QUE_VEEM_COMPRAS = PAPEIS_QUE_OPERAM
@@ -183,10 +181,8 @@ def tipos_de_movimento_permitidos(usuario, item) -> frozenset[str]:
 def pode_registrar_saida_para_manutencao(usuario, manutencao, item=None) -> bool:
     """Diz se a pessoa pode retirar material para esta manutenção agora.
 
-    Quem responde pelo condomínio ou supervisiona sempre pode. A operação pode
-    apenas quando é responsável pela manutenção — é o único movimento que ela
-    alcança. Ter saldo é conferido no serviço, no momento da retirada: aqui se
-    responde quem pode, não quanto há.
+    Quem responde pelo condomínio ou supervisiona pode. Ter saldo é conferido no
+    serviço, no momento da retirada: aqui se responde quem pode, não quanto há.
     """
     if manutencao is None or not getattr(manutencao, "pk", None):
         return False
@@ -199,33 +195,17 @@ def pode_registrar_saida_para_manutencao(usuario, manutencao, item=None) -> bool
         if item.condominio_id != condominio.pk:
             return False
 
-    papeis = _papeis_do_usuario(usuario, condominio)
-
-    if papeis & PAPEIS_QUE_OPERAM:
-        return True
-
-    if Papel.OPERACIONAL in papeis:
-        return manutencao.responsavel_id == getattr(usuario, "pk", None)
-
-    return False
+    return bool(_papeis_do_usuario(usuario, condominio) & PAPEIS_QUE_OPERAM)
 
 
 def manutencoes_para_retirada(usuario) -> QuerySet[Manutencao]:
     """Manutenções para as quais esta pessoa pode retirar material agora.
 
     Quem responde pelo condomínio ou supervisiona alcança as manutenções em uso
-    dos condomínios em que opera. A operação alcança apenas as suas — aquelas em
-    que é responsável. Sem vínculo, a resposta é vazia.
+    dos condomínios em que opera. Sem vínculo, a resposta é vazia.
     """
-    operam = _com_papel(usuario, PAPEIS_QUE_OPERAM)
-    operacao = _com_papel(usuario, frozenset({Papel.OPERACIONAL}))
-
     return Manutencao.objects.filter(ativo=True).filter(
-        Q(condominio__in=operam)
-        | Q(
-            condominio__in=operacao,
-            responsavel_id=getattr(usuario, "pk", None),
-        )
+        condominio__in=_com_papel(usuario, PAPEIS_QUE_OPERAM)
     )
 
 

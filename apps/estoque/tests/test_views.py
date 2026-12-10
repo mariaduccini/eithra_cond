@@ -75,12 +75,13 @@ class AcessoAsTelasTests(BaseDeTelas):
             self.client.get(reverse("estoque:itens")).status_code, 404
         )
 
-    def test_operacao_ve_estoque_mas_recebe_404_em_compras(self):
+    def test_operacao_recebe_404_no_estoque_e_em_compras(self):
         operacional = criar_pessoa("op@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
         self.client.force_login(operacional)
 
-        self.assertEqual(self.client.get(reverse("estoque:itens")).status_code, 200)
+        # O módulo saiu do perfil da operação: nem o estoque nem as compras.
+        self.assertEqual(self.client.get(reverse("estoque:itens")).status_code, 404)
         self.assertEqual(
             self.client.get(reverse("compras:listagem")).status_code, 404
         )
@@ -193,7 +194,7 @@ class RetiradaTests(BaseDeTelas):
         )
         self.assertEqual(movimento.manutencao, manutencao)
 
-    def test_operacao_responsavel_retira(self):
+    def test_operacao_recebe_404_na_retirada(self):
         self._com_saldo(self.item, "10")
         operacional = criar_pessoa("op@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
@@ -210,7 +211,8 @@ class RetiradaTests(BaseDeTelas):
                 "quantidade": "2",
             },
         )
-        self.assertEqual(resposta.status_code, 302)
+        # A operação saiu do módulo: a retirada dela nem existe para a pessoa.
+        self.assertEqual(resposta.status_code, 404)
 
 
 class ComprasTests(BaseDeTelas):

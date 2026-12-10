@@ -411,7 +411,7 @@ class BloqueiosTests(BaseDoCiclo):
             manutencao.status_conferencia, StatusConferencia.APROVADA
         )
 
-    def test_operacional_sem_responsabilidade_nao_registra_execucao(self):
+    def test_operacao_recebe_404_na_execucao(self):
         manutencao = self._ocorrencia()
         operacional = criar_pessoa("op@exemplo.test", "Operação")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
@@ -419,7 +419,8 @@ class BloqueiosTests(BaseDoCiclo):
 
         resposta = self._executar(manutencao)
 
-        self.assertEqual(resposta.status_code, 403)
+        # A operação saiu do módulo: a manutenção dela nem existe para a pessoa.
+        self.assertEqual(resposta.status_code, 404)
         manutencao.refresh_from_db()
         self.assertIsNone(manutencao.data_execucao)
 

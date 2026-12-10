@@ -71,14 +71,14 @@ class BaseDePermissoes(TestCase):
 
 
 class VerEstoqueTests(BaseDePermissoes):
-    """O estoque é de quem responde, supervisiona ou opera."""
+    """O estoque é de quem responde ou supervisiona; a operação saiu do módulo."""
 
     def test_quem_ve_o_estoque(self):
-        for pessoa in (self.sindica, self.supervisora, self.operacional):
+        for pessoa in (self.sindica, self.supervisora):
             self.assertTrue(pode_ver_estoque(pessoa, self.condominio))
 
     def test_quem_nao_ve_o_estoque(self):
-        for pessoa in (self.porteiro, self.morador):
+        for pessoa in (self.operacional, self.porteiro, self.morador):
             self.assertFalse(pode_ver_estoque(pessoa, self.condominio))
 
     def test_ver_item_segue_o_condominio_do_item(self):
@@ -123,7 +123,7 @@ class GerenciarItemTests(BaseDePermissoes):
 
 
 class RetiradaParaManutencaoTests(BaseDePermissoes):
-    """A operação só retira para as manutenções que são dela."""
+    """A operação saiu do módulo: não retira nem para as manutenções dela."""
 
     def test_gestao_retira_para_qualquer_manutencao(self):
         manutencao = self._manutencao()
@@ -131,9 +131,9 @@ class RetiradaParaManutencaoTests(BaseDePermissoes):
             pode_registrar_saida_para_manutencao(self.sindica, manutencao, self.item)
         )
 
-    def test_operacao_retira_para_a_propria_manutencao(self):
+    def test_operacao_nao_retira_nem_para_a_propria_manutencao(self):
         manutencao = self._manutencao(responsavel=self.operacional)
-        self.assertTrue(
+        self.assertFalse(
             pode_registrar_saida_para_manutencao(
                 self.operacional, manutencao, self.item
             )
@@ -155,8 +155,9 @@ class RetiradaParaManutencaoTests(BaseDePermissoes):
         self.assertIn(minha, para_gestao)
         self.assertIn(outra, para_gestao)
 
+        # A operação não tem manutenções para retirada: o módulo saiu do perfil.
         para_operacao = manutencoes_para_retirada(self.operacional)
-        self.assertIn(minha, para_operacao)
+        self.assertNotIn(minha, para_operacao)
         self.assertNotIn(outra, para_operacao)
 
     def test_sem_vinculo_nao_retira(self):

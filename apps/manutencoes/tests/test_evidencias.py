@@ -494,14 +494,13 @@ class IsolamentoTests(BaseDeEvidencias):
         with self.assertRaises(ErroDeEvidencia):
             self._anexar(png(), usuario=operacional)
 
-    def test_operacional_responsavel_anexa(self):
+    def test_operacional_nao_anexa_nem_sendo_responsavel(self):
         operacional = criar_pessoa("oper@exemplo.test", "Operacional")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
         manutencao = self._manutencao(responsavel=operacional)
 
-        evidencia = self._anexar(png(), manutencao=manutencao, usuario=operacional)
-        self.assertEqual(evidencia.enviada_por, operacional)
-        self.assertEqual(evidencia.manutencao, manutencao)
+        with self.assertRaises(ErroDeEvidencia):
+            self._anexar(png(), manutencao=manutencao, usuario=operacional)
 
     def test_supervisora_anexa(self):
         supervisora = criar_pessoa("super@exemplo.test", "Supervisora")

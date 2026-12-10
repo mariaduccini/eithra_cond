@@ -665,12 +665,11 @@ class ResponsavelTests(BaseCargaTests):
         with self.assertRaises(CargaSemResponsavel):
             demandas_historicas.exigir_responsavel(de_fora, self.condominio)
 
-    def test_quem_apenas_opera_nao_cria_demanda_por_carga(self):
-        """24. Quem não registra demanda não assina a carga."""
+    def test_quem_registra_demanda_responde_pela_carga(self):
+        """24. A operação registra demanda, então ela assina a carga."""
         operacional = criar_pessoa("operacao@exemplo.test", "Operação")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
-        with self.assertRaises(CargaSemResponsavel):
-            demandas_historicas.exigir_responsavel(operacional, self.condominio)
+        demandas_historicas.exigir_responsavel(operacional, self.condominio)
 
     def test_mensagem_sem_registro_de_origem_recusa_fora_da_simulacao(self):
         """25. Importar de verdade exige o item de origem de cada mensagem."""

@@ -148,15 +148,14 @@ class CriarComunicacaoViewTests(BaseDaComunicacaoTests):
 
 
 class DetalheComunicacaoViewTests(BaseDaComunicacaoTests):
-    def test_detalhe_abre_para_quem_acompanha(self):
+    def test_operacao_nao_abre_o_detalhe(self):
         comunicacao = self._comunicacao()
         self.client.force_login(self.operacao)
         resposta = self.client.get(
             reverse("comunicacao:detalhe", args=[comunicacao.pk])
         )
-        self.assertEqual(resposta.status_code, 200)
-        # A operação vê o comunicado, mas não recebe o formulário de revisão.
-        self.assertNotContains(resposta, "Salvar revisão")
+        # O módulo saiu do perfil da operação: o comunicado nem existe para ela.
+        self.assertEqual(resposta.status_code, 404)
 
     def test_detalhe_de_outro_condominio_recebe_404(self):
         outro = criar_condominio("Beta")
@@ -182,14 +181,14 @@ class DetalheComunicacaoViewTests(BaseDaComunicacaoTests):
 
 
 class EditarComunicacaoViewTests(BaseDaComunicacaoTests):
-    def test_operacao_e_recusada_com_403(self):
+    def test_operacao_recebe_404(self):
         comunicacao = self._comunicacao()
         self.client.force_login(self.operacao)
         resposta = self.client.post(
             reverse("comunicacao:editar", args=[comunicacao.pk]),
             self._dados_do_formulario(titulo="Outro título"),
         )
-        self.assertEqual(resposta.status_code, 403)
+        self.assertEqual(resposta.status_code, 404)
 
     def test_gestao_revisa_o_comunicado(self):
         comunicacao = self._comunicacao()
@@ -211,11 +210,11 @@ class EditarComunicacaoViewTests(BaseDaComunicacaoTests):
 
 
 class GerarCardViewTests(BaseDaComunicacaoTests):
-    def test_operacao_e_recusada_com_403(self):
+    def test_operacao_recebe_404(self):
         comunicacao = self._comunicacao()
         self.client.force_login(self.operacao)
         resposta = self.client.post(reverse("comunicacao:gerar", args=[comunicacao.pk]))
-        self.assertEqual(resposta.status_code, 403)
+        self.assertEqual(resposta.status_code, 404)
 
     def test_gerar_exige_post(self):
         comunicacao = self._comunicacao()
@@ -275,9 +274,10 @@ class MenuTests(BaseDaComunicacaoTests):
         pedido.user = usuario
         return [item["label"] for item in navigation(pedido)["navigation"]]
 
-    def test_gestao_e_operacao_enxergam_o_item(self):
+    def test_gestao_recebe_o_item_e_operacao_nao(self):
         self.assertIn("Comunicação", self._rotulos(self.gestao))
-        self.assertIn("Comunicação", self._rotulos(self.operacao))
+        # A operação saiu do módulo: o item some do menu.
+        self.assertNotIn("Comunicação", self._rotulos(self.operacao))
 
     def test_quem_nao_tem_vinculo_nao_recebe_o_item(self):
         forasteiro = criar_pessoa("forasteiro@exemplo.test", "Forasteiro")

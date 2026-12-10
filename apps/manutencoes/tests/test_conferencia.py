@@ -555,7 +555,6 @@ class PermissoesTests(TestCase):
             self.condominio,
             self.gestao,
             exige_conferencia=True,
-            responsavel=self.operacional,
         )
         self.manutencao = gerar_ocorrencia_preventiva(
             plano=self.plano, usuario=self.gestao
@@ -565,7 +564,7 @@ class PermissoesTests(TestCase):
         self.assertTrue(pode_conferir(self.gestao, self.manutencao))
         self.assertTrue(pode_conferir(self.supervisora, self.manutencao))
 
-    def test_quem_executa_nao_confere_nesta_fase(self):
+    def test_operacao_nao_confere(self):
         self.assertFalse(pode_conferir(self.operacional, self.manutencao))
 
     def test_nao_confere_sem_conferencia_exigida(self):
@@ -576,17 +575,17 @@ class PermissoesTests(TestCase):
         )
         self.assertFalse(pode_conferir(self.gestao, corretiva))
 
-    def test_registrar_execucao_acompanha_quem_opera(self):
+    def test_registrar_execucao_e_da_gestao_e_da_supervisao(self):
         self.assertTrue(pode_registrar_execucao(self.gestao, self.manutencao))
         self.assertTrue(
             pode_registrar_execucao(self.supervisora, self.manutencao)
         )
-        # O operacional é o responsável desta manutenção, então pode registrar.
-        self.assertTrue(
+        # A operação saiu do módulo: não registra execução nem nesta manutenção.
+        self.assertFalse(
             pode_registrar_execucao(self.operacional, self.manutencao)
         )
 
-    def test_operacional_sem_responsabilidade_nao_registra(self):
+    def test_operacional_nao_registra_execucao(self):
         outro_operacional = criar_pessoa("op2@exemplo.test", "Outra operação")
         criar_vinculo(outro_operacional, self.condominio, Papel.OPERACIONAL)
         self.assertFalse(

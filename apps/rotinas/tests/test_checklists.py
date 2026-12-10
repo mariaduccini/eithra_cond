@@ -462,15 +462,17 @@ class AutorizacaoPorPerfilTests(BaseDeChecklist):
             "rotinas:tratar_item", args=[self.execucao.pk, item.pk]
         )
 
-    def test_operacional_responsavel_registra_a_tarefa(self):
+    def test_operacional_nao_registra_a_tarefa_nem_sendo_responsavel(self):
+        # O módulo saiu do perfil da operação: tratar tarefa também fica fora.
+        item = self.execucao.itens.first()
+        status_antes = item.status
         self.client.force_login(self.operacional)
         resposta = self.client.post(
             self._url(), {"status": StatusItemChecklist.CONCLUIDO}
         )
-        self.assertEqual(resposta.status_code, 302)
-        self.assertEqual(
-            self.execucao.itens.first().status, StatusItemChecklist.CONCLUIDO
-        )
+        self.assertEqual(resposta.status_code, 404)
+        item.refresh_from_db()
+        self.assertEqual(item.status, status_antes)
 
     def test_operacional_nao_responsavel_recebe_404(self):
         outra = criar_pessoa("op2@exemplo.test", "Outra pessoa")
