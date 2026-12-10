@@ -73,7 +73,8 @@ _RE_CNPJ = re.compile(r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b")
 _RE_NF = re.compile(r"nf\D{0,12}(\d{3,})", re.IGNORECASE)
 
 # Palavras que dizem que a linha comprou algo, e não que contratou um serviço.
-# Olha o começo da descrição porque o grupo do balancete é genérico
+# Olha a descrição inteira porque ela começa pela data do lançamento
+# ("25/09/2026 DEB. C/C Material p/ Elevador - ..."); o grupo é genérico
 # ("MANUTENÇÃO GERAL") e não separa a peça do serviço.
 _TERMOS_DE_COMPRA = (
     "material",
@@ -89,6 +90,7 @@ _TERMOS_DE_COMPRA = (
 # Grupos que, quando nomeiam a despesa, também dizem compra.
 _GRUPOS_DE_COMPRA = (
     "material",
+    "materiais",
     "peca",
     "equipamento",
     "piscina",
@@ -367,12 +369,12 @@ def _mesmo_fornecedor(fornecedor, linha: dict) -> bool:
 def linha_e_compra(linha: dict) -> bool:
     """Diz se a linha comprou algo — material, peça, equipamento, reembolso.
 
-    Olha o grupo declarado e o começo da descrição. O grupo é genérico no
-    balancete real; o começo da descrição é o que separa "Material p/ Elevador"
-    de "Manutenção de Elevador".
+    Olha a descrição inteira e o grupo declarado. O grupo é genérico no
+    balancete real; a descrição é o que separa "Material p/ Elevador" de
+    "Manutenção de Elevador".
     """
     descricao = chave_de_comparacao(linha.get("descricao") or "")
-    if any(descricao.startswith(termo) for termo in _TERMOS_DE_COMPRA):
+    if any(termo in descricao for termo in _TERMOS_DE_COMPRA):
         return True
     grupo = chave_de_comparacao(linha.get("grupo") or "")
     return any(termo in grupo for termo in _GRUPOS_DE_COMPRA)

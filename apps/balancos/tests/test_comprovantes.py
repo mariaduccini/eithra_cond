@@ -195,6 +195,30 @@ class CompraOuServicoTests(TestCase):
     def test_material_por_descricao(self):
         self.assertTrue(linha_e_compra({"descricao": "Material de Limpeza - Solulimp"}))
 
+    def test_material_por_descricao_real_do_balancete(self):
+        """A descrição real começa pela data; o material vem depois do 'DEB. C/C'."""
+        self.assertTrue(
+            linha_e_compra(
+                {
+                    "descricao": "25/09/2026 DEB. C/C Material p/ Elevador - "
+                    "Elevadores Atlas Schindler",
+                    "grupo": "MANUTENÇÃO GERAL",
+                }
+            )
+        )
+
+    def test_servico_por_descricao_real_do_balancete(self):
+        """Manutenção de elevador não é compra, mesmo com o mesmo fornecedor."""
+        self.assertFalse(
+            linha_e_compra(
+                {
+                    "descricao": "25/09/2026 DEB. C/C Manutenção de Elevador - "
+                    "Elevadores Atlas",
+                    "grupo": "MANUTENÇÃO GERAL",
+                }
+            )
+        )
+
     def test_peca_por_descricao(self):
         self.assertTrue(linha_e_compra({"descricao": "Peças para bombas"}))
 
