@@ -662,7 +662,11 @@ def transparencia(request, pk):
         pk=balanco.condominio_id
     ).exists()
     lancamentos = (
-        _lancamentos_publicos(leitura) if pode_ver_lancamentos else []
+        _lancamentos_publicos(
+            leitura, numeros=_numeros_de_comprovante(balanco)
+        )
+        if pode_ver_lancamentos
+        else []
     )
     categorias_disponiveis = sorted(
         {
@@ -1003,7 +1007,7 @@ def _balanco_do_mes_anterior(usuario, balanco):
     )
 
 
-def _lancamentos_publicos(leitura) -> list[dict]:
+def _lancamentos_publicos(leitura, *, numeros=()) -> list[dict]:
     """Prepara detalhes do demonstrativo sem expor o fluxo técnico do PDF."""
     from apps.balancos import correcoes
     from apps.balancos.categorias import rotulo
@@ -1046,10 +1050,28 @@ def _lancamentos_publicos(leitura) -> list[dict]:
                     else "Demonstrativo mensal"
                 ),
                 "pagina": pagina if isinstance(pagina, int) else None,
+                # O clipe da linha: o comprovante existe quando o número da
+                # linha é o de um comprovante anexo ao balancete.
+                "tem_comprovante": bool(numeros)
+                and (item.get("documento") or "") in numeros,
                 "_valor": valor,
             }
         )
     return resultado
+
+
+def _numeros_de_comprovante(balanco) -> set[str]:
+    """Os números dos comprovantes anexos ao balanço, lidos do próprio PDF.
+
+    A leitura é de conferência e não pode derrubar a transparência: sem o
+    arquivo acessível, nenhuma linha ganha o clipe.
+    """
+    from apps.balancos.comprovantes import extrair_comprovantes
+
+    try:
+        return {comprovante.numero for comprovante in extrair_comprovantes(balanco)}
+    except Exception:  # pragma: no cover - depende do arquivo guardado
+        return set()
 
 
 # A folga da conferência. Um centavo de arredondamento não é erro; daí para

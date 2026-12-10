@@ -190,16 +190,21 @@ def _stream_de_texto(texto: str) -> bytes:
 COMPETENCIA_PADRAO = date(2026, 10, 1)
 
 
-def linha_de_despesa(descricao, valor, *, natureza="", fornecedor="", interna=False):
+def linha_de_despesa(
+    descricao, valor, *, natureza="", fornecedor="", interna=False,
+    documento=None, parcela=None, grupo="Manutenção",
+):
     """Uma linha de despesa lida, no formato cru da leitura."""
     return {
         "descricao_original": descricao,
         "descricao_normalizada": descricao.lower(),
         "valor": valor,
-        "categoria_original": "Manutenção",
+        "categoria_original": grupo,
         "natureza": natureza,
         "fornecedor_candidato": fornecedor,
         "interna": interna,
+        "documento": documento,
+        "parcela": parcela,
         "procedencia": {"pagina": 1},
     }
 

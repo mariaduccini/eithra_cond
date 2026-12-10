@@ -1477,6 +1477,24 @@ class DocumentoOperacional(models.Model):
         default="",
         help_text="O que se sabe sobre o documento e não cabe nos outros campos.",
     )
+    # Um comprovante anexo a um balancete é um documento do condomínio como
+    # qualquer outro, mas guarda de onde veio: o balanço e a página do PDF.
+    # É o que permite voltar ao original ao conferir uma despesa.
+    balanco = models.ForeignKey(
+        "balancos.BalancoMensal",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="documentos_operacionais",
+        verbose_name="Balanço",
+        help_text="O balancete de onde este documento veio, quando veio de um.",
+    )
+    pagina_origem = models.PositiveIntegerField(
+        "Página de origem",
+        null=True,
+        blank=True,
+        help_text="A página do balancete onde este documento começa.",
+    )
     ativo = models.BooleanField(
         "Ativo",
         default=True,

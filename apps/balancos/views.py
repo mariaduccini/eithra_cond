@@ -26,6 +26,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.balancos import classificacao, correcoes, evidencias, impostos, vinculos
+from apps.balancos.comprovantes import comprovantes_do_balanco as retrato_dos_comprovantes
 from apps.balancos.categorias import (
     CategoriaEithra,
     SistemaManutencao,
@@ -1471,7 +1472,20 @@ def _contexto_do_balanco(
         "motivos_correcao": [
             {"codigo": codigo, "rotulo": rotulo} for codigo, rotulo in MOTIVOS_DA_CORRECAO
         ],
+        "comprovantes": _comprovantes_para_tela(balanco),
     }
+
+
+def _comprovantes_para_tela(balanco) -> dict | None:
+    """O retrato dos comprovantes do mês, ou nada quando não há o que mostrar.
+
+    A leitura do PDF é de conferência, não pode derrubar a tela: se o arquivo
+    não estiver acessível, a aba simplesmente não aparece.
+    """
+    try:
+        return retrato_dos_comprovantes(balanco)
+    except Exception:  # pragma: no cover - depende do arquivo guardado
+        return None
 
 
 def _documento_original(balanco):

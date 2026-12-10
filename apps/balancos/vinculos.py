@@ -228,6 +228,7 @@ def criar_vinculo(
     demanda=None,
     projeto_item=None,
     item_ata=None,
+    compra=None,
     valor_atribuido=None,
     usuario=None,
     origem=OrigemVinculo.MANUAL,
@@ -246,6 +247,7 @@ def criar_vinculo(
         demanda=demanda,
         projeto_item=projeto_item,
         item_ata=item_ata,
+        compra=compra,
         criado_por=usuario,
         origem=origem,
     )
@@ -278,7 +280,7 @@ def reverter_sem_destino(*, balanco, linha_id) -> None:
 def linha_ja_ligada(balanco, linha_id) -> VinculoDePagamento | None:
     return (
         VinculoDePagamento.objects.filter(balanco=balanco, linha_id=linha_id)
-        .select_related("manutencao", "demanda", "projeto_item", "item_ata")
+        .select_related("manutencao", "demanda", "projeto_item", "item_ata", "compra")
         .first()
     )
 

@@ -335,6 +335,9 @@
                   <span>{{ gasto.categoria_nome }}</span>
                   {% if gasto.data %}<span>{{ gasto.data }}</span>{% endif %}
                   {% if gasto.fornecedor %}<span>Fornecedor informado: {{ gasto.fornecedor }}</span>{% endif %}
+                  {% if gasto.tem_comprovante %}
+                    <span title="Comprovante anexo" aria-label="Comprovante anexo"><i class="bx bx-paperclip" aria-hidden="true"></i> Comprovante anexo</span>
+                  {% endif %}
                   <span>{{ gasto.origem }}{% if gasto.pagina %} · página {{ gasto.pagina }}{% endif %}</span>
                 </div>
               </article>

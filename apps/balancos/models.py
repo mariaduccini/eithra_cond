@@ -745,11 +745,11 @@ class OrigemVinculo(models.TextChoices):
     MANUAL = "manual", "Manual"
 
 
-# O alvo de um vínculo é exatamente um: manutenção, demanda, entrega de projeto
-# ou item de ata. As quatro condições dizem, uma a uma, qual dos quatro está
-# preenchido — e nenhuma aceita dois ao mesmo tempo nem nenhum.
+# O alvo de um vínculo é exatamente um: manutenção, demanda, entrega de projeto,
+# item de ata ou compra. As cinco condições dizem, uma a uma, qual dos cinco
+# está preenchido — e nenhuma aceita dois ao mesmo tempo nem nenhum.
 def _um_unico_alvo() -> Q:
-    campos = ("manutencao", "demanda", "projeto_item", "item_ata")
+    campos = ("manutencao", "demanda", "projeto_item", "item_ata", "compra")
     condicao = None
     for escolhido in campos:
         parte = Q(**{f"{escolhido}__isnull": False})
@@ -835,6 +835,16 @@ class VinculoDePagamento(models.Model):
         related_name="vinculos_de_pagamento",
         verbose_name="item de ata",
     )
+    # A linha do balancete que virou uma compra: o comprovante anexo trouxe a
+    # nota e os itens, e a compra confirmada é o destino daquela linha.
+    compra = models.ForeignKey(
+        "estoque.Compra",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="vinculos_de_pagamento",
+        verbose_name="compra",
+    )
 
     criado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -893,6 +903,11 @@ class VinculoDePagamento(models.Model):
                 condition=Q(item_ata__isnull=False),
                 name="vinculo_linha_item_ata_unica",
             ),
+            models.UniqueConstraint(
+                fields=["balanco", "linha_id", "compra"],
+                condition=Q(compra__isnull=False),
+                name="vinculo_linha_compra_unica",
+            ),
         ]
         indexes = [
             models.Index(
@@ -906,13 +921,13 @@ class VinculoDePagamento(models.Model):
 
         preenchidos = [
             campo
-            for campo in ("manutencao", "demanda", "projeto_item", "item_ata")
+            for campo in ("manutencao", "demanda", "projeto_item", "item_ata", "compra")
             if getattr(self, f"{campo}_id", None)
         ]
         if len(preenchidos) != 1:
             erros["manutencao"] = (
                 "Ligue a linha a exatamente um destino: manutenção, demanda, "
-                "entrega de projeto ou item de ata."
+                "entrega de projeto, item de ata ou compra."
             )
 
         atribuido = self.valor_atribuido
@@ -970,8 +985,14 @@ class VinculoDePagamento(models.Model):
 
     @property
     def alvo(self):
-        """O destino da linha — o único dos quatro que está preenchido."""
-        return self.manutencao or self.demanda or self.projeto_item or self.item_ata
+        """O destino da linha — o único dos cinco que está preenchido."""
+        return (
+            self.manutencao
+            or self.demanda
+            or self.projeto_item
+            or self.item_ata
+            or self.compra
+        )
 
     @property
     def tipo_alvo(self) -> str:
@@ -983,6 +1004,8 @@ class VinculoDePagamento(models.Model):
             return "projeto_item"
         if self.item_ata_id:
             return "item_ata"
+        if self.compra_id:
+            return "compra"
         return ""
 
     def __str__(self) -> str:

@@ -96,7 +96,9 @@ from apps.balancos.validacao_financeira import TOLERANCIA, validar_balanco
 # Quantas páginas de abertura a leitura varre. A extração precisa de mais
 # páginas do que o detector, mas continua sem ler o arquivo inteiro: o
 # demonstrativo estruturado está na abertura, e os anexos não entram na conta.
-PAGINAS_PADRAO = 40
+# O demonstrativo aparece duas vezes — a cópia com o número de cada comprovante
+# vem depois, no fim dele, e cabe dentro desta folga sem alcançar os anexos.
+PAGINAS_PADRAO = 45
 
 # A partir de quantas páginas faz sentido procurar moldura de navegação. Em um
 # documento de uma ou duas páginas tudo aparece em "quase toda página", e o
@@ -313,6 +315,16 @@ _RE_DOCUMENTO = re.compile(
 _RE_ROTULO_DOCUMENTO = re.compile(
     r"\b(?:nf(?:-?\s?e)?|nota fiscal|fatura|recibo)\b", re.IGNORECASE
 )
+# Número de documento do comprovante: quatro dígitos que a administradora
+# escreve ao lado de cada despesa para casá-la com o comprovante anexo. Na cópia
+# do demonstrativo que traz o número, ele sai como última coluna da linha
+# ("... 50,00% 0001"); noutras extrações ele vem colado à descrição seguinte
+# ("0001DEB. C/C ..."). Em qualquer das formas, o que distingue o número de um
+# valor, de uma data ou do número de uma nota é ele estar isolado: não vem
+# depois de dígito nem de separador de dinheiro ou de data, e no fim da linha
+# não há outro número colado nele.
+_RE_NUMERO_DOCUMENTO_FIM = re.compile(r"(?<![\d,./-])(\d{4})\s*$")
+_RE_NUMERO_DOCUMENTO_COLADO = re.compile(r"(?<!\d)(\d{4})(?=[A-Za-zÀ-ÿ])")
 # Linha que termina deixando o texto em aberto — vírgula, dois-pontos, hífen.
 _RE_TERMINA_ABERTO = re.compile(r"[,;:\-]\s*$")
 # Navegação de relatório: não é dado do mês nem agrupamento.
@@ -864,6 +876,11 @@ def _varrer(linhas: list[tuple[int, int, str]]) -> _Varredura:
     blocos_de_lancamento_lidos: set[str] = set()
     despesas_ao_abrir_a_secao = 0
     ignorar_lancamentos = False
+    # A cópia repetida do demonstrativo é a que traz o número do comprovante em
+    # cada linha. Ela não vira lançamento — seria contar a despesa duas vezes —,
+    # mas os números dela são guardados, na ordem em que aparecem, para devolver
+    # a cada despesa já lida o número que o documento lhe deu.
+    numeros_do_bloco_repetido: list[tuple[str | None, str]] = []
 
     for pagina, coluna, linha in linhas:
         linha = _sem_moldura_no_fim(linha, moldura)
@@ -1025,7 +1042,15 @@ def _varrer(linhas: list[tuple[int, int, str]]) -> _Varredura:
 
         if ignorar_lancamentos:
             # Bloco repetido do mesmo demonstrativo, já lido antes: o que ele
-            # traz não vira lançamento de novo.
+            # traz não vira lançamento de novo. Mas é esta cópia que carrega o
+            # número do comprovante em cada linha, e é ele que casa a linha com
+            # o anexo — então o número é guardado, na ordem, para a despesa
+            # correspondente. O que tem três valores ou mais é tabela, não
+            # lançamento, e por isso não entra.
+            if secao == "despesas" and len(valores) < 3 and chave_desc:
+                numeros_do_bloco_repetido.append(
+                    (_numero_do_documento(linha), token)
+                )
             continue
 
         if len(valores) >= 3:
@@ -1080,7 +1105,35 @@ def _varrer(linhas: list[tuple[int, int, str]]) -> _Varredura:
 
     _fechar_saldo_final(varredura)
     _aplicar_precedencia(varredura)
+    _aplicar_numeros_do_bloco_repetido(varredura, numeros_do_bloco_repetido)
     return varredura
+
+
+def _aplicar_numeros_do_bloco_repetido(
+    varredura: _Varredura, numeros: list[tuple[str | None, str]]
+) -> None:
+    """Devolve a cada despesa o número de comprovante da cópia repetida.
+
+    A cópia repetida do demonstrativo percorre as mesmas linhas, na mesma ordem,
+    e por isso o número de cada linha vale para a despesa de mesma posição. Só
+    quando as duas listas têm o mesmo tamanho e os valores batem linha a linha —
+    senão o alinhamento não é confiável e nada é atribuído, em vez de ligar a
+    despesa ao comprovante errado.
+    """
+    if not numeros or len(numeros) != len(varredura.despesas):
+        return
+    for despesa, (_, token) in zip(varredura.despesas, numeros):
+        # ``despesa.valor`` já é texto decimal normalizado ("32535.94"), e não
+        # o formato brasileiro que ``texto_para_decimal`` espera: converter os
+        # dois pelo mesmo caminho daria resultado errado. Compara-se o valor já
+        # pronto com o do token lido.
+        if Decimal(despesa.valor) != texto_para_decimal(token):
+            return
+    for indice, (numero, _) in enumerate(numeros):
+        if numero:
+            varredura.despesas[indice] = replace(
+                varredura.despesas[indice], documento=numero
+            )
 
 
 def _fechar_saldo_final(varredura: _Varredura) -> None:
@@ -1161,7 +1214,7 @@ def _criar_despesa(
         valor=decimal_para_texto(valor),
         data=_data_do_lancamento(descricao),
         fornecedor_candidato=fornecedor,
-        documento=_documento_do_lancamento(descricao),
+        documento=_numero_do_documento(descricao) or _documento_do_lancamento(descricao),
         parcela=texto_para_parcela(descricao),
         categoria_original=grupo,
         categoria_eithra=categoria_eithra,
@@ -1747,6 +1800,24 @@ def _fornecedor_candidato(descricao: str) -> str | None:
 def _documento_do_lancamento(descricao: str) -> str | None:
     """Número de nota ou documento citado na linha, quando há."""
     achado = _RE_DOCUMENTO.search(descricao or "")
+    return achado.group(1) if achado else None
+
+
+def _numero_do_documento(texto: str) -> str | None:
+    """O número de comprovante escrito na linha, quando há.
+
+    É o número de quatro dígitos que a administradora escreve ao lado do
+    lançamento para amarrá-lo ao comprovante anexo. Vale mais que o número da
+    nota: quando os dois estão na linha, é ele que casa linha e comprovante.
+    Primeiro procura o número isolado no fim da linha — a forma da cópia do
+    demonstrativo que traz o número em coluna própria —; só depois aceita o
+    número colado à descrição, que é como ele aparece noutras extrações.
+    """
+    texto = texto or ""
+    achado = _RE_NUMERO_DOCUMENTO_FIM.search(texto)
+    if achado:
+        return achado.group(1)
+    achado = _RE_NUMERO_DOCUMENTO_COLADO.search(texto)
     return achado.group(1) if achado else None
 
 

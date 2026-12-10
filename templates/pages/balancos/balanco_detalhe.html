@@ -206,6 +206,55 @@
     </div>
   {% endif %}
 
+  {% if comprovantes and comprovantes.total_de_linhas %}
+    <div class="card mb-4" id="comprovantes">
+      <div class="card-header border-0 pb-0">
+        <h2 class="h5 mb-1">Comprovantes</h2>
+        <p class="text-body-secondary small mb-0">
+          Linhas com comprovante {{ comprovantes.linhas_com_comprovante }} de {{ comprovantes.total_de_linhas }}.
+        </p>
+      </div>
+
+      <div class="card-body pt-3">
+        {% if comprovantes.linhas_sem_comprovante %}
+          <h3 class="h6 mb-2">Linhas sem comprovante</h3>
+          <ul class="list-unstyled mb-4">
+            {% for linha in comprovantes.linhas_sem_comprovante %}
+              <li class="d-flex flex-wrap align-items-center gap-2 py-1 border-bottom border-secondary-subtle">
+                <span class="badge bg-label-warning">sem nota</span>
+                <span class="small">{{ linha.descricao }}</span>
+                <span class="text-body-secondary small ms-auto">{{ linha.valor }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="text-body-secondary small mb-4">Toda linha do mês tem comprovante anexo.</p>
+        {% endif %}
+
+        {% if comprovantes.comprovantes_sem_linha %}
+          <h3 class="h6 mb-2">Comprovantes sem linha</h3>
+          <p class="text-body-secondary small mb-0">
+            {{ comprovantes.comprovantes_sem_linha|join:", " }}
+          </p>
+        {% endif %}
+
+        {% if comprovantes.duplicidades or comprovantes.lancamentos_em_dobro %}
+          <h3 class="h6 mb-2 mt-4">Duplicidades a conferir</h3>
+          <ul class="small text-body-secondary mb-0">
+            {% for item in comprovantes.duplicidades %}
+              <li>{{ item.aviso }} — {{ item.descricao }} ({{ item.valor }})</li>
+            {% endfor %}
+            {% for item in comprovantes.lancamentos_em_dobro %}
+              <li>
+                {{ item.aviso }} — nota {{ item.nota }}{% if item.parcela %} parcela {{ item.parcela }}{% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
   {% if categorias %}
     <div class="card mb-4">
       <div class="card-header border-0 pb-0">
