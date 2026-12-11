@@ -855,9 +855,10 @@
                     type="checkbox"
                     name="autorizar_fornecedor_novo"
                     id="autorizar-fornecedor-novo"
-                    value="on">
+                    value="on"
+                    checked>
                   <label class="form-check-label" for="autorizar-fornecedor-novo">
-                    Cadastrar e vincular este fornecedor ao confirmar a compra
+                    Cadastrar {{ sugestoes_compra.fornecedor_novo.nome }}{% if sugestoes_compra.cnpj %} · CNPJ {{ sugestoes_compra.cnpj }}{% endif %}
                   </label>
                 </div>
                 <div class="small text-body-secondary mt-1">
@@ -869,7 +870,15 @@
               {% for field in formulario_confirmacao %}
                 {% if field.name != "condominio" %}
                   <div class="col-12{% if field.name == 'observacao' %} col-lg-12{% else %} col-md-6{% endif %}">
-                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    <label class="form-label d-flex align-items-center gap-2 flex-wrap" for="{{ field.id_for_label }}">
+                      <span>{{ field.label }}</span>
+                      {% if field.name == "data_compra" and sugestoes_compra.data_compra %}<span class="eithra-lido-arquivo">lido da nota</span>{% endif %}
+                      {% if field.name == "fornecedor" and sugestoes_compra.fornecedor %}<span class="eithra-lido-arquivo">lido da nota</span>{% endif %}
+                      {% if field.name == "numero_documento" and sugestoes_compra.numero_documento %}<span class="eithra-lido-arquivo">lido da nota</span>{% endif %}
+                      {% if field.name == "forma_pagamento" and sugestoes_compra.forma_pagamento %}<span class="eithra-lido-arquivo">lido da nota</span>{% endif %}
+                      {% if field.name == "valor_total" and sugestoes_compra.total_formatado %}<span class="eithra-lido-arquivo">lido da nota</span>{% endif %}
+                      {% if field.name == "data_compra" and not sugestoes_compra.data_compra %}<span class="eithra-validade-pendente">confira</span>{% endif %}
+                    </label>
                     {{ field }}
                     {% for erro in field.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
                   </div>
@@ -879,38 +888,28 @@
 
             <hr>
             <fieldset class="mb-3">
-              <legend class="h6">{{ formulario_reembolso.comprada_por_outra_pessoa.label }}</legend>
+              <legend class="h6">Reembolso</legend>
               <div class="form-check">
-                {{ formulario_reembolso.comprada_por_outra_pessoa }}
-                <label class="form-check-label" for="{{ formulario_reembolso.comprada_por_outra_pessoa.id_for_label }}">Sim</label>
+                {{ formulario_reembolso.paguei_com_meu_dinheiro }}
+                <label class="form-check-label" for="{{ formulario_reembolso.paguei_com_meu_dinheiro.id_for_label }}">{{ formulario_reembolso.paguei_com_meu_dinheiro.label }}</label>
               </div>
-              {% for erro in formulario_reembolso.comprada_por_outra_pessoa.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
+              {% for erro in formulario_reembolso.paguei_com_meu_dinheiro.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
             </fieldset>
-            <div data-reembolso-pessoa hidden>
-              <fieldset class="mb-3">
-                <legend class="h6">{{ formulario_reembolso.precisa_reembolso.label }}</legend>
-                <div class="form-check">
-                  {{ formulario_reembolso.precisa_reembolso }}
-                  <label class="form-check-label" for="{{ formulario_reembolso.precisa_reembolso.id_for_label }}">Sim</label>
-                </div>
-                {% for erro in formulario_reembolso.precisa_reembolso.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
-              </fieldset>
-              <div class="row g-3" data-reembolso-campos hidden>
-                <div class="col-12 col-md-6">
-                  <label class="form-label" for="{{ formulario_reembolso.reembolso_para.id_for_label }}">{{ formulario_reembolso.reembolso_para.label }}</label>
-                  {{ formulario_reembolso.reembolso_para }}
-                  {% for erro in formulario_reembolso.reembolso_para.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
-                </div>
-                <div class="col-12 col-md-6">
-                  <label class="form-label" for="{{ formulario_reembolso.valor_reembolso.id_for_label }}">{{ formulario_reembolso.valor_reembolso.label }}</label>
-                  {{ formulario_reembolso.valor_reembolso }}
-                  {% for erro in formulario_reembolso.valor_reembolso.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
-                </div>
-                <div class="col-12">
-                  <label class="form-label" for="{{ formulario_reembolso.observacao_reembolso.id_for_label }}">{{ formulario_reembolso.observacao_reembolso.label }}</label>
-                  {{ formulario_reembolso.observacao_reembolso }}
-                  {% for erro in formulario_reembolso.observacao_reembolso.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
-                </div>
+            <div class="row g-3" data-reembolso-campos hidden>
+              <div class="col-12 col-md-6">
+                <label class="form-label" for="{{ formulario_reembolso.reembolso_para.id_for_label }}">{{ formulario_reembolso.reembolso_para.label }}</label>
+                {{ formulario_reembolso.reembolso_para }}
+                {% for erro in formulario_reembolso.reembolso_para.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
+              </div>
+              <div class="col-12 col-md-6">
+                <label class="form-label" for="{{ formulario_reembolso.valor_reembolso.id_for_label }}">{{ formulario_reembolso.valor_reembolso.label }}</label>
+                {{ formulario_reembolso.valor_reembolso }}
+                {% for erro in formulario_reembolso.valor_reembolso.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
+              </div>
+              <div class="col-12">
+                <label class="form-label" for="{{ formulario_reembolso.observacao_reembolso.id_for_label }}">{{ formulario_reembolso.observacao_reembolso.label }}</label>
+                {{ formulario_reembolso.observacao_reembolso }}
+                {% for erro in formulario_reembolso.observacao_reembolso.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
               </div>
             </div>
           </div>

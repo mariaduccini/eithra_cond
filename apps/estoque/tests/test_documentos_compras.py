@@ -270,8 +270,7 @@ class DocumentoCompraTests(TestCase):
         criar_vinculo(usuario_alheio, outro, Papel.SINDICA)
         formulario = ReembolsoCompraForm(
             {
-                "comprada_por_outra_pessoa": "on",
-                "precisa_reembolso": "on",
+                "paguei_com_meu_dinheiro": "on",
                 "reembolso_para": str(usuario_alheio.pk),
                 "valor_reembolso": "5.00",
             },
@@ -287,8 +286,7 @@ class DocumentoCompraTests(TestCase):
         criar_vinculo(usuario, self.condominio, Papel.SINDICA)
         formulario = ReembolsoCompraForm(
             {
-                "comprada_por_outra_pessoa": "on",
-                "precisa_reembolso": "on",
+                "paguei_com_meu_dinheiro": "on",
                 "reembolso_para": str(usuario.pk),
                 "valor_reembolso": "35.00",
             },
@@ -558,8 +556,7 @@ class UploadCompraViewTests(TestCase):
                 "numero_documento": "",
                 "observacao": "",
                 "manutencao_origem": "",
-                "comprada_por_outra_pessoa": "on",
-                "precisa_reembolso": "on",
+                "paguei_com_meu_dinheiro": "on",
                 "reembolso_para": str(reembolsada.pk),
                 "valor_reembolso": "35.00",
                 "observacao_reembolso": "Parcial",

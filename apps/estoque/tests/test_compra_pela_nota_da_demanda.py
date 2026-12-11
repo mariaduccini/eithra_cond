@@ -10,6 +10,7 @@ real entra aqui.
 """
 from datetime import date
 from decimal import Decimal
+import re
 from unittest.mock import patch
 
 from django.test import TestCase
@@ -17,8 +18,12 @@ from django.urls import reverse
 
 from apps.balancos.tests.apoio import StorageDeMentira, pdf_textual
 from apps.condominios.constants import Papel
-from apps.estoque.constants import StatusCompra
+from apps.estoque.constants import DestinoDoItem, StatusCompra
 from apps.estoque.models import Compra, DocumentoCompra
+from apps.estoque.services import (
+    adicionar_item_compra,
+    configurar_reembolso_compra,
+)
 from apps.estoque.tests.apoio import (
     criar_condominio,
     criar_fornecedor,
@@ -215,3 +220,96 @@ class PermissaoDaCompraPelaNotaTests(BaseDaCompraPelaNota):
 
         self.assertEqual(resposta.status_code, 403)
         self.assertEqual(Compra.objects.count(), 0)
+
+
+class ConfirmacaoComSugestoesTests(BaseDaCompraPelaNota):
+    """O modal de confirmação abre preenchido pela leitura da nota."""
+
+    def _compra_pela_nota(self):
+        demanda = self._demanda()
+        self._postar(demanda, pdf_textual(NOTA))
+        return Compra.objects.get()
+
+    def _com_uma_linha(self, compra, valor="541.00"):
+        adicionar_item_compra(
+            compra=compra,
+            descricao="Material da nota",
+            quantidade=Decimal("1"),
+            valor_unitario=Decimal(valor),
+            destino=DestinoDoItem.USO_IMEDIATO,
+        )
+        return compra
+
+    def _abrir_compra(self, compra):
+        return self.client.get(reverse("compras:detalhe", args=[compra.pk]))
+
+    def _html(self, compra):
+        return self._abrir_compra(compra).content.decode()
+
+    def test_o_modal_de_confirmar_traz_o_total_lido_da_nota(self):
+        compra = self._compra_pela_nota()
+
+        resposta = self._abrir_compra(compra)
+
+        self.assertContains(resposta, 'name="confirmar-valor_total"')
+        self.assertContains(resposta, 'value="541,00"')
+        self.assertContains(resposta, "Casa das Bombas Ltda")
+        self.assertContains(resposta, "lido da nota")
+
+    def test_cnpj_sem_cadastro_vem_marcado_e_confirma_cria_o_fornecedor(self):
+        compra = self._com_uma_linha(self._compra_pela_nota())
+
+        chip = re.search(
+            r'<input[^>]*name="autorizar_fornecedor_novo"[^>]*>',
+            self._html(compra),
+        )
+        self.assertIsNotNone(chip)
+        self.assertIn("checked", chip.group(0))
+
+        resposta = self.client.post(
+            reverse("compras:confirmar", args=[compra.pk]),
+            {
+                "confirmar-condominio": str(self.condominio.pk),
+                "confirmar-data_compra": date.today().isoformat(),
+                "confirmar-fornecedor": "",
+                "confirmar-forma_pagamento": "",
+                "confirmar-numero_documento": "",
+                "confirmar-observacao": "",
+                "confirmar-manutencao_origem": "",
+                "autorizar_fornecedor_novo": "on",
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 302)
+        compra.refresh_from_db()
+        self.assertEqual(compra.status, StatusCompra.CONFIRMADA)
+        self.assertIsNotNone(compra.fornecedor_id)
+        self.assertEqual(
+            compra.fornecedor.nome_razao_social, "Casa das Bombas Ltda"
+        )
+
+    def test_o_toggle_de_reembolso_ja_vem_ligado_quando_a_compra_pede(self):
+        compra = self._com_uma_linha(self._compra_pela_nota())
+        configurar_reembolso_compra(
+            compra=compra,
+            comprada_por_outra_pessoa=True,
+            precisa_reembolso=True,
+            reembolso_para=self.gestao,
+            valor_reembolso=Decimal("541.00"),
+        )
+
+        toggle = re.search(
+            r'<input[^>]*name="paguei_com_meu_dinheiro"[^>]*>',
+            self._html(compra),
+        )
+        self.assertIsNotNone(toggle)
+        self.assertIn("checked", toggle.group(0))
+
+    def test_os_tres_controles_antigos_de_reembolso_nao_aparecem(self):
+        compra = self._compra_pela_nota()
+
+        resposta = self._abrir_compra(compra)
+
+        self.assertNotContains(resposta, "id_comprada_por_outra_pessoa")
+        self.assertNotContains(resposta, "id_precisa_reembolso")
+        self.assertNotContains(resposta, "data-reembolso-pessoa")

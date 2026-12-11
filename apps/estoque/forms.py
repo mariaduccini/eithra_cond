@@ -576,15 +576,16 @@ class ImportarCompraForm(forms.Form):
 
 
 class ReembolsoCompraForm(forms.Form):
-    """Captura o pedido de reembolso sem abrir uma conta financeira paralela."""
+    """O reembolso em um controle só, sem abrir uma conta financeira paralela.
 
-    comprada_por_outra_pessoa = forms.BooleanField(
-        label="Compra feita por outra pessoa?",
-        required=False,
-        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
-    )
-    precisa_reembolso = forms.BooleanField(
-        label="Precisa de reembolso?",
+    Quem paga do próprio bolso pede o reembolso: um único interruptor. Os campos
+    do modelo (``comprada_por_outra_pessoa`` e ``precisa_reembolso``) continuam
+    sendo gravados, mas derivados daqui — quem pagou do próprio bolso está
+    pagando por outra pessoa e precisa ser reembolsado.
+    """
+
+    paguei_com_meu_dinheiro = forms.BooleanField(
+        label="Paguei com meu dinheiro (reembolso)",
         required=False,
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
     )
@@ -631,17 +632,11 @@ class ReembolsoCompraForm(forms.Form):
 
     def clean(self):
         dados = super().clean()
-        outra_pessoa = dados.get("comprada_por_outra_pessoa")
-        precisa = dados.get("precisa_reembolso")
+        paguei = dados.get("paguei_com_meu_dinheiro")
         usuario = dados.get("reembolso_para")
         valor = dados.get("valor_reembolso")
 
-        if precisa and not outra_pessoa:
-            self.add_error(
-                "precisa_reembolso",
-                "Marque que a compra foi feita por outra pessoa.",
-            )
-        if precisa:
+        if paguei:
             if usuario is None:
                 self.add_error("reembolso_para", "Escolha um usuário do condomínio.")
             if valor is None:
@@ -657,9 +652,15 @@ class ReembolsoCompraForm(forms.Form):
                 )
         elif usuario is not None or valor is not None:
             self.add_error(
-                "precisa_reembolso",
+                "paguei_com_meu_dinheiro",
                 "Os campos de reembolso só se aplicam quando ele é solicitado.",
             )
+
+        # O modelo não muda: os dois campos continuam sendo gravados, agora
+        # derivados do único interruptor. Quem pagou do próprio bolso está
+        # pagando por outra pessoa e precisa ser reembolsado.
+        dados["comprada_por_outra_pessoa"] = bool(paguei)
+        dados["precisa_reembolso"] = bool(paguei)
         return dados
 
 

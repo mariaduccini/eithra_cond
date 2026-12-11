@@ -1108,6 +1108,11 @@ def confirmar(request, pk):
     dados_post.setdefault(
         "confirmar-manutencao_origem", str(compra.manutencao_origem_id or "")
     )
+    # A demanda de origem não é um controle do modal; sem este padrão a
+    # confirmação a perderia.
+    dados_post.setdefault(
+        "confirmar-demanda_origem", str(compra.demanda_origem_id or "")
+    )
     formulario_confirmacao = CompraForm(
         dados_post,
         prefix="confirmar",
@@ -1146,6 +1151,7 @@ def confirmar(request, pk):
                 numero_documento=campos["numero_documento"],
                 observacao=campos["observacao"],
                 manutencao_origem=campos["manutencao_origem"],
+                demanda_origem=campos["demanda_origem"],
             )
             reembolso = formulario_reembolso.cleaned_data
             configurar_reembolso_compra(
@@ -1770,8 +1776,7 @@ def _render_compra_detalhe(
             condominio=compra.condominio,
             total=compra.total_calculado(),
             initial={
-                "comprada_por_outra_pessoa": compra.comprada_por_outra_pessoa,
-                "precisa_reembolso": compra.precisa_reembolso,
+                "paguei_com_meu_dinheiro": compra.precisa_reembolso,
                 "reembolso_para": compra.reembolso_para_id,
                 "valor_reembolso": (
                     compra.valor_reembolso if compra.precisa_reembolso else ""
@@ -1828,6 +1833,20 @@ def _iniciais_revisao_compra(compra):
         iniciais["forma_pagamento"] = sugestoes.get("forma_pagamento") or ""
     if not iniciais["numero_documento"] and sugestoes.get("numero_documento"):
         iniciais["numero_documento"] = sugestoes.get("numero_documento") or ""
+    # O valor lido da nota chega no formato em que se lê no Brasil; sem a
+    # leitura, o campo fica em branco para a gestão digitar.
+    if not iniciais.get("valor_total"):
+        total = sugestoes.get("valor_total")
+        if total not in (None, ""):
+            try:
+                iniciais["valor_total"] = number_format(
+                    Decimal(str(total)), decimal_pos=2, force_grouping=True
+                )
+            except (InvalidOperation, ValueError):
+                iniciais["valor_total"] = ""
+    # A observação da compra nascida de uma demanda é o título dela.
+    if compra.demanda_origem_id and not iniciais.get("observacao"):
+        iniciais["observacao"] = compra.demanda_origem.titulo
     return iniciais
 
 
@@ -2053,6 +2072,7 @@ def _iniciais_da_compra(compra) -> dict:
         "forma_pagamento": compra.forma_pagamento,
         "numero_documento": compra.numero_documento,
         "manutencao_origem": compra.manutencao_origem_id,
+        "demanda_origem": compra.demanda_origem_id,
         "observacao": compra.observacao,
     }
 
