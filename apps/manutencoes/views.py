@@ -50,6 +50,7 @@ from apps.estoque.constants import StatusCompra
 from apps.estoque.permissoes import pode_criar_compra, pode_ver_estoque
 from apps.estoque.services import material_da_manutencao
 from apps.governanca import acervo
+from apps.governanca import propostas_tela
 from apps.governanca.permissoes import pode_gerenciar_acervo, pode_ver_acervo
 
 from . import interpretacao
@@ -132,6 +133,7 @@ from .services import (
     editar_modelo_conferencia,
     editar_plano_preventivo,
     nao_avaliar_conferencia,
+    ocorrencia_para_orcamentos,
     registrar_atualizacao,
     registrar_execucao,
     reprovar_conferencia,
@@ -1018,6 +1020,21 @@ def editar_plano(request, pk):
     return redirect("manutencoes:planos")
 
 
+@login_required
+@require_POST
+def pedir_orcamentos_do_plano(request, pk):
+    """Abre a ocorrência da próxima vez para receber os orçamentos.
+
+    Pedir orçamentos é adiantar a vez seguinte: a ocorrência precisa existir
+    para receber propostas. Quando já existe, é ela que abre; senão, gera agora.
+    """
+    plano = _plano_para_editar(request, pk)
+    ocorrencia = ocorrencia_para_orcamentos(plano=plano, usuario=request.user)
+    return redirect(
+        reverse("manutencoes:detalhe", args=[ocorrencia.pk]) + "#orcamentos"
+    )
+
+
 def _aplicar_modelo_escolhido(*, plano, dados, usuario) -> None:
     """Aplica ao plano o modelo escolhido na tela, quando houve escolha.
 
@@ -1613,6 +1630,13 @@ def _render_detalhe(
 
     contexto = {
         "manutencao": detalhe,
+        # Os orçamentos desta vez só existem na ocorrência de um plano: a
+        # proposta responde à vez, não ao plano. Sem plano, a seção não aparece.
+        "orcamentos": (
+            propostas_tela.bloco_da_manutencao(request, manutencao)
+            if manutencao.plano_preventivo_id
+            else None
+        ),
         # As pranchas do acervo que respondem por esta manutenção: as ligadas ao
         # local e ao equipamento dela, o vínculo explícito e até três sugestões
         # pela disciplina do problema. Operacional abre o PDF; só a gestão liga.
@@ -2848,4 +2872,15 @@ def _plano_para_tela(plano, usuario=None) -> dict:
         "tem_criterios_conferencia": bool(plano.criterios_conferencia.all()),
         "pode_editar": bool(usuario) and _pode_editar_plano(usuario, plano),
         "abrir_edicao": f"{reverse('manutencoes:planos')}?abrir=editar&item={plano.pk}",
+        # Pedir orçamentos só faz sentido para o que volta em breve e ainda não
+        # tem prestador definido — é adiantar a vez seguinte, não um atalho perene.
+        "pedir_orcamentos": (
+            not plano.fornecedor_id
+            and plano.ativo
+            and plano.proxima_data_prevista is not None
+            and (plano.proxima_data_prevista - timezone.localdate()).days <= 30
+        ),
+        "pedir_orcamentos_url": reverse(
+            "manutencoes:pedir_orcamentos_do_plano", args=[plano.pk]
+        ),
     }

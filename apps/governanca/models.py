@@ -3108,6 +3108,15 @@ class PropostaFornecedor(models.Model):
         verbose_name="Demanda",
         help_text="A demanda a que esta proposta responde.",
     )
+    manutencao = models.ForeignKey(
+        "manutencoes.Manutencao",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="propostas",
+        verbose_name="Ocorrência de manutenção",
+        help_text="A ocorrência do plano preventivo a que esta proposta responde.",
+    )
     documento = models.ForeignKey(
         DocumentoOperacional,
         on_delete=models.SET_NULL,
@@ -3199,11 +3208,13 @@ class PropostaFornecedor(models.Model):
         verbose_name_plural = "Propostas de fornecedor"
         ordering = ["criado_em", "id"]
         constraints = [
-            # Ou responde a uma entrega, ou a uma demanda — exatamente um destino.
+            # Uma proposta responde a uma entrega, a uma demanda ou a uma
+            # ocorrência de manutenção — exatamente um destino.
             models.CheckConstraint(
                 condition=(
-                    Q(projeto_item__isnull=False, demanda__isnull=True)
-                    | Q(projeto_item__isnull=True, demanda__isnull=False)
+                    Q(projeto_item__isnull=False, demanda__isnull=True, manutencao__isnull=True)
+                    | Q(projeto_item__isnull=True, demanda__isnull=False, manutencao__isnull=True)
+                    | Q(projeto_item__isnull=True, demanda__isnull=True, manutencao__isnull=False)
                 ),
                 name="proposta_um_destino",
             ),
@@ -3214,6 +3225,7 @@ class PropostaFornecedor(models.Model):
             ),
             models.Index(fields=["projeto_item"], name="proposta_item_idx"),
             models.Index(fields=["demanda"], name="proposta_demanda_idx"),
+            models.Index(fields=["manutencao"], name="proposta_manut_idx"),
         ]
 
     def __str__(self) -> str:

@@ -461,6 +461,87 @@ def bloco_da_demanda(request, demanda) -> dict:
     )
 
 
+def bloco_da_manutencao(request, manutencao) -> dict:
+    """O bloco de propostas de uma ocorrência de plano preventivo.
+
+    O orçamento é da vez, não do plano: a ocorrência é o destino. A linha do
+    topo lembra o prestador da última vez, e o lembrete da alçada trata o gasto
+    como necessário — é a manutenção de algo que já existe.
+    """
+    from django.urls import reverse
+
+    from .convencao import lembrete_de_alcada
+    from .models import PropostaFornecedor
+    from .permissoes import pode_operar
+
+    propostas = list(
+        PropostaFornecedor.objects.filter(manutencao=manutencao)
+        .select_related("fornecedor")
+        .order_by("-criado_em")
+    )
+    escolhida = next(
+        (p for p in propostas if p.situacao == SituacaoProposta.ESCOLHIDA), None
+    )
+    alvo = escolhida or (propostas[0] if len(propostas) == 1 else None)
+    # A escolha da última vez nesta mesma série — outra ocorrência do plano — é
+    # a referência que ajuda a decidir agora.
+    anterior = None
+    if manutencao.plano_preventivo_id:
+        anterior = (
+            PropostaFornecedor.objects.filter(
+                manutencao__plano_preventivo_id=manutencao.plano_preventivo_id,
+                situacao=SituacaoProposta.ESCOLHIDA,
+            )
+            .exclude(manutencao=manutencao)
+            .select_related("manutencao")
+            .order_by("-escolhida_em")
+            .first()
+        )
+    if anterior is not None and anterior.escolhida_em:
+        da_ultima_vez = (
+            f"Da última vez: {anterior.fornecedor_nome or 'fornecedor'} · "
+            f"{_moeda(anterior.valor_total_declarado)} · "
+            f"{anterior.escolhida_em:%d/%m/%Y}"
+        )
+    else:
+        da_ultima_vez = ""
+    return bloco_de_propostas(
+        propostas,
+        condominio_pk=manutencao.condominio_id,
+        pode_operar=pode_operar(request.user, manutencao.condominio),
+        anexar_url=reverse(
+            "governanca:anexar_proposta_manutencao", args=[manutencao.pk]
+        ),
+        comparar_url=reverse(
+            "governanca:comparar_propostas_manutencao", args=[manutencao.pk]
+        ),
+        escolher_url=lambda proposta: reverse(
+            "governanca:escolher_proposta_manutencao",
+            args=[manutencao.pk, proposta.pk],
+        ),
+        descartar_url=lambda proposta: reverse(
+            "governanca:descartar_proposta_manutencao",
+            args=[manutencao.pk, proposta.pk],
+        ),
+        contrato_url=lambda proposta: url_do_contrato(
+            manutencao.condominio, proposta, manutencao.titulo
+        ),
+        extras={
+            "da_ultima_vez": da_ultima_vez,
+            "lembrete": (
+                lembrete_de_alcada(
+                    manutencao.condominio,
+                    alvo.valor_total_declarado,
+                    necessario=True,
+                )
+                if alvo
+                else None
+            ),
+            "mostra_usar_nas_proximas": True,
+        },
+    )
+
+
 def comparacao_para_tela(propostas_baixadas) -> dict:
     """As propostas lado a lado, em colunas, com os itens alinhados.
 

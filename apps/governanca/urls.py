@@ -139,6 +139,26 @@ urlpatterns = [
         views.registrar_aprovacao_demanda,
         name="registrar_aprovacao_demanda",
     ),
+    path(
+        "propostas/manutencao/<uuid:pk>/anexar/",
+        views.anexar_proposta_manutencao,
+        name="anexar_proposta_manutencao",
+    ),
+    path(
+        "propostas/manutencao/<uuid:pk>/comparar/",
+        views.comparar_propostas_manutencao,
+        name="comparar_propostas_manutencao",
+    ),
+    path(
+        "propostas/manutencao/<uuid:pk>/<uuid:proposta_pk>/escolher/",
+        views.escolher_proposta_manutencao,
+        name="escolher_proposta_manutencao",
+    ),
+    path(
+        "propostas/manutencao/<uuid:pk>/<uuid:proposta_pk>/descartar/",
+        views.descartar_proposta_manutencao,
+        name="descartar_proposta_manutencao",
+    ),
     path("contratos/", views.contratos, name="contratos"),
     path("contratos/registrar/", views.criar_contrato, name="criar_contrato"),
     path("contratos/<uuid:pk>/editar/", views.editar_contrato, name="editar_contrato"),

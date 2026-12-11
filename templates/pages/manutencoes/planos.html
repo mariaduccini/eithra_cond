@@ -60,19 +60,20 @@
                       {% if plano.local %}{{ plano.local }}{% endif %}{% if plano.local and plano.equipamento %} · {% endif %}{% if plano.equipamento %}{{ plano.equipamento }}{% endif %}
                     </div>
                   {% endif %}
-                  {% if not plano.tem_criterios_conferencia %}
-                    {% if plano.pode_editar %}
-                      <a class="eithra-falta-chip mt-1" href="{{ plano.abrir_edicao }}" title="Itens de conferência ainda não definidos"><i class="bx bx-plus" aria-hidden="true"></i> Definir itens de conferência</a>
-                    {% else %}
-                      <div class="text-body-secondary small">Itens de conferência ainda não definidos</div>
-                    {% endif %}
-                  {% endif %}
                 </td>
                 {% if mostrar_condominio %}<td>{{ plano.condominio }}</td>{% endif %}
                 <td>{{ plano.frequencia }}</td>
                 <td>{{ plano.proxima }}</td>
                 <td>{{ plano.responsavel }}</td>
                 <td class="text-end text-nowrap">
+                  {% if plano.pedir_orcamentos %}
+                    <form method="post" action="{{ plano.pedir_orcamentos_url }}" class="d-inline">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-sm btn-label-secondary">
+                        <i class="bx bx-receipt me-1" aria-hidden="true"></i> Pedir orçamentos
+                      </button>
+                    </form>
+                  {% endif %}
                   {% if plano.pode_editar %}
                     <a href="{{ plano.abrir_edicao }}" class="btn btn-sm btn-label-secondary">
                       <i class="bx bx-pencil me-1" aria-hidden="true"></i> Editar
@@ -98,6 +99,14 @@
             <div class="text-body-secondary small mt-1">Quem acompanha: {{ plano.responsavel }}</div>
             {% if not plano.tem_criterios_conferencia %}
               <div class="text-body-secondary small mt-1">Itens de conferência ainda não definidos</div>
+            {% endif %}
+            {% if plano.pedir_orcamentos %}
+              <form method="post" action="{{ plano.pedir_orcamentos_url }}" class="mt-2">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-label-secondary">
+                  <i class="bx bx-receipt me-1" aria-hidden="true"></i> Pedir orçamentos
+                </button>
+              </form>
             {% endif %}
             {% if plano.pode_editar %}
               <a href="{{ plano.abrir_edicao }}" class="btn btn-sm btn-label-secondary mt-2">

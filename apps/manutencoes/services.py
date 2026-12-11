@@ -43,6 +43,7 @@ from .constants import (
     TipoManutencao,
 )
 from .models import (
+    SITUACOES_ENCERRADAS,
     CriterioConferenciaOcorrencia,
     CriterioConferenciaPreventiva,
     CriterioModeloConferenciaPreventiva,
@@ -1179,6 +1180,27 @@ def gerar_ocorrencia_preventiva(
     # quando pediu a geração.
     origem.proxima_data_prevista = plano.proxima_data_prevista
     return manutencao
+
+
+def ocorrencia_para_orcamentos(*, plano: PlanoPreventivo, usuario) -> Manutencao:
+    """A ocorrência da próxima vez, gerada antes da hora se ainda não existe.
+
+    Pedir orçamentos é adiantar a vez seguinte — e só uma vez: enquanto a
+    ocorrência adiantada continuar aberta, é ela que responde. Como
+    ``gerar_ocorrencia_preventiva`` avança ``proxima_data_prevista``, prender-se
+    à competência faria cada toque pular um período em silêncio; a ocorrência
+    aberta é a chave certa. Sem nenhuma aberta, a próxima nasce agora — e o plano
+    avança, porque a vez virou serviço de verdade.
+    """
+    aberta = (
+        Manutencao.objects.filter(plano_preventivo=plano)
+        .exclude(status__in=SITUACOES_ENCERRADAS)
+        .order_by("competencia_preventiva")
+        .first()
+    )
+    if aberta is not None:
+        return aberta
+    return gerar_ocorrencia_preventiva(plano=plano, usuario=usuario)
 
 
 # ---------------------------------------------------------------------------

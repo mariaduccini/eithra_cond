@@ -328,6 +328,16 @@
         {% endif %}
       </section>
 
+      {% if orcamentos %}
+        <section class="eithra-doc-secao" id="orcamentos">
+          {% include "components/_secao.html" with titulo="Orçamentos desta vez" %}
+          {% if orcamentos.da_ultima_vez %}
+            <p class="small text-body-secondary mb-2"><i class="bx bx-history me-1" aria-hidden="true"></i>{{ orcamentos.da_ultima_vez }}</p>
+          {% endif %}
+          {% include "pages/governanca/_propostas_bloco.html" with bloco=orcamentos %}
+        </section>
+      {% endif %}
+
       <section class="eithra-doc-secao{% if not manutencao.pagamentos %} eithra-doc-secao--curta{% endif %}">
         {% include "components/_secao.html" with titulo="Pagamentos" %}
         <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">

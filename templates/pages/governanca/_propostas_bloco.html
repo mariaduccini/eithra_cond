@@ -165,8 +165,14 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
           {% if bloco.pode_operar %}
             <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
               {% if not proposta.escolhida and bloco.quantidade >= 2 %}
-                <form method="post" action="{{ proposta.url_escolher }}">
+                <form method="post" action="{{ proposta.url_escolher }}" class="d-flex flex-wrap align-items-center gap-2">
                   {% csrf_token %}
+                  {% if bloco.mostra_usar_nas_proximas %}
+                    <label class="form-check mb-0 small">
+                      <input type="checkbox" class="form-check-input" name="usar_nas_proximas" value="1">
+                      Usar este prestador nas próximas vezes
+                    </label>
+                  {% endif %}
                   <button
                     type="submit"
                     class="btn btn-icon btn-text-secondary rounded-pill"

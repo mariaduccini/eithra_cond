@@ -1585,6 +1585,15 @@ def _bloco_propostas_item(request, projeto, item) -> dict:
     return propostas_tela.bloco_do_item(request, projeto, item)
 
 
+def _propostas_da_manutencao(manutencao):
+    """As propostas que respondem a uma ocorrência de manutenção."""
+    return list(
+        PropostaFornecedor.objects.filter(manutencao=manutencao)
+        .select_related("fornecedor")
+        .order_by("-criado_em")
+    )
+
+
 def _bloco_pagamentos_item(request, projeto, item) -> dict:
     """A seção "Pagamentos" de uma entrega ou etapa do projeto.
 
@@ -1615,6 +1624,24 @@ def _demanda_para_propostas(request, pk):
             "Esta pessoa não mantém as propostas deste condomínio."
         )
     return demanda
+
+
+def _manutencao_para_propostas(request, pk):
+    """A ocorrência cujas propostas esta pessoa mantém, ou a recusa devida."""
+    visiveis = _condominios_para_ver(request)
+    manutencao = _obter_ou_404(
+        Manutencao.objects.filter(condominio__in=visiveis), pk
+    )
+    if not pode_operar(request.user, manutencao.condominio):
+        raise PermissionDenied(
+            "Esta pessoa não mantém as propostas deste condomínio."
+        )
+    return manutencao
+
+
+def _voltar_para_orcamentos(manutencao) -> str:
+    """O endereço do detalhe da ocorrência, na altura da seção de orçamentos."""
+    return reverse("manutencoes:detalhe", args=[manutencao.pk]) + "#orcamentos"
 
 
 def _render_propostas(request, *, titulo, url_voltar, bloco, base):
@@ -1873,6 +1900,95 @@ def registrar_aprovacao_demanda(request, pk):
     )
     messages.success(request, "Aprovação registrada no histórico.")
     return redirect("demandas:detalhe", pk=demanda.pk)
+
+
+@login_required
+@require_POST
+def anexar_proposta_manutencao(request, pk):
+    """Lê as propostas que chegaram em arquivo para uma ocorrência de manutenção.
+
+    Vários arquivos de uma vez: cada um é lido por conta própria. O erro de um
+    não impede os outros — a mensagem diz de qual arquivo foi o problema.
+    """
+    manutencao = _manutencao_para_propostas(request, pk)
+    destino = _voltar_para_orcamentos(manutencao)
+    arquivos = [arquivo for arquivo in request.FILES.getlist("arquivo") if arquivo]
+    if not arquivos:
+        messages.error(request, "Escolha o arquivo da proposta.")
+        return redirect(destino)
+    lidas = 0
+    for arquivo in arquivos:
+        try:
+            services.importar_proposta_do_arquivo(
+                condominio=manutencao.condominio,
+                criado_por=request.user,
+                arquivo=arquivo,
+                manutencao=manutencao,
+            )
+        except (arquivos.ErroDeArquivo, ErroDeStorage, services.ErroDeGovernanca) as erro:
+            messages.error(request, f"{arquivo.name}: {erro}")
+            continue
+        lidas += 1
+    if lidas:
+        messages.success(
+            request,
+            f"{lidas} proposta(s) lida(s). Confira as contas e o que falta.",
+        )
+    return redirect(destino)
+
+
+@login_required
+def comparar_propostas_manutencao(request, pk):
+    """As propostas da ocorrência, lado a lado."""
+    manutencao = _manutencao_para_propostas(request, pk)
+    return _render_comparacao(
+        request,
+        _propostas_da_manutencao(manutencao),
+        titulo=f"Comparar propostas — {manutencao.titulo}",
+        url_voltar=_voltar_para_orcamentos(manutencao),
+        base=_base_da_pagina(request),
+    )
+
+
+@login_required
+@require_POST
+def escolher_proposta_manutencao(request, pk, proposta_pk):
+    """Adota a proposta para a ocorrência e descarta as demais do mesmo destino."""
+    manutencao = _manutencao_para_propostas(request, pk)
+    proposta = _obter_ou_404(
+        PropostaFornecedor.objects.filter(manutencao=manutencao), proposta_pk
+    )
+    usar_nas_proximas = request.POST.get("usar_nas_proximas") == "1"
+    try:
+        services.escolher_proposta(
+            proposta=proposta,
+            usuario=request.user,
+            usar_nas_proximas=usar_nas_proximas,
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(request, "Proposta escolhida para esta ocorrência.")
+    return redirect(_voltar_para_orcamentos(manutencao))
+
+
+@login_required
+@require_POST
+def descartar_proposta_manutencao(request, pk, proposta_pk):
+    """Tira a proposta da ocorrência da comparação sem apagá-la."""
+    manutencao = _manutencao_para_propostas(request, pk)
+    proposta = _obter_ou_404(
+        PropostaFornecedor.objects.filter(manutencao=manutencao), proposta_pk
+    )
+    try:
+        services.descartar_proposta(
+            proposta=proposta, motivo=request.POST.get("motivo", "")
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(request, "Proposta descartada.")
+    return redirect(_voltar_para_orcamentos(manutencao))
 
 
 @login_required

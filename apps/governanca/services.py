@@ -1552,14 +1552,20 @@ def _tipo_de_documento_da_proposta(condominio, criado_por) -> TipoDocumento:
     return tipo
 
 
-def _destino_da_proposta(projeto_item, demanda):
-    """Recolhe o destino: exatamente um entre a entrega e a demanda."""
-    if (projeto_item is None) == (demanda is None):
+def _destino_da_proposta(projeto_item, demanda, manutencao=None):
+    """Recolhe o destino: exatamente um entre a entrega, a demanda e a ocorrência."""
+    destinos = (
+        projeto_item is not None,
+        demanda is not None,
+        manutencao is not None,
+    )
+    if sum(destinos) != 1:
         raise ErroDeGovernanca(
-            "Uma proposta responde a uma entrega de projeto ou a uma demanda — "
-            "não às duas nem a nenhuma."
+            "Uma proposta responde a uma entrega de projeto, a uma demanda ou a "
+            "uma ocorrência de manutenção — a um destino só, nunca a nenhum nem "
+            "a mais de um."
         )
-    return projeto_item, demanda
+    return projeto_item, demanda, manutencao
 
 
 def _fornecedor_por_cnpj(condominio, cnpj):
@@ -1595,23 +1601,33 @@ def _entregas_da_proposta(projeto_item) -> list[str]:
     return filhos or [projeto_item.nome]
 
 
-def _objeto_pedido(projeto_item, demanda) -> str:
+def _objeto_pedido(projeto_item, demanda, manutencao=None) -> str:
     """O que a instituição pediu neste destino, para confrontar com a proposta.
 
     É o contexto institucional da conferência: numa etapa ou entrega, o nome das
-    entregas; numa demanda, o título. Sem destino, fica vazio — e a conferência
-    não inventa um objeto que ninguém pediu.
+    entregas; numa demanda, o título; numa ocorrência de manutenção, o serviço
+    dela. Sem destino, fica vazio — e a conferência não inventa um objeto que
+    ninguém pediu.
     """
     if projeto_item is not None:
         return " ".join(_entregas_da_proposta(projeto_item))
     if demanda is not None:
         return (demanda.titulo or "").strip()
+    if manutencao is not None:
+        return (manutencao.titulo or "").strip()
     return ""
 
 
 @transaction.atomic
 def registrar_proposta(
-    *, condominio, criado_por, texto: str, documento=None, projeto_item=None, demanda=None
+    *,
+    condominio,
+    criado_por,
+    texto: str,
+    documento=None,
+    projeto_item=None,
+    demanda=None,
+    manutencao=None,
 ) -> PropostaFornecedor:
     """Lê o texto da proposta e guarda a leitura com a conferência.
 
@@ -1622,17 +1638,23 @@ def registrar_proposta(
     """
     _exigir_condominio(condominio)
     _exigir_autor(criado_por)
-    projeto_item, demanda = _destino_da_proposta(projeto_item, demanda)
+    projeto_item, demanda, manutencao = _destino_da_proposta(
+        projeto_item, demanda, manutencao
+    )
     leitura = propostas.ler_proposta(texto)
     fornecedor = _fornecedor_por_cnpj(condominio, leitura.cnpj)
     conferencias = propostas.verificar(
-        leitura, texto, fornecedor=fornecedor, objeto=_objeto_pedido(projeto_item, demanda)
+        leitura,
+        texto,
+        fornecedor=fornecedor,
+        objeto=_objeto_pedido(projeto_item, demanda, manutencao),
     )
     escopo = propostas.escopo_com_ia(texto, _entregas_da_proposta(projeto_item))
     return PropostaFornecedor.objects.create(
         condominio=condominio,
         projeto_item=projeto_item,
         demanda=demanda,
+        manutencao=manutencao,
         documento=documento,
         fornecedor=fornecedor,
         fornecedor_nome=leitura.fornecedor_nome,
@@ -1647,7 +1669,7 @@ def registrar_proposta(
 
 @transaction.atomic
 def importar_proposta_do_arquivo(
-    *, condominio, criado_por, arquivo, projeto_item=None, demanda=None
+    *, condominio, criado_por, arquivo, projeto_item=None, demanda=None, manutencao=None
 ) -> PropostaFornecedor:
     """Lê uma proposta que chegou em arquivo e guarda a leitura e a conferência.
 
@@ -1657,7 +1679,9 @@ def importar_proposta_do_arquivo(
     """
     _exigir_condominio(condominio)
     _exigir_autor(criado_por)
-    projeto_item, demanda = _destino_da_proposta(projeto_item, demanda)
+    projeto_item, demanda, manutencao = _destino_da_proposta(
+        projeto_item, demanda, manutencao
+    )
 
     arquivo.seek(0)
     conteudo = arquivo.read()
@@ -1685,6 +1709,7 @@ def importar_proposta_do_arquivo(
         documento=documento,
         projeto_item=projeto_item,
         demanda=demanda,
+        manutencao=manutencao,
     )
 
 
@@ -1736,13 +1761,19 @@ MOTIVO_ESCOLHA_DE_OUTRA = "Outra proposta foi escolhida para o mesmo destino."
 
 
 @transaction.atomic
-def escolher_proposta(*, proposta: PropostaFornecedor, usuario) -> PropostaFornecedor:
+def escolher_proposta(
+    *, proposta: PropostaFornecedor, usuario, usar_nas_proximas: bool = False
+) -> PropostaFornecedor:
     """Adota a proposta para a entrega e descarta as demais do mesmo destino.
 
     É a decisão de um toque: a escolhida vira a do item, as outras caem, e a
     entrega recebe o valor contratado e o fornecedor. A observação registra
     quando, por quanto e quantas foram comparadas — o rastro da escolha. As
     demais ficam descartadas com a data e o motivo — a escolha de outra.
+
+    Numa ocorrência de manutenção, escolher grava o fornecedor e o custo previsto
+    nela. Com ``usar_nas_proximas``, o mesmo prestador passa a ficar no plano,
+    para as próximas vezes — sem que isso vire contrato.
     """
     _exigir_autor(usuario)
     if proposta.situacao == SituacaoProposta.ESCOLHIDA:
@@ -1753,6 +1784,8 @@ def escolher_proposta(*, proposta: PropostaFornecedor, usuario) -> PropostaForne
     )
     if proposta.projeto_item_id:
         irmaos = irmaos.filter(projeto_item_id=proposta.projeto_item_id)
+    elif proposta.manutencao_id:
+        irmaos = irmaos.filter(manutencao_id=proposta.manutencao_id)
     else:
         irmaos = irmaos.filter(demanda_id=proposta.demanda_id)
     comparadas = irmaos.count()
@@ -1796,6 +1829,24 @@ def escolher_proposta(*, proposta: PropostaFornecedor, usuario) -> PropostaForne
             _levar_itens_para_as_entregas(
                 proposta=proposta, projeto=item.projeto, etapa=item
             )
+
+    manutencao = proposta.manutencao if proposta.manutencao_id else None
+    if manutencao is not None:
+        campos = []
+        if proposta.fornecedor_id:
+            manutencao.fornecedor = proposta.fornecedor
+            campos.append("fornecedor")
+        if proposta.valor_total_declarado is not None:
+            manutencao.custo_previsto = proposta.valor_total_declarado
+            campos.append("custo_previsto")
+        if campos:
+            manutencao.save(update_fields=campos + ["atualizado_em"])
+        # "Usar nas próximas vezes" é uma escolha a mais: o prestador fica no
+        # plano, e o plano passa a nascer com ele nas ocorrências seguintes.
+        if usar_nas_proximas and manutencao.plano_preventivo_id and proposta.fornecedor_id:
+            plano = manutencao.plano_preventivo
+            plano.fornecedor = proposta.fornecedor
+            plano.save(update_fields=["fornecedor", "atualizado_em"])
     return proposta
 
 

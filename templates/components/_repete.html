@@ -24,7 +24,7 @@ Uso:
   class="{{ classe|default:'mb-6' }}"
   data-repete
   data-repete-modo="{{ modo }}"
-  data-repete-inicio="{% if formulario.data_inicio.value %}{{ formulario.data_inicio.value }}{% else %}{% now 'Y-m-d' %}{% endif %}">
+  data-repete-inicio="{% if modo == 'plano' and formulario.proxima_data_prevista.value %}{{ formulario.proxima_data_prevista.value|date:'Y-m-d' }}{% elif formulario.data_inicio.value %}{{ formulario.data_inicio.value }}{% else %}{% now 'Y-m-d' %}{% endif %}">
 
   <span class="form-label d-block">
     Repete
@@ -152,7 +152,7 @@ Uso:
     }
 
     function ddmm(d) {
-      return ("0" + d.getDate()).slice(-2) + "/" + ("0" + (d.getMonth() + 1)).slice(-2);
+      return ("0" + d.getDate()).slice(-2) + "/" + ("0" + (d.getMonth() + 1)).slice(-2) + "/" + d.getFullYear();
     }
 
     function somaDias(d, n) {
@@ -169,21 +169,26 @@ Uso:
     function proximas(chave, cfg, inicio) {
       var datas = [];
       var i, total, ano, mes;
+      // No plano a lista abre com a própria data de início — a próxima já
+      // gravada —, e não com a seguinte a ela.
+      var doComeco = modo === "plano";
+      var primeiro = doComeco ? 0 : 1;
+      var ultimo = doComeco ? 2 : 3;
       if (chave === "dia") {
-        for (i = 1; i <= 3; i++) datas.push(somaDias(inicio, cfg.n * i));
+        for (i = primeiro; i <= ultimo; i++) datas.push(somaDias(inicio, cfg.n * i));
       } else if (chave === "semana") {
         var alvoJs = (cfg.dow + 1) % 7;
         var primeira = somaDias(inicio, (alvoJs - inicio.getDay() + 7) % 7);
         for (i = 0; i < 3; i++) datas.push(somaDias(primeira, 7 * cfg.n * i));
       } else if (chave === "meses") {
-        for (i = 1; i <= 3; i++) {
+        for (i = primeiro; i <= ultimo; i++) {
           total = inicio.getFullYear() * 12 + inicio.getMonth() + cfg.n * i;
           ano = Math.floor(total / 12);
           mes = total % 12;
           datas.push(new Date(ano, mes, diaValido(ano, mes, cfg.dia)));
         }
       } else if (chave === "ano") {
-        for (i = 1; i <= 3; i++) {
+        for (i = primeiro; i <= ultimo; i++) {
           ano = inicio.getFullYear() + cfg.n * i;
           mes = cfg.mes - 1;
           datas.push(new Date(ano, mes, diaValido(ano, mes, cfg.dia)));
@@ -197,7 +202,11 @@ Uso:
       raiz.dataset.repetePronto = "1";
 
       var modo = raiz.dataset.repeteModo;
-      var inicio = lerData(raiz.dataset.repeteInicio);
+      // No plano a "próxima data" é a fonte viva do início: o próprio input de
+      // data guarda o valor em AAAA-MM-DD, então a prévia acompanha o que a
+      // pessoa digitar antes de salvar.
+      var campoProxima = modo === "plano" ? (raiz.closest("form") || document).querySelector('[name="proxima_data_prevista"]') : null;
+      var inicio = lerData(campoProxima && campoProxima.value ? campoProxima.value : raiz.dataset.repeteInicio);
       var campo = {};
       raiz.querySelectorAll("[data-repete-campo]").forEach(function (item) {
         campo[item.dataset.repeteCampo] = item;
@@ -366,6 +375,33 @@ Uso:
       function prever(chave) {
         var n = numero(entrada.n, 1);
         var cfg, texto, alvo;
+        if (modo === "plano") {
+          // No plano o dia do mês/ano vem da própria data de início, não de hoje:
+          // "todo dia 18" é o dia da próxima já gravada.
+          var diaInicio = inicio.getDate();
+          var mesInicio = inicio.getMonth() + 1;
+          if (chave === "dia") { cfg = { n: 1 }; texto = "Todo dia"; alvo = "dia"; }
+          // No plano a semana não escolhe dia: é a cada sete dias, e a prévia
+          // mostra o próprio início seguido de +7 e +14.
+          else if (chave === "semana") { cfg = { n: 7 }; texto = "Toda semana"; alvo = "dia"; }
+          else if (chave === "mes") { cfg = { n: 1, dia: diaInicio }; texto = "Todo dia " + diaInicio; alvo = "meses"; }
+          else if (chave === "3meses") { cfg = { n: 3, dia: diaInicio }; texto = "A cada 3 meses"; alvo = "meses"; }
+          else if (chave === "6meses") { cfg = { n: 6, dia: diaInicio }; texto = "A cada 6 meses"; alvo = "meses"; }
+          else if (chave === "ano") {
+            cfg = { n: 1, dia: diaInicio, mes: mesInicio };
+            texto = "Todo ano em " + ("0" + diaInicio).slice(-2) + "/" + ("0" + mesInicio).slice(-2);
+            alvo = "ano";
+          } else {
+            var unidadePlano = entrada.unidade.value;
+            if (unidadePlano === "dias") { cfg = { n: n }; alvo = "dia"; }
+            else if (unidadePlano === "meses") { cfg = { n: n, dia: diaInicio }; alvo = "meses"; }
+            else { cfg = { n: n, dia: diaInicio, mes: mesInicio }; alvo = "ano"; }
+            texto = "A cada " + n + " " + unidadePlano;
+          }
+          var datasDoPlano = proximas(alvo, cfg, inicio).map(ddmm);
+          previa.textContent = datasDoPlano.length ? texto + " · próximas: " + datasDoPlano.join(", ") : texto;
+          return;
+        }
         if (chave === "dia") {
           cfg = { n: 1 }; texto = "Todo dia"; alvo = "dia";
         } else if (chave === "semana") {
@@ -448,6 +484,18 @@ Uso:
         }
         var opcao = Array.prototype.find.call(entrada.unidade.options, function (o) { return o.value === unidadeGuardada; });
         entrada.unidade.value = opcao ? unidadeGuardada : entrada.unidade.options[0].value;
+      }
+
+      // A "próxima data" pode mudar enquanto o modal está aberto: a prévia
+      // recalcula com o novo início, mas não reescreve o ritmo.
+      if (campoProxima) {
+        var acompanharProxima = function () {
+          inicio = lerData(campoProxima.value);
+          raiz.dataset.repeteInicio = campoProxima.value;
+          prever(ativa);
+        };
+        campoProxima.addEventListener("input", acompanharProxima);
+        campoProxima.addEventListener("change", acompanharProxima);
       }
 
       aplicar(escolhaInicial());

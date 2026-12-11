@@ -18,6 +18,11 @@ urlpatterns = [
     path("planos/", views.planos, name="planos"),
     path("planos/registrar/", views.criar_plano, name="criar_plano"),
     path("planos/<uuid:pk>/editar/", views.editar_plano, name="editar_plano"),
+    path(
+        "planos/<uuid:pk>/pedir-orcamentos/",
+        views.pedir_orcamentos_do_plano,
+        name="pedir_orcamentos_do_plano",
+    ),
     # A biblioteca de modelos de conferência vive dentro das preventivas: é uma
     # configuração estrutural do condomínio, não um módulo próprio.
     path(
