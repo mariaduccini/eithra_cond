@@ -42,14 +42,19 @@
   </header>
 
   <ul class="nav nav-pills eithra-abas mb-3" role="tablist">
-    <li class="nav-item" role="presentation">
-      <a
-        class="nav-link{% if aba != 'acervo' %} active{% endif %}"
-        href="?condominio={{ condominio_atual.pk }}"
-        role="tab">
-        <i class="bx bx-file me-1" aria-hidden="true"></i> Documentos
-      </a>
-    </li>
+    {% comment %}A aba dos documentos administrativos só existe para quem os
+    enxerga. Quem apenas lê o acervo técnico — o operacional — vê só a aba dele,
+    e não um atalho que responde 404.{% endcomment %}
+    {% if pode_operar %}
+      <li class="nav-item" role="presentation">
+        <a
+          class="nav-link{% if aba != 'acervo' %} active{% endif %}"
+          href="?condominio={{ condominio_atual.pk }}"
+          role="tab">
+          <i class="bx bx-file me-1" aria-hidden="true"></i> Documentos
+        </a>
+      </li>
+    {% endif %}
     <li class="nav-item" role="presentation">
       <a
         class="nav-link{% if aba == 'acervo' %} active{% endif %}"

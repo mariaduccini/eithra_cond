@@ -18,9 +18,11 @@ from django.core.exceptions import ImproperlyConfigured, PermissionDenied, Valid
 from django.db import transaction
 from django.db.models import F, Q
 from django.http import Http404, JsonResponse
+from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 
 from apps.core.detalhe import (
     destaque_da_linha,
@@ -35,7 +37,9 @@ from apps.balancos import vinculos
 from apps.balancos.permissoes import pode_corrigir_balanco
 from apps.cadastros import foto_referencia
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
+from apps.comunicacao.constants import TomDoSelo
 from apps.comunicacao.permissoes import pode_criar_comunicacao
+from apps.comunicacao.services import precisa_avisar_normalizacao
 from apps.core import audio
 from apps.core import leitura_foto
 from apps.core.filtros import quantos_filtros, tem_filtros
@@ -510,6 +514,34 @@ def mudar_status(request, pk):
     return redirect("manutencoes:detalhe", pk=manutencao.pk)
 
 
+def _mensagem_de_conclusao(request, texto, origem):
+    """A mensagem de sucesso da conclusão, com o atalho de normalização quando cabe.
+
+    Quando a origem concluída ainda tem um comunicado em aberto e nada foi dito
+    de volta, a mensagem oferece o mesmo toque da tela do comunicado: avisar que
+    tudo voltou ao normal. É sugestão — o comunicado só nasce se a pessoa tocar.
+    """
+    if not precisa_avisar_normalizacao(origem):
+        return texto
+    aberto = next(
+        (c for c in origem.comunicacoes.all() if c.tom_do_selo != TomDoSelo.RESOLVIDO),
+        None,
+    )
+    if aberto is None:
+        return texto
+    return format_html(
+        "{} Há um comunicado em aberto sobre isto: "
+        '<form method="post" action="{}" class="d-inline ms-2">'
+        '<input type="hidden" name="csrfmiddlewaretoken" value="{}">'
+        '<button type="submit" class="btn btn-sm btn-label-success">'
+        '<i class="bx bx-check-circle me-1" aria-hidden="true"></i> Avisar que voltou ao normal'
+        "</button></form>",
+        texto,
+        reverse("comunicacao:normalizar", args=[aberto.pk]),
+        get_token(request),
+    )
+
+
 @login_required
 @require_POST
 def concluir(request, pk):
@@ -565,7 +597,9 @@ def concluir(request, pk):
             status=400,
         )
 
-    messages.success(request, "Manutenção concluída.")
+    messages.success(
+        request, _mensagem_de_conclusao(request, "Manutenção concluída.", manutencao)
+    )
     if negativo:
         messages.warning(request, "Estoque ficou negativo, confira na contagem.")
     return redirect("manutencoes:detalhe", pk=manutencao.pk)

@@ -37,7 +37,7 @@ from django.views.decorators.http import require_POST
 from apps.cadastros.models import Fornecedor
 from apps.comunidade.models import Pessoa, Unidade
 from apps.condominios import logo
-from apps.condominios.acesso import condominios_do_usuario
+from apps.condominios.acesso import condominios_com_papel, condominios_do_usuario
 from apps.core import audio
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
@@ -113,6 +113,7 @@ from .models import (
     _sem_cpf,
 )
 from .permissoes import (
+    PAPEIS_QUE_VEEM_ACERVO,
     condominios_do_acervo,
     condominios_para_operar,
     condominios_para_ver,
@@ -749,7 +750,10 @@ def _render_documentos(
     status=200,
 ):
     """Monta a lista de documentos com o formulário que a tela pediu."""
-    base = _base_da_pagina(request)
+    # A aba vem antes da base: é ela que diz se a lista de condomínios abre para
+    # quem só enxerga a prancha técnica (o operacional, na aba do acervo).
+    aba = request.GET.get("aba") or "documentos"
+    base = _base_da_pagina(request, acervo=(aba == "acervo"))
     atual = base["condominio_atual"]
     pode_operar_aqui = pode_operar(request.user, atual)
     pode_gerenciar_aqui = pode_gerenciar_acervo(request.user, atual)
@@ -798,7 +802,6 @@ def _render_documentos(
         _documentos_do_condominio(atual, base["termo"]), request.GET
     )
 
-    aba = request.GET.get("aba") or "documentos"
     disciplina = (request.GET.get("disciplina") or "").strip()
     prancha_criacao = formulario_prancha or PranchaForm(condominio=atual)
 
@@ -2922,9 +2925,18 @@ def _linhas_do_rateio(degraus, tipos_por_degrau) -> list:
 # 403 ao tentar alterar. Esconder o botão na tela não substitui estas checagens.
 
 
-def _condominios_para_ver(request):
-    """Condomínios cujas obrigações esta pessoa consulta, ou 404."""
-    condominios = condominios_para_ver(request.user)
+def _condominios_para_ver(request, *, acervo=False):
+    """Condomínios cujas obrigações esta pessoa consulta, ou 404.
+
+    Na aba do acervo, quem apenas enxerga a prancha — o operacional — também
+    entra: ele lê a grade e abre o PDF do arquivo, sem editar nem cadastrar.
+    Fora dela, a lista continua sendo só de quem responde pelo módulo: quem não
+    o enxerga recebe 404 sem descobrir que a tela existe.
+    """
+    if acervo:
+        condominios = condominios_com_papel(request.user, PAPEIS_QUE_VEEM_ACERVO)
+    else:
+        condominios = condominios_para_ver(request.user)
     if not condominios.exists():
         raise Http404("Nenhum condomínio disponível.")
     return condominios
@@ -2972,10 +2984,14 @@ def _condominio_para_gerenciar(request):
     return atual
 
 
-def _base_da_pagina(request):
+def _base_da_pagina(request, *, acervo=False):
     """O que toda tela da governança precisa: os condomínios, qual está em vista
-    e o termo já procurado, quando houver."""
-    condominios = _condominios_para_ver(request)
+    e o termo já procurado, quando houver.
+
+    ``acervo`` abre a lista para quem só enxerga a prancha técnica (a aba
+    "Acervo técnico"); nas demais telas a regra do módulo continua valendo.
+    """
+    condominios = _condominios_para_ver(request, acervo=acervo)
     atual = _condominio_atual(request, condominios)
     return {
         "condominios": condominios,

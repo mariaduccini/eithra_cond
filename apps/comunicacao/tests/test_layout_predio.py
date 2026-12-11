@@ -14,13 +14,21 @@ from io import BytesIO
 from unittest.mock import patch
 
 from django.test import TestCase
+from django.urls import reverse
 from PIL import Image
 from pypdf import PdfReader
 
 from apps.condominios.constants import Papel
 from apps.condominios.models import Condominio
 
-from .apoio import criar_condominio, criar_demanda, criar_pessoa, criar_vinculo
+from .apoio import (
+    criar_comunicacao,
+    criar_condominio,
+    criar_demanda,
+    criar_manutencao,
+    criar_pessoa,
+    criar_vinculo,
+)
 from .. import cartao, layout_predio, services
 from ..constants import (
     ICONE_PADRAO,
@@ -270,3 +278,52 @@ class LembreteDeNormalizacaoTests(BaseDoPredioTests):
         services.avisar_normalizado(aberto, usuario=self.autor)
         demanda.refresh_from_db()
         self.assertFalse(services.precisa_avisar_normalizacao(demanda))
+
+
+class AtalhoDeNormalizacaoAoConcluirTests(BaseDoPredioTests):
+    """Concluir a manutenção sugere a volta ao normal quando há comunicado aberto.
+
+    A conclusão redireciona para o detalhe, e é lá que a mensagem aparece. O
+    atalho aponta para o mesmo endpoint da tela do comunicado; nada é criado
+    sozinho — só se a pessoa tocar no botão.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.autor)
+
+    def _concluir(self, manutencao):
+        return self.client.post(
+            reverse("manutencoes:concluir", args=[manutencao.pk]),
+            {"descricao_servico": "Serviço concluído no dia."},
+            follow=True,
+        )
+
+    def test_com_comunicado_em_aberto_a_mensagem_traz_o_atalho(self):
+        manutencao = criar_manutencao(
+            self.condominio, self.autor, titulo="Bomba parada"
+        )
+        aberto = criar_comunicacao(
+            self.condominio,
+            self.autor,
+            titulo="Bomba parada",
+            tom_do_selo=TomDoSelo.PADRAO,
+            origem_tipo=OrigemComunicado.MANUTENCAO,
+            origem_manutencao=manutencao,
+        )
+
+        resposta = self._concluir(manutencao)
+
+        self.assertContains(resposta, "Avisar que voltou ao normal")
+        self.assertContains(
+            resposta, reverse("comunicacao:normalizar", args=[aberto.pk])
+        )
+
+    def test_sem_comunicado_a_mensagem_nao_traz_o_atalho(self):
+        manutencao = criar_manutencao(
+            self.condominio, self.autor, titulo="Bomba parada"
+        )
+
+        resposta = self._concluir(manutencao)
+
+        self.assertNotContains(resposta, "Avisar que voltou ao normal")

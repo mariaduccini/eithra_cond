@@ -283,6 +283,55 @@ class PermissaoDoAcervoTests(BaseDoAcervo):
         self.assertEqual(abrir.status_code, 403)
 
 
+class AcervoEmLeituraParaOOperacionalTests(BaseDoAcervo):
+    """O operacional enxerga a grade do acervo, sem editar nem cadastrar.
+
+    O item "Acervo técnico" está no menu dele, então a tela não pode responder
+    404 nem oferecer o que ele não pode fazer: a grade abre em leitura — busca,
+    chips, paginação e o ícone de abrir o PDF —, sem "Nova prancha", sem editar e
+    sem as revisões antigas. Fora da aba do acervo, o operacional continua às
+    escuras.
+    """
+
+    def test_operacional_abre_a_aba_do_acervo_em_leitura(self):
+        self._prancha("Prancha do hidrante da G2")
+        entrar_como(
+            self.client,
+            Papel.OPERACIONAL,
+            self.condominio,
+            email="operacional@exemplo.test",
+        )
+
+        resposta = self._acervo()
+        conteudo = resposta.content.decode("utf-8")
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertIn("Prancha do hidrante da G2", conteudo)
+        self.assertNotIn("Nova prancha", conteudo)
+        self.assertNotIn("Editar prancha", conteudo)
+
+    def test_operacional_sem_aba_recebe_404(self):
+        entrar_como(
+            self.client,
+            Papel.OPERACIONAL,
+            self.condominio,
+            email="operacional@exemplo.test",
+        )
+
+        resposta = self.client.get(
+            self.url_documentos, {"condominio": str(self.condominio.pk)}
+        )
+
+        self.assertEqual(resposta.status_code, 404)
+
+    def test_morador_nao_abre_a_aba_do_acervo(self):
+        entrar_como(
+            self.client, Papel.MORADOR, self.condominio, email="morador@exemplo.test"
+        )
+
+        self.assertEqual(self._acervo().status_code, 404)
+
+
 class TextoDoAcervoTests(BaseDoAcervo):
     """A leitura do PDF: o texto sai e o CPF sai mascarado."""
 

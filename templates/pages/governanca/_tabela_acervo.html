@@ -130,7 +130,7 @@ disciplina_filtrada.
   </div>
 {% endif %}
 
-{% if acervo_antigas %}
+{% if acervo_antigas and pode_gerenciar_acervo %}
   <details class="eithra-acervo-antigas px-3 pb-3">
     <summary class="small text-body-secondary">Ver revisões antigas ({{ acervo_antigas|length }})</summary>
     <ul class="eithra-lista mt-2">
