@@ -10,11 +10,6 @@
 {% block content %}
   <header class="eithra-pagina-topo">
     <div class="eithra-pagina-topo-texto">
-      <a
-        href="{% url 'estoque:itens' %}"
-        class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-1">
-        <i class="bx bx-chevron-left" aria-hidden="true"></i> Estoque
-      </a>
       <span class="eithra-eyebrow">Operação</span>
       <h1 class="eithra-pagina-titulo">Contagem do estoque</h1>
       <p class="eithra-pagina-sub">
@@ -23,6 +18,8 @@
     </div>
     {% include "pages/cadastros/_seletor_condominio.html" %}
   </header>
+
+  {% include "pages/estoque/_abas_do_estoque.html" %}
 
   <div class="card eithra-operational-table-shell">
     <div class="card-body">

@@ -11,6 +11,11 @@ regra que o backend usa. A proteção continua na view.
 Um item pode reunir outros em ``filhos``. O grupo existe enquanto existir ao
 menos um filho visível, e o destaque da tela aberta sobe do filho para o grupo.
 
+Cada item de topo pertence a uma ``secao`` — o agrupamento pela pergunta de
+quem abre o sistema ("o que fazer hoje", "o prédio", "os materiais"...). Painel
+e Meu dia não têm seção: abrem o menu. O título da seção é escrito uma vez, antes
+do primeiro item visível dela, e uma seção sem ninguém à vista não aparece.
+
 Além do menu, este módulo responde à outra pergunta do shell: **em qual
 condomínio a pessoa está operando agora**. É essa a marca do alto do menu — a
 logo do condomínio em vista, ou as iniciais dele quando não há logo.
@@ -28,7 +33,6 @@ from apps.core.meu_dia import pode_ver_meu_dia
 from apps.core.pergunte import pode_perguntar
 from apps.demandas.permissoes import pode_ver_alguma_demanda
 from apps.estoque.permissoes import (
-    pode_gerenciar_estoque_em_algum,
     pode_ver_compras_em_algum,
     pode_ver_estoque_em_algum,
 )
@@ -40,7 +44,14 @@ from apps.rotinas.permissoes import pode_ver_alguma_rotina
 from apps.vision.permissoes import pode_ver_vision_em_algum
 
 NAVIGATION = [
-    {"label": "Painel", "view_name": "core:home", "icon": "bx-home"},
+    {
+        # Sem seção: o Painel abre o sistema para todo mundo, e é a primeira
+        # coisa que a pessoa vê. O menu não autoriza — a view decide.
+        "label": "Painel",
+        "view_name": "core:home",
+        "icon": "bx-home",
+        "secao": None,
+    },
     {
         # O que a pessoa precisa fazer hoje, antes de tudo: é a pergunta que a
         # operação faz ao abrir o sistema. Só quem conduz o dia a enxerga — a
@@ -50,16 +61,47 @@ NAVIGATION = [
         "view_name": "core:meu_dia",
         "icon": "bx-sun",
         "visivel_para": pode_ver_meu_dia,
+        "secao": None,
+    },
+    # -- DIA A DIA ------------------------------------------------------------
+    # O que se toca todos os dias, na ordem em que a operação procura: as
+    # demandas que chegam, as manutenções que saem delas, o que se repete sem
+    # ninguém lembrar, a portaria e as câmeras do prédio.
+    {
+        "label": "Demandas",
+        "view_name": "demandas:listagem",
+        "icon": "bx-list-check",
+        # Módulo de acompanhamento operacional: quem vê a demanda em algum
+        # condomínio enxerga o item. O menu não autoriza — a view é que decide.
+        "visivel_para": pode_ver_alguma_demanda,
+        "active_prefixes": ("demandas:",),
+        "secao": "DIA A DIA",
     },
     {
-        # O prédio inteiro num desenho só: onde há pendência e o que há em cada
-        # nível. É a leitura de quem responde pelo condomínio — o mesmo recorte
-        # dos cadastros, em leitura para a supervisão. O menu não autoriza: a
-        # view é que decide.
-        "label": "Prédio",
-        "view_name": "core:predio",
-        "icon": "bx-buildings",
-        "visivel_para": pode_ver_cadastros_em_algum,
+        "label": "Manutenções",
+        "view_name": "manutencoes:listagem",
+        "icon": "bx-wrench",
+        # Módulo de quem executa e acompanha o serviço: quem vê a manutenção em
+        # algum condomínio enxerga o item. O menu não autoriza — a view decide.
+        "visivel_para": pode_ver_alguma_manutencao,
+        "active_prefixes": ("manutencoes:",),
+        "secao": "DIA A DIA",
+    },
+    {
+        # O que se repete sem depender de alguém lembrar. O rótulo fala de
+        # "atividades programadas" porque quem opera não precisa saber a
+        # diferença técnica entre rotina e preventiva: as duas chegam aqui como
+        # o que está marcado para acontecer. O endereço e o nome interno seguem
+        # sendo "rotinas" — o que mudou foi só como a porta se chama.
+        "label": "Atividades programadas",
+        "view_name": "rotinas:listagem",
+        "icon": "bx-repeat",
+        # Quem responde, supervisiona ou executa enxerga o item: a operação
+        # entra pela lista de ocorrências dela, com o conteúdo filtrado. O menu
+        # não autoriza — a view é que decide.
+        "visivel_para": pode_ver_alguma_rotina,
+        "active_prefixes": ("rotinas:",),
+        "secao": "DIA A DIA",
     },
     {
         "label": "Portaria",
@@ -70,6 +112,7 @@ NAVIGATION = [
         # dele (passagens de turno, por exemplo). O menu não autoriza — a view
         # é que decide.
         "active_prefixes": ("portaria:",),
+        "secao": "DIA A DIA",
     },
     {
         # As câmeras do condomínio, com o estado de cada uma. É infraestrutura
@@ -80,24 +123,21 @@ NAVIGATION = [
         "icon": "bx-cctv",
         "visivel_para": pode_ver_vision_em_algum,
         "active_prefixes": ("vision:",),
+        "secao": "DIA A DIA",
     },
+    # -- PRÉDIO ---------------------------------------------------------------
+    # O prédio como um todo: o desenho de onde há pendência, as obras que a
+    # gestão acompanha e a conferência pelas fichas.
     {
-        "label": "Demandas",
-        "view_name": "demandas:listagem",
-        "icon": "bx-list-check",
-        # Módulo de acompanhamento operacional: quem vê a demanda em algum
-        # condomínio enxerga o item. O menu não autoriza — a view é que decide.
-        "visivel_para": pode_ver_alguma_demanda,
-        "active_prefixes": ("demandas:",),
-    },
-    {
-        "label": "Manutenções",
-        "view_name": "manutencoes:listagem",
-        "icon": "bx-wrench",
-        # Módulo de quem executa e acompanha o serviço: quem vê a manutenção em
-        # algum condomínio enxerga o item. O menu não autoriza — a view decide.
-        "visivel_para": pode_ver_alguma_manutencao,
-        "active_prefixes": ("manutencoes:",),
+        # O prédio inteiro num desenho só: onde há pendência e o que há em cada
+        # nível. É a leitura de quem responde pelo condomínio — o mesmo recorte
+        # dos cadastros, em leitura para a supervisão. O menu não autoriza: a
+        # view é que decide.
+        "label": "Prédio",
+        "view_name": "core:predio",
+        "icon": "bx-buildings",
+        "visivel_para": pode_ver_cadastros_em_algum,
+        "secao": "PRÉDIO",
     },
     {
         # A obra tocada aos poucos — o AVCB, a troca de bombas, a reforma do
@@ -111,18 +151,174 @@ NAVIGATION = [
         # A obra tem uma tela de detalhe por projeto: o item precisa acender
         # nela, e não só na lista.
         "active_prefixes": ("projetos:",),
+        "secao": "PRÉDIO",
     },
     {
-        # O que a assembleia decide e o que vem dela: a tela da reunião, as
-        # atas, e o que vence (contratos, garantias, documentos). Saiu de
-        # Cadastros, onde ninguém procurava. O menu não autoriza: a view decide.
-        "label": "Governança",
+        # A conferência do prédio pelas fichas: o que está vencido, sem
+        # documento, sem preventiva ou parado. É leitura de gestão — quem
+        # responde pelo condomínio e quem supervisiona. O menu não autoriza: a
+        # view é que decide.
+        "label": "Inspetor do prédio",
+        "view_name": "inspecao:painel",
+        "icon": "bx-search-alt",
+        "visivel_para": pode_ver_inspecao_em_algum,
+        "active_prefixes": ("inspecao:",),
+        "secao": "PRÉDIO",
+    },
+    # -- MATERIAIS ------------------------------------------------------------
+    # O que o prédio guarda e o que ele compra.
+    {
+        "label": "Estoque",
+        "view_name": "estoque:itens",
+        "icon": "bx-package",
+        # Quem responde pelo condomínio, supervisiona ou executa a manutenção
+        # enxerga o estoque — a operação entra para retirar material do serviço
+        # que assume. O menu não autoriza: a view é que decide.
+        "visivel_para": pode_ver_estoque_em_algum,
+        # O item acende em todo o módulo de itens (detalhe, retirada,
+        # movimentação) e também na contagem, que agora é uma aba dentro dele.
+        "active_prefixes": (
+            "estoque:itens",
+            "estoque:criar_item",
+            "estoque:item",
+            "estoque:editar_item",
+            "estoque:movimentar_item",
+            "estoque:retirar_para_manutencao",
+            "estoque:saidas_do_item",
+            "estoque:alternar_item",
+            "estoque:material_do_trabalho",
+            "estoque:historico_do_item",
+            "estoque:retirar_rapido",
+            "estoque:transcrever",
+            "estoque:contagem",
+        ),
+        "secao": "MATERIAIS",
+    },
+    {
+        "label": "Compras",
+        "view_name": "compras:listagem",
+        "icon": "bx-cart",
+        # Compras são de quem responde pela gestão. A operação não entra nesta
+        # fase, e por isso não recebe o item. O menu não autoriza: a view decide.
+        "visivel_para": pode_ver_compras_em_algum,
+        "active_prefixes": ("compras:",),
+        "secao": "MATERIAIS",
+    },
+    # -- ADMINISTRAÇÃO --------------------------------------------------------
+    # O que responde pelo condomínio: as contas, o que ele assumiu por escrito,
+    # o que a assembleia decidiu e o que o prédio comunica.
+    {
+        "label": "Balanços",
+        "view_name": "balancos:importacoes",
+        "icon": "bx-wallet",
+        # Módulo administrativo: só quem responde pelo documento. O morador
+        # terá uma experiência própria de balanços publicados, em outra fase —
+        # esta rota não é dele e não deve ser oferecida a ele.
+        "visivel_para": pode_importar_em_algum_condominio,
+        "active_prefixes": ("balancos:",),
+        "secao": "ADMINISTRAÇÃO",
+    },
+    {
+        # O que o condomínio assumiu por escrito: os contratos, as garantias, o
+        # que vence e os documentos. É um grupo só do que se guarda e se cobra.
+        "label": "Contratos e garantias",
+        "icon": "bx-file",
+        "visivel_para": pode_ver_governanca_em_algum,
+        # O grupo acende pelo filho de dentro da tela — o destaque sobe do filho
+        # para o grupo em ``_preparar``. Não há prefixo largo aqui: ele acenderia
+        # também o grupo das assembleias, já que as duas telas vivem no mesmo
+        # namespace.
+        "secao": "ADMINISTRAÇÃO",
+        "filhos": [
+            {
+                "label": "Contratos",
+                "view_name": "governanca:contratos",
+                "visivel_para": pode_ver_governanca_em_algum,
+                "active_view_names": {
+                    "governanca:contratos",
+                    "governanca:criar_contrato",
+                    "governanca:editar_contrato",
+                    "governanca:alternar_contrato",
+                },
+            },
+            {
+                "label": "Garantias",
+                "view_name": "governanca:garantias",
+                "visivel_para": pode_ver_governanca_em_algum,
+                "active_view_names": {
+                    "governanca:garantias",
+                    "governanca:criar_garantia",
+                    "governanca:editar_garantia",
+                    "governanca:alternar_garantia",
+                },
+            },
+            {
+                # Tudo o que vence — contrato, garantia e documento — numa
+                # porta só, antes das listas próprias de cada um: é a pergunta
+                # que a gestão faz primeiro, e a resposta não distingue origem.
+                "label": "Vencimentos",
+                "view_name": "governanca:vencimentos",
+                "icon": "bx-calendar-exclamation",
+                "visivel_para": pode_ver_governanca_em_algum,
+            },
+            {
+                # O acervo do prédio mora aqui: os documentos e as pranchas
+                # técnicas, com a revisão de cada uma e o vínculo ao local, ao
+                # equipamento, à demanda ou à obra a que respondem.
+                "label": "Documentos",
+                "view_name": "governanca:documentos",
+                "visivel_para": pode_ver_governanca_em_algum,
+                "active_view_names": {
+                    "governanca:documentos",
+                    "governanca:criar_documento",
+                    "governanca:ler_validade_arquivo",
+                    "governanca:editar_documento",
+                    "governanca:alternar_documento",
+                    "governanca:anexar_arquivo",
+                    "governanca:criar_prancha",
+                    "governanca:editar_prancha",
+                    "governanca:abrir_documento_tecnico",
+                    "governanca:ligar_documento_tecnico",
+                    "governanca:remover_documento_tecnico",
+                },
+            },
+        ],
+    },
+    {
+        # O que a assembleia decide e o que vem dela: a reunião, as atas, as
+        # regras do prédio em linguagem simples e a ocorrência que vira
+        # advertência. É o que a vida em comum gera.
+        "label": "Assembleias e regras",
         "icon": "bx-group",
         "visivel_para": pode_ver_governanca_em_algum,
-        # O grupo acende enquanto qualquer tela dele está aberta — inclusive as
-        # de dentro (editar um contrato, por exemplo), para a seção não apagar
-        # ao sair da lista. Quem acende por dentro é o filho; o grupo acompanha.
-        "active_prefixes": ("governanca:",),
+        # Aqui mora o que a assembleia decide. Além do que os filhos já
+        # alcançam, ficam aqui as telas de dentro do próprio ato — registrar uma
+        # procuração, importar uma ata, acompanhar uma decisão — para elas não
+        # apagarem as duas seções de uma vez.
+        "active_view_names": {
+            "governanca:levar_para_o_plano",
+            "governanca:registrar_procuracao",
+            "governanca:importar_ata",
+            "governanca:criar_ata",
+            "governanca:conferir_importacao",
+            "governanca:gravar_importacao",
+            "governanca:descartar_importacao",
+            "governanca:marcar_ata_conferida",
+            "governanca:adicionar_item",
+            "governanca:concluir_item",
+            "governanca:aguardar_item",
+            "governanca:contar_novidade",
+            "governanca:criar_demanda_do_item",
+            "governanca:ligar_item_a_projeto",
+            "governanca:ligar_pagamentos",
+            "governanca:propostas_demanda",
+            "governanca:anexar_proposta_demanda",
+            "governanca:comparar_propostas_demanda",
+            "governanca:escolher_proposta_demanda",
+            "governanca:descartar_proposta_demanda",
+            "governanca:projeto_da_proposta",
+        },
+        "secao": "ADMINISTRAÇÃO",
         "filhos": [
             {
                 # A tela que a síndica mostra na reunião: as contas, o plano e
@@ -149,48 +345,12 @@ NAVIGATION = [
                 },
             },
             {
-                # Tudo o que vence — contrato, garantia e documento — numa
-                # porta só, antes das listas próprias de cada um: é a pergunta
-                # que a gestão faz primeiro, e a resposta não distingue origem.
-                "label": "Vencimentos",
-                "view_name": "governanca:vencimentos",
-                "icon": "bx-calendar-exclamation",
+                # As regras do prédio em linguagem simples, cada uma com o
+                # artigo. É leitura institucional, sem dado de morador.
+                "label": "Regras do prédio",
+                "view_name": "governanca:regras_do_predio",
+                "icon": "bx-book-open",
                 "visivel_para": pode_ver_governanca_em_algum,
-            },
-            {
-                "label": "Contratos",
-                "view_name": "governanca:contratos",
-                "visivel_para": pode_ver_governanca_em_algum,
-                "active_view_names": {
-                    "governanca:contratos",
-                    "governanca:criar_contrato",
-                    "governanca:editar_contrato",
-                    "governanca:alternar_contrato",
-                },
-            },
-            {
-                "label": "Garantias",
-                "view_name": "governanca:garantias",
-                "visivel_para": pode_ver_governanca_em_algum,
-                "active_view_names": {
-                    "governanca:garantias",
-                    "governanca:criar_garantia",
-                    "governanca:editar_garantia",
-                    "governanca:alternar_garantia",
-                },
-            },
-            {
-                "label": "Documentos",
-                "view_name": "governanca:documentos",
-                "visivel_para": pode_ver_governanca_em_algum,
-                "active_view_names": {
-                    "governanca:documentos",
-                    "governanca:criar_documento",
-                    "governanca:ler_validade_arquivo",
-                    "governanca:editar_documento",
-                    "governanca:alternar_documento",
-                    "governanca:anexar_arquivo",
-                },
             },
             {
                 # A infração ao regimento que vira advertência ou multa. Só a
@@ -207,86 +367,22 @@ NAVIGATION = [
                     "governanca:registrar_recurso",
                 },
             },
-            {
-                # As regras do prédio em linguagem simples, cada uma com o
-                # artigo. É leitura institucional, sem dado de morador.
-                "label": "Regras do prédio",
-                "view_name": "governanca:regras_do_predio",
-                "icon": "bx-book-open",
-                "visivel_para": pode_ver_governanca_em_algum,
-            },
         ],
     },
     {
         "label": "Comunicação",
         "view_name": "comunicacao:listagem",
-        "icon": "bx-megaphone",
+        # O ícone precisa existir na fonte do tema: ``bx-megaphone`` não está na
+        # versão vendorizada, e por isso o item aparecia sem ícone nenhum.
+        "icon": "bx-broadcast",
         # Capacidade transversal: o comunicado nasce de uma demanda, de uma
         # manutenção ou de nada. Quem acompanha a comunicação em algum
         # condomínio enxerga o item. O menu não autoriza — a view é que decide.
         "visivel_para": pode_ver_comunicacao_em_algum,
         "active_prefixes": ("comunicacao:",),
+        "secao": "ADMINISTRAÇÃO",
     },
-    {
-        # O que se repete sem depender de alguém lembrar. O rótulo fala de
-        # "atividades programadas" porque quem opera não precisa saber a
-        # diferença técnica entre rotina e preventiva: as duas chegam aqui como
-        # o que está marcado para acontecer. O endereço e o nome interno seguem
-        # sendo "rotinas" — o que mudou foi só como a porta se chama.
-        "label": "Atividades programadas",
-        "view_name": "rotinas:listagem",
-        "icon": "bx-repeat",
-        # Quem responde, supervisiona ou executa enxerga o item: a operação
-        # entra pela lista de ocorrências dela, com o conteúdo filtrado. O menu
-        # não autoriza — a view é que decide.
-        "visivel_para": pode_ver_alguma_rotina,
-        "active_prefixes": ("rotinas:",),
-    },
-    {
-        "label": "Estoque",
-        "view_name": "estoque:itens",
-        "icon": "bx-package",
-        # Quem responde pelo condomínio, supervisiona ou executa a manutenção
-        # enxerga o estoque — a operação entra para retirar material do serviço
-        # que assume. O menu não autoriza: a view é que decide.
-        "visivel_para": pode_ver_estoque_em_algum,
-        # O módulo de itens acende também nas telas de dentro (detalhe, retirada,
-        # movimentação). Os nomes são listados um a um porque a Contagem — que
-        # também vive no namespace ``estoque:`` — tem item próprio no menu, e um
-        # prefixo largo acenderia os dois ao mesmo tempo.
-        "active_prefixes": (
-            "estoque:itens",
-            "estoque:criar_item",
-            "estoque:item",
-            "estoque:editar_item",
-            "estoque:movimentar_item",
-            "estoque:retirar_para_manutencao",
-            "estoque:saidas_do_item",
-            "estoque:alternar_item",
-            "estoque:material_do_trabalho",
-            "estoque:historico_do_item",
-            "estoque:retirar_rapido",
-            "estoque:transcrever",
-        ),
-    },
-    {
-        # A contagem fica ao lado do Estoque: é por ela que o saldo de verdade
-        # entra, corrigindo o que o sistema acha que há. Só quem opera o estoque
-        # a enxerga — a operação retira material, não ajusta saldo.
-        "label": "Contagem do estoque",
-        "view_name": "estoque:contagem",
-        "icon": "bx-clipboard",
-        "visivel_para": pode_gerenciar_estoque_em_algum,
-    },
-    {
-        "label": "Compras",
-        "view_name": "compras:listagem",
-        "icon": "bx-cart",
-        # Compras são de quem responde pela gestão. A operação não entra nesta
-        # fase, e por isso não recebe o item. O menu não autoriza: a view decide.
-        "visivel_para": pode_ver_compras_em_algum,
-        "active_prefixes": ("compras:",),
-    },
+    # -- CONFIGURAÇÃO ---------------------------------------------------------
     {
         "label": "Cadastros",
         "icon": "bx-folder",
@@ -298,6 +394,7 @@ NAVIGATION = [
         # unidades" é servida pelo namespace ``comunidade:``, e por isso ele
         # também entra aqui.
         "active_prefixes": ("cadastros:", "comunidade:"),
+        "secao": "CONFIGURAÇÃO",
         "filhos": [
             {
                 "label": "Condomínios",
@@ -348,33 +445,6 @@ NAVIGATION = [
             },
         ],
     },
-    {
-        "label": "Balanços",
-        "view_name": "balancos:importacoes",
-        "icon": "bx-wallet",
-        # Módulo administrativo: só quem responde pelo documento. O morador
-        # terá uma experiência própria de balanços publicados, em outra fase —
-        # esta rota não é dele e não deve ser oferecida a ele.
-        "visivel_para": pode_importar_em_algum_condominio,
-        "active_prefixes": ("balancos:",),
-    },
-    {
-        # A conferência do prédio pelas fichas: o que está vencido, sem
-        # documento, sem preventiva ou parado. É leitura de gestão — quem
-        # responde pelo condomínio e quem supervisiona. O menu não autoriza: a
-        # view é que decide.
-        "label": "Gestão",
-        "icon": "bx-slider-alt",
-        "visivel_para": pode_ver_inspecao_em_algum,
-        "active_prefixes": ("inspecao:",),
-        "filhos": [
-            {
-                "label": "Inspetor do prédio",
-                "view_name": "inspecao:painel",
-                "icon": "bx-search-alt",
-            },
-        ],
-    },
 ]
 
 
@@ -383,16 +453,33 @@ def navigation(request):
     usuario = getattr(request, "user", None)
     aberta = getattr(getattr(request, "resolver_match", None), "view_name", None)
     # O mesmo grupo e vários de seus filhos perguntam a mesma coisa ao domínio
-    # (por exemplo, "Governança" aparece para quem vê governança em algum
-    # condomínio). A resposta vale para a requisição inteira: o menu pergunta
-    # uma vez por regra, não uma vez por item.
+    # (por exemplo, "Contratos e garantias" aparece para quem vê governança em
+    # algum condomínio). A resposta vale para a requisição inteira: o menu
+    # pergunta uma vez por regra, não uma vez por item.
     respondidas = {}
-    itens = [
+    visiveis = [
         _preparar(item, usuario, aberta, respondidas)
         for item in NAVIGATION
         if _aparece_para(item, usuario, respondidas)
     ]
-    return {"navigation": itens}
+    return {"navigation": _com_secoes(visiveis)}
+
+
+def _com_secoes(itens):
+    """Marca o primeiro item visível de cada seção para carregar o título.
+
+    O título é escrito uma vez, antes do primeiro item que existe para quem está
+    vendo. Seção nenhuma aparece vazia: sem item visível, o título não sai.
+    """
+    mostradas = set()
+    marcados = []
+    for item in itens:
+        secao = item.get("secao")
+        mostra = bool(secao) and secao not in mostradas
+        if mostra:
+            mostradas.add(secao)
+        marcados.append({**item, "mostra_secao": mostra})
+    return marcados
 
 
 def _preparar(item, usuario, aberta, respondidas):

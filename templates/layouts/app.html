@@ -32,6 +32,16 @@
 
         <ul class="menu-inner py-1">
           {% for item in navigation %}
+            {% comment %}
+              O título da seção sai uma vez, antes do primeiro item visível dela.
+              Seção sem ninguém à vista não aparece — o menu só desenha o que a
+              pessoa realmente alcança.
+            {% endcomment %}
+            {% if item.mostra_secao %}
+              <li class="menu-header small text-uppercase">
+                <span class="menu-header-text">{{ item.secao }}</span>
+              </li>
+            {% endif %}
             {% if item.filhos %}
               {# Grupo: abre os cadastros e acende quando uma das telas dele estÃ¡ Ã  vista. #}
               <li class="menu-item{% if item.ativo %} active open{% endif %}">

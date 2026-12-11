@@ -1,0 +1,19 @@
+{% comment %}
+As duas telas do estoque: a lista de itens e a contagem. A contagem é de quem
+gerencia o estoque — quem só retira material não ajusta saldo —, e por isso a
+aba só aparece para essa pessoa. O condomínio escolhido segue de uma aba para a
+outra, para o recorte não trocar no meio do caminho.
+
+Variáveis: aba_do_estoque ("itens" ou "contagem"), pode_gerenciar_estoque,
+condominio_escolhido (opcional).
+{% endcomment %}
+<nav class="eithra-abas mb-4" aria-label="Estoque">
+  <a class="eithra-aba{% if aba_do_estoque == 'itens' %} active{% endif %}"
+     href="{% url 'estoque:itens' %}{% if condominio_escolhido %}?condominio={{ condominio_escolhido }}{% endif %}"
+     {% if aba_do_estoque == 'itens' %}aria-current="page"{% endif %}>Itens</a>
+  {% if pode_gerenciar_estoque %}
+    <a class="eithra-aba{% if aba_do_estoque == 'contagem' %} active{% endif %}"
+       href="{% url 'estoque:contagem' %}{% if condominio_escolhido %}?condominio={{ condominio_escolhido }}{% endif %}"
+       {% if aba_do_estoque == 'contagem' %}aria-current="page"{% endif %}>Contagem</a>
+  {% endif %}
+</nav>

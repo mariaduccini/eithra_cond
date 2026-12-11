@@ -75,6 +75,7 @@ from .permissoes import (
     pode_confirmar_compra,
     pode_editar_compra,
     pode_excluir_compra,
+    pode_gerenciar_estoque_em_algum,
     pode_gerenciar_itens,
     pode_marcar_reembolso,
     pode_registrar_movimento,
@@ -544,6 +545,11 @@ def contagem_estoque(request):
             "condominio_atual": condominio,
             "mostrar_seletor": gerenciáveis.count() > 1,
             "itens": _itens_para_contagem(condominio),
+            # A contagem é a segunda aba do estoque; quem chega aqui já gerencia
+            # o estoque em algum condomínio — a view recusa o contrário acima.
+            "aba_do_estoque": "contagem",
+            "pode_gerenciar_estoque": pode_gerenciar_estoque_em_algum(request.user),
+            "condominio_escolhido": condominio.pk if condominio else "",
         },
     )
 
@@ -1489,6 +1495,11 @@ def _render_itens(request, condominios, *, formulario=None, modal=None, status=2
         "formulario_item": formulario,
         "modal_aberto": modal,
         "mostrar_condominio": condominios.count() > 1,
+        # As abas do estoque: a lista é a primeira; a contagem só se oferece a
+        # quem gerencia o estoque em algum condomínio, como já dizia o menu.
+        "aba_do_estoque": "itens",
+        "pode_gerenciar_estoque": pode_gerenciar_estoque_em_algum(request.user),
+        "condominio_escolhido": filtros["condominio"].value() or "",
     }
     return render(request, "pages/estoque/itens.html", contexto, status=status)
 

@@ -201,6 +201,17 @@ class MenuDestaqueTests(TestCase):
         pai = self._item(label_pai)
         return next(filho for filho in pai["filhos"] if filho["label"] == label_filho)
 
+    def _grupo_acende(self, label_pai, aberta):
+        """O grupo acende quando a tela pertence a ele ou a algum dos filhos.
+
+        Com dois grupos no mesmo namespace, cada um acende só pelos próprios
+        filhos; o destaque sobe do filho para o grupo.
+        """
+        pai = self._item(label_pai)
+        return _esta_ativo(pai, aberta) or any(
+            _esta_ativo(filho, aberta) for filho in pai["filhos"]
+        )
+
     def test_o_modulo_acende_nas_telas_de_dentro(self):
         casos = {
             "Projetos": ("projetos:lista", "projetos:detalhe"),
@@ -221,40 +232,43 @@ class MenuDestaqueTests(TestCase):
 
     def test_o_grupo_acende_numa_tela_de_dentro(self):
         self.assertTrue(
-            _esta_ativo(self._item("Governança"), "governanca:editar_contrato")
+            self._grupo_acende("Contratos e garantias", "governanca:editar_contrato")
+        )
+        self.assertTrue(
+            self._grupo_acende("Assembleias e regras", "governanca:conferir_ata")
         )
         self.assertTrue(
             _esta_ativo(self._item("Cadastros"), "cadastros:editar_equipamento")
         )
         self.assertTrue(
-            _esta_ativo(self._item("Gestão"), "inspecao:painel")
+            _esta_ativo(self._item("Inspetor do prédio"), "inspecao:painel")
         )
 
     def test_o_filho_acende_nas_telas_de_dentro(self):
         self.assertTrue(
             _esta_ativo(
-                self._filho("Governança", "Contratos"), "governanca:editar_contrato"
+                self._filho("Contratos e garantias", "Contratos"),
+                "governanca:editar_contrato",
             )
         )
         self.assertTrue(
             _esta_ativo(
-                self._filho("Governança", "Documentos"), "governanca:editar_documento"
+                self._filho("Contratos e garantias", "Documentos"),
+                "governanca:editar_documento",
             )
         )
         self.assertTrue(
             _esta_ativo(
-                self._filho("Governança", "Ocorrências"),
+                self._filho("Assembleias e regras", "Ocorrências"),
                 "governanca:registrar_ocorrencia",
             )
         )
 
-    def test_estoque_nao_acende_na_contagem(self):
-        """Contagem tem item próprio: um prefixo largo acenderia os dois."""
+    def test_estoque_acende_na_contagem(self):
+        """A contagem virou aba do estoque: o item acende também nela."""
         estoque = self._item("Estoque")
-        contagem = self._item("Contagem do estoque")
         self.assertTrue(_esta_ativo(estoque, "estoque:item_detalhe"))
-        self.assertFalse(_esta_ativo(estoque, "estoque:contagem"))
-        self.assertTrue(_esta_ativo(contagem, "estoque:contagem"))
+        self.assertTrue(_esta_ativo(estoque, "estoque:contagem"))
 
     def test_o_item_nao_acende_fora_do_modulo(self):
         self.assertTrue(_esta_ativo(self._item("Painel"), "core:home"))
