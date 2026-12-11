@@ -36,7 +36,10 @@ from apps.estoque.permissoes import (
     pode_ver_compras_em_algum,
     pode_ver_estoque_em_algum,
 )
-from apps.governanca.permissoes import pode_ver_governanca_em_algum
+from apps.governanca.permissoes import (
+    pode_ver_acervo_em_algum,
+    pode_ver_governanca_em_algum,
+)
 from apps.inspecao.permissoes import pode_ver_inspecao_em_algum
 from apps.manutencoes.permissoes import pode_ver_alguma_manutencao
 from apps.portaria.permissoes import condominios_para_ver, pode_ver_portaria_em_algum
@@ -137,6 +140,21 @@ NAVIGATION = [
         "view_name": "core:predio",
         "icon": "bx-buildings",
         "visivel_para": pode_ver_cadastros_em_algum,
+        "secao": "PRÉDIO",
+    },
+    {
+        # A prancha do prédio: a planta da G2, o PPCI, o desenho da fachada. A
+        # planta não é papel administrativo — quem procura o desenho olha no
+        # prédio —, e por isso o item fica aqui, e não dentro de Contratos e
+        # garantias. É a mesma tela de documentos, aberta na aba do acervo: o
+        # item mira esse recorte e só acende nele. O operacional enxerga (abre a
+        # prancha ligada ao fato); o morador nunca. O menu não autoriza: a view
+        # é que decide.
+        "label": "Acervo técnico",
+        "view_name": "governanca:documentos",
+        "icon": "bx-layer",
+        "query": "aba=acervo",
+        "visivel_para": pode_ver_acervo_em_algum,
         "secao": "PRÉDIO",
     },
     {
@@ -452,13 +470,17 @@ def navigation(request):
     """Disponibiliza apenas os itens de menu que fazem sentido para quem está vendo."""
     usuario = getattr(request, "user", None)
     aberta = getattr(getattr(request, "resolver_match", None), "view_name", None)
+    # A consulta da tela decide as abas: um item pode mirar um recorte da rota
+    # (a aba do acervo dentro de documentos) e só acender quando o endereço
+    # aponta para ele.
+    consulta = getattr(request, "GET", None)
     # O mesmo grupo e vários de seus filhos perguntam a mesma coisa ao domínio
     # (por exemplo, "Contratos e garantias" aparece para quem vê governança em
     # algum condomínio). A resposta vale para a requisição inteira: o menu
     # pergunta uma vez por regra, não uma vez por item.
     respondidas = {}
     visiveis = [
-        _preparar(item, usuario, aberta, respondidas)
+        _preparar(item, usuario, aberta, consulta, respondidas)
         for item in NAVIGATION
         if _aparece_para(item, usuario, respondidas)
     ]
@@ -482,7 +504,7 @@ def _com_secoes(itens):
     return marcados
 
 
-def _preparar(item, usuario, aberta, respondidas):
+def _preparar(item, usuario, aberta, consulta, respondidas):
     """Copia o item com os filhos visíveis e marca o que corresponde à tela aberta.
 
     A cópia existe para que o destaque de hoje não fique gravado no menu de
@@ -490,11 +512,11 @@ def _preparar(item, usuario, aberta, respondidas):
     requisições.
     """
     filhos = [
-        {**filho, "ativo": _esta_ativo(filho, aberta)}
+        {**filho, "ativo": _esta_ativo(filho, aberta, consulta)}
         for filho in item.get("filhos", ())
         if _aparece_para(filho, usuario, respondidas)
     ]
-    ativo = _esta_ativo(item, aberta) or any(filho["ativo"] for filho in filhos)
+    ativo = _esta_ativo(item, aberta, consulta) or any(filho["ativo"] for filho in filhos)
     return {**item, "filhos": filhos, "ativo": ativo}
 
 
@@ -508,19 +530,63 @@ def _aparece_para(item, usuario, respondidas) -> bool:
     return respondidas[exigencia]
 
 
-def _esta_ativo(item, aberta) -> bool:
+def _esta_ativo(item, aberta, consulta=None) -> bool:
     """Diz se o item corresponde a esta tela aberta.
 
     Alguns itens de navegação representam um contexto maior que uma única rota.
-    A pergunta continua simples: a tela em vista pertence a este contexto?
+    A pergunta continua simples: a tela em vista pertence a este contexto? Um
+    item pode também mirar um recorte da tela — a aba do acervo dentro de
+    documentos —, e aí a consulta da requisição decide. Quando ela aponta para o
+    recorte, o item que representa a tela inteira fica apagado, para as duas
+    seções não acenderem juntas.
     """
-    if not aberta:
+    if not aberta or not _alcanca_a_tela(item, aberta):
         return False
+    exigida = item.get("query")
+    if exigida:
+        return _consulta_casa(exigida, consulta)
+    return not _aba_reivindica_a_tela(item, aberta, consulta)
+
+
+def _alcanca_a_tela(item, aberta) -> bool:
+    """Diz se o item declara cobrir esta tela, sem olhar a consulta."""
     if item.get("view_name") == aberta:
         return True
     if aberta in item.get("active_view_names", ()):
         return True
     return any(aberta.startswith(prefixo) for prefixo in item.get("active_prefixes", ()))
+
+
+def _consulta_casa(exigida, consulta) -> bool:
+    """Diz se a consulta da tela satisfaz o recorte que o item pede.
+
+    O item declara o recorte como aparece na barra de endereços
+    (``"aba=acervo"``); cada par precisa bater com o valor pedido. Sem a
+    consulta na requisição, o recorte não casa — e o item fica apagado.
+    """
+    if consulta is None:
+        return False
+    for par in exigida.split("&"):
+        chave, _, valor = par.partition("=")
+        if (consulta.get(chave) or "") != valor:
+            return False
+    return True
+
+
+def _aba_reivindica_a_tela(item, aberta, consulta) -> bool:
+    """Diz se uma aba aberta (item com ``query``) é dona desta tela agora.
+
+    Quando a consulta aponta para a aba do acervo, é ela que acende: o item que
+    representa a tela inteira — Documentos — fica apagado, e as duas seções de
+    administração não aparecem acesas ao mesmo tempo.
+    """
+    for outro in NAVIGATION:
+        exigida = outro.get("query")
+        if not exigida or outro is item:
+            continue
+        if _alcanca_a_tela(outro, aberta) and _consulta_casa(exigida, consulta):
+            return True
+    return False
 
 
 # -- A marca do condomínio no alto do menu --------------------------------------

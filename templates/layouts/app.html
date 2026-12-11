@@ -61,7 +61,7 @@
               </li>
             {% else %}
               <li class="menu-item{% if item.ativo %} active{% endif %}">
-                <a href="{% url item.view_name %}" class="menu-link">
+                <a href="{% url item.view_name %}{% if item.query %}?{{ item.query }}{% endif %}" class="menu-link">
                   <i class="menu-icon tf-icons bx {{ item.icon }}" aria-hidden="true"></i>
                   <div class="text-truncate">{{ item.label }}</div>
                 </a>

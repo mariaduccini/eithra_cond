@@ -18,9 +18,9 @@ from apps.core.context_processors import navigation
 from apps.portaria.tests.apoio import criar_condominio, criar_vinculo
 
 
-def _navegacao(usuario, view_name="core:home"):
+def _navegacao(usuario, view_name="core:home", **consulta):
     """A navegação que o contexto entregaria nesta tela, para esta pessoa."""
-    pedido = RequestFactory().get("/")
+    pedido = RequestFactory().get("/", consulta)
     pedido.user = usuario
     pedido.resolver_match = SimpleNamespace(view_name=view_name)
     return navigation(pedido)["navigation"]
@@ -87,3 +87,51 @@ class SecoesRestritasTests(TestCase):
         for proibida in ("ADMINISTRAÇÃO", "MATERIAIS", "CONFIGURAÇÃO"):
             with self.subTest(secao=proibida):
                 self.assertNotIn(proibida, secoes)
+
+
+class AcervoTecnicoNoPredioTests(TestCase):
+    """A prancha do prédio mora em PRÉDIO, não na administração.
+
+    Quem procura o desenho da G2 olha no prédio. O item abre a mesma tela de
+    documentos, mas na aba do acervo, e só acende nesse recorte — a tela inteira
+    continua sendo de Contratos e garantias. O operacional enxerga o item; o
+    morador nunca.
+    """
+
+    def setUp(self):
+        self.condominio = criar_condominio()
+        self.sindica = self._pessoa("sindica@exemplo.test", "Síndica", Papel.SINDICA)
+        self.operacao = self._pessoa(
+            "operacao@exemplo.test", "Operação", Papel.OPERACIONAL
+        )
+        self.morador = self._pessoa("morador@exemplo.test", "Morador", Papel.MORADOR)
+
+    def _pessoa(self, email, nome, papel):
+        usuario = User.objects.create_user(
+            email=email, password="senha-forte-123", full_name=nome
+        )
+        criar_vinculo(usuario, self.condominio, papel=papel)
+        return usuario
+
+    def test_sindica_e_operacional_veem_o_acervo_no_predio(self):
+        for usuario in (self.sindica, self.operacao):
+            with self.subTest(pessoa=usuario.full_name):
+                navegacao = _por_label(_navegacao(usuario))
+                self.assertIn("Acervo técnico", navegacao)
+                self.assertEqual(navegacao["Acervo técnico"]["secao"], "PRÉDIO")
+
+    def test_morador_nao_ve_o_acervo(self):
+        navegacao = _por_label(_navegacao(self.morador))
+        self.assertNotIn("Acervo técnico", navegacao)
+
+    def test_a_aba_do_acervo_acende_so_o_acervo(self):
+        navegacao = _por_label(
+            _navegacao(self.sindica, "governanca:documentos", aba="acervo")
+        )
+        self.assertTrue(navegacao["Acervo técnico"]["ativo"])
+        self.assertFalse(navegacao["Contratos e garantias"]["ativo"])
+
+    def test_documentos_sem_aba_acende_so_contratos_e_garantias(self):
+        navegacao = _por_label(_navegacao(self.sindica, "governanca:documentos"))
+        self.assertFalse(navegacao["Acervo técnico"]["ativo"])
+        self.assertTrue(navegacao["Contratos e garantias"]["ativo"])

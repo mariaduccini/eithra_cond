@@ -205,3 +205,12 @@ def pode_ver_acervo(usuario, condominio) -> bool:
         return False
 
     return _com_papel(usuario, PAPEIS_QUE_VEEM_ACERVO).filter(pk=condominio.pk).exists()
+
+
+def pode_ver_acervo_em_algum(usuario) -> bool:
+    """Diz se a pessoa enxerga o acervo técnico em algum condomínio agora.
+
+    É a mesma pergunta que o menu faz, com a mesma regra — quem pergunta é a
+    navegação, mas a resposta continua sendo do domínio.
+    """
+    return _com_papel(usuario, PAPEIS_QUE_VEEM_ACERVO).exists()
