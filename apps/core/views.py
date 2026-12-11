@@ -39,7 +39,8 @@ from apps.cadastros.permissoes import condominios_para_ver, pode_ver_cadastros
 from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.condominios import logo
 from apps.condominios.acesso import condominios_com_papel
-from apps.core import audio, economia, email_acoes
+from apps.condominios.constants import Papel
+from apps.core import audio, economia, email_acoes, rede
 from apps.core import pergunte as pergunte_servico
 from apps.core.predio import niveis_do_predio
 from apps.core.acompanhamento import (
@@ -436,6 +437,43 @@ def _saudacao_do_dia() -> str:
     return "Boa noite"
 
 
+# Quem opera o prédio sabe que ele existe. O morador não é avisado nem disso.
+PAPEIS_QUE_OPERAM = frozenset({Papel.OPERACIONAL})
+
+
+def _rede_em_json(request):
+    """A rede viva do prédio em JSON, só para quem responde pelo condomínio.
+
+    Os nós e as ligações saem prontos de ``apps.core.rede``, montados das
+    ligações que já existem. Sem papel de gestão, quem opera o prédio recebe
+    403 — sabe que a tela existe e não pode vê-la — e o morador recebe 404: a
+    rede não é assunto dele, e o sistema não confirma que ela existe.
+    """
+    condominios = list(condominios_com_papel(request.user, PAPEIS_DA_PERGUNTA))
+    condominio = _condominio_da_home(request, condominios)
+    if condominio is None:
+        if condominios_com_papel(request.user, PAPEIS_QUE_OPERAM).exists():
+            raise PermissionDenied("Esta pessoa não pode ver a rede do prédio.")
+        raise Http404("A rede do prédio não está disponível.")
+
+    def _inteiro(valor, padrao):
+        try:
+            return int(valor)
+        except (TypeError, ValueError):
+            return padrao
+
+    profundidade = min(2, max(1, _inteiro(request.GET.get("prof"), 1)))
+    dados = rede.grafo(
+        condominio,
+        foco=(request.GET.get("foco") or "").strip() or None,
+        profundidade=profundidade,
+        tipos=request.GET.getlist("tipo") or None,
+        nivel=(request.GET.get("nivel") or "").strip() or None,
+        so_abertos=request.GET.get("abertos") == "1",
+    )
+    return JsonResponse(dados)
+
+
 @login_required
 def predio(request):
     """O prédio visto por dentro, com o estado vivo de cada nível.
@@ -447,6 +485,9 @@ def predio(request):
     O status de cada nível e o que há dentro dele vêm prontos de
     ``apps.core.predio``: a tela não recalcula nada, só desenha.
     """
+    if request.GET.get("formato") == "json" and request.GET.get("visao") == "rede":
+        return _rede_em_json(request)
+
     condominios = list(condominios_para_ver(request.user))
     condominio = _condominio_da_home(request, condominios)
     if not pode_ver_cadastros(request.user, condominio):
@@ -485,6 +526,7 @@ def predio(request):
             "niveis_lista": leitura.lista,
             "sem_local": leitura.sem_local,
             "pode_perguntar": pode_perguntar,
+            "pode_rede": pode_perguntar,
             "pergunta": pergunta,
             "resposta": resposta,
             "niveis_destacados": niveis_destacados,

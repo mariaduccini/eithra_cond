@@ -7712,6 +7712,180 @@ a:not(.btn):not(.menu-link):hover {
   opacity: .75;
 }
 
+/* -- A rede viva do prédio ---------------------------------------------------
+   O quadro é escuro porque o grafo é o assunto: cada nó se acende na cor do
+   próprio tipo, as ligações são fios de luz e o que está aberto pulsa. Fora do
+   quadro, a tela segue o Eithra — chips, legenda e o painel do nó em fundo
+   claro. A chave Desenho | Rede troca um pelo outro sem recarregar a página. */
+
+.eithra-predio-vistas {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bs-gray-100, #f2f2f2);
+}
+.eithra-predio-vista {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  padding: .25rem .875rem;
+  font-size: .8125rem;
+  color: var(--bs-body-color);
+}
+.eithra-predio-vista[aria-pressed="true"] {
+  background: var(--eithra-papel);
+  color: var(--eithra-lilas-profundo);
+  font-weight: 600;
+}
+
+.eithra-rede {
+  position: relative;
+}
+.eithra-rede-quadro {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #14141c;
+}
+.eithra-rede-svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 70vh;
+  min-block-size: 20rem;
+  touch-action: none;
+}
+.eithra-rede-ponto {
+  cursor: pointer;
+}
+.eithra-rede-bola {
+  stroke: rgba(20, 20, 28, .9);
+  stroke-width: 1.5;
+}
+.eithra-rede-ponto.selecionado .eithra-rede-bola {
+  stroke: #fff;
+  stroke-width: 2.5;
+}
+.eithra-rede-rotulo {
+  fill: #e9e9f2;
+  font-size: 11px;
+  opacity: 0;
+  pointer-events: none;
+}
+.eithra-rede-ponto.sob-o-mouse .eithra-rede-rotulo {
+  opacity: 1;
+}
+.eithra-rede-ligacao-ativa {
+  stroke: rgba(255, 255, 255, .55);
+}
+.eithra-rede-halo {
+  animation: eithra-rede-pulso 1.8s ease-out infinite;
+}
+@keyframes eithra-rede-pulso {
+  0% {
+    r: 5;
+    opacity: .5;
+  }
+  100% {
+    r: 22;
+    opacity: 0;
+  }
+}
+.eithra-rede-ocultos {
+  position: absolute;
+  inset-block-start: .75rem;
+  inset-inline-end: .75rem;
+  margin: 0;
+  padding: .25rem .625rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .14);
+  color: #e9e9f2;
+  font-size: .75rem;
+}
+.eithra-rede-centro {
+  position: absolute;
+  inset-block-end: .75rem;
+  inset-inline-end: .75rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .14);
+  color: #fff;
+  inline-size: 44px;
+  block-size: 44px;
+  font-size: 1.25rem;
+}
+.eithra-rede-no {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-start: 1rem;
+  inline-size: min(20rem, calc(100% - 2rem));
+  padding: .875rem 1rem;
+  border-radius: .75rem;
+  background: var(--eithra-papel);
+  box-shadow: 0 .25rem 1rem rgba(0, 0, 0, .3);
+}
+.eithra-rede-no-fechar {
+  position: absolute;
+  inset-block-start: .375rem;
+  inset-inline-end: .375rem;
+  border: 0;
+  background: transparent;
+  color: var(--eithra-texto-suave);
+  font-size: 1.25rem;
+}
+.eithra-rede-no-abrir {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  font-size: .8125rem;
+}
+
+.eithra-rede-controles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  margin-block: .75rem;
+}
+.eithra-rede-grupo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+}
+.eithra-rede-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bs-gray-100, #f2f2f2);
+  padding: .25rem .75rem;
+  font-size: .8125rem;
+  color: var(--bs-body-color);
+}
+.eithra-rede-chip[aria-pressed="true"] {
+  background: var(--eithra-lilas-claro);
+  color: var(--eithra-lilas-profundo);
+}
+.eithra-rede-legenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: .8125rem;
+  color: var(--eithra-texto-suave);
+}
+.eithra-rede-legenda li {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+}
+.eithra-rede-cor {
+  inline-size: .625rem;
+  block-size: .625rem;
+  border-radius: 999px;
+}
+
 /* -- Projetos ----------------------------------------------------------------
    O detalhe do projeto é um documento, não uma pilha de cartões: as etapas se
    separam por uma linha, e cada entrega é uma linha que se corrige no lugar. */

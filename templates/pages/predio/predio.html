@@ -16,9 +16,20 @@
         Toque em um nível para ver o que há ali.
       </p>
     </div>
-    {% include "pages/cadastros/_seletor_condominio.html" %}
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% if pode_rede %}
+        <div class="eithra-predio-vistas" role="group" aria-label="O que mostrar" data-eithra-predio-vistas>
+          <button type="button" class="eithra-predio-vista" data-vista="desenho" aria-pressed="true">Desenho</button>
+          <button type="button" class="eithra-predio-vista" data-vista="rede" aria-pressed="false">Rede</button>
+        </div>
+      {% endif %}
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+    </div>
   </div>
 
+  {% if pode_rede %}<div data-vista-painel="rede" hidden>{% include "pages/predio/_rede.html" %}</div>{% endif %}
+
+  <div data-vista-painel="desenho">
   <div class="eithra-predio-layout">
   <div class="eithra-predio">
     <div class="eithra-predio-desenho" data-destaque="{{ niveis_destacados|join:',' }}">
@@ -54,10 +65,15 @@
 
   {% include "pages/predio/_painel.html" %}
   </div>
+  </div>
 {% endblock %}
 
 {% block scripts %}
   {{ block.super }}
   <script src="{% static 'js/eithra-ditar.js' %}"></script>
   <script src="{% static 'js/eithra-predio.js' %}"></script>
+  {% if pode_rede %}
+    <script src="{% static 'vendor/d3/d3.min.js' %}"></script>
+    <script src="{% static 'js/eithra-rede.js' %}"></script>
+  {% endif %}
 {% endblock %}
