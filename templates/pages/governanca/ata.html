@@ -76,11 +76,16 @@
 
   <div class="row g-4">
     <div class="col-lg-6" data-eithra-ata-painel="documento">
+      {% if pagina_em_foco %}
+        <p class="text-body-secondary small mb-2">
+          <i class="bx bx-bookmark me-1" aria-hidden="true"></i>Abrindo na pág. {{ pagina_em_foco }}
+        </p>
+      {% endif %}
       {% if pdf_acesso %}
-        <object class="eithra-ata-pdf" data="{{ pdf_acesso }}" type="application/pdf" aria-label="PDF da ata">
+        <object class="eithra-ata-pdf" data="{{ pdf_acesso_na_pagina }}" type="application/pdf" aria-label="PDF da ata">
           <p class="text-body-secondary">
             Não foi possível mostrar o PDF aqui.
-            <a href="{{ pdf_acesso }}" target="_blank" rel="noopener">Abrir em outra aba</a>.
+            <a href="{{ pdf_acesso_na_pagina }}" target="_blank" rel="noopener">Abrir em outra aba</a>.
           </p>
         </object>
       {% else %}

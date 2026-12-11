@@ -81,7 +81,7 @@
   {% if termo %}
     <div class="card mb-3">
       <div class="card-body">
-        <h2 class="h6 mb-2">Resultados da busca por "{{ termo }}"</h2>
+        <h2 class="h6 mb-2">Itens das atas</h2>
         {% if resultados %}
           <ul class="list-unstyled mb-0">
             {% for resultado in resultados %}
@@ -94,6 +94,36 @@
           </ul>
         {% else %}
           <p class="text-body-secondary mb-0">Nenhum item encontrado.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-2">No texto das atas</h2>
+        {% if not busca_no_texto_ativa %}
+          <p class="text-body-secondary mb-0">Digite ao menos 3 letras para buscar no texto inteiro das atas.</p>
+        {% elif resultados_no_texto %}
+          <ul class="list-unstyled mb-0">
+            {% for resultado in resultados_no_texto %}
+              <li class="border-bottom py-2">
+                <a class="text-decoration-none fw-medium" href="{{ resultado.destino }}">{{ resultado.rotulo }}</a>
+                <ul class="list-unstyled mb-0 mt-1">
+                  {% for trecho in resultado.trechos %}
+                    <li class="mb-1">
+                      <a class="text-decoration-none text-body-secondary small" href="{{ trecho.destino }}">{% if trecho.pagina %}pág. {{ trecho.pagina }}{% else %}pág. —{% endif %}</a>
+                      <span class="small">{% for parte in trecho.partes %}{% if parte.marca %}<strong>{{ parte.texto }}</strong>{% else %}{{ parte.texto }}{% endif %}{% endfor %}</span>
+                    </li>
+                  {% endfor %}
+                </ul>
+                {% if resultado.restantes %}
+                  <a class="small text-decoration-none d-inline-block mt-1" href="{{ resultado.destino }}">+ {{ resultado.restantes }} ocorrência(s)</a>
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="text-body-secondary mb-0">Nenhum trecho encontrado no texto das atas.</p>
         {% endif %}
       </div>
     </div>

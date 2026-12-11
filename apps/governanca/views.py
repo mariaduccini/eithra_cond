@@ -19,6 +19,7 @@ linguagem humana, o motivo da recusa.
 """
 import uuid
 import json
+import re
 from datetime import date, time, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -42,6 +43,7 @@ from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
 from apps.demandas.constants import StatusDemanda
 from apps.demandas.models import Demanda
+from apps.balancos.normalizadores import chave_de_comparacao, sem_acento
 
 from . import (
     arquivos,
@@ -103,6 +105,7 @@ from .models import (
     TipoContrato,
     TipoDocumento,
     UnidadeEmAtraso,
+    _sem_cpf,
 )
 from .permissoes import (
     condominios_para_operar,
@@ -3405,6 +3408,8 @@ def _render_atas(request, *, formulario_ata=None, modal=None, status=200):
         "anos": anos,
         "rascunhos": _rascunhos_do_condominio(atual) if editavel else [],
         "resultados": _buscar_nas_atas(atual, termo),
+        "resultados_no_texto": _buscar_no_texto_das_atas(atual, termo),
+        "busca_no_texto_ativa": _busca_no_texto_ativa(termo),
         "termo": termo,
         "limite_arquivo": arquivos.limite_legivel(),
         "formulario_ata": formulario_ata or AtaForm(condominio=atual),
@@ -3561,6 +3566,205 @@ def _buscar_nas_atas(condominio, termo: str) -> list[dict]:
     ]
 
 
+# -- A busca no texto inteiro das atas ------------------------------------------
+#
+# A busca de itens acha o que virou item; mas a pergunta da síndica quase nunca
+# é sobre um item — é sobre uma frase no meio da ata ("onde ficou o saquinho de
+# gelo?"). O texto lido por OCR de cada ata gravada é guardado no importação,
+# marcado por "=== Página N ==="; é nele que esta busca olha. Nada de índice novo
+# nem migração: são textos do condomínio, buscados em memória.
+
+# Quantos trechos se mostram por ata antes de resumir o resto em "+ N ocorrências".
+TRECHOS_POR_ATA = 3
+# Quantos caracteres se abrem para cada lado do termo encontrado.
+JANELA_DO_TRECHO = 80
+# Abaixo disto o termo é curto demais para o texto: fica só nos itens.
+LETRAS_MINIMAS_PARA_O_TEXTO = 3
+
+_RE_MARCADOR_DE_PAGINA = re.compile(
+    r"^\s*===\s*P[áa]gina\s+(\d+)\s*===\s*$", re.MULTILINE
+)
+# RG e número de documento são uma corrida de dígitos solta no texto; o CPF tem
+# máscara própria, em ``_sem_cpf``. Nenhum dos dois sai na tela.
+_RE_DOCUMENTO_LONGO = re.compile(r"\b\d{6,}\b")
+
+
+def _termo_do_texto(termo: str) -> list[str]:
+    """As palavras do termo, sem acento e em minúsculas, para casar com o texto."""
+    return chave_de_comparacao(termo or "").split()
+
+
+def _busca_no_texto_ativa(termo: str) -> bool:
+    """Diz se o termo tem tamanho para valer uma busca no texto inteiro."""
+    letras = "".join(_termo_do_texto(termo))
+    return len(letras) >= LETRAS_MINIMAS_PARA_O_TEXTO
+
+
+def _texto_dobrado(texto: str) -> tuple[str, list[int]]:
+    """O texto sem acento e em minúsculas, com a origem de cada letra guardada.
+
+    Compara o termo e o texto do mesmo jeito — acento e caixa não contam — e, ao
+    mesmo tempo, guarda de qual posição do texto original cada letra dobrada
+    saiu. É o que permite recortar o trecho no texto de verdade, com seus
+    acentos, e não no texto dobrado.
+    """
+    dobrado = []
+    origem = []
+    for indice, caractere in enumerate(texto):
+        for letra in sem_acento(caractere).lower():
+            dobrado.append(letra)
+            origem.append(indice)
+    return "".join(dobrado), origem
+
+
+def _paginas_do_texto(texto: str) -> list[tuple[int | None, str]]:
+    """O texto da ata em páginas, pelo marcador "=== Página N ===".
+
+    Sem marcador — a ata lida do PDF, que não veio paginada —, o texto inteiro é
+    uma página só, sem número, e nem por isso deixa de ser buscável.
+    """
+    marcas = list(_RE_MARCADOR_DE_PAGINA.finditer(texto or ""))
+    if not marcas:
+        return [(None, texto or "")]
+    paginas = []
+    for ordem, marca in enumerate(marcas):
+        inicio = marca.end()
+        fim = marcas[ordem + 1].start() if ordem + 1 < len(marcas) else len(texto)
+        paginas.append((int(marca.group(1)), texto[inicio:fim]))
+    return paginas
+
+
+def _sem_documentos(texto: str) -> str:
+    """Tira o CPF e os números longos de RG/documento do que vai para a tela."""
+    return _RE_DOCUMENTO_LONGO.sub("***", _sem_cpf(texto or ""))
+
+
+def _destacar(recorte: str, palavras: list[str]) -> list[dict]:
+    """O trecho em pedaços, marcando os que são o termo procurado.
+
+    Devolve os pedaços na ordem em que aparecem, cada um dizendo se é o termo —
+    a tela põe em negrito sem o código montar HTML.
+    """
+    dobrado, origem = _texto_dobrado(recorte)
+    faixas = []
+    for palavra in palavras:
+        inicio = dobrado.find(palavra)
+        while inicio != -1:
+            fim = inicio + len(palavra)
+            faixas.append((origem[inicio], origem[fim - 1] + 1))
+            inicio = dobrado.find(palavra, inicio + 1)
+    if not faixas:
+        return [{"texto": recorte, "marca": False}]
+    faixas.sort()
+    unidas: list[tuple[int, int]] = []
+    for inicio, fim in faixas:
+        if unidas and inicio <= unidas[-1][1]:
+            unidas[-1] = (unidas[-1][0], max(unidas[-1][1], fim))
+        else:
+            unidas.append((inicio, fim))
+    partes = []
+    cursor = 0
+    for inicio, fim in unidas:
+        if inicio > cursor:
+            partes.append({"texto": recorte[cursor:inicio], "marca": False})
+        partes.append({"texto": recorte[inicio:fim], "marca": True})
+        cursor = fim
+    if cursor < len(recorte):
+        partes.append({"texto": recorte[cursor:], "marca": False})
+    return partes
+
+
+def _trecho_em_volta(texto: str, posicao: int, palavras: list[str]) -> list[dict]:
+    """O trecho de ~160 caracteres em volta do termo, já sem CPF nem documento."""
+    inicio = max(0, posicao - JANELA_DO_TRECHO)
+    fim = min(len(texto), posicao + JANELA_DO_TRECHO)
+    recorte = _sem_documentos(texto[inicio:fim])
+    partes = _destacar(recorte, palavras)
+    if inicio > 0:
+        partes.insert(0, {"texto": "…", "marca": False})
+    if fim < len(texto):
+        partes.append({"texto": "…", "marca": False})
+    return partes
+
+
+def _trechos_da_ata(texto: str, palavras: list[str]) -> list[dict]:
+    """As páginas da ata que trazem todas as palavras, com o trecho em volta.
+
+    Mais de uma palavra só acha quando todas estão na mesma página — quem
+    procura "guarda-corpo aprovado" não quer a página que fala de um e a que
+    fala do outro.
+    """
+    trechos = []
+    for numero, pagina in _paginas_do_texto(texto):
+        dobrado, origem = _texto_dobrado(pagina)
+        if not all(palavra in dobrado for palavra in palavras):
+            continue
+        posicao = min(dobrado.find(palavra) for palavra in palavras)
+        trechos.append(
+            {
+                "pagina": numero,
+                "partes": _trecho_em_volta(pagina, origem[posicao], palavras),
+            }
+        )
+    return trechos
+
+
+def _destino_do_trecho(ata, pagina) -> str:
+    """Abre a ata em conferência já apontada para a página do trecho."""
+    destino = _destino_da_ata(ata)
+    if pagina:
+        return f"{destino}&pagina={pagina}"
+    return destino
+
+
+def _buscar_no_texto_das_atas(condominio, termo: str) -> list[dict]:
+    """Os trechos do texto lido das atas que casam com a busca, da ata nova à velha.
+
+    Só a ata gravada a partir de uma importação tem texto para procurar; a ata
+    sem importação continua aparecendo no bloco de itens, nunca aqui.
+    """
+    if not condominio or not _busca_no_texto_ativa(termo):
+        return []
+    palavras = _termo_do_texto(termo)
+
+    atas = list(
+        Ata.objects.filter(condominio=condominio, documento__isnull=False)
+        .select_related("documento")
+        .order_by("-data", "-criado_em")
+    )
+    if not atas:
+        return []
+    importacoes = {}
+    for importacao in ImportacaoAta.objects.filter(
+        condominio=condominio,
+        situacao=SituacaoImportacaoAta.GRAVADA,
+        documento_id__in=[ata.documento_id for ata in atas],
+    ).order_by("criado_em"):
+        importacoes.setdefault(importacao.documento_id, importacao)
+
+    resultados = []
+    for ata in atas:
+        importacao = importacoes.get(ata.documento_id)
+        if importacao is None:
+            continue
+        achados = _trechos_da_ata(importacao.texto_extraido or "", palavras)
+        if not achados:
+            continue
+        mostrados = achados[:TRECHOS_POR_ATA]
+        for achado in mostrados:
+            achado["destino"] = _destino_do_trecho(ata, achado["pagina"])
+        resultados.append(
+            {
+                "pk": ata.pk,
+                "rotulo": f"{ata.get_tipo_display()} {ata.data:%d/%m/%Y}",
+                "trechos": mostrados,
+                "restantes": max(0, len(achados) - TRECHOS_POR_ATA),
+                "destino": mostrados[0]["destino"],
+            }
+        )
+    return resultados
+
+
 def _dados_da_importacao(post) -> dict:
     """O cabeçalho da ata como a síndica o deixou na conferência."""
     return {
@@ -3672,6 +3876,16 @@ def _render_conferir_ata(request, pk, *, formulario_item=None, status=200):
     editavel = pode_editar_atas(request.user, ata.condominio)
     itens = list(ata.itens.select_related("responsavel", "projeto", "demanda"))
 
+    # A busca no texto manda a página do trecho; o PDF abre nela e o topo diz
+    # qual é, para quando o visualizador não honrar o "#page=".
+    pagina_em_foco = _pagina_do_pedido(request.GET.get("pagina"))
+    pdf_acesso = _acesso_do_pdf_da_ata(ata)
+    pdf_acesso_na_pagina = (
+        f"{pdf_acesso}#page={pagina_em_foco}"
+        if pdf_acesso and pagina_em_foco
+        else pdf_acesso
+    )
+
     por_pauta: dict[int, list] = {}
     for item in itens:
         if item.pauta_numero:
@@ -3693,7 +3907,9 @@ def _render_conferir_ata(request, pk, *, formulario_item=None, status=200):
         "mostrar_seletor": visiveis.count() > 1,
         "pode_editar": editavel,
         "ata": _ata_para_tela(ata),
-        "pdf_acesso": _acesso_do_pdf_da_ata(ata),
+        "pdf_acesso": pdf_acesso,
+        "pdf_acesso_na_pagina": pdf_acesso_na_pagina,
+        "pagina_em_foco": pagina_em_foco,
         "linhas_da_pauta": linhas_da_pauta,
         "itens": [_item_de_ata_para_tela(item) for item in itens],
         "formulario_item": formulario_item or ItemAtaForm(
@@ -3816,6 +4032,15 @@ def _acesso_do_pdf_da_ata(ata) -> str:
     if arquivo is None:
         return ""
     return arquivos.resumo_do_arquivo(arquivo).get("acesso", "")
+
+
+def _pagina_do_pedido(valor) -> int | None:
+    """A página que a busca pediu, quando é mesmo um número positivo."""
+    texto = (valor or "").strip()
+    if not texto.isdigit():
+        return None
+    numero = int(texto)
+    return numero if numero > 0 else None
 
 
 # -- Atas: tradução para a tela -------------------------------------------------
