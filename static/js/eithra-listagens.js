@@ -154,4 +154,23 @@
       }
     });
   });
+
+  /* O menu de três pontos dentro da grade ---------------------------------- */
+  // A grade é rolável na horizontal, e um eixo "auto" puxa o outro: qualquer
+  // coisa mais alta que a tabela abre uma barra vertical dentro dela — e era o
+  // menu de três pontos das últimas linhas, ao abrir, que esticava essa área.
+  // Com a estratégia "fixed", o Popper posiciona o menu pela janela, e ele
+  // deixa de contar na altura da grade. A lista continua rolando com a página.
+  document
+    .querySelectorAll('.table-responsive [data-bs-toggle="dropdown"]')
+    .forEach(function (botao) {
+      botao.setAttribute('data-bs-popper-config', '{"strategy":"fixed"}');
+      if (window.bootstrap && window.bootstrap.Dropdown) {
+        window.bootstrap.Dropdown.getOrCreateInstance(botao, {
+          popperConfig: function (config) {
+            return Object.assign({}, config, { strategy: "fixed" });
+          },
+        });
+      }
+    });
 })();

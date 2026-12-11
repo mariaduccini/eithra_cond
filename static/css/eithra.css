@@ -8349,3 +8349,25 @@ a:not(.btn):not(.menu-link):hover {
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* ==========================================================================
+   Eithra · Dentro da grade
+   --------------------------------------------------------------------------
+   A grade rola na horizontal, e num contêiner rolável o eixo "auto" puxa o
+   outro: o que passasse da altura da tabela abria uma segunda barra, dentro
+   dela. O menu de três pontos das últimas linhas era o que esticava essa
+   altura — agora ele flutua preso à janela, e a grade não cresce por dentro.
+   Uma barra só, a da página.
+   ========================================================================== */
+
+.table-responsive {
+  overflow-y: hidden;
+}
+
+/* Números alinhados à direita e sem quebrar: "R$ 2.971,00" é um valor, e não
+   duas linhas. */
+.eithra-operational-table td.eithra-col-valor,
+.eithra-operational-table th.eithra-col-valor {
+  white-space: nowrap;
+  text-align: right;
+}
