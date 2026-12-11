@@ -1,0 +1,70 @@
+{% comment %}
+As três ações de um achado, iguais às de hoje: abrir (ou ver) a demanda, anexar
+o documento que faltava e dizer que aquilo não se aplica a este prédio. São
+ícones sem borda, e a linha não é clicável — a decisão se toma pelo ícone.
+
+Quem não responde pela inspeção não vê ação nenhuma: esconder o ícone não
+substitui a checagem, que segue no domínio.
+
+Variáveis: achado, pode_gerenciar e condominio_atual.
+{% endcomment %}
+{% if pode_gerenciar and achado.pode_agir %}
+  {% if achado.demanda %}
+    <a
+      class="eithra-acao-icone"
+      href="{{ achado.url_demanda }}"
+      title="Ver demanda"
+      aria-label="Ver a demanda deste achado">
+      <i class="bx bx-task" aria-hidden="true"></i>
+    </a>
+  {% else %}
+    <form class="d-inline" method="post" action="{{ achado.url_demanda }}">
+      {% csrf_token %}
+      <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+      <button
+        type="submit"
+        class="eithra-acao-icone"
+        title="Abrir demanda"
+        aria-label="Abrir demanda a partir de {{ achado.titulo }}">
+        <i class="bx bx-task" aria-hidden="true"></i>
+      </button>
+    </form>
+  {% endif %}
+
+  {% if achado.pode_anexar %}
+    <a
+      class="eithra-acao-icone"
+      href="{{ achado.url_anexar }}"
+      title="Anexar documento"
+      aria-label="Anexar o documento de {{ achado.titulo }}">
+      <i class="bx bx-upload" aria-hidden="true"></i>
+    </a>
+  {% endif %}
+
+  <div class="dropdown d-inline-block">
+    <button
+      type="button"
+      class="eithra-acao-icone"
+      data-bs-toggle="dropdown"
+      data-bs-auto-close="outside"
+      aria-expanded="false"
+      title="Não se aplica"
+      aria-label="Marcar {{ achado.titulo }} como não se aplica">
+      <i class="bx bx-x" aria-hidden="true"></i>
+    </button>
+    <div class="dropdown-menu dropdown-menu-end p-2" style="min-width: 16rem;">
+      <form method="post" action="{{ achado.url_nao_se_aplica }}">
+        {% csrf_token %}
+        <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+        <input
+          type="text"
+          name="justificativa"
+          class="form-control form-control-sm mb-2"
+          placeholder="Por que não se aplica?"
+          aria-label="Justificativa para não se aplicar"
+          required>
+        <button type="submit" class="btn btn-sm btn-label-secondary w-100">Justificar</button>
+      </form>
+    </div>
+  </div>
+{% endif %}

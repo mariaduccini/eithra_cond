@@ -1,0 +1,239 @@
+{% if demandas %}
+  <div class="table-responsive d-none d-lg-block">
+    <table class="table align-middle mb-0 eithra-operational-table">
+      <caption class="visually-hidden">Demandas operacionais em acompanhamento</caption>
+      <thead>
+        <tr>
+          {% comment %}A grade enxuta: seis colunas que decidem. O código e a
+          descrição saíram de colunas próprias — o código virou a linha
+          miúda sob o título, e a descrição, uma linha curta de contexto. O
+          prazo e a situação se juntaram em "Situação", dita em linguagem
+          humana ("Atrasada 5 dias", "Aguardando fornecedor"). O que resta é
+          o que muda a decisão de quem olha a lista.
+
+          Onde há o que ordenar, o título da coluna é o próprio comando: um
+          clique põe a lista naquela ordem, e o segundo inverte. O sinal só
+          aparece na coluna em vigor — nada de uma fileira de ícones
+          competindo com o cabeçalho.{% endcomment %}
+          {% if pode_concluir_alguma %}
+            <th scope="col" class="eithra-col-selecao">
+              <input
+                type="checkbox"
+                class="form-check-input"
+                data-eithra-lote-todos
+                aria-label="Selecionar todas as demandas que podem ser concluídas">
+            </th>
+          {% endif %}
+          <th scope="col" class="eithra-col-demanda" aria-sort="{{ ordenacao.colunas.titulo.aria }}"><a class="eithra-ordenar{% if ordenacao.colunas.titulo.ativo %} is-ativo{% endif %}" href="{{ ordenacao.colunas.titulo.url }}">Demanda{% if ordenacao.colunas.titulo.indicador %}<span class="eithra-ordenar-sinal" aria-hidden="true"> {{ ordenacao.colunas.titulo.indicador }}</span>{% endif %}</a></th>
+          <th scope="col" class="eithra-col-local" aria-sort="{{ ordenacao.colunas.local.aria }}"><a class="eithra-ordenar{% if ordenacao.colunas.local.ativo %} is-ativo{% endif %}" href="{{ ordenacao.colunas.local.url }}">Local{% if ordenacao.colunas.local.indicador %}<span class="eithra-ordenar-sinal" aria-hidden="true"> {{ ordenacao.colunas.local.indicador }}</span>{% endif %}</a></th>
+          <th scope="col" class="eithra-col-prioridade" aria-sort="{{ ordenacao.colunas.prioridade.aria }}"><a class="eithra-ordenar{% if ordenacao.colunas.prioridade.ativo %} is-ativo{% endif %}" href="{{ ordenacao.colunas.prioridade.url }}">Prioridade{% if ordenacao.colunas.prioridade.indicador %}<span class="eithra-ordenar-sinal" aria-hidden="true"> {{ ordenacao.colunas.prioridade.indicador }}</span>{% endif %}</a></th>
+          <th scope="col" class="eithra-col-responsavel d-none d-xl-table-cell">Responsável</th>
+          <th scope="col" class="eithra-col-situacao" aria-sort="{{ ordenacao.colunas.status.aria }}"><a class="eithra-ordenar{% if ordenacao.colunas.status.ativo %} is-ativo{% endif %}" href="{{ ordenacao.colunas.status.url }}">Situação{% if ordenacao.colunas.status.indicador %}<span class="eithra-ordenar-sinal" aria-hidden="true"> {{ ordenacao.colunas.status.indicador }}</span>{% endif %}</a></th>
+          <th scope="col" class="eithra-col-acoes text-end">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for demanda in demandas %}
+          <tr class="{% if demanda.destaque %}eithra-linha-destaque eithra-linha-destaque--{{ demanda.destaque }}{% endif %}{% if demanda.encerrada %} eithra-linha-encerrada{% endif %}" data-href="{% url 'demandas:detalhe' demanda.pk %}">
+            {% if pode_concluir_alguma %}
+              <td class="eithra-col-selecao">
+                {% if demanda.pode_concluir %}
+                  <input
+                    type="checkbox"
+                    class="form-check-input"
+                    name="demandas"
+                    value="{{ demanda.pk }}"
+                    form="form-concluir-lote"
+                    data-eithra-lote-escolha
+                    aria-label="Selecionar {{ demanda.titulo }}">
+                {% endif %}
+              </td>
+            {% endif %}
+            <td class="eithra-col-demanda">
+              <a class="eithra-demanda-titulo fw-medium text-heading text-decoration-none eithra-duas-linhas" href="{% url 'demandas:detalhe' demanda.pk %}" title="{{ demanda.titulo }}">
+                {{ demanda.titulo }}
+              </a>
+              <div class="eithra-demanda-meta small text-body-secondary">
+                <span>{{ demanda.registrada_relativa }}</span>
+                {% if demanda.veio_por_email %}
+                  <span aria-hidden="true">·</span>
+                  <i class="bx bx-envelope" title="Veio por e-mail{% if demanda.email_natureza %} · {{ demanda.email_natureza }}{% endif %}" aria-label="Veio por e-mail{% if demanda.email_natureza %} · {{ demanda.email_natureza }}{% endif %}"></i>
+                {% endif %}
+              </div>
+              {% comment %}A descrição contextualiza o título, nunca o repete: vira
+              uma linha curta sob ele, com o texto inteiro no title. Some quando
+              repete o título ou quando é só o registro de um e-mail — este vira
+              o ícone discreto acima.{% endcomment %}
+              {% if demanda.descricao_curta %}
+                <div class="eithra-demanda-contexto small text-body-secondary eithra-duas-linhas" title="{{ demanda.descricao_completa }}">{{ demanda.descricao_curta }}</div>
+              {% endif %}
+              {% comment %}O vínculo com um projeto é discreto: não vira coluna, só
+              lembra que aquela demanda move uma obra maior.{% endcomment %}
+              {% if demanda.projeto %}
+                <a class="eithra-chip eithra-chip--neutro eithra-demanda-projeto small" href="{{ demanda.projeto.url }}">
+                  <i class="bx bx-briefcase-alt-2" aria-hidden="true"></i>Projeto: {{ demanda.projeto.nome }}
+                </a>
+              {% endif %}
+            </td>
+            <td class="eithra-col-local small"><div class="eithra-duas-linhas" title="{{ demanda.local }}">{{ demanda.local }}</div></td>
+            <td class="eithra-col-prioridade">{% if demanda.prioridade_em_destaque %}<span class="badge bg-label-{{ demanda.prioridade_tom }}">{{ demanda.prioridade }}</span>{% endif %}</td>
+            <td class="eithra-col-responsavel small d-none d-xl-table-cell"><div class="eithra-duas-linhas" title="{{ demanda.responsavel }}">{{ demanda.responsavel }}</div></td>
+            <td class="eithra-col-situacao">
+              <span class="badge bg-label-{{ demanda.situacao_tom }}">{{ demanda.situacao_rotulo }}</span>
+              {% if demanda.pronta_para_concluir %}
+                <span class="eithra-chip eithra-chip--teal ms-1"><i class="bx bx-check-double" aria-hidden="true"></i>Pronta para concluir</span>
+              {% endif %}
+              {% comment %}Quando o morador já respondeu, o sinal da avaliação fica
+              discreto ao lado da situação: só lembra quem olha a grade que já há
+              um retorno de quem pediu.{% endcomment %}
+              {% if demanda.avaliacao_morador %}
+                <i class="bx {{ demanda.avaliacao_morador.icone }} text-{{ demanda.avaliacao_morador.tom }} ms-1" title="{{ demanda.avaliacao_morador.rotulo }}" aria-label="{{ demanda.avaliacao_morador.rotulo }}"></i>
+              {% endif %}
+              <div class="eithra-col-situacao-prazo small text-body-secondary mt-1">{{ demanda.prazo }}</div>
+              {% comment %}O acompanhamento não vira coluna: o sinal aparece ao lado da
+              situação só quando muda uma decisão de quem olha a grade — o que está
+              parado à espera de alguém, ou uma data prometida que já passou.{% endcomment %}
+              {% if demanda.sinal_acompanhamento %}
+                <div class="small text-{{ demanda.sinal_acompanhamento_tom }}-emphasis mt-1">{{ demanda.sinal_acompanhamento }}</div>
+              {% endif %}
+            </td>
+            <td class="eithra-col-acoes text-end">
+              {% comment %}As ações do dia a dia são ícones sem borda: concluir e contar
+              novidade. O menu de três pontos guarda só o que é raro — editar e as
+              demais ações que o detalhe também oferece, com os mesmos ícones. A
+              linha inteira segue sendo o caminho para o detalhe.{% endcomment %}
+              {% if demanda.pode_concluir %}
+                <button
+                  type="button"
+                  class="eithra-acao-icone"
+                  data-bs-toggle="modal"
+                  data-bs-target="#concluir-linha"
+                  data-eithra-concluir-url="{% url 'demandas:concluir' demanda.pk %}"
+                  data-eithra-concluir-resumo="{{ demanda.referencia }} · {{ demanda.titulo }}"
+                  {% if demanda.manutencao_aberta %}data-eithra-concluir-manutencao="1"{% endif %}
+                  title="Concluir demanda"
+                  aria-label="Concluir demanda">
+                  <i class="bx bx-check-circle" aria-hidden="true"></i>
+                </button>
+              {% endif %}
+              {% if demanda.contar_novidade %}
+                <a
+                  class="eithra-acao-icone"
+                  href="{{ demanda.url_contar_novidade }}"
+                  title="Contar novidade"
+                  aria-label="Contar novidade">
+                  <i class="bx bx-message-rounded-dots" aria-hidden="true"></i>
+                </a>
+              {% endif %}
+              {% if demanda.acoes %}
+                <div class="dropdown d-inline-block">
+                  <button class="btn btn-icon btn-text-secondary rounded-pill" type="button" data-bs-toggle="dropdown" data-bs-boundary="viewport" aria-expanded="false" aria-label="Mais ações de {{ demanda.titulo }}">
+                    <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                  </button>
+                  <ul class="dropdown-menu dropdown-menu-end">
+                    {% for acao in demanda.acoes %}
+                      <li><a class="dropdown-item" href="{{ acao.url }}"><i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}</a></li>
+                    {% endfor %}
+                  </ul>
+                </div>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% comment %}No celular cada demanda é um cartão compacto: o título, o selo da
+  situação em linguagem humana, o responsável e os mesmos ícones de ação da
+  tabela. O que não decide no polegar — local, prazo cru, prioridade — sai do
+  cartão; a linha inteira continua sendo o caminho para o detalhe.{% endcomment %}
+  <div class="list-group list-group-flush d-lg-none">
+    {% for demanda in demandas %}
+      <div class="list-group-item eithra-demanda-cartao{% if demanda.destaque %} eithra-cartao-destaque--{{ demanda.destaque }}{% endif %}" data-href="{% url 'demandas:detalhe' demanda.pk %}">
+        <div class="d-flex align-items-start gap-2">
+          {% if pode_concluir_alguma and demanda.pode_concluir %}
+            <input
+              type="checkbox"
+              class="form-check-input mt-1 flex-shrink-0"
+              name="demandas"
+              value="{{ demanda.pk }}"
+              form="form-concluir-lote"
+              data-eithra-lote-escolha
+              aria-label="Selecionar {{ demanda.titulo }}">
+          {% endif %}
+          <div class="min-w-0 flex-grow-1">
+            <a class="eithra-demanda-titulo fw-medium text-heading text-decoration-none eithra-duas-linhas" href="{% url 'demandas:detalhe' demanda.pk %}">{{ demanda.titulo }}</a>
+            <div class="eithra-demanda-meta small text-body-secondary">
+              <span>{{ demanda.registrada_relativa }}</span>
+              {% if demanda.veio_por_email %}
+                <span aria-hidden="true">·</span>
+                <i class="bx bx-envelope" title="Veio por e-mail{% if demanda.email_natureza %} · {{ demanda.email_natureza }}{% endif %}" aria-label="Veio por e-mail{% if demanda.email_natureza %} · {{ demanda.email_natureza }}{% endif %}"></i>
+              {% endif %}
+            </div>
+            {% if demanda.descricao_curta %}
+              <div class="eithra-demanda-contexto small text-body-secondary eithra-duas-linhas mt-1" title="{{ demanda.descricao_completa }}">{{ demanda.descricao_curta }}</div>
+            {% endif %}
+            <div class="mt-1 d-flex flex-wrap align-items-center gap-2">
+              <span class="badge bg-label-{{ demanda.situacao_tom }}">{{ demanda.situacao_rotulo }}</span>
+              {% if demanda.avaliacao_morador %}
+                <i class="bx {{ demanda.avaliacao_morador.icone }} text-{{ demanda.avaliacao_morador.tom }}" title="{{ demanda.avaliacao_morador.rotulo }}" aria-label="{{ demanda.avaliacao_morador.rotulo }}"></i>
+              {% endif %}
+              <span class="small text-body-secondary"><i class="bx bx-user" aria-hidden="true"></i> {{ demanda.responsavel }}</span>
+            </div>
+          </div>
+          <div class="eithra-demanda-cartao-acoes flex-shrink-0 d-flex align-items-center gap-1">
+            {% if demanda.pode_concluir %}
+              <button
+                type="button"
+                class="eithra-acao-icone"
+                data-bs-toggle="modal"
+                data-bs-target="#concluir-linha"
+                data-eithra-concluir-url="{% url 'demandas:concluir' demanda.pk %}"
+                data-eithra-concluir-resumo="{{ demanda.referencia }} · {{ demanda.titulo }}"
+                {% if demanda.manutencao_aberta %}data-eithra-concluir-manutencao="1"{% endif %}
+                title="Concluir demanda"
+                aria-label="Concluir demanda">
+                <i class="bx bx-check-circle" aria-hidden="true"></i>
+              </button>
+            {% endif %}
+            {% if demanda.contar_novidade %}
+              <a
+                class="eithra-acao-icone"
+                href="{{ demanda.url_contar_novidade }}"
+                title="Contar novidade"
+                aria-label="Contar novidade">
+                <i class="bx bx-message-rounded-dots" aria-hidden="true"></i>
+              </a>
+            {% endif %}
+            {% if demanda.acoes %}
+              <div class="dropdown">
+                <button class="btn btn-icon btn-text-secondary rounded-pill" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Mais ações de {{ demanda.titulo }}">
+                  <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                  {% for acao in demanda.acoes %}
+                    <li><a class="dropdown-item" href="{{ acao.url }}"><i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}</a></li>
+                  {% endfor %}
+                </ul>
+              </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card-body">
+    {% if filtros_ativos %}
+      {% comment %}Com busca ou recorte ativo, o vazio é resultado do que foi
+      pedido — a saída é limpar o pedido, não registrar de novo.{% endcomment %}
+      {% querystring busca=None condominio=None status=None prioridade=None local=None sem_local=None responsavel=None prazo=None equipamento=None tipo_problema=None impacto=None risco=None minhas=None page=None as filtros_limpos %}
+      {% include "components/state.html" with state_icon="bx-search" state_title="Nenhuma demanda encontrada" state_message="Nenhuma demanda corresponde à busca ou ao recorte atual. Tente outro termo ou limpe a busca." state_action_url=filtros_limpos state_action_label="Limpar busca" state_action_tone="discreta" %}
+    {% elif aba == 'concluidas' %}
+      {% include "components/state.html" with state_icon="bx-check-circle" state_title="Nenhuma demanda concluída" state_message="As demandas concluídas e canceladas aparecem aqui." %}
+    {% else %}
+      {% include "components/state.html" with state_icon="bx-clipboard" state_title="Nenhuma demanda ativa" state_message="As demandas operacionais aparecem aqui quando forem registradas." %}
+    {% endif %}
+  </div>
+{% endif %}

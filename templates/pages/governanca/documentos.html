@@ -61,65 +61,11 @@
   </ul>
 
   {% if aba == 'acervo' %}
-    <section class="eithra-acervo">
-      {% if acervo_disciplinas %}
-        <div class="eithra-atalhos-alvos mb-3" role="group" aria-label="Filtrar por disciplina">
-          <a
-            class="eithra-chip-filtro{% if not disciplina_filtrada %} is-ativo{% endif %}"
-            href="?condominio={{ condominio_atual.pk }}&aba=acervo{% if termo %}&q={{ termo }}{% endif %}">
-            <span class="eithra-chip-filtro-rotulo">Todas</span>
-          </a>
-          {% for disciplina in acervo_disciplinas %}
-            <a
-              class="eithra-chip-filtro{% if disciplina.ativo %} is-ativo{% endif %}"
-              href="?condominio={{ condominio_atual.pk }}&aba=acervo&disciplina={{ disciplina.valor }}{% if termo %}&q={{ termo }}{% endif %}"
-              aria-label="Filtrar por {{ disciplina.rotulo }}">
-              <i class="bx {{ disciplina.icone }}" aria-hidden="true"></i>
-              <span class="eithra-chip-filtro-rotulo">{{ disciplina.rotulo }}</span>
-              <span class="eithra-chip-filtro-contador">{{ disciplina.contagem }}</span>
-            </a>
-          {% endfor %}
-        </div>
-      {% endif %}
-
-      {% for grupo in acervo_grupos %}
-        <section class="eithra-acervo-grupo mb-4">
-          <h2 class="h6 d-flex align-items-center gap-2 mb-3">
-            <i class="bx {{ grupo.icone }}" aria-hidden="true"></i>{{ grupo.rotulo }}
-            <span class="badge bg-label-secondary">{{ grupo.contagem }}</span>
-          </h2>
-          {% for bloco in grupo.locais %}
-            <div class="mb-3">
-              {% if bloco.local %}<h3 class="h6 text-body-secondary mb-2">{{ bloco.local }}</h3>{% endif %}
-              <ul class="eithra-lista">
-                {% for linha in bloco.linhas %}
-                  {% include "pages/governanca/_linha_do_acervo.html" with linha=linha %}
-                {% endfor %}
-              </ul>
-              {% if bloco.antigas %}
-                <details class="eithra-acervo-antigas">
-                  <summary class="small text-body-secondary">
-                    Ver revisões antigas ({{ bloco.antigas|length }})
-                  </summary>
-                  <ul class="eithra-lista mt-2">
-                    {% for linha in bloco.antigas %}
-                      {% include "pages/governanca/_linha_do_acervo.html" with linha=linha %}
-                    {% endfor %}
-                  </ul>
-                </details>
-              {% endif %}
-            </div>
-          {% endfor %}
-        </section>
-      {% empty %}
-        {% if termo or disciplina_filtrada %}
-          {% querystring q=None disciplina=None page=None as busca_limpa %}
-          {% include "components/state.html" with state_icon="bx-search" state_title="Nenhuma prancha encontrada" state_message="Nenhuma prancha do acervo deste condomínio corresponde ao filtro. Tente outro termo ou limpe o filtro." state_action_url=busca_limpa state_action_label="Limpar filtro" state_action_tone="discreta" %}
-        {% else %}
-          {% include "components/state.html" with state_icon="bx-buildings" state_title="Acervo técnico vazio" state_message="As plantas e os projetos do prédio aparecem aqui quando forem registrados, ligados aos locais e equipamentos que cobrem." %}
-        {% endif %}
-      {% endfor %}
-    </section>
+    {% comment %}A aba do acervo usa o mesmo esqueleto de listagem das demandas:
+    chips de disciplina no topo, a grade da tela e o rodapé de paginação. O que
+    esta tela diz é só o que é dela — os chips com "Todas" à frente e o miolo da
+    grade, que já traz as revisões antigas numa linha discreta.{% endcomment %}
+    {% include "components/_listagem.html" with listagem_chips=acervo_disciplinas listagem_chips_rotulo="Filtrar por disciplina" listagem_tabela="pages/governanca/_tabela_acervo.html" listagem_pagina=pagina_acervo listagem_tem_itens=acervo_linhas %}
   {% else %}
   <div class="card eithra-operational-table-shell">
     {% if documentos %}

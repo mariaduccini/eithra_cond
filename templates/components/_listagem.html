@@ -1,0 +1,68 @@
+{% comment %}
+O esqueleto de uma listagem, para o padrão não ser copiado de tela em tela.
+
+A ordem é sempre a mesma: os chips de filtro (opcionais) com o contador, a busca
+(opcional), a grade dentro do cartão branco e o rodapé de paginação. O que muda
+entre as telas é só o miolo da grade, que vem por um template próprio.
+
+Quem inclui passa o que tem:
+
+- listagem_chips: a lista de chips {tom, icone, titulo, total, ativo, url}.
+- listagem_chips_rotulo: o rótulo do grupo de chips ("Filtros rápidos").
+- listagem_chips_extra: uma segunda linha de chips, quando a tela tem dois
+  recortes (o Inspetor: primeiro a situação, depois o sistema).
+- listagem_chips_extra_rotulo: o rótulo da segunda linha.
+- listagem_chip_limpar_url: o endereço do "Limpar filtro" — só aparece quando existe.
+- listagem_busca: o nome de um template de busca, ou nada.
+- listagem_tabela: o nome do template com o conteúdo da grade (obrigatório).
+- listagem_pagina: a página devolvida por paginar_do_pedido.
+- listagem_tem_itens: se há linhas — o rodapé só aparece quando há.
+
+Um template nomeado é resolvido na hora: o mesmo esqueleto serve à grade de
+demandas, ao Inspetor e ao acervo sem repetir a marcação.
+
+Variáveis: ver acima.
+{% endcomment %}
+{% if listagem_chips %}
+  <div class="eithra-chips-filtro mb-3" role="group" aria-label="{{ listagem_chips_rotulo|default:'Filtros rápidos' }}">
+    {% for chip in listagem_chips %}
+      <a class="eithra-chip-filtro eithra-chip-filtro--{{ chip.tom }}{% if chip.ativo %} is-ativo{% endif %}{% if not chip.total %} is-vazio{% endif %}"
+         href="{{ chip.url }}"
+         {% if chip.ativo %}aria-current="true"{% endif %}>
+        <i class="bx {{ chip.icone }}" aria-hidden="true"></i>
+        <span class="eithra-chip-filtro-rotulo">{{ chip.titulo }}</span>
+        <span class="eithra-chip-filtro-contador">{{ chip.total }}</span>
+      </a>
+    {% endfor %}
+    {% if listagem_chip_limpar_url %}
+      <a class="eithra-chip-filtro-limpar" href="{{ listagem_chip_limpar_url }}">
+        <i class="bx bx-x" aria-hidden="true"></i> Limpar filtro
+      </a>
+    {% endif %}
+  </div>
+{% endif %}
+
+{% if listagem_chips_extra %}
+  <div class="eithra-chips-filtro mb-3" role="group" aria-label="{{ listagem_chips_extra_rotulo|default:'Filtros rápidos' }}">
+    {% for chip in listagem_chips_extra %}
+      <a class="eithra-chip-filtro eithra-chip-filtro--{{ chip.tom }}{% if chip.ativo %} is-ativo{% endif %}{% if not chip.total %} is-vazio{% endif %}"
+         href="{{ chip.url }}"
+         {% if chip.ativo %}aria-current="true"{% endif %}>
+        <i class="bx {{ chip.icone }}" aria-hidden="true"></i>
+        <span class="eithra-chip-filtro-rotulo">{{ chip.titulo }}</span>
+        <span class="eithra-chip-filtro-contador">{{ chip.total }}</span>
+      </a>
+    {% endfor %}
+  </div>
+{% endif %}
+
+{% if listagem_busca %}{% include listagem_busca %}{% endif %}
+
+<div class="card eithra-operational-table-shell">
+  {% include listagem_tabela %}
+  {% if listagem_tem_itens %}
+    <div class="eithra-tabela-rodape">
+      {% include "components/paginacao.html" with page_obj=listagem_pagina %}
+    </div>
+  {% endif %}
+</div>

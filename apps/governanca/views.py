@@ -59,6 +59,7 @@ from . import (
 )
 from .constants import (
     TOM_POR_SITUACAO_ITEM,
+    DISCIPLINAS_TECNICAS,
     ClasseProjeto,
     FonteDaAprovacao,
     FonteDoValor,
@@ -801,6 +802,14 @@ def _render_documentos(
     disciplina = (request.GET.get("disciplina") or "").strip()
     prancha_criacao = formulario_prancha or PranchaForm(condominio=atual)
 
+    # O acervo é uma grade só: as pranchas em uso, na ordem da disciplina, do
+    # prédio e do título; as substituídas ficam numa linha discreta abaixo dela.
+    linhas_do_acervo, antigas_do_acervo = _linhas_do_acervo(
+        _documentos_do_acervo(atual, termo=base["termo"], disciplina=disciplina),
+        atual,
+    )
+    pagina_acervo = paginar_do_pedido(linhas_do_acervo, request.GET)
+
     contexto = {
         **base,
         "pode_operar": pode_operar_aqui,
@@ -826,8 +835,10 @@ def _render_documentos(
         # -- Acervo técnico --
         "aba": aba,
         "pode_gerenciar_acervo": pode_gerenciar_aqui,
-        "acervo_grupos": _grupos_do_acervo(atual, termo=base["termo"], disciplina=disciplina),
-        "acervo_disciplinas": _chips_de_disciplina(atual, disciplina),
+        "acervo_linhas": list(pagina_acervo),
+        "acervo_antigas": antigas_do_acervo,
+        "pagina_acervo": pagina_acervo,
+        "acervo_disciplinas": _chips_do_acervo(request, atual, disciplina),
         "disciplina_filtrada": disciplina,
         "formulario_prancha": prancha_criacao,
         "formulario_prancha_edicao": (
@@ -842,8 +853,8 @@ def _render_documentos(
 # -- Acervo técnico -------------------------------------------------------------
 
 
-def _grupos_do_acervo(condominio, *, termo="", disciplina="") -> list[dict]:
-    """O acervo em grupos: por disciplina e, dentro, pela ordem do prédio."""
+def _documentos_do_acervo(condominio, *, termo="", disciplina="") -> list:
+    """As peças do acervo que a grade mostra, já filtradas pela busca e disciplina."""
     consulta = acervo.do_acervo().filter(condominio=condominio)
     if disciplina:
         consulta = consulta.filter(disciplina=disciplina)
@@ -851,93 +862,111 @@ def _grupos_do_acervo(condominio, *, termo="", disciplina="") -> list[dict]:
         consulta = consulta.filter(
             Q(titulo__icontains=termo) | Q(ficha__icontains=termo)
         )
-
-    documentos = list(
+    return list(
         consulta.select_related("tipo_documento", "substituido_por").prefetch_related(
             "locais", "arquivos"
         )
     )
-    por_disciplina = {}
-    for documento in documentos:
-        por_disciplina.setdefault(documento.disciplina, []).append(documento)
-
-    return [
-        {
-            "valor": valor,
-            "rotulo": acervo.rotulo_da_disciplina(valor),
-            "icone": acervo.icone_da_disciplina(valor),
-            "contagem": len(por_disciplina[valor]),
-            "locais": _locais_do_grupo(por_disciplina[valor]),
-        }
-        for valor in acervo.disciplinas_na_ordem(por_disciplina)
-    ]
 
 
-def _locais_do_grupo(documentos) -> list[dict]:
-    """Dentro de uma disciplina, os documentos agrupados pela ordem do prédio."""
-    por_local = {}
-    for documento in documentos:
-        local = acervo.local_principal(documento)
-        chave = local.pk if local else None
-        bloco = por_local.setdefault(chave, {"local": local, "atuais": [], "antigas": []})
-        destino = "antigas" if documento.substituido_por_id else "atuais"
-        bloco[destino].append(documento)
-
-    ordem = {
-        chave: (acervo.SEM_LOCAL if chave is None else acervo.ordem_do_local(bloco["local"]))
-        for chave, bloco in por_local.items()
-    }
-
-    grupos = []
-    for chave in sorted(por_local, key=lambda c: ordem[c]):
-        bloco = por_local[chave]
-        grupos.append(
-            {
-                "local": bloco["local"].nome if bloco["local"] else "",
-                "linhas": [_linha_do_acervo(doc) for doc in _por_prancha(bloco["atuais"])],
-                "antigas": [_linha_do_acervo(doc) for doc in _por_prancha(bloco["antigas"])],
-            }
-        )
-    return grupos
+# A posição da disciplina na grade é a ordem fixa dos chips, não a da chegada.
+_ORDEM_DA_DISCIPLINA = {
+    valor: indice for indice, valor in enumerate(DISCIPLINAS_TECNICAS)
+}
 
 
-def _por_prancha(documentos):
-    """Nas linhas, a ordem é a da prancha; sem número, a do título."""
-    return sorted(documentos, key=lambda doc: (doc.prancha or "~", doc.titulo or ""))
+def _chave_da_linha(documento) -> tuple:
+    """A posição de uma prancha na grade: disciplina, ordem do prédio e título."""
+    return (
+        _ORDEM_DA_DISCIPLINA.get(documento.disciplina, len(DISCIPLINAS_TECNICAS)),
+        acervo.chave_do_documento(documento),
+        documento.titulo or "",
+    )
 
 
-def _linha_do_acervo(documento) -> dict:
-    """Uma linha do acervo: o que ela é, onde se aplica e como abrir o desenho."""
+def _linhas_do_acervo(documentos, condominio) -> tuple[list, list]:
+    """Reparte o acervo em uso e substituído, ambos na ordem da grade.
+
+    Sem cabeçalhos de seção: a disciplina é uma coluna, e a grade segue a ordem
+    dos chips. O que foi substituído sai da grade e espera na linha das antigas.
+    """
+    em_uso = [documento for documento in documentos if not documento.substituido_por_id]
+    antigas = [documento for documento in documentos if documento.substituido_por_id]
+    return (
+        [_linha_do_acervo(item, condominio) for item in sorted(em_uso, key=_chave_da_linha)],
+        [_linha_do_acervo(item, condominio) for item in sorted(antigas, key=_chave_da_linha)],
+    )
+
+
+def _linha_do_acervo(documento, condominio) -> dict:
+    """Uma linha da grade: o que a prancha é, onde se aplica e como abrir."""
+    locais = [local.nome for local in documento.locais.all()]
     return {
         "pk": documento.pk,
         "titulo": documento.titulo,
+        "ficha": documento.ficha,
         "prancha": documento.prancha,
         "revisao": documento.revisao,
-        "ficha": documento.ficha,
-        "locais": [local.nome for local in documento.locais.all()],
+        "disciplina": acervo.rotulo_da_disciplina(documento.disciplina),
+        "disciplina_icone": acervo.icone_da_disciplina(documento.disciplina),
+        "locais": locais[:2],
+        "locais_restantes": max(len(locais) - 2, 0),
+        "locais_titulo": ", ".join(locais),
         "tem_arquivo": bool(documento.arquivos.all()),
         "inativo": not documento.ativo,
     }
 
 
-def _chips_de_disciplina(condominio, selecionada="") -> list[dict]:
-    """Os filtros por disciplina, com a contagem do que há em cada uma."""
+def _chips_do_acervo(request, condominio, selecionada="") -> list[dict]:
+    """Os chips de disciplina: "Todas" e cada uma com a contagem do que há nela.
+
+    Sem prancha nenhuma não há o que filtrar, e a lista de chips vem vazia — a
+    tela mostra o estado vazio em vez de um chip "Todas 0".
+    """
     contagens = {}
     for valor in acervo.do_acervo().filter(condominio=condominio).values_list(
         "disciplina", flat=True
     ):
         contagens[valor] = contagens.get(valor, 0) + 1
 
-    return [
+    if not contagens:
+        return []
+
+    chips = [
         {
-            "valor": valor,
-            "rotulo": acervo.rotulo_da_disciplina(valor),
+            "titulo": "Todas",
+            "icone": "bx-category",
+            "tom": "muted",
+            "total": sum(contagens.values()),
+            "ativo": not selecionada,
+            "url": _url_do_acervo(request, disciplina=None),
+        }
+    ]
+    chips.extend(
+        {
+            "titulo": acervo.rotulo_da_disciplina(valor),
             "icone": acervo.icone_da_disciplina(valor),
-            "contagem": contagens[valor],
+            "tom": "muted",
+            "total": contagens[valor],
             "ativo": valor == selecionada,
+            "url": _url_do_acervo(request, disciplina=valor),
         }
         for valor in acervo.disciplinas_na_ordem(contagens)
-    ]
+    )
+    return chips
+
+
+def _url_do_acervo(request, **mudancas) -> str:
+    """Um endereço do acervo com o filtro trocado, sem perder a busca nem a aba."""
+    parametros = request.GET.copy()
+    parametros["aba"] = "acervo"
+    for chave, valor in mudancas.items():
+        if valor:
+            parametros[chave] = valor
+        else:
+            parametros.pop(chave, None)
+    parametros.pop("page", None)
+    return f"{reverse('governanca:documentos')}?{parametros.urlencode()}"
 
 
 def _condominio_para_gerenciar_acervo(request):

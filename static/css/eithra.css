@@ -2263,6 +2263,91 @@
   overflow-wrap: anywhere;
 }
 
+/* O Inspetor e o acervo são grades irmãs da lista de demandas: mesmo cartão,
+   mesmo cabeçalho e as mesmas ações por ícone na coluna fixa. O que muda é o
+   que cada coluna carrega. A coluna que se lê primeiro — o item do achado, o
+   título da prancha — não recebe largura: ela é quem absorve a sobra, como o
+   título em demandas. As curtas ficam no tamanho do seu conteúdo. */
+.eithra-operational-table .eithra-col-sistema {
+  inline-size: 12%;
+}
+
+.eithra-operational-table .eithra-col-motivo {
+  inline-size: 24%;
+}
+
+.eithra-operational-table .eithra-col-desde {
+  inline-size: 10%;
+}
+
+.eithra-operational-table .eithra-col-disciplina {
+  inline-size: 16%;
+}
+
+.eithra-operational-table .eithra-col-locais {
+  inline-size: 24%;
+}
+
+.eithra-operational-table .eithra-col-revisao {
+  inline-size: 6rem;
+}
+
+/* Na linha do acervo, os locais cabem em dois chips: o resto vira um "+N" e a
+   lista inteira aparece no tooltip. */
+.eithra-acervo-locais {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+/* O resumo da IA local é apoio, não a lista: abre em duas linhas e cresce só
+   quando alguém pede. O rótulo é o próprio comando, e o ícone gira ao abrir. */
+.eithra-resumo-recolhivel {
+  position: relative;
+}
+
+.eithra-resumo-toggle {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.eithra-resumo-rotulo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--eithra-texto-suave, #637075);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.eithra-resumo-rotulo .bx {
+  font-size: 1.125rem;
+  transition: transform 0.15s ease;
+}
+
+.eithra-resumo-toggle:checked ~ .eithra-resumo-rotulo .bx {
+  transform: rotate(-180deg);
+}
+
+.eithra-resumo-texto {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  margin-block-start: 0.25rem;
+}
+
+.eithra-resumo-toggle:checked ~ .eithra-resumo-texto {
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+}
+
 .eithra-modal-wizard .modal-content {
   border: 0;
 }

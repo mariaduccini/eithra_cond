@@ -1,0 +1,77 @@
+{% comment %}
+O miolo da grade do Inspetor: uma linha por achado, com as três ações de hoje.
+
+A linha diz o que decide de relance — a situação em etiqueta, o item, o sistema
+de onde ele vem, o motivo curto e desde quando — e deixa as ações na coluna
+fixa à direita: abrir (ou ver) a demanda, anexar o documento que faltava e
+dizer que aquilo não se aplica a este prédio. No celular, cada achado vira um
+cartão compacto com os mesmos ícones.
+
+Variáveis: achados, pode_gerenciar e condominio_atual.
+{% endcomment %}
+{% if achados %}
+  <div class="table-responsive d-none d-lg-block">
+    <table class="table align-middle mb-0 eithra-operational-table">
+      <caption class="visually-hidden">Achados da conferência do prédio</caption>
+      <thead>
+        <tr>
+          <th scope="col" class="eithra-col-situacao">Situação</th>
+          <th scope="col" class="eithra-col-item">Item</th>
+          <th scope="col" class="eithra-col-sistema">Sistema</th>
+          <th scope="col" class="eithra-col-motivo">Motivo</th>
+          <th scope="col" class="eithra-col-desde">Desde</th>
+          <th scope="col" class="eithra-col-acoes text-end">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for achado in achados %}
+          <tr>
+            <td class="eithra-col-situacao">
+              <span class="badge bg-label-{{ achado.tom }}">{{ achado.situacao_rotulo }}</span>
+            </td>
+            <td class="eithra-col-item">
+              <div class="fw-medium eithra-duas-linhas" title="{{ achado.titulo }}">{{ achado.titulo_curto }}</div>
+            </td>
+            <td class="eithra-col-sistema small">
+              <div class="eithra-duas-linhas">{{ achado.sistema }}</div>
+            </td>
+            <td class="eithra-col-motivo small text-body-secondary">
+              <div class="eithra-duas-linhas" title="{{ achado.motivo }}">{{ achado.motivo }}</div>
+            </td>
+            <td class="eithra-col-desde small text-body-secondary">{{ achado.desde }}</td>
+            <td class="eithra-col-acoes text-end">
+              {% include "pages/inspecao/_acoes_do_achado.html" with achado=achado %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="list-group list-group-flush d-lg-none">
+    {% for achado in achados %}
+      <div class="list-group-item">
+        <div class="d-flex align-items-start gap-2">
+          <div class="min-w-0 flex-grow-1">
+            <span class="badge bg-label-{{ achado.tom }}">{{ achado.situacao_rotulo }}</span>
+            <div class="fw-medium eithra-duas-linhas mt-1">{{ achado.titulo_curto }}</div>
+            <div class="small text-body-secondary">{{ achado.sistema }} · {{ achado.motivo }}</div>
+            <div class="small text-body-secondary">Desde {{ achado.desde }}</div>
+          </div>
+          <div class="flex-shrink-0 d-flex align-items-center gap-1">
+            {% include "pages/inspecao/_acoes_do_achado.html" with achado=achado %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card-body">
+    {% if recorte or sistema or termo %}
+      {% querystring filtro=None sistema=None q=None page=None as inspecao_limpa %}
+      {% include "components/state.html" with state_icon="bx-search" state_title="Nada neste recorte" state_message="Nenhum achado corresponde ao filtro ou à busca atual. Limpe para ver a lista inteira." state_action_url=inspecao_limpa state_action_label="Limpar filtro" state_action_tone="discreta" %}
+    {% else %}
+      {% include "components/state.html" with state_icon="bx-check-shield" state_title="Nada a corrigir" state_message="As regras não encontraram documento vencido, preventiva faltando nem demanda crítica parada neste condomínio." %}
+    {% endif %}
+  </div>
+{% endif %}

@@ -1,0 +1,64 @@
+{% comment %}
+    A busca, o projeto e a área são os recortes à mão. A área separa o que
+    acontece com o prédio do que se resolve no escritório. Os demais filtros
+    finos continuam existindo no backend — indicadores e endereços antigos ainda
+    os usam —, mas não ocupam mais a tela: a operação pediu uma lista limpa. O
+    que está em vigor, a aba e a ordenação, viaja escondido, para procurar não
+    desfazer o que já foi ajustado; trocar o termo recomeça na primeira página. A
+    busca não exige Enter, e o projeto e a área se aplicam ao ser escolhidos —
+    quem cuida disso é o controlador comum das listagens.
+{% endcomment %}
+<form method="get" class="card eithra-filter-shell mb-3" role="search" data-eithra-filtros>
+  <div class="card-body">
+    <div class="eithra-busca-e-projeto">
+      <div class="eithra-search-field">
+        <i class="bx bx-search" aria-hidden="true"></i>
+        <label class="visually-hidden" for="{{ filtros.busca.id_for_label }}">{{ filtros.busca.label }}</label>
+        {{ filtros.busca }}
+      </div>
+      <div class="eithra-search-projeto">
+        <label class="visually-hidden" for="{{ filtros.projeto.id_for_label }}">{{ filtros.projeto.label }}</label>
+        {{ filtros.projeto }}
+      </div>
+      <div class="eithra-search-projeto">
+        <label class="visually-hidden" for="{{ filtros.area.id_for_label }}">{{ filtros.area.label }}</label>
+        {{ filtros.area }}
+      </div>
+    </div>
+    {% if aba %}<input type="hidden" name="aba" value="{{ aba }}">{% endif %}
+    {% if ordenacao.valor %}<input type="hidden" name="ordenar" value="{{ ordenacao.valor }}">{% endif %}
+  </div>
+</form>
+
+{% comment %}
+    Ativas e concluídas são recortes distintos: a operação corrente de um lado, o
+    histórico encerrado do outro. Trocar de aba volta à primeira página — a
+    página 4 de um recorte não existe no outro — e leva junto a busca e a
+    ordenação, que continuam valendo.
+{% endcomment %}
+<nav class="eithra-abas" aria-label="Recorte da lista">
+  <a class="eithra-aba{% if aba == 'ativas' %} active{% endif %}"
+     href="{% querystring aba='ativas' page=None %}"
+     {% if aba == 'ativas' %}aria-current="page"{% endif %}>Ativas</a>
+  <a class="eithra-aba{% if aba == 'concluidas' %} active{% endif %}"
+     href="{% querystring aba='concluidas' page=None %}"
+     {% if aba == 'concluidas' %}aria-current="page"{% endif %}>Concluídas</a>
+</nav>
+
+{% comment %}A conclusão em lote só existe quando há, na página, ao menos uma demanda
+que esta pessoa possa concluir. Cada linha recebe o próprio evento no histórico —
+o lote muda o esforço de quem clica, nunca a memória de cada demanda.{% endcomment %}
+{% if pode_concluir_alguma %}
+  <div class="eithra-lote-barra">
+    <span class="eithra-lote-contagem small text-body-secondary" data-eithra-lote-contagem>Nenhuma demanda selecionada</span>
+    <button
+      type="button"
+      class="btn eithra-btn-secundario"
+      data-bs-toggle="modal"
+      data-bs-target="#concluir-selecionadas"
+      data-eithra-lote-abrir
+      disabled>
+      <i class="bx bx-check-circle me-1" aria-hidden="true"></i>Concluir selecionadas
+    </button>
+  </div>
+{% endif %}

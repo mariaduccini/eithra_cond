@@ -1,0 +1,142 @@
+{% comment %}
+O miolo da grade do acervo técnico: uma prancha por linha.
+
+A disciplina é uma coluna, não um cabeçalho de seção — assim a grade segue a
+ordem dos chips (arquitetura, estrutura, elétrica...), e dentro de cada uma a
+ordem do prédio e o título. Os locais aparecem em até dois chips, com o resto
+resumido em "+N" e a lista inteira no title. As ações são os mesmos dois ícones
+de hoje: editar a ficha e abrir o PDF. As revisões substituídas saem da grade e
+esperam numa linha discreta, logo abaixo dela.
+
+Variáveis: acervo_linhas, acervo_antigas, pode_gerenciar_acervo, termo,
+disciplina_filtrada.
+{% endcomment %}
+{% if acervo_linhas %}
+  <div class="table-responsive d-none d-lg-block">
+    <table class="table align-middle mb-0 eithra-operational-table">
+      <caption class="visually-hidden">Pranchas e projetos do acervo técnico</caption>
+      <thead>
+        <tr>
+          <th scope="col" class="eithra-col-prancha">Prancha</th>
+          <th scope="col" class="eithra-col-disciplina">Disciplina</th>
+          <th scope="col" class="eithra-col-locais">Locais</th>
+          <th scope="col" class="eithra-col-revisao">Rev.</th>
+          <th scope="col" class="eithra-col-acoes text-end">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for linha in acervo_linhas %}
+          <tr{% if linha.inativo %} class="eithra-linha-encerrada"{% endif %}>
+            <td class="eithra-col-prancha">
+              <div class="fw-medium eithra-duas-linhas" title="{{ linha.titulo }}">{{ linha.titulo }}</div>
+              {% if linha.ficha %}
+                <div class="small text-body-secondary eithra-uma-linha" title="{{ linha.ficha }}">{{ linha.ficha }}</div>
+              {% endif %}
+            </td>
+            <td class="eithra-col-disciplina">
+              <span class="badge bg-label-secondary"><i class="bx {{ linha.disciplina_icone }}" aria-hidden="true"></i> {{ linha.disciplina }}</span>
+            </td>
+            <td class="eithra-col-locais">
+              {% if linha.locais %}
+                <div class="eithra-acervo-locais" title="{{ linha.locais_titulo }}">
+                  {% for local in linha.locais %}<span class="badge bg-label-secondary">{{ local }}</span>{% endfor %}
+                  {% if linha.locais_restantes %}<span class="badge bg-label-secondary">+{{ linha.locais_restantes }}</span>{% endif %}
+                </div>
+              {% else %}
+                <span class="small text-body-secondary">—</span>
+              {% endif %}
+            </td>
+            <td class="eithra-col-revisao small text-body-secondary">{{ linha.revisao|default:"—" }}</td>
+            <td class="eithra-col-acoes text-end">
+              <div class="d-inline-flex align-items-center gap-1">
+                {% if pode_gerenciar_acervo %}
+                  <a
+                    class="eithra-acao-icone"
+                    href="?condominio={{ condominio_atual.pk }}&aba=acervo&abrir=editar-prancha&item={{ linha.pk }}"
+                    title="Editar prancha"
+                    aria-label="Editar a prancha {{ linha.titulo }}">
+                    <i class="bx bx-edit" aria-hidden="true"></i>
+                  </a>
+                {% endif %}
+                {% if linha.tem_arquivo %}
+                  <a
+                    class="eithra-acao-icone"
+                    href="{% url 'governanca:abrir_documento_tecnico' linha.pk %}"
+                    target="_blank"
+                    rel="noopener"
+                    title="Abrir PDF"
+                    aria-label="Abrir o PDF de {{ linha.titulo }}">
+                    <i class="bx bx-file" aria-hidden="true"></i>
+                  </a>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="list-group list-group-flush d-lg-none">
+    {% for linha in acervo_linhas %}
+      <div class="list-group-item">
+        <div class="d-flex align-items-start gap-2">
+          <div class="min-w-0 flex-grow-1">
+            <div class="fw-medium eithra-duas-linhas">{{ linha.titulo }}</div>
+            {% if linha.ficha %}
+              <div class="small text-body-secondary eithra-duas-linhas">{{ linha.ficha }}</div>
+            {% endif %}
+            <div class="mt-1 d-flex flex-wrap align-items-center gap-1">
+              <span class="badge bg-label-secondary"><i class="bx {{ linha.disciplina_icone }}" aria-hidden="true"></i> {{ linha.disciplina }}</span>
+              {% for local in linha.locais %}<span class="badge bg-label-secondary">{{ local }}</span>{% endfor %}
+              {% if linha.locais_restantes %}<span class="badge bg-label-secondary">+{{ linha.locais_restantes }}</span>{% endif %}
+              {% if linha.revisao %}<span class="badge bg-label-secondary">{{ linha.revisao }}</span>{% endif %}
+            </div>
+          </div>
+          <div class="flex-shrink-0 d-flex align-items-center gap-1">
+            {% if pode_gerenciar_acervo %}
+              <a
+                class="eithra-acao-icone"
+                href="?condominio={{ condominio_atual.pk }}&aba=acervo&abrir=editar-prancha&item={{ linha.pk }}"
+                title="Editar prancha"
+                aria-label="Editar a prancha {{ linha.titulo }}">
+                <i class="bx bx-edit" aria-hidden="true"></i>
+              </a>
+            {% endif %}
+            {% if linha.tem_arquivo %}
+              <a
+                class="eithra-acao-icone"
+                href="{% url 'governanca:abrir_documento_tecnico' linha.pk %}"
+                target="_blank"
+                rel="noopener"
+                title="Abrir PDF"
+                aria-label="Abrir o PDF de {{ linha.titulo }}">
+                <i class="bx bx-file" aria-hidden="true"></i>
+              </a>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card-body">
+    {% if termo or disciplina_filtrada %}
+      {% querystring q=None disciplina=None page=None as acervo_limpo %}
+      {% include "components/state.html" with state_icon="bx-search" state_title="Nenhuma prancha encontrada" state_message="Nenhuma prancha do acervo deste condomínio corresponde ao filtro. Tente outro termo ou limpe o filtro." state_action_url=acervo_limpo state_action_label="Limpar filtro" state_action_tone="discreta" %}
+    {% else %}
+      {% include "components/state.html" with state_icon="bx-buildings" state_title="Acervo técnico vazio" state_message="As plantas e os projetos do prédio aparecem aqui quando forem registrados, ligados aos locais e equipamentos que cobrem." %}
+    {% endif %}
+  </div>
+{% endif %}
+
+{% if acervo_antigas %}
+  <details class="eithra-acervo-antigas px-3 pb-3">
+    <summary class="small text-body-secondary">Ver revisões antigas ({{ acervo_antigas|length }})</summary>
+    <ul class="eithra-lista mt-2">
+      {% for linha in acervo_antigas %}
+        {% include "pages/governanca/_linha_do_acervo.html" with linha=linha %}
+      {% endfor %}
+    </ul>
+  </details>
+{% endif %}

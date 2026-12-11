@@ -1,9 +1,9 @@
 {% extends "layouts/app.html" %}
 
-{# A conferência do prédio pelas fichas: o que as regras acharam, por gravidade,
-   numa lista só. A IA local escreve o resumo e as perguntas, em tom discreto —
-   ela apoia, não decide. As ações de cada achado abrem demanda, anexam o
-   documento que faltava ou dizem que aquilo não se aplica. #}
+{# A conferência do prédio: o que as regras acharam, numa grade só, com chips
+   de filtro no topo. A IA local escreve o resumo e as perguntas, em tom
+   discreto e recolhível — ela apoia, não decide. As ações de cada achado abrem
+   demanda, anexam o documento que faltava ou dizem que aquilo não se aplica. #}
 
 {% block title %}Inspetor do prédio · Eithra{% endblock %}
 
@@ -19,7 +19,9 @@
     </div>
   </header>
 
-  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  {# O topo fica numa linha compacta — quando foi a última conferência e o
+     botão de rodar de novo — para a grade começar logo abaixo. #}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
     <span class="text-body-secondary small">
       {% if ultima_em_texto %}
         Última inspeção: {{ ultima_em_texto }}
@@ -43,108 +45,30 @@
   </div>
 
   {% if resumo_ia or falha_ia %}
-    <section class="mb-4">
-      <h2 class="h6 text-body-secondary mb-2">Resumo do inspetor (IA local)</h2>
-      {% if resumo_ia %}
-        <p class="mb-2">{{ resumo_ia }}</p>
-        {% if perguntas_ia %}
-          <ul class="small text-body-secondary mb-0">
-            {% for pergunta in perguntas_ia %}
-              <li>{{ pergunta }}</li>
-            {% endfor %}
-          </ul>
+    {# O resumo é apoio, não a lista: abre em duas linhas e cresce só quando
+       alguém pede. Sem JS — o rótulo é o próprio comando. #}
+    <div class="eithra-resumo-recolhivel mb-3">
+      <input type="checkbox" id="resumo-inspetor" class="eithra-resumo-toggle">
+      <label class="eithra-resumo-rotulo" for="resumo-inspetor">
+        <i class="bx bx-chevron-down" aria-hidden="true"></i>
+        Resumo do inspetor (IA local)
+      </label>
+      <div class="eithra-resumo-texto">
+        {% if resumo_ia %}
+          <p class="mb-2">{{ resumo_ia }}</p>
+          {% if perguntas_ia %}
+            <ul class="small text-body-secondary mb-0">
+              {% for pergunta in perguntas_ia %}
+                <li>{{ pergunta }}</li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+        {% elif falha_ia %}
+          <p class="small text-body-secondary mb-0">O resumo fica pronto na próxima rodada da noite.</p>
         {% endif %}
-      {% elif falha_ia %}
-        <p class="small text-body-secondary mb-0">O resumo fica pronto na próxima rodada da noite.</p>
-      {% endif %}
-    </section>
+      </div>
+    </div>
   {% endif %}
 
-  <div class="d-flex flex-wrap gap-2 mb-4">
-    <span class="badge bg-label-danger">Urgentes {{ contadores.urgentes }}</span>
-    <span class="badge bg-label-warning">Atenção {{ contadores.atencao }}</span>
-    <span class="badge bg-label-success">Resolvidos no mês {{ contadores.resolvidos }}</span>
-    <span class="badge bg-label-secondary">Não se aplica {{ contadores.nao_se_aplica }}</span>
-  </div>
-
-  {% for secao in secoes %}
-    <section class="mb-4">
-      <h2 class="h6 mb-1">{{ secao.rotulo }}</h2>
-      <ul class="list-unstyled mb-0">
-        {% for achado in secao.achados %}
-          <li class="border-top py-2">
-            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
-              <div class="flex-grow-1">
-                <span class="badge bg-label-{{ achado.tom }} me-1">{{ achado.gravidade_rotulo }}</span>
-                <span class="fw-medium">{{ achado.titulo }}</span>
-                <div class="text-body-secondary small">{{ achado.motivo }} · desde {{ achado.desde }}</div>
-              </div>
-              {% if pode_gerenciar %}
-                <div class="text-nowrap">
-                  {% if achado.demanda %}
-                    <a
-                      class="btn btn-icon btn-text-primary rounded-pill"
-                      href="{{ achado.url_demanda }}"
-                      title="Ver demanda"
-                      aria-label="Ver a demanda deste achado">
-                      <i class="bx bx-task" aria-hidden="true"></i>
-                    </a>
-                  {% else %}
-                    <form class="d-inline" method="post" action="{{ achado.url_demanda }}">
-                      {% csrf_token %}
-                      <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
-                      <button
-                        type="submit"
-                        class="btn btn-icon btn-text-primary rounded-pill"
-                        title="Abrir demanda"
-                        aria-label="Abrir demanda a partir de {{ achado.titulo }}">
-                        <i class="bx bx-task" aria-hidden="true"></i>
-                      </button>
-                    </form>
-                  {% endif %}
-
-                  {% if achado.pode_anexar %}
-                    <a
-                      class="btn btn-icon btn-text-primary rounded-pill"
-                      href="{{ achado.url_anexar }}"
-                      title="Anexar documento"
-                      aria-label="Anexar o documento de {{ achado.titulo }}">
-                      <i class="bx bx-upload" aria-hidden="true"></i>
-                    </a>
-                  {% endif %}
-
-                  <details class="d-inline-block align-middle">
-                    <summary
-                      class="btn btn-icon btn-text-secondary rounded-pill"
-                      title="Não se aplica"
-                      aria-label="Marcar {{ achado.titulo }} como não se aplica">
-                      <i class="bx bx-x" aria-hidden="true"></i>
-                    </summary>
-                    <form
-                      class="d-flex flex-wrap align-items-center gap-2 mt-2"
-                      method="post"
-                      action="{{ achado.url_nao_se_aplica }}">
-                      {% csrf_token %}
-                      <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
-                      <input
-                        type="text"
-                        name="justificativa"
-                        class="form-control form-control-sm"
-                        style="min-width: 16rem;"
-                        placeholder="Por que não se aplica?"
-                        aria-label="Justificativa para não se aplicar"
-                        required>
-                      <button type="submit" class="btn btn-sm btn-label-secondary">Justificar</button>
-                    </form>
-                  </details>
-                </div>
-              {% endif %}
-            </div>
-          </li>
-        {% endfor %}
-      </ul>
-    </section>
-  {% empty %}
-    {% include "components/state.html" with state_icon="bx-check-shield" state_title="Nada a corrigir" state_message="As regras não encontraram documento vencido, preventiva faltando nem demanda crítica parada neste condomínio." %}
-  {% endfor %}
+  {% include "components/_listagem.html" with listagem_chips=chips listagem_chips_rotulo="Filtros rápidos" listagem_chips_extra=chips_de_sistema listagem_chips_extra_rotulo="Sistemas" listagem_chip_limpar_url=listagem_chip_limpar_url listagem_busca="pages/inspecao/_busca.html" listagem_tabela="pages/inspecao/_tabela.html" listagem_pagina=pagina_achados listagem_tem_itens=achados %}
 {% endblock %}

@@ -1,0 +1,39 @@
+{% comment %}
+A busca do Inspetor: procura pelo texto do item e não perde o recorte.
+
+Os chips em vigor viajam ocultos no próprio formulário — sem isso, procurar
+apagaria o que a pessoa acabou de filtrar. O "x" limpa só a busca, na primeira
+página, e devolve a lista inteira do recorte atual.
+
+Variáveis: usa termo, recorte, sistema e condominio_atual do contexto.
+{% endcomment %}
+{% querystring q=None page=None as inspecao_busca_limpa %}
+<form method="get" class="eithra-busca" role="search" data-eithra-busca>
+  <label class="visually-hidden" for="busca-inspetor">Buscar item</label>
+  <i class="bx bx-search eithra-busca-icone" aria-hidden="true"></i>
+  <input
+    type="search"
+    class="form-control form-control-sm"
+    id="busca-inspetor"
+    name="q"
+    value="{{ termo }}"
+    placeholder="Buscar pelo item">
+  {% if condominio_atual %}
+    <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+  {% endif %}
+  {% if recorte %}
+    <input type="hidden" name="filtro" value="{{ recorte }}">
+  {% endif %}
+  {% if sistema %}
+    <input type="hidden" name="sistema" value="{{ sistema }}">
+  {% endif %}
+  {% if termo %}
+    <a
+      class="eithra-busca-limpar"
+      href="{{ inspecao_busca_limpa|default:'?' }}"
+      title="Limpar busca"
+      aria-label="Limpar busca">
+      <i class="bx bx-x" aria-hidden="true"></i>
+    </a>
+  {% endif %}
+</form>
