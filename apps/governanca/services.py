@@ -33,6 +33,7 @@ from django.utils import timezone
 
 from apps.balancos.models import BalancoMensal
 from apps.cadastros.models import Fornecedor
+from apps.core import memoria
 from apps.core.constants import (
     EntidadeImportacaoHistorica,
     ResultadoImportacaoHistorica,
@@ -778,6 +779,7 @@ def criar_prancha(
     _apontar_substituicao(
         documento=documento, substitui=substitui, condominio=condominio
     )
+    memoria.invalidar(condominio)
     return documento
 
 
@@ -813,6 +815,7 @@ def editar_prancha(
     _apontar_substituicao(
         documento=documento, substitui=substitui, condominio=documento.condominio
     )
+    memoria.invalidar(documento.condominio)
     return documento
 
 
@@ -1224,6 +1227,7 @@ def adicionar_item(*, ata: Ata, dados: dict, usuario) -> ItemAta:
     _validar(item)
     item.save()
     _registrar_historico(item, usuario, "Item registrado na conferência da ata.")
+    memoria.invalidar(ata.condominio)
     return item
 
 
@@ -1257,6 +1261,7 @@ def editar_item(*, item: ItemAta, dados: dict, usuario) -> ItemAta:
         _registrar_historico(item, usuario, "Item ligado a um projeto." if item.projeto_id else "Item desligado do projeto.")
     if item.responsavel_id != antes["responsavel_id"]:
         _registrar_historico(item, usuario, "Responsável alterado.")
+    memoria.invalidar(item.ata.condominio)
     return item
 
 

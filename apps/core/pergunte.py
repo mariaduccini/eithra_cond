@@ -38,7 +38,7 @@ from apps.balancos.normalizadores import texto_para_decimal
 from apps.balancos.services import saldo_final_conferido
 from apps.condominios.acesso import condominios_com_papel
 from apps.condominios.constants import Papel
-from apps.core import economia, llm
+from apps.core import economia, llm, memoria
 from apps.demandas.constants import StatusDemanda
 from apps.demandas.models import Demanda
 from apps.governanca.models import ItemAta
@@ -101,6 +101,7 @@ DESCRICOES = {
     "situacao_de": "o que está em aberto sobre um assunto",
     "vencimentos": "o que está vencido ou vencendo",
     "caixa_em": "o saldo conferido de um mês",
+    "o_que_os_documentos_dizem": "onde fica, como é, o que o projeto, o laudo, a ata ou a convenção dizem, quantos existem",
 }
 
 MENSAGEM_FORA = (
@@ -128,6 +129,8 @@ SISTEMA_DA_IA = (
     "- vencimentos: parâmetro {\"periodo\": \"<dias, ou vazio>\"}. Contratos, "
     "garantias e documentos vencidos ou vencendo.\n"
     "- caixa_em: parâmetro {\"mes\": \"<AAAA-MM>\"}. Saldo conferido do mês.\n"
+    "- o_que_os_documentos_dizem: parâmetro {\"pergunta\": \"<a pergunta inteira>\"}. "
+    "O que as pranchas, os laudos, as atas e a convenção do prédio dizem.\n"
     'Se nenhuma consulta servir, responda {"funcao": "", "parametros": {}}.'
 )
 
@@ -151,11 +154,16 @@ def escolher(pergunta: str, condominio) -> dict:
         return _fora_do_catalogo()
 
     escolha = _pedir_escolha(pergunta)
-    if escolha is None:
-        return {"resposta": MENSAGEM_INDISPONIVEL, "fontes": [], "funcao": "", "numeros": []}
-
-    funcao = str(escolha.get("funcao") or "").strip()
-    if funcao not in CONSULTAS:
+    funcao = str((escolha or {}).get("funcao") or "").strip()
+    if escolha is None or funcao not in CONSULTAS:
+        # O documento é a rede de segurança das perguntas que o catálogo não
+        # cobre: antes de recusar, o sistema procura nas pranchas, nos laudos,
+        # nas atas e na convenção.
+        achado = _documentos(condominio, {"pergunta": pergunta})
+        if not str(achado.get("resposta") or "").startswith(memoria.NAO_ENCONTREI):
+            return {**achado, "funcao": "o_que_os_documentos_dizem"}
+        if escolha is None:
+            return {"resposta": MENSAGEM_INDISPONIVEL, "fontes": [], "funcao": "", "numeros": []}
         return _fora_do_catalogo()
 
     parametros = escolha.get("parametros")
@@ -427,6 +435,26 @@ def caixa_em(condominio, parametros) -> dict:
     }
 
 
+def _documentos(condominio, parametros) -> dict:
+    """Responde pelo que os documentos do prédio dizem.
+
+    A pergunta inteira vai para o ``memoria``, que monta os trechos das
+    pranchas, dos laudos, dos itens de ata e da convenção e responde com a IA
+    local. Sem a IA, o próprio módulo devolve os trechos encontrados.
+    """
+    pergunta = _texto(parametros.get("pergunta")) or _texto(parametros.get("termo"))
+    r = memoria.responder(condominio, pergunta)
+    return {
+        "resposta": r["resposta"],
+        "fontes": [
+            {"texto": f"[{f['numero']}] {f['texto']}", "url": f["url"]} for f in r["fontes"]
+        ],
+        "numeros": [],
+        "locais_ids": r["locais_ids"],
+        "niveis": r["niveis"],
+    }
+
+
 # O catálogo: o nome que a IA escolhe e a função que o executa.
 CONSULTAS = {
     "gasto_por_assunto": gasto_por_assunto,
@@ -435,6 +463,7 @@ CONSULTAS = {
     "situacao_de": situacao_de,
     "vencimentos": vencimentos,
     "caixa_em": caixa_em,
+    "o_que_os_documentos_dizem": _documentos,
 }
 
 

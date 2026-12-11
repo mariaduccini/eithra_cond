@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from django.core.management.base import BaseCommand
 
+from apps.core import memoria
 from apps.core.storage import ErroDeStorage
 from apps.governanca import acervo
 from apps.governanca.arquivos import provedor_dos_documentos
@@ -83,6 +84,7 @@ class Command(BaseCommand):
             if gravar:
                 documento.texto_extraido = texto
                 documento.save(update_fields=["texto_extraido", "atualizado_em"])
+                memoria.invalidar(documento.condominio)
                 gravados += 1
 
         self.stdout.write(

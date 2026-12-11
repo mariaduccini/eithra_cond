@@ -91,6 +91,11 @@
           </ul>
         </div>
       {% endif %}
+      {% if resultado.niveis %}
+        <a class="eithra-predio-ver" href="{% url 'core:predio' %}?pergunta={{ termo|urlencode }}{% if condominio_atual %}&amp;condominio={{ condominio_atual.pk }}{% endif %}">
+          <i class="bx bx-map" aria-hidden="true"></i> Ver no prédio
+        </a>
+      {% endif %}
     </section>
   {% elif not termo %}
     <div class="eithra-pergunte-exemplos">

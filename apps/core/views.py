@@ -453,6 +453,26 @@ def predio(request):
         raise PermissionDenied("Esta pessoa não pode ver o prédio.")
 
     leitura = niveis_do_predio(condominio)
+
+    # A pergunta é bem-vinda só para quem responde pelo condomínio — síndica,
+    # administradora e supervisão. Para os demais, o parâmetro é ignorado: o
+    # campo nem aparece, e nada é respondido.
+    pode_perguntar = (
+        condominios_com_papel(request.user, PAPEIS_DA_PERGUNTA)
+        .filter(pk=condominio.pk)
+        .exists()
+    )
+    pergunta = ""
+    resposta = None
+    niveis_destacados = []
+    if pode_perguntar:
+        pergunta = (request.GET.get("pergunta") or "").strip()
+        if pergunta:
+            resposta = pergunte_servico.escolher(pergunta, condominio)
+            pergunte_servico.registrar_escolha(pergunta, resposta, condominio)
+            _anotar_no_historico(request, pergunta, resposta.get("funcao") or "")
+            niveis_destacados = resposta.get("niveis", [])
+
     return render(
         request,
         "pages/predio/predio.html",
@@ -464,6 +484,11 @@ def predio(request):
             "niveis": leitura.niveis,
             "niveis_lista": leitura.lista,
             "sem_local": leitura.sem_local,
+            "pode_perguntar": pode_perguntar,
+            "pergunta": pergunta,
+            "resposta": resposta,
+            "niveis_destacados": niveis_destacados,
+            "historico": request.session.get(CHAVE_HISTORICO, [])[:5],
         },
     )
 

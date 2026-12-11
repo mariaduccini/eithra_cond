@@ -21,7 +21,7 @@
 
   <div class="eithra-predio-layout">
   <div class="eithra-predio">
-    <div class="eithra-predio-desenho">
+    <div class="eithra-predio-desenho" data-destaque="{{ niveis_destacados|join:',' }}">
       {% include "pages/predio/_predio.svg" %}
     </div>
 
@@ -58,5 +58,6 @@
 
 {% block scripts %}
   {{ block.super }}
+  <script src="{% static 'js/eithra-ditar.js' %}"></script>
   <script src="{% static 'js/eithra-predio.js' %}"></script>
 {% endblock %}

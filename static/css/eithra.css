@@ -7658,6 +7658,38 @@ a:not(.btn):not(.menu-link):hover {
   fill: rgba(105, 108, 255, .08);
 }
 
+/* A pergunta dentro do painel do prédio. */
+.eithra-predio-pergunta {
+  margin-block-end: 1rem;
+}
+.eithra-predio-pergunta-historico {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  margin-block-start: .5rem;
+}
+.eithra-predio-ver {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  margin-block-start: .5rem;
+  font-size: .8125rem;
+}
+
+/* O destaque da pergunta: o nível citado na resposta pisca três vezes e para. */
+@keyframes eithra-predio-destaque {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: .3;
+  }
+}
+.eithra-predio-layout .destaque-pergunta {
+  animation: eithra-predio-destaque .9s ease-in-out 3;
+}
+
 /* Dica ao passar o mouse num nível do prédio. */
 .eithra-predio-dica {
   position: fixed;

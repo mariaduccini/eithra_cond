@@ -55,6 +55,46 @@
     mostrar(inicial ? inicial.getAttribute("data-nivel") : "predio");
   }
 
+  // O destaque da pergunta: quando a pessoa chega pelo "Pergunte ao prédio", o
+  // desenho pisca os níveis citados na resposta, um a um, e para no primeiro.
+  // A classe some sozinha com a animação; o nível selecionado é o que fica.
+  var desenhoEl = raiz.querySelector(".eithra-predio-desenho");
+  var niveisDestacados = (desenhoEl ? desenhoEl.getAttribute("data-destaque") || "" : "")
+    .split(",")
+    .map(function (nivel) {
+      return nivel.trim();
+    })
+    .filter(Boolean);
+
+  if (niveisDestacados.length) {
+    var indiceDoDestaque = 0;
+    var passoDoDestaque = function () {
+      if (indiceDoDestaque >= niveisDestacados.length) {
+        mostrar(niveisDestacados[0]);
+        if (!largo.matches) {
+          instancia.show();
+        }
+        return;
+      }
+      var nivel = niveisDestacados[indiceDoDestaque];
+      indiceDoDestaque += 1;
+      mostrar(nivel);
+      Array.prototype.forEach.call(
+        raiz.querySelectorAll('[data-nivel="' + nivel + '"]'),
+        function (el) {
+          el.classList.remove("destaque-pergunta");
+          void el.offsetWidth; // reinicia a animação do pulso
+          el.classList.add("destaque-pergunta");
+        }
+      );
+      if (!largo.matches) {
+        instancia.show();
+      }
+      window.setTimeout(passoDoDestaque, 900);
+    };
+    passoDoDestaque();
+  }
+
   // Com mouse: passar por cima de um nível mostra as demandas abertas dele,
   // lidas do próprio painel (nada é buscado de novo).
   if (window.matchMedia("(hover: hover)").matches) {

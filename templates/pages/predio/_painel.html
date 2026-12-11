@@ -19,6 +19,80 @@ na página, e o toque é instantâneo.
     <button type="button" class="btn-close d-lg-none" data-bs-dismiss="offcanvas" data-bs-target="#painel-do-predio" aria-label="Fechar"></button>
   </div>
   <div class="offcanvas-body">
+    {% if pode_perguntar %}
+      <div class="eithra-predio-pergunta" data-eithra-campo-voz>
+        <form method="get" action="{% url 'core:predio' %}" class="eithra-pergunte-form" role="search">
+          <i class="bx bx-search eithra-pergunte-icone" aria-hidden="true"></i>
+          <label class="visually-hidden" for="pergunta">Sua pergunta</label>
+          <input
+            type="search"
+            id="pergunta"
+            name="pergunta"
+            class="form-control"
+            value="{{ pergunta }}"
+            placeholder="Onde fica a central de alarme?"
+            autocomplete="off">
+          {% if condominio_atual %}
+            <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+          {% endif %}
+          <button type="submit" class="btn btn-primary eithra-pergunte-enviar">Perguntar</button>
+        </form>
+        <form method="post" action="{% url 'core:pergunte_transcrever' %}" class="eithra-pergunte-voz-form">
+          {% csrf_token %}
+          {% if condominio_atual %}
+            <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+          {% endif %}
+          <button
+            type="button"
+            class="eithra-ditar eithra-pergunte-ditar"
+            data-eithra-ditar
+            data-eithra-ditar-url="{% url 'core:pergunte_transcrever' %}"
+            data-eithra-ditar-campo="#pergunta"
+            aria-label="Perguntar por voz"
+            title="Perguntar por voz"
+            aria-pressed="false"
+            hidden>
+            <i class="bx bx-microphone" aria-hidden="true"></i>
+          </button>
+        </form>
+        <p class="eithra-ditar-recado" data-eithra-ditar-recado hidden aria-live="polite"></p>
+
+        {% if resposta %}
+          <section class="eithra-pergunte-resposta" aria-live="polite">
+            <div class="eithra-pergunte-resposta-texto">
+              <i class="bx bx-message-square-dots" aria-hidden="true"></i>
+              <p class="mb-0">{{ resposta.resposta }}</p>
+            </div>
+            {% if resposta.fontes %}
+              <div class="eithra-pergunte-fontes">
+                <span class="eithra-pergunte-fontes-rotulo">De onde saiu:</span>
+                <ul class="eithra-pergunte-fontes-lista">
+                  {% for fonte in resposta.fontes %}
+                    <li>
+                      <a href="{{ fonte.url }}">
+                        <i class="bx bx-link-external" aria-hidden="true"></i>{{ fonte.texto }}
+                      </a>
+                    </li>
+                  {% endfor %}
+                </ul>
+              </div>
+            {% endif %}
+            <a class="eithra-predio-ver" href="{% url 'core:predio' %}?pergunta={{ pergunta|urlencode }}{% if condominio_atual %}&amp;condominio={{ condominio_atual.pk }}{% endif %}">
+              <i class="bx bx-map" aria-hidden="true"></i> Ver no prédio
+            </a>
+          </section>
+        {% endif %}
+
+        {% if historico %}
+          <div class="eithra-predio-pergunta-historico" aria-label="Suas últimas perguntas">
+            {% for item in historico %}
+              <a class="eithra-predio-chip" href="{% url 'core:predio' %}?pergunta={{ item.pergunta|urlencode }}{% if condominio_atual %}&amp;condominio={{ condominio_atual.pk }}{% endif %}">{{ item.pergunta }}</a>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    {% endif %}
+
     <div class="eithra-predio-chips d-none d-lg-flex" aria-label="Níveis do prédio">
       {% for nivel in niveis_lista %}
         <button type="button" class="eithra-predio-chip" data-nivel="{{ nivel.chave }}">
