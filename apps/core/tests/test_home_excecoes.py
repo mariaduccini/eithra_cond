@@ -154,7 +154,7 @@ class DerivacaoDasExcecoesTests(TestCase):
 
 
 class BlocoDeExcecoesNaHomeTests(TestCase):
-    """O bloco "Precisa da sua decisão" existe para quem decide."""
+    """O bloco "Precisa de você" existe para quem decide."""
 
     def setUp(self):
         self.hoje = timezone.localdate()
@@ -176,7 +176,7 @@ class BlocoDeExcecoesNaHomeTests(TestCase):
             local=local,
         )
         resposta = self.home()
-        self.assertContains(resposta, "Precisa da sua decisão")
+        self.assertContains(resposta, "Precisa de você")
         self.assertContains(resposta, "Fiação exposta")
         self.assertContains(resposta, "Risco identificado")
         self.assertContains(resposta, "Garagem")
@@ -195,7 +195,7 @@ class BlocoDeExcecoesNaHomeTests(TestCase):
     def test_sem_excecao_nao_desenha_o_bloco(self):
         _demanda(self.condominio, self.gestao, titulo="Tudo certo")
         resposta = self.home()
-        self.assertNotContains(resposta, "Precisa da sua decisão")
+        self.assertNotContains(resposta, "Precisa de você")
 
     def test_nao_mostra_codigo_tecnico(self):
         # O rótulo humano aparece; o código guardado, não.
@@ -209,15 +209,15 @@ class BlocoDeExcecoesNaHomeTests(TestCase):
         self.assertContains(resposta, "Risco identificado")
         self.assertNotContains(resposta, RiscoDemanda.SAUDE)
 
-    def test_mostra_no_maximo_cinco_excecoes(self):
-        for indice in range(7):
+    def test_mostra_no_maximo_oito_excecoes(self):
+        for indice in range(9):
             _demanda(
                 self.condominio,
                 self.gestao,
                 titulo=f"Exceção {indice}",
                 prioridade=PrioridadeDemanda.URGENTE,
             )
-        self.assertContains(self.home(), "Ver todas")
+        self.assertContains(self.home(), "Ver mais (1)")
 
 
 class QuemVeAsExcecoesTests(TestCase):
@@ -240,7 +240,7 @@ class QuemVeAsExcecoesTests(TestCase):
             risco=RiscoDemanda.ELETRICO,
         )
         resposta = self._home(operacional, Papel.OPERACIONAL)
-        self.assertNotContains(resposta, "Precisa da sua decisão")
+        self.assertNotContains(resposta, "Precisa de você")
 
     def test_supervisao_nao_recebe_o_bloco(self):
         supervisora = criar_pessoa("sup@exemplo.test", "Supervisão")
@@ -251,7 +251,7 @@ class QuemVeAsExcecoesTests(TestCase):
             risco=RiscoDemanda.ELETRICO,
         )
         resposta = self._home(supervisora, Papel.SUPERVISORA)
-        self.assertNotContains(resposta, "Precisa da sua decisão")
+        self.assertNotContains(resposta, "Precisa de você")
 
     def test_gestao_recebe_o_bloco(self):
         sindica = criar_pessoa("sindica@exemplo.test", "Síndica")
@@ -262,7 +262,7 @@ class QuemVeAsExcecoesTests(TestCase):
             risco=RiscoDemanda.ELETRICO,
         )
         resposta = self._home(sindica, Papel.SINDICA)
-        self.assertContains(resposta, "Precisa da sua decisão")
+        self.assertContains(resposta, "Precisa de você")
 
 
 class IsolamentoDasExcecoesTests(TestCase):

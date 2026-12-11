@@ -153,50 +153,64 @@
     {% endif %}
 
     {% if not experiencia_morador %}
-    {% if precisa_de_voce %}
-      <section class="eithra-home-secao eithra-home-precisa">
-        <div class="eithra-home-secao-topo">
-          <div class="eithra-home-secao-texto">
-            <h2 class="eithra-home-secao-titulo">Precisa de você</h2>
-            <p class="eithra-home-secao-legenda">O que já venceu ou vence hoje.</p>
+    {% if ve_precisa %}
+      {% if precisa_de_voce %}
+        <section class="eithra-painel eithra-home-precisa" aria-labelledby="eithra-precisa-titulo">
+          <div class="eithra-home-secao-topo">
+            <div class="eithra-home-secao-texto">
+              <h2 class="eithra-home-secao-titulo" id="eithra-precisa-titulo">
+                Precisa de você
+                <span class="badge bg-label-danger">{{ precisa_total }}</span>
+              </h2>
+              <p class="eithra-home-secao-legenda">O que já venceu ou vence hoje.</p>
+            </div>
           </div>
-        </div>
 
-        <ul class="eithra-lista eithra-home-lista">
-          {% for item in precisa_de_voce %}
-            <li class="eithra-precisa-item">
-              <a class="eithra-precisa-corpo" href="{{ item.url }}">
-                <span class="eithra-precisa-icone" aria-hidden="true"><i class="bx {{ item.icone }}"></i></span>
-                <span class="eithra-precisa-texto">
-                  <span class="eithra-precisa-titulo">{{ item.titulo }}</span>
-                  <span class="eithra-precisa-quando {{ item.classe }}">{{ item.quando }}</span>
-                </span>
-                <i class="bx bx-chevron-right eithra-precisa-abrir" aria-hidden="true"></i>
-              </a>
-            </li>
-          {% endfor %}
-        </ul>
-
-        {% if precisa_de_voce_excedente %}
-          <details class="eithra-precisa-mais">
-            <summary>Ver mais {{ precisa_de_voce_excedente }}</summary>
-            <ul class="eithra-lista eithra-home-lista">
-              {% for item in precisa_de_voce_restante %}
-                <li class="eithra-precisa-item">
-                  <a class="eithra-precisa-corpo" href="{{ item.url }}">
-                    <span class="eithra-precisa-icone" aria-hidden="true"><i class="bx {{ item.icone }}"></i></span>
-                    <span class="eithra-precisa-texto">
-                      <span class="eithra-precisa-titulo">{{ item.titulo }}</span>
-                      <span class="eithra-precisa-quando {{ item.classe }}">{{ item.quando }}</span>
+          <ul class="eithra-lista eithra-home-lista">
+            {% for item in precisa_de_voce %}
+              <li class="eithra-precisa-item">
+                <a class="eithra-precisa-corpo" href="{{ item.url }}">
+                  <span class="eithra-precisa-texto">
+                    <span class="eithra-precisa-titulo">{{ item.titulo }}</span>
+                    <span class="eithra-precisa-quando{% if item.atrasado %} eithra-precisa-quando--vencido{% endif %}">
+                      {% if item.local %}{{ item.local }} · {% endif %}{{ item.quando }}
                     </span>
-                    <i class="bx bx-chevron-right eithra-precisa-abrir" aria-hidden="true"></i>
-                  </a>
-                </li>
-              {% endfor %}
-            </ul>
-          </details>
-        {% endif %}
-      </section>
+                  </span>
+                  <span class="badge bg-label-{{ item.tom }}">{{ item.acao }}</span>
+                  <i class="bx bx-chevron-right eithra-precisa-abrir" aria-hidden="true"></i>
+                </a>
+              </li>
+            {% endfor %}
+          </ul>
+
+          {% if precisa_de_voce_excedente %}
+            <details class="eithra-precisa-mais">
+              <summary>Ver mais ({{ precisa_de_voce_excedente }})</summary>
+              <ul class="eithra-lista eithra-home-lista">
+                {% for item in precisa_de_voce_restante %}
+                  <li class="eithra-precisa-item">
+                    <a class="eithra-precisa-corpo" href="{{ item.url }}">
+                      <span class="eithra-precisa-texto">
+                        <span class="eithra-precisa-titulo">{{ item.titulo }}</span>
+                        <span class="eithra-precisa-quando{% if item.atrasado %} eithra-precisa-quando--vencido{% endif %}">
+                          {% if item.local %}{{ item.local }} · {% endif %}{{ item.quando }}
+                        </span>
+                      </span>
+                      <span class="badge bg-label-{{ item.tom }}">{{ item.acao }}</span>
+                      <i class="bx bx-chevron-right eithra-precisa-abrir" aria-hidden="true"></i>
+                    </a>
+                  </li>
+                {% endfor %}
+              </ul>
+            </details>
+          {% endif %}
+        </section>
+      {% else %}
+        <p class="eithra-vazio">
+          <i class="bx bx-check-circle" aria-hidden="true"></i>
+          <span>Tudo em dia por aqui. Bom trabalho! ✨</span>
+        </p>
+      {% endif %}
     {% endif %}
     <div class="eithra-home-grade">
       <div class="eithra-home-principal">
@@ -266,98 +280,6 @@
           </section>
         {% endif %}
 
-        {% if excecoes %}
-          <section class="eithra-home-secao eithra-home-secao--decisao">
-            <div class="eithra-home-secao-topo">
-              <div class="eithra-home-secao-texto">
-                <h2 class="eithra-home-secao-titulo">Precisa da sua decisão</h2>
-                <p class="eithra-home-secao-legenda">O que exige uma decisão sua agora.</p>
-              </div>
-              {% if tem_mais_excecoes %}
-                <a class="eithra-home-secao-ver" href="{% url 'demandas:listagem' %}">
-                  Ver todas <i class="bx bx-right-arrow-alt" aria-hidden="true"></i>
-                </a>
-              {% endif %}
-            </div>
-
-            <ul class="eithra-lista eithra-home-lista">
-              {% for item in excecoes %}
-                <li class="eithra-linha">
-                  <a class="eithra-linha-corpo text-decoration-none" href="{% url 'demandas:detalhe' item.id %}">
-                    <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ item.titulo }}</span>
-                    <span class="eithra-linha-contexto d-block">
-                      <span class="badge bg-label-{{ item.tom }}">{{ item.motivo }}</span>
-                      {{ item.acao }}
-                    </span>
-                    {% if item.contexto %}
-                      <span class="eithra-linha-contexto d-block text-body-secondary">{{ item.contexto }}</span>
-                    {% endif %}
-                  </a>
-                </li>
-              {% endfor %}
-            </ul>
-          </section>
-        {% endif %}
-
-        {% comment %}
-          O bloco "Hoje" é a leitura das manutenções — não é do perfil da
-          operação, que cuida só de demandas. Fica fora da home dela.
-        {% endcomment %}
-        {% if not so_operacional %}
-        <section class="eithra-home-secao">
-          <div class="eithra-home-secao-topo">
-            <div class="eithra-home-secao-texto">
-              <h2 class="eithra-home-secao-titulo">Hoje</h2>
-              <p class="eithra-home-secao-legenda">O que precisa de atenção agora.</p>
-            </div>
-            {% if tem_mais_atencao %}
-              <a class="eithra-home-secao-ver" href="{% url 'manutencoes:listagem' %}">
-                Ver todas <i class="bx bx-right-arrow-alt" aria-hidden="true"></i>
-              </a>
-            {% endif %}
-          </div>
-
-          {% if atencao_de_hoje %}
-            <ul class="eithra-lista eithra-home-lista">
-              {% for item in atencao_de_hoje %}
-                <li class="eithra-linha">
-                  <a class="eithra-linha-corpo text-decoration-none" href="{% url 'manutencoes:detalhe' item.id %}">
-                    <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ item.titulo }}</span>
-                    <span class="eithra-linha-contexto d-block">{{ item.mensagem }}</span>
-                    {% if item.contexto %}
-                      <span class="eithra-linha-contexto d-block text-body-secondary">{{ item.contexto }}</span>
-                    {% endif %}
-                  </a>
-                </li>
-              {% endfor %}
-            </ul>
-          {% elif not total_de_hoje %}
-            <p class="eithra-vazio">
-              <i class="bx bx-check-circle" aria-hidden="true"></i>
-              <span>Tudo em ordem por aqui.</span>
-            </p>
-          {% endif %}
-
-          {% if atencao_proxima %}
-            <div class="eithra-home-subsecao">
-              <h3 class="eithra-home-subsecao-titulo">Próximos dias</h3>
-              <ul class="eithra-lista eithra-home-lista">
-                {% for item in atencao_proxima %}
-                  <li class="eithra-linha">
-                    <a class="eithra-linha-corpo text-decoration-none" href="{% url 'manutencoes:detalhe' item.id %}">
-                      <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ item.titulo }}</span>
-                      <span class="eithra-linha-contexto d-block">{{ item.mensagem }}</span>
-                      {% if item.contexto %}
-                        <span class="eithra-linha-contexto d-block text-body-secondary">{{ item.contexto }}</span>
-                      {% endif %}
-                    </a>
-                  </li>
-                {% endfor %}
-              </ul>
-            </div>
-          {% endif %}
-        </section>
-        {% endif %}
       </div>
 
       <aside class="eithra-home-lateral">

@@ -60,6 +60,7 @@ from apps.core.meu_dia import (
     perfil_so_operacional,
     pode_acompanhar_o_dia,
 )
+from apps.core.painel import precisa_de_voce
 from apps.core.resumo_da_manha import (
     FRASE_SEM_URGENCIA,
     montar_resumo,
@@ -73,7 +74,6 @@ from apps.core.supervisao import (
     obter_acoes_da_supervisao,
     pode_ver_acoes_da_supervisao,
 )
-from apps.demandas.excecoes import obter_excecoes_de_demandas
 from apps.demandas.models import Demanda
 from apps.demandas.permissoes import (
     condominios_para_criar,
@@ -88,27 +88,12 @@ from apps.governanca.permissoes import condominios_para_gerenciar
 from apps.governanca.vencimentos import vencimentos_proximos
 from apps.inspecao.permissoes import condominios_para_gerenciar as condominios_do_inspetor
 from apps.inspecao.servicos import resumo_para_home as resumo_do_inspetor
-from apps.manutencoes.atencao import (
-    ResumoDeAtencoes,
-    TipoAtencao,
-    obter_atencoes_de_manutencoes,
-)
 from apps.manutencoes.services import ErroDeManutencao
-from apps.rotinas.constants import SITUACOES_PENDENTES
-from apps.rotinas.models import ExecucaoRotina
 from apps.rotinas.services import ErroDeRotina
-
-# Quantas manutenções a Home mostra antes de oferecer "Ver todas". A lista
-# inteira continua a um clique; a Home não vira painel.
-LIMITE_DE_ATENCOES_NA_HOME = 5
 
 # Mesmo corte para as demandas em aberto. A Home apresenta o topo da ordem de
 # atenção; a lista inteira continua a um clique.
 LIMITE_DE_DEMANDAS_NA_HOME = 5
-
-# Mesmo corte para as exceções que pedem decisão de quem responde pelo
-# condomínio. A Home mostra o que é mais imediato; o resto continua a um clique.
-LIMITE_DE_EXCECOES_NA_HOME = 5
 
 # O mesmo corte para os vencimentos que a gestão precisa lembrar de renovar.
 LIMITE_DE_VENCIMENTOS_NA_HOME = 5
@@ -148,22 +133,16 @@ ROTULO_DO_FATO = {
 def home(request):
     """Ponto de entrada do sistema depois do acesso.
 
-    A seção operacional responde à mesma pergunta do painel — *o que precisa da
-    minha atenção agora?* — reutilizando a leitura derivada das manutenções. A
-    view não decide o que é atraso, conferência ou conclusão: recebe a lista
-    pronta, corta o que é só "próxima" para um bloco próprio e limita o que
-    cabe na tela. A regra mora em ``apps.manutencoes.atencao`` — aqui ela não se
-    repete.
+    A abertura responde à pergunta que trouxe a pessoa aqui — *o que precisa da
+    minha atenção agora?* — com uma lista única: as exceções que pedem decisão,
+    as atenções das manutenções, os vencimentos já vencidos, as demandas com
+    prazo até hoje e as ocorrências de rotina atrasadas. A junção mora em
+    ``apps.core.painel`` — a view só resolve o condomínio em vista e corta o
+    topo. Nenhuma regra de atraso, conferência ou conclusão é decidida aqui.
 
     As demandas seguem a mesma ideia: a Home não decide prioridade nem prazo —
     pede ao domínio a lista em aberto já na ordem de atenção, no escopo que a
     pessoa enxerga, e mostra só o topo. Nada é copiado para outra tabela.
-
-    Quem responde pelo condomínio ganha ainda a leitura que pede uma decisão:
-    as exceções derivadas das demandas em aberto (urgência, risco, aprovação,
-    prazo vencido, falta de próximo passo). A derivação mora em
-    ``apps.demandas.excecoes`` — a Home só apresenta. A supervisão e a operação
-    não recebem este bloco: elas conduzem, quem decide é a gestão.
 
     Quem responde pela supervisão operacional ganha a área "O que precisa de
     você": as ações que a operação do dia pede, reunidas de manutenções, de
@@ -186,18 +165,6 @@ def home(request):
     # responde pelo condomínio ou supervisiona segue com a home completa.
     so_operacional = perfil_so_operacional(request.user)
 
-    atencao = (
-        []
-        if so_operacional
-        else obter_atencoes_de_manutencoes(usuario=request.user)
-    )
-    resumo = ResumoDeAtencoes.de(atencao)
-
-    # "Hoje" reúne o que exige ação; "Próximos dias" guarda o que ainda está por
-    # vir. O único corte é o de "próxima" — precedência e texto vêm do domínio.
-    do_agora = [item for item in atencao if item.tipo != TipoAtencao.PROXIMA]
-    proximas = [item for item in atencao if item.tipo == TipoAtencao.PROXIMA]
-
     # A ordem é do domínio; aqui só se busca um item a mais para saber se há
     # excedente, sem uma contagem à parte. Com um condomínio só, o nome dele não
     # se repete na lista: não distingue nada.
@@ -213,17 +180,6 @@ def home(request):
         _linha_de_demanda(item, com_condominio=not um_condominio)
         for item in demandas[: LIMITE_DE_DEMANDAS_NA_HOME + 1]
     ]
-
-    # As exceções só fazem sentido para quem decide. A derivação é do domínio;
-    # busca-se um item a mais apenas para saber se há excedente.
-    excecoes = []
-    if pode_gerenciar_em_algum_condominio(request.user):
-        excecoes = [
-            _linha_de_excecao(item, com_condominio=not um_condominio)
-            for item in obter_excecoes_de_demandas(usuario=request.user)[
-                : LIMITE_DE_EXCECOES_NA_HOME + 1
-            ]
-        ]
 
     # A área da supervisão operacional reúne o que pede a operação do dia. A
     # leitura é derivada em apps.core.supervisao; aqui só se agrupa por bloco.
@@ -264,14 +220,17 @@ def home(request):
             _condominio_da_home(request, condominios_da_inspecao)
         )
 
-    # O que "precisa de você": o que já venceu ou vence hoje. Reúne, sem repetir
-    # regra, o que cada módulo já responde — vencimentos próximos da governança,
-    # demandas com prazo (ou próxima ação) até hoje e atividades programadas
-    # atrasadas. Abre o painel para quem responde pelo condomínio; a lista
-    # completa fica na própria Home, num "Ver mais".
+    # O que "precisa de você": a lista única que o painel abre. A junção mora em
+    # apps.core.painel — aqui só se resolve o condomínio em vista e se corta o
+    # topo. Abre para quem responde pelo condomínio; a lista completa fica na
+    # própria Home, num "Ver mais".
     hoje = timezone.localdate()
-    precisa_de_voce = (
-        _precisa_de_voce(condominios_geridos, hoje) if condominios_geridos else []
+    linhas_do_precisa = (
+        precisa_de_voce(
+            request.user, _condominio_da_home(request, condominios_geridos), hoje
+        )
+        if condominios_geridos
+        else []
     )
 
     # O "Meu dia" na Home é o aperitivo de quem conduz a operação do dia: os
@@ -321,13 +280,11 @@ def home(request):
 
     # O marcador do topo conta o que precisa de atenção. Para a supervisão, esse
     # número é o das ações dela — os blocos já cobrem tudo. Para quem responde
-    # pelo condomínio, soma-se ao que as manutenções já contam o que ainda faltava
-    # entrar: vencimentos próximos, prazos de hoje e atividades atrasadas.
-    total_de_hoje = resumo.total - resumo.proximas
+    # pelo condomínio, é o tamanho da lista única de "Precisa de você".
     if blocos_da_supervisao is not None:
         total_de_hoje = sum(len(bloco["itens"]) for bloco in blocos_da_supervisao)
-    elif condominios_geridos:
-        total_de_hoje += len(precisa_de_voce)
+    else:
+        total_de_hoje = len(linhas_do_precisa)
 
     return render(
         request,
@@ -343,26 +300,20 @@ def home(request):
                 if not experiencia_morador and not so_operacional
                 else []
             ),
-            "atencao_de_hoje": [
-                _linha_de_atencao(item)
-                for item in do_agora[:LIMITE_DE_ATENCOES_NA_HOME]
-            ],
+            "ve_precisa": bool(condominios_geridos),
             # Tudo o que merece atenção menos o que é apenas futuro.
             "total_de_hoje": total_de_hoje,
-            "tem_mais_atencao": len(do_agora) > LIMITE_DE_ATENCOES_NA_HOME,
-            "atencao_proxima": [_linha_de_atencao(item) for item in proximas],
             "blocos_da_supervisao": blocos_da_supervisao or [],
             "demandas_de_hoje": linhas_de_demanda[:LIMITE_DE_DEMANDAS_NA_HOME],
             "tem_mais_demandas": len(linhas_de_demanda) > LIMITE_DE_DEMANDAS_NA_HOME,
-            "excecoes": excecoes[:LIMITE_DE_EXCECOES_NA_HOME],
-            "tem_mais_excecoes": len(excecoes) > LIMITE_DE_EXCECOES_NA_HOME,
             "vencimentos_de_hoje": vencimentos_de_hoje,
             "tem_mais_vencimentos": tem_mais_vencimentos,
             "inspetor": inspetor,
-            "precisa_de_voce": precisa_de_voce[:LIMITE_DO_PRECISA_NA_HOME],
-            "precisa_de_voce_restante": precisa_de_voce[LIMITE_DO_PRECISA_NA_HOME:],
+            "precisa_de_voce": linhas_do_precisa[:LIMITE_DO_PRECISA_NA_HOME],
+            "precisa_total": len(linhas_do_precisa),
+            "precisa_de_voce_restante": linhas_do_precisa[LIMITE_DO_PRECISA_NA_HOME:],
             "precisa_de_voce_excedente": max(
-                0, len(precisa_de_voce) - LIMITE_DO_PRECISA_NA_HOME
+                0, len(linhas_do_precisa) - LIMITE_DO_PRECISA_NA_HOME
             ),
             "meu_dia_itens": meu_dia_itens,
             "meu_dia_total": meu_dia_total,
@@ -1663,141 +1614,6 @@ def acompanhar(request, origem, pk):
 # Apoio da tela
 # ---------------------------------------------------------------------------
 
-# O ícone de cada tipo de vencimento. A lista "Precisa de você" mostra o tipo
-# pelo desenho, não por uma palavra repetida na linha.
-_ICONE_DO_VENCIMENTO = {
-    "Contrato": "bx-file",
-    "Garantia": "bx-shield",
-    "Documento": "bx-file-blank",
-}
-
-
-def _quando_do_prazo(dias: int) -> str:
-    """"prazo hoje" quando é hoje; "venceu há X dias" quando já passou."""
-    if dias == 0:
-        return "prazo hoje"
-    if dias == -1:
-        return "venceu ontem"
-    return f"venceu há {abs(dias)} dias"
-
-
-def _precisa_de_voce(condominios, hoje) -> list[dict]:
-    """O que já venceu ou vence hoje, vencidos primeiro.
-
-    Reúne, sem repetir regra, o que cada módulo já responde: os vencimentos
-    próximos (contrato, garantia e documento), as demandas com prazo — ou prazo
-    da próxima ação — até hoje, e as atividades programadas atrasadas. Ordena
-    pelo que venceu primeiro; a tela só corta o topo.
-    """
-    itens = []
-    for condominio in condominios:
-        itens.extend(_precisa_de_voce_do_condominio(condominio, hoje))
-    itens.sort(key=lambda item: (item["dias"] >= 0, item["dias"], item["titulo"]))
-    return itens
-
-
-def _precisa_de_voce_do_condominio(condominio, hoje) -> list[dict]:
-    """Os itens de "Precisa de você" de um condomínio, já na linha da tela."""
-    itens = []
-
-    for vencimento in vencimentos_proximos(condominio):
-        dias = vencimento["dias"]
-        itens.append(
-            _item_do_precisa(
-                icone=_ICONE_DO_VENCIMENTO.get(vencimento["tipo"], "bx-file"),
-                titulo=vencimento["titulo"],
-                quando=vencimento["quando"],
-                dias=dias,
-                url=vencimento["destino"],
-            )
-        )
-
-    demandas = (
-        Demanda.objects.filter(condominio=condominio, ativo=True)
-        .abertas()
-        .filter(Q(prazo__lte=hoje) | Q(prazo_proxima_acao__lte=hoje))
-    )
-    for demanda in demandas:
-        datas = [
-            data
-            for data in (demanda.prazo, demanda.prazo_proxima_acao)
-            if data is not None and data <= hoje
-        ]
-        dias = (min(datas) - hoje).days if datas else 0
-        itens.append(
-            _item_do_precisa(
-                icone="bx-task",
-                titulo=demanda.titulo,
-                quando=_quando_do_prazo(dias),
-                dias=dias,
-                url=reverse("demandas:detalhe", args=[demanda.pk]),
-            )
-        )
-
-    atividades = ExecucaoRotina.objects.filter(
-        status__in=SITUACOES_PENDENTES,
-        condominio=condominio,
-        data_prevista__lt=hoje,
-    ).select_related("rotina")
-    for execucao in atividades:
-        dias = (execucao.data_prevista - hoje).days
-        itens.append(
-            _item_do_precisa(
-                icone="bx-calendar-check",
-                titulo=execucao.rotina.titulo,
-                quando=f"atrasada há {abs(dias)} dias",
-                dias=dias,
-                url=reverse("rotinas:execucao", args=[execucao.pk]),
-            )
-        )
-
-    return itens
-
-
-def _item_do_precisa(*, icone, titulo, quando, dias, url) -> dict:
-    """Uma linha da lista "Precisa de você", já pronta para o template.
-
-    O tom acompanha a urgência: o que já venceu pesa mais que o que vence hoje.
-    """
-    return {
-        "icone": icone,
-        "titulo": titulo,
-        "quando": quando,
-        "classe": (
-            "eithra-precisa-quando--vencido"
-            if dias < 0
-            else "eithra-precisa-quando--hoje"
-        ),
-        "dias": dias,
-        "url": url,
-    }
-
-
-def _linha_de_atencao(item) -> dict:
-    """O pouco que a Home mostra de uma atenção, sem repetir o que a frase já diz.
-
-    O título e a mensagem vêm derivados do domínio; o contexto situa a
-    manutenção — onde e com quem — e só acrescenta a data quando a própria
-    mensagem não a informa, como ocorre com o que ainda está por vir. É
-    apresentação: nenhuma regra de atenção é lida aqui.
-    """
-    manutencao = item.manutencao
-    contexto = []
-    if manutencao.local_id:
-        contexto.append(manutencao.local.nome)
-    if manutencao.fornecedor_id:
-        contexto.append(manutencao.fornecedor.nome_razao_social)
-    if manutencao.data_prevista and item.tipo != TipoAtencao.PROXIMA:
-        contexto.append(f"previsto para {manutencao.data_prevista:%d/%m/%Y}")
-
-    return {
-        "id": manutencao.pk,
-        "titulo": manutencao.titulo,
-        "mensagem": item.mensagem,
-        "contexto": " · ".join(contexto),
-    }
-
-
 def _linha_de_demanda(demanda, *, com_condominio=True) -> dict:
     """O pouco que a Home mostra de uma demanda em aberto.
 
@@ -1817,31 +1633,6 @@ def _linha_de_demanda(demanda, *, com_condominio=True) -> dict:
     return {
         "id": demanda.pk,
         "titulo": demanda.titulo,
-        "contexto": " · ".join(contexto),
-    }
-
-
-def _linha_de_excecao(item, *, com_condominio=True) -> dict:
-    """O pouco que a Home mostra de uma exceção que pede decisão.
-
-    O motivo e a ação vêm do domínio (``apps.demandas.excecoes``); aqui só se
-    monta a linha — o título da demanda, o motivo, onde ela acontece e o que
-    fazer. Nada aqui promete um botão que o domínio ainda não oferece: o único
-    destino é o contexto da demanda, onde a decisão acontece. Com um condomínio
-    só, o nome dele não entra.
-    """
-    demanda = item.demanda
-    contexto = [demanda.condominio.nome] if com_condominio else []
-    local = demanda.local_para_exibir
-    if local:
-        contexto.append(local)
-
-    return {
-        "id": demanda.pk,
-        "titulo": demanda.titulo,
-        "motivo": item.titulo,
-        "acao": item.acao_sugerida,
-        "tom": item.tom,
         "contexto": " · ".join(contexto),
     }
 

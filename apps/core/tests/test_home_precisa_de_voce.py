@@ -75,7 +75,7 @@ class BlocoPrecisaDeVoceTests(BaseDaHomePrecisaTests):
         resposta = self.home()
         self.assertNotContains(resposta, "Precisa de você")
         self.assertContains(resposta, "Nada pede sua atenção")
-        self.assertContains(resposta, "Tudo em ordem por aqui.")
+        self.assertContains(resposta, "Tudo em dia por aqui.")
 
     def test_excedente_vira_ver_mais_na_propria_home(self):
         for indice in range(9):
@@ -85,7 +85,7 @@ class BlocoPrecisaDeVoceTests(BaseDaHomePrecisaTests):
                 objeto=f"Contrato {indice}",
                 data_fim=self.hoje - timedelta(days=indice + 1),
             )
-        self.assertContains(self.home(), "Ver mais 1")
+        self.assertContains(self.home(), "Ver mais (1)")
 
     def test_nome_do_condominio_nao_aparece_com_um_condominio_so(self):
         self._demanda(titulo="Trocar a bomba", prazo=self.hoje)

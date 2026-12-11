@@ -1,8 +1,8 @@
 """A seção operacional da Home: o que precisa de atenção agora.
 
 A Home não calcula atenção — ela consome a leitura derivada das manutenções e
-apresenta. Estes testes travam isso: o agrupamento entre "Hoje" e "Próximos
-dias", a contagem, a precedência, o isolamento por condomínio, o clique para o
+apresenta, dentro da lista única de "Precisa de você". Estes testes travam isso:
+a contagem, a ordem da lista, o isolamento por condomínio, o clique para o
 detalhe, a ausência de identificadores técnicos, a forma de lista (não tabela) e
 a fonte única das regras.
 """
@@ -18,7 +18,6 @@ from django.utils import timezone
 
 from apps.condominios.constants import Papel
 from apps.manutencoes.constants import (
-    StatusConferencia,
     StatusManutencao,
     TipoManutencao,
 )
@@ -65,7 +64,7 @@ class BaseDaHomeComAtencaoTests(TestCase):
 
 
 class BlocoDeAtencaoTests(BaseDaHomeComAtencaoTests):
-    """O bloco "Hoje" existe, conta, ordena e leva ao detalhe."""
+    """O bloco "Precisa de você" existe, conta, ordena e leva ao detalhe."""
 
     def test_mostra_o_bloco_quando_ha_atencao(self):
         _manutencao(
@@ -76,7 +75,7 @@ class BlocoDeAtencaoTests(BaseDaHomeComAtencaoTests):
             responsavel=self.responsavel,
         )
         resposta = self.home()
-        self.assertContains(resposta, "Hoje")
+        self.assertContains(resposta, "Precisa de você")
         self.assertContains(resposta, "Bomba do bloco A parou")
 
     def test_conta_o_que_precisa_de_atencao(self):
@@ -99,33 +98,22 @@ class BlocoDeAtencaoTests(BaseDaHomeComAtencaoTests):
         )
         self.assertContains(self.home(), "1 coisa precisa da sua atenção")
 
-    def test_itens_seguem_a_precedencia(self):
-        _manutencao(  # hoje — precedência 4, o menos urgente dos três
+    def test_itens_seguem_a_ordem_da_lista(self):
+        _manutencao(  # hoje — entra depois dos atrasados
             self.condominio,
             self.gestao,
             titulo="Item de hoje",
             data_prevista=self.hoje,
             responsavel=self.responsavel,
         )
-        _manutencao(  # atrasada — precedência 3
+        _manutencao(  # atrasada — o atraso abre a lista
             self.condominio,
             self.gestao,
             titulo="Item atrasado",
             data_prevista=self.hoje - timedelta(days=3),
             responsavel=self.responsavel,
         )
-        _manutencao(  # aguardando correção — precedência 0, o mais urgente
-            self.condominio,
-            self.gestao,
-            titulo="Item reprovado",
-            data_prevista=self.hoje - timedelta(days=1),
-            responsavel=self.responsavel,
-            exige_conferencia=True,
-            status_conferencia=StatusConferencia.REPROVADA,
-            data_execucao=timezone.now(),
-        )
         texto = self.texto_da_home()
-        self.assertLess(texto.index("Item reprovado"), texto.index("Item atrasado"))
         self.assertLess(texto.index("Item atrasado"), texto.index("Item de hoje"))
 
     def test_concluidas_nao_aparecem(self):
@@ -141,7 +129,7 @@ class BlocoDeAtencaoTests(BaseDaHomeComAtencaoTests):
         self.assertNotContains(self.home(), "Serviço encerrado")
 
     def test_sem_atencao_mostra_estado_simples(self):
-        self.assertContains(self.home(), "Tudo em ordem por aqui.")
+        self.assertContains(self.home(), "Tudo em dia por aqui.")
 
     def test_item_aponta_para_o_detalhe(self):
         manutencao = _manutencao(
@@ -176,9 +164,9 @@ class BlocoDeAtencaoTests(BaseDaHomeComAtencaoTests):
 
 
 class ProximosDiasTests(BaseDaHomeComAtencaoTests):
-    """O que está por vir fica separado do que exige ação agora."""
+    """O que ainda está por vir não entra na lista do que já venceu."""
 
-    def test_proxima_nao_conta_como_hoje(self):
+    def test_o_que_ainda_vem_nao_entra_na_lista(self):
         _manutencao(
             self.condominio,
             self.gestao,
@@ -187,12 +175,11 @@ class ProximosDiasTests(BaseDaHomeComAtencaoTests):
             responsavel=self.responsavel,
         )
         resposta = self.home()
-        self.assertContains(resposta, "Próximos dias")
-        self.assertContains(resposta, "Poda programada")
+        self.assertNotContains(resposta, "Poda programada")
         self.assertNotContains(resposta, "coisas precisam da sua atenção")
-        self.assertContains(resposta, "Tudo em ordem por aqui.")
+        self.assertContains(resposta, "Tudo em dia por aqui.")
 
-    def test_hoje_e_proximos_aparecem_separados(self):
+    def test_atrasado_aparece_e_o_que_vem_nao(self):
         _manutencao(
             self.condominio,
             self.gestao,
@@ -209,19 +196,15 @@ class ProximosDiasTests(BaseDaHomeComAtencaoTests):
         )
         texto = self.texto_da_home()
         self.assertIn("Atrasado de ontem", texto)
-        self.assertIn("Por vir", texto)
-        self.assertLess(
-            texto.index("Atrasado de ontem"), texto.index("Próximos dias")
-        )
-        self.assertLess(texto.index("Próximos dias"), texto.index("Por vir"))
+        self.assertNotIn("Por vir", texto)
         self.assertContains(self.home(), "1 coisa precisa da sua atenção")
 
 
 class LimiteDaHomeTests(BaseDaHomeComAtencaoTests):
-    """A Home mostra um punhado e oferece "Ver todas" — nunca uma lista enorme."""
+    """A Home mostra um punhado e oferece "Ver mais" — nunca uma lista enorme."""
 
-    def test_mostra_no_maximo_cinco_itens(self):
-        for indice in range(7):
+    def test_mostra_no_maximo_oito_itens(self):
+        for indice in range(10):
             _manutencao(
                 self.condominio,
                 self.gestao,
@@ -230,19 +213,19 @@ class LimiteDaHomeTests(BaseDaHomeComAtencaoTests):
                 responsavel=self.responsavel,
             )
         resposta = self.home()
-        self.assertContains(resposta, "7 coisas precisam da sua atenção")
-        self.assertContains(resposta, "Ver todas")
-        texto = resposta.content.decode()
-        self.assertEqual(texto.count('<li class="eithra-linha">'), 5)
+        self.assertContains(resposta, "10 coisas precisam da sua atenção")
+        self.assertContains(resposta, "Ver mais (2)")
+        visivel = resposta.content.decode().split("eithra-precisa-mais")[0]
+        self.assertEqual(visivel.count('class="eithra-precisa-item"'), 8)
 
-    def test_sem_excedente_nao_oferece_ver_todas(self):
+    def test_sem_excedente_nao_oferece_ver_mais(self):
         _manutencao(
             self.condominio,
             self.gestao,
             data_prevista=self.hoje,
             responsavel=self.responsavel,
         )
-        self.assertNotContains(self.home(), "Ver todas")
+        self.assertNotContains(self.home(), "Ver mais")
 
 
 class IsolamentoDaHomeTests(TestCase):
@@ -265,7 +248,7 @@ class IsolamentoDaHomeTests(TestCase):
         )
         resposta = self.client.get(reverse("core:home"))
         self.assertNotContains(resposta, "Segredo de outro condomínio")
-        self.assertContains(resposta, "Tudo em ordem por aqui.")
+        self.assertContains(resposta, "Tudo em dia por aqui.")
 
 
 class ResponsividadeDaHomeTests(BaseDaHomeComAtencaoTests):
@@ -294,7 +277,7 @@ class ResponsividadeDaHomeTests(BaseDaHomeComAtencaoTests):
         texto = self.texto_da_home()
         endereco = reverse("manutencoes:detalhe", args=[manutencao.pk])
         self.assertIn(f'href="{endereco}"', texto)
-        self.assertIn("eithra-linha-corpo", texto)
+        self.assertIn("eithra-precisa-corpo", texto)
 
 
 class PerformanceDaHomeTests(BaseDaHomeComAtencaoTests):
@@ -335,7 +318,7 @@ class FonteUnicaDaHomeTests(SimpleTestCase):
 
     def test_a_view_usa_o_servico_de_atencao(self):
         texto = self._texto("apps/core/views.py")
-        self.assertIn("obter_atencoes_de_manutencoes", texto)
+        self.assertIn("precisa_de_voce", texto)
 
     def test_nem_a_view_nem_o_template_reescrevem_as_frases(self):
         frases = [
