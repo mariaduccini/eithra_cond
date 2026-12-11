@@ -13,12 +13,13 @@ from urllib.parse import quote
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ImproperlyConfigured, PermissionDenied
-from django.db.models import Q
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
+from django.db.models import F, Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.text import slugify
 from django.views.decorators.http import require_POST
 
 from apps.core import filtros as filtros_da_lista
@@ -27,7 +28,7 @@ from apps.core.storage import ErroDeStorage
 from apps.demandas.models import Demanda
 from apps.manutencoes.models import Manutencao
 
-from . import cartao
+from . import cartao, prontos, services
 from .constants import (
     CATALOGO_ICONES,
     ICONE_PADRAO,
@@ -41,13 +42,14 @@ from .constants import (
     OrigemComunicado,
     PublicoComunicado,
     StatusComunicacao,
+    TipoEventoComunicacao,
     TomDoSelo,
     glifo_do_icone,
     icone_do_catalogo,
     tipo_do_aviso_pela_descricao,
 )
 from .forms import ComunicacaoForm, FiltroDeComunicacoesForm
-from .models import Comunicacao
+from .models import Comunicacao, ModeloDeComunicado
 from .permissoes import (
     condominios_para_criar,
     condominios_para_ver,
@@ -141,6 +143,13 @@ def criar(request):
     origem = _origem_do_pedido(request, condominios)
 
     if request.method != "POST":
+        # Um modelo pronto escolhido chega antes de tudo: a tela pergunta só as
+        # lacunas, e o texto já escrito espera atrás.
+        pronto = _pronto_do_pedido(request, condominios)
+        if pronto is not None:
+            return _render_formulario(
+                request, condominios=condominios, origem=origem, pronto=pronto
+            )
         # Vindo de uma demanda ou de uma manutenção, a tela já chega montada: a
         # síndica revisa em vez de digitar. O aviso programado continua com o
         # formulário próprio dele.
@@ -148,11 +157,16 @@ def criar(request):
             return _montar_da_origem(request, condominios=condominios, origem=origem)
         return _render_formulario(request, condominios=condominios, origem=origem)
 
+    # "Preencher": o modelo pronto vira o comunicado inteiro, com as lacunas
+    # trocadas pelo que a síndica informou. A tela volta preenchida para revisão.
+    acao = request.POST.get("acao")
+    if acao == "usar-pronto":
+        return _usar_pronto(request, condominios=condominios, origem=origem)
+
     # "Montar comunicado": o texto único vira o comunicado inteiro, e a tela
     # volta preenchida para a síndica revisar. Nada é registrado ainda. O
     # "Montar assim mesmo" é a mesma montagem, para o assunto que parecia
     # interno: a decisão de avisar os moradores vence a marca sem_impacto.
-    acao = request.POST.get("acao")
     if acao in {"montar", "montar-assim-mesmo"}:
         return _montar_na_tela(
             request,
@@ -200,6 +214,11 @@ def criar(request):
         **_campos_do_predio(dados),
     )
     _guardar_foto(comunicacao, dados.get("foto"))
+    modelo_pronto = _modelo_pronto_do_post(request, condominio)
+    if modelo_pronto is not None:
+        # O vínculo com o modelo é o que faz a volta ao normal achar o par.
+        comunicacao.modelo_pronto = modelo_pronto
+        comunicacao.save(update_fields=["modelo_pronto"])
     messages.success(request, "Comunicado registrado. Revise o texto e gere o card.")
     return redirect("comunicacao:detalhe", pk=comunicacao.pk)
 
@@ -278,6 +297,91 @@ def _montar_da_origem(request, *, condominios, origem):
         formulario=formulario,
         sem_impacto=campos.get("sem_impacto", False),
     )
+
+
+def _pronto_do_pedido(request, condominios):
+    """O modelo pronto pedido no endereço, dentro dos condomínios desta pessoa.
+
+    Um identificador que não pertence a eles não é encontrado — quem não pode
+    escrever neste condomínio não descobre que o modelo existe.
+    """
+    pronto_id = request.GET.get("pronto") or request.POST.get("pronto")
+    if not pronto_id:
+        return None
+    try:
+        return ModeloDeComunicado.objects.filter(
+            condominio__in=condominios, ativo=True, pk=pronto_id
+        ).first()
+    except (ValidationError, ValueError):
+        return None
+
+
+def _modelo_pronto_do_post(request, condominio):
+    """O modelo pronto que o formulário carrega escondido, quando ainda vale."""
+    if condominio is None:
+        return None
+    pronto_id = request.POST.get("modelo_pronto")
+    if not pronto_id:
+        return None
+    try:
+        return ModeloDeComunicado.objects.filter(
+            condominio=condominio, pk=pronto_id
+        ).first()
+    except (ValidationError, ValueError):
+        return None
+
+
+def _usar_pronto(request, *, condominios, origem):
+    """Preenche o comunicado a partir do modelo pronto e devolve a tela cheia.
+
+    A montagem não toca no banco: ela troca as lacunas do texto pelo que a
+    síndica informou e devolve o formulário pronto para revisão. Lacuna em
+    branco é recusada com o rótulo dela, antes de qualquer gravação.
+    """
+    pronto = _pronto_do_pedido(request, condominios)
+    if pronto is None:
+        raise Http404("Modelo pronto não encontrado.")
+
+    valores = {
+        lacuna.get("chave"): request.POST.get(lacuna.get("chave"))
+        for lacuna in (pronto.lacunas or [])
+    }
+    try:
+        campos = prontos.preencher(pronto, valores)
+    except ValueError as erro:
+        formulario = ComunicacaoForm(
+            condominios=condominios, condominio=pronto.condominio
+        )
+        messages.error(request, str(erro))
+        return _render_formulario(
+            request,
+            condominios=condominios,
+            origem=origem,
+            formulario=formulario,
+            pronto=pronto,
+            status=400,
+        )
+
+    iniciais = {"layout": LayoutComunicado.PREDIO, **_itens_para_a_tela(campos)}
+    iniciais.update(campos)
+    formulario = ComunicacaoForm(
+        condominios=condominios, condominio=pronto.condominio, initial=iniciais
+    )
+    ModeloDeComunicado.objects.filter(pk=pronto.pk).update(usos=F("usos") + 1)
+    messages.success(request, f"Comunicado pronto “{pronto.nome}” carregado. Revise e ajuste.")
+    return _render_formulario(
+        request, condominios=condominios, origem=origem, formulario=formulario, pronto=pronto
+    )
+
+
+def _itens_para_a_tela(campos) -> dict:
+    """A lista do modelo nos campos que o formulário mostra, um par por item."""
+    itens = (campos.get("itens_lista") if isinstance(campos, dict) else None) or []
+    saida: dict = {}
+    for indice, item in enumerate(list(itens)[:MAXIMO_DE_ITENS_NA_LISTA], start=1):
+        saida[f"item_lista_{indice}_icone"] = item.get("icone", "")
+        saida[f"item_lista_{indice}_texto"] = item.get("texto", "")
+    return saida
 
 
 @login_required
@@ -386,6 +490,36 @@ def pdf(request, pk):
 
 
 @login_required
+def imagem(request, pk):
+    """A imagem do comunicado, servida daqui mesmo.
+
+    O botão de compartilhar precisa dos bytes no mesmo domínio: o endereço
+    temporário do armazenamento vive em outro domínio, e o fetch do navegador
+    pode recusá-lo. O desenho é o mesmo do card gerado. Só quando
+    ``?registrar=1`` o compartilhamento entra no histórico do comunicado — um
+    simples abrir a imagem não é um evento.
+    """
+    comunicacao = _comunicacao_autorizada(request, pk)
+    try:
+        conteudo = desenhar_png(comunicacao)
+    except (ErroDeStorage, ImproperlyConfigured) as erro:
+        raise Http404("A imagem deste comunicado não está disponível.") from erro
+
+    if request.GET.get("registrar") == "1":
+        services._registrar(
+            comunicacao,
+            request.user,
+            TipoEventoComunicacao.COMPARTILHADA,
+            f"Compartilhado por {_nome_de(request.user)}",
+        )
+
+    resposta = HttpResponse(conteudo, content_type="image/png")
+    nome = slugify(comunicacao.titulo) or "comunicado"
+    resposta["Content-Disposition"] = f'inline; filename="{nome}.png"'
+    return resposta
+
+
+@login_required
 def previa(request):
     """Desenha, em miniatura, o comunicado que está na tela.
 
@@ -465,15 +599,77 @@ def _comunicacao_da_previa(dados, *, condominio) -> Comunicacao:
 def normalizar(request, pk):
     """Cria, em um toque, o comunicado que avisa que tudo voltou ao normal.
 
-    O novo comunicado copia o assunto e o ícone do anterior, marca o selo verde
-    e fica ligado a ele. Quem pode revisar é quem pode normalizar.
+    Quando o comunicado nasceu de um modelo pronto e o modelo tem par, a volta
+    ao normal já vem escrita — "Piscina liberada" em vez de um aviso genérico.
+    Sem par, vale a normalização de sempre. Quem pode revisar é quem pode
+    normalizar.
     """
     comunicacao = _comunicacao_para_editar(request, pk)
-    novo = avisar_normalizado(comunicacao, usuario=request.user)
+    novo = _normalizar_pelo_par(comunicacao, usuario=request.user) or avisar_normalizado(
+        comunicacao, usuario=request.user
+    )
     messages.success(
         request, "Comunicado de normalização criado. Revise o texto e gere o card."
     )
     return redirect("comunicacao:detalhe", pk=novo.pk)
+
+
+def _normalizar_pelo_par(comunicacao, *, usuario):
+    """A volta ao normal escrita pelo par do modelo pronto, quando ele existe.
+
+    Devolve nada — e a normalização segue pelo caminho de sempre — quando não há
+    modelo, quando o modelo não tem par, ou quando o par traz lacuna sem valor.
+    """
+    par = comunicacao.modelo_pronto.par if comunicacao.modelo_pronto_id else None
+    if par is None:
+        return None
+    try:
+        campos = prontos.preencher(par, {})
+    except ValueError:
+        return None
+    return criar_comunicacao(
+        condominio=comunicacao.condominio,
+        criado_por=usuario,
+        titulo=campos["titulo"],
+        mensagem=campos["mensagem"],
+        local=comunicacao.local,
+        publico=comunicacao.publico,
+        publico_descricao=comunicacao.publico_descricao,
+        comunicado_anterior=comunicacao,
+        **_campos_do_predio(campos),
+    )
+
+
+@login_required
+@require_POST
+def salvar_como_modelo(request, pk):
+    """Guarda este comunicado como modelo pronto, para reaproveitar depois.
+
+    O nome vem do formulário; sem ele, vale o título. Guardar de novo com o
+    mesmo nome atualiza o texto em vez de criar um modelo repetido.
+    """
+    comunicacao = _comunicacao_para_editar(request, pk)
+    nome = (request.POST.get("nome") or comunicacao.titulo).strip()[:120]
+    modelo, _criado = ModeloDeComunicado.objects.update_or_create(
+        condominio=comunicacao.condominio,
+        nome=nome,
+        defaults={
+            "icone_assunto": comunicacao.icone_assunto,
+            "titulo": comunicacao.titulo,
+            "selo": comunicacao.selo,
+            "tom_do_selo": comunicacao.tom_do_selo,
+            "mensagem": comunicacao.mensagem,
+            "bloco_apoio": comunicacao.bloco_apoio,
+            "itens_lista": comunicacao.itens_lista,
+            "nota": comunicacao.nota,
+            "fechamento": comunicacao.fechamento,
+            "lacunas": [],
+        },
+    )
+    comunicacao.modelo_pronto = modelo
+    comunicacao.save(update_fields=["modelo_pronto"])
+    messages.success(request, "Comunicado guardado como modelo pronto.")
+    return redirect("comunicacao:detalhe", pk=comunicacao.pk)
 
 
 # -- Autorização ----------------------------------------------------------------
@@ -581,15 +777,30 @@ def _render_listagem(request, condominios, *, status=200):
 
 
 def _render_formulario(
-    request, *, condominios, origem=None, formulario=None, status=200, sem_impacto=False
+    request,
+    *,
+    condominios,
+    origem=None,
+    formulario=None,
+    status=200,
+    sem_impacto=False,
+    pronto=None,
 ):
-    """Monta a tela de escrita de um comunicado, com a prévia do card."""
+    """Monta a tela de escrita de um comunicado, com a prévia do card.
+
+    ``pronto`` é o modelo que a pessoa escolheu: quando ele vem, a tela abre só
+    com as lacunas dele à frente e o texto já escrito esperando atrás.
+    """
     if formulario is None:
         formulario = ComunicacaoForm(
             condominios=condominios,
             condominio=origem["condominio"] if origem else None,
             initial=_iniciais_da_origem(origem),
         )
+
+    modelo_sugerido = None
+    if pronto is None and origem is not None:
+        modelo_sugerido = prontos.sugerir_para_origem(origem.get("condominio"), origem)
 
     contexto = {
         "formulario": formulario,
@@ -600,6 +811,11 @@ def _render_formulario(
         "catalogo_icones": _catalogo_para_tela(),
         "sugestoes_de_aviso": _sugestoes_de_aviso(),
         "precisa_normalizar": _origem_precisa_normalizar(origem),
+        "prontos": ModeloDeComunicado.objects.filter(
+            condominio__in=condominios, ativo=True
+        ),
+        "pronto": pronto,
+        "pronto_sugerido": modelo_sugerido,
     }
     return render(request, "pages/comunicacao/novo.html", contexto, status=status)
 

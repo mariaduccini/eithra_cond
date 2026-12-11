@@ -141,6 +141,7 @@ class TipoEventoComunicacao(models.TextChoices):
     CRIADA = "criada", "Comunicado criado"
     EDITADA = "editada", "Comunicado revisado"
     IMAGEM_GERADA = "imagem_gerada", "Imagem gerada"
+    COMPARTILHADA = "compartilhada", "Compartilhado"
 
 
 # O que o arquivo gerado é, no banco e na borda. O card sai sempre em PNG.

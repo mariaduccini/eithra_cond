@@ -331,6 +331,18 @@ class Comunicacao(models.Model):
         verbose_name="Comunicado anterior",
         help_text="O comunicado que este veio substituir, quando houver.",
     )
+    # O modelo pronto que originou este comunicado, quando ele nasceu de um. É
+    # por ele que a volta ao normal encontra o par — e o par é o texto da
+    # normalização, já escrito, em vez de um aviso genérico.
+    modelo_pronto = models.ForeignKey(
+        "ModeloDeComunicado",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="comunicados",
+        verbose_name="Modelo pronto",
+        help_text="O comunicado pronto que este usou, quando houver.",
+    )
     # A origem é referência, não cópia. Os dois vínculos são opcionais e
     # exclusivos: um comunicado aponta para uma demanda, para uma manutenção, ou
     # para nenhuma das duas — nunca para as duas ao mesmo tempo.
@@ -677,6 +689,91 @@ class Comunicacao(models.Model):
             {"icone": item["icone"], "glifo": glifo_do_icone(item["icone"]), "texto": item["texto"]}
             for item in (self.itens_lista or [])
         ]
+
+
+class ModeloDeComunicado(models.Model):
+    """Um comunicado pronto: o texto já escrito, com lacunas para preencher.
+
+    A síndica repete os mesmos avisos — elevador parado, caixa d'água,
+    dedetização. O modelo guarda esse texto uma vez só, com as lacunas marcadas
+    entre chaves (``{data}``, ``{hora_inicio}``, ``{local}``), e o ``par`` que
+    avisa a volta ao normal. Ele é ponto de partida, não regra: quem escreve
+    preenche, revisa e edita à vontade.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.CASCADE,
+        related_name="modelos_de_comunicado",
+        verbose_name="Condomínio",
+    )
+    nome = models.CharField(
+        "Nome",
+        max_length=120,
+        help_text="Como o modelo aparece na grade: curto e reconhecível.",
+    )
+    icone_assunto = models.CharField(
+        "Ícone do assunto", max_length=40, blank=True, default=""
+    )
+    titulo = models.CharField("Título", max_length=LIMITE_DO_TITULO)
+    selo = models.CharField("Selo", max_length=LIMITE_DO_SELO, blank=True, default="")
+    tom_do_selo = models.CharField(
+        "Tom do selo", max_length=12, blank=True, default=""
+    )
+    mensagem = models.TextField("Mensagem", blank=True, default="")
+    bloco_apoio = models.CharField(
+        "Bloco de apoio",
+        max_length=LIMITE_DO_BLOCO_DE_APOIO,
+        blank=True,
+        default="",
+    )
+    itens_lista = models.JSONField(
+        "Itens da lista",
+        default=list,
+        blank=True,
+        help_text="Até três itens, cada um com ícone e texto curto.",
+    )
+    nota = models.CharField("Nota", max_length=LIMITE_DA_NOTA, blank=True, default="")
+    fechamento = models.CharField(
+        "Fechamento", max_length=LIMITE_DO_FECHAMENTO, blank=True, default=""
+    )
+    # As lacunas do texto, na ordem em que a tela pergunta:
+    # [{"chave": "data", "rotulo": "Data", "tipo": "data"}].
+    lacunas = models.JSONField("Lacunas", default=list, blank=True)
+    # O par é o aviso do outro lado: "parado" aponta para "funcionando" e
+    # vice-versa. É o que a volta ao normal usa para escrever o texto certo.
+    par = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pares",
+        verbose_name="Par",
+        help_text="O modelo da volta ao normal, quando houver.",
+    )
+    usos = models.PositiveIntegerField(
+        "Usos", default=0, help_text="Quantas vezes o modelo já foi usado."
+    )
+    ativo = models.BooleanField(
+        "Ativo",
+        default=True,
+        help_text="Desativar retira o modelo da grade sem apagar o registro.",
+    )
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Modelo de comunicado"
+        verbose_name_plural = "Modelos de comunicado"
+        ordering = ["-usos", "nome"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["condominio", "nome"], name="modelo_comunicado_nome_unico"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.nome
 
 
 class HistoricoComunicacao(models.Model):

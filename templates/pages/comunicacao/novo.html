@@ -36,6 +36,75 @@ Os campos antigos (modelo, orientação, local, data, público) ficam recolhidos
     </div>
   </div>
 
+  {% comment %}Um comunicado pronto escolhido: a tela pergunta só o que falta —
+  os campos das lacunas, e nada mais. O texto já escrito espera atrás.{% endcomment %}
+  {% if pronto %}
+    <div class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-1">{{ pronto.nome }}</h2>
+        <p class="text-body-secondary small mb-3">Complete o que falta — o comunicado já vem escrito.</p>
+        <form method="post" action="{% url 'comunicacao:criar' %}" novalidate>
+          {% csrf_token %}
+          {% if origem.origem_demanda %}<input type="hidden" name="demanda" value="{{ origem.origem_demanda.pk }}">{% endif %}
+          {% if origem.origem_manutencao %}<input type="hidden" name="manutencao" value="{{ origem.origem_manutencao.pk }}">{% endif %}
+          <input type="hidden" name="pronto" value="{{ pronto.pk }}">
+          <div class="row g-3">
+            {% for lacuna in pronto.lacunas %}
+              <div class="col-12 col-md-6">
+                <label class="form-label" for="lacuna-{{ lacuna.chave }}">{{ lacuna.rotulo }}</label>
+                {% if lacuna.tipo == "data" %}
+                  <input type="date" class="form-control" id="lacuna-{{ lacuna.chave }}" name="{{ lacuna.chave }}" required>
+                {% elif lacuna.tipo == "hora" %}
+                  <input type="time" class="form-control" id="lacuna-{{ lacuna.chave }}" name="{{ lacuna.chave }}" required>
+                {% else %}
+                  <input type="text" class="form-control" id="lacuna-{{ lacuna.chave }}" name="{{ lacuna.chave }}" required>
+                {% endif %}
+              </div>
+            {% endfor %}
+          </div>
+          <div class="d-flex justify-content-end gap-2 mt-3">
+            <a href="{% url 'comunicacao:criar' %}" class="btn btn-label-secondary">Cancelar</a>
+            <button type="submit" name="acao" value="usar-pronto" class="btn btn-primary">
+              <i class="bx bx-check me-1" aria-hidden="true"></i> Preencher
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+
+  {% comment %}A origem combina com um comunicado pronto: a faixa convida a usá-lo,
+  e a grade deixa escolher outro quando não for esse.{% endcomment %}
+  {% if pronto_sugerido and not pronto %}
+    <div class="alert alert-primary d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <span><i class="bx bx-bulb" aria-hidden="true"></i> Usar “{{ pronto_sugerido.nome }}”?</span>
+      <a href="{% url 'comunicacao:criar' %}?pronto={{ pronto_sugerido.pk }}" class="btn btn-sm btn-primary">Usar</a>
+    </div>
+  {% endif %}
+
+  {% if prontos and not pronto %}
+    <div class="mb-3">
+      <p class="text-body-secondary small mb-1"><i class="bx bx-file-blank" aria-hidden="true"></i> Começar de um pronto</p>
+      <div class="eithra-chips">
+        {% for p in prontos|slice:":6" %}
+          <a class="eithra-chip text-decoration-none" href="{% url 'comunicacao:criar' %}?pronto={{ p.pk }}">
+            <i class="bx bx-file-blank" aria-hidden="true"></i> {{ p.nome }}
+          </a>
+        {% endfor %}
+        <details class="w-100 mt-2">
+          <summary class="text-body-secondary small">Ver todos</summary>
+          <div class="eithra-chips">
+            {% for p in prontos %}
+              <a class="eithra-chip text-decoration-none" href="{% url 'comunicacao:criar' %}?pronto={{ p.pk }}">
+                <i class="bx bx-file-blank" aria-hidden="true"></i> {{ p.nome }}
+              </a>
+            {% endfor %}
+          </div>
+        </details>
+      </div>
+    </div>
+  {% endif %}
+
   <form method="post" action="{% url 'comunicacao:criar' %}" novalidate>
     {% csrf_token %}
     {% comment %}A origem viaja escondida: quem a decidiu foi a view, dentro dos

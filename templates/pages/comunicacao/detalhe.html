@@ -1,4 +1,5 @@
 {% extends "layouts/app.html" %}
+{% load static %}
 
 {% comment %}
 Um comunicado, do começo ao fim: o card que ele gera, o texto que o sustenta e o
@@ -74,21 +75,31 @@ manda a decisão ao domínio, sempre por POST.
               </form>
             {% endif %}
             {% if comunicacao.esta_pronta %}
-              <a href="{% url 'comunicacao:arquivo' comunicacao.pk %}" class="btn btn-label-secondary" target="_blank" rel="noopener">
-                <i class="bx bx-image me-1" aria-hidden="true"></i> Baixar imagem
-              </a>
-              <a href="{{ compartilhar.whatsapp }}" class="btn btn-label-secondary" target="_blank" rel="noopener">
-                <i class="bx bxl-whatsapp me-1" aria-hidden="true"></i> Enviar no grupo
-              </a>
-              <button
-                type="button"
-                class="btn btn-label-secondary"
-                data-eithra-compartilhar-imagem
-                data-url="{% url 'comunicacao:arquivo' comunicacao.pk %}"
-                data-nome="{{ comunicacao.titulo|slugify }}.png"
-                data-texto="{{ compartilhar.texto }}">
-                <i class="bx bx-share-alt me-1" aria-hidden="true"></i> Compartilhar imagem
-              </button>
+              {% comment %}Compartilhar com os moradores: as três ações são ícones
+              sem moldura, como o resto do sistema. A imagem sai deste domínio —
+              o botão precisa dos bytes aqui, e não do endereço temporário do
+              armazenamento, que vive em outro domínio.{% endcomment %}
+              <div data-eithra-compartilhar-raiz>
+                <div class="d-flex justify-content-center gap-2">
+                  <a href="{% url 'comunicacao:arquivo' comunicacao.pk %}" class="eithra-acao-icone" target="_blank" rel="noopener" title="Baixar imagem" aria-label="Baixar imagem">
+                    <i class="bx bx-download" aria-hidden="true"></i>
+                  </a>
+                  <a href="{{ compartilhar.whatsapp }}" class="eithra-acao-icone" target="_blank" rel="noopener" title="Enviar no grupo" aria-label="Enviar no grupo">
+                    <i class="bx bxl-whatsapp" aria-hidden="true"></i>
+                  </a>
+                  <button
+                    type="button"
+                    class="eithra-acao-icone"
+                    data-eithra-compartilhar-imagem
+                    data-url="{% url 'comunicacao:imagem' comunicacao.pk %}"
+                    data-nome="{{ comunicacao.titulo|slugify }}.png"
+                    data-texto="{{ compartilhar.texto }}"
+                    title="Compartilhar imagem" aria-label="Compartilhar imagem">
+                    <i class="bx bx-share-alt" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <small class="eithra-compartilhar-aviso text-body-secondary d-block text-center mt-1" aria-live="polite"></small>
+              </div>
             {% endif %}
           </div>
 
@@ -227,4 +238,9 @@ manda a decisão ao domínio, sempre por POST.
     {% for sugestao in sugestoes_de_aviso %}<option value="{{ sugestao }}"></option>{% endfor %}
   </datalist>
   {% include "pages/comunicacao/_script_aviso.html" %}
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <script src="{% static 'js/eithra-compartilhar.js' %}"></script>
 {% endblock %}
