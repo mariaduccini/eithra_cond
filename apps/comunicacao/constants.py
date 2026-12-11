@@ -210,3 +210,118 @@ def montar_titulo_do_aviso(tipo, inicio, fim) -> str:
         rotulo = "Aviso programado"
     periodo = descrever_periodo(inicio, fim)
     return f"{rotulo} · {periodo}" if periodo else rotulo
+
+
+# -- O comunicado no modelo do prédio ------------------------------------------
+#
+# O "modelo do prédio" é o comunicado que a síndica já usa fora do sistema: a
+# página A4 de fundo marrom-escuro, pílula âmbar e blocos. Ele convive com o
+# card antigo ("simples"): os comunicados antigos continuam saindo pelo desenho
+# de sempre, e os novos nascem no modelo do prédio.
+
+
+class LayoutComunicado(models.TextChoices):
+    """Qual oficina desenha o comunicado.
+
+    ``PREDIO`` é o desenho novo, montado pelo texto; ``SIMPLES`` é o card de
+    sempre, mantido para os comunicados que já existiam.
+    """
+
+    PREDIO = "predio", "Modelo do prédio"
+    SIMPLES = "simples", "Simples"
+
+
+class TomDoSelo(models.TextChoices):
+    """A cor do selo do assunto, e o que ele diz sem precisar ler."""
+
+    PADRAO = "padrao", "Âmbar"
+    RESOLVIDO = "resolvido", "Resolvido (verde)"
+    URGENTE = "urgente", "Urgente (vermelho)"
+
+
+class EstiloDeFechamento(models.TextChoices):
+    """Como o fechamento aparece: pílula âmbar ou frase em destaque."""
+
+    PILULA = "pilula", "Pílula âmbar"
+    FRASE = "frase", "Frase em destaque"
+
+
+# O catálogo fixo de ícones: o nome em português que a gestão escolhe e o glifo
+# da fonte boxicons que o desenha. É lista fechada de propósito — um ícone fora
+# dela vira o ícone padrão, e nunca um desenho quebrado.
+CATALOGO_ICONES = {
+    "megafone": "\uee1c",
+    "aviso": "\uee5a",
+    "predio": "\uecf6",
+    "elevador": "\uecf4",
+    "academia": "\uecc0",
+    "agua": "\uec94",
+    "gota": "\ued98",
+    "garrafa": "\uef02",
+    "vento": "\ued4a",
+    "salitre": "\ued4d",
+    "alerta": "\ueda4",
+    "check": "\ued31",
+    "info": "\uedf4",
+    "ferramenta": "\uef05",
+    "chave": "\uedfa",
+    "limpeza": "\uecf0",
+    "balde": "\ued72",
+    "calendario": "\ued00",
+    "relogio": "\ueec7",
+    "moedas": "\ued53",
+    "escudo": "\ueea2",
+    "piscina": "\ueeb2",
+    "portao": "\ueed1",
+    "carro": "\ued13",
+    "garagem": "\ued1f",
+    "lixo": "\ueed4",
+    "energia": "\uecd1",
+    "fogo": "\uedc6",
+    "seguranca": "\uedc2",
+    "camera": "\ued29",
+    "pessoas": "\uedd6",
+    "porta": "\ued8f",
+    "obra": "\uef2a",
+    "inseto": "\uecf2",
+    "dedetizacao": "\ueeb4",
+    "encomenda": "\uee5d",
+    "festa": "\uec92",
+    "barulho": "\ueef7",
+    "ajardinamento": "\uec98",
+    "arvore": "\ueed6",
+    "temperatura": "\ueec6",
+    "lampada": "\uecf7",
+    "tomada": "\uee78",
+    "presente": "\uedd2",
+    "balao": "\ueb60",
+}
+
+# O ícone que substitui qualquer nome fora do catálogo.
+ICONE_PADRAO = "megafone"
+
+# Limites dos blocos do modelo do prédio. Existem para o texto caber no desenho:
+# o que passa do limite é recusado no formulário, com o nome do bloco.
+LIMITE_DO_SELO = 40
+LIMITE_DO_BLOCO_DE_APOIO = 240
+LIMITE_DO_TITULO_DA_LISTA = 60
+LIMITE_DO_ITEM_DA_LISTA = 45
+LIMITE_DA_NOTA = 200
+LIMITE_DO_FECHAMENTO = 120
+LIMITE_DA_MENSAGEM_DO_PREDIO = 260
+MAXIMO_DE_ITENS_NA_LISTA = 3
+
+
+def icone_valido(nome: str | None) -> bool:
+    """Diz se o nome é um dos ícones do catálogo."""
+    return (nome or "") in CATALOGO_ICONES
+
+
+def icone_do_catalogo(nome: str | None) -> str:
+    """O nome do ícone, trocado pelo padrão quando não está no catálogo."""
+    return nome if icone_valido(nome) else ICONE_PADRAO
+
+
+def glifo_do_icone(nome: str | None) -> str:
+    """O glifo da fonte para um nome de ícone, com o padrão como rede."""
+    return CATALOGO_ICONES[icone_do_catalogo(nome)]

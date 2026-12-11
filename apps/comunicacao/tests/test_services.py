@@ -25,6 +25,7 @@ from .apoio import (
 from .. import services
 from ..constants import (
     MIMES_DE_COMUNICADO,
+    LayoutComunicado,
     OrigemComunicado,
     OrientacaoDoCard,
     StatusComunicacao,
@@ -157,15 +158,20 @@ class GerarCardTests(TestCase):
         self.assertEqual(evento.tipo_evento, TipoEventoComunicacao.IMAGEM_GERADA)
 
     def test_card_respeita_a_orientacao(self):
+        """A orientação só governa o card simples; o modelo do prédio é A4 retrato."""
         from PIL import Image
         from io import BytesIO
 
-        vertical = self._comunicacao(orientacao=OrientacaoDoCard.VERTICAL)
+        vertical = self._comunicacao(
+            orientacao=OrientacaoDoCard.VERTICAL, layout=LayoutComunicado.SIMPLES
+        )
         services.gerar_card(vertical, usuario=self.autor)
         imagem = Image.open(BytesIO(self.provider.objetos[vertical.storage_key]))
         self.assertGreater(imagem.height, imagem.width)
 
-        horizontal = self._comunicacao(orientacao=OrientacaoDoCard.HORIZONTAL)
+        horizontal = self._comunicacao(
+            orientacao=OrientacaoDoCard.HORIZONTAL, layout=LayoutComunicado.SIMPLES
+        )
         services.gerar_card(horizontal, usuario=self.autor)
         imagem = Image.open(BytesIO(self.provider.objetos[horizontal.storage_key]))
         self.assertGreater(imagem.width, imagem.height)

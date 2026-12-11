@@ -23,6 +23,11 @@ aviso), quando existe, chega resolvida pela view e viaja escondida no envio: ela
         <p class="text-body-secondary small mb-0 mt-1">
           <i class="bx bx-link" aria-hidden="true"></i> A partir de {{ origem.rotulo }}
         </p>
+        {% if precisa_normalizar %}
+          <p class="text-body-secondary small mb-0 mt-1">
+            <i class="bx bx-check-circle" aria-hidden="true"></i> Esta origem já tem um comunicado em aberto. Depois de registrar, use “Avisar que voltou ao normal”.
+          </p>
+        {% endif %}
       {% endif %}
     </div>
   </div>
@@ -46,7 +51,20 @@ aviso), quando existe, chega resolvida pela view e viaja escondida no envio: ela
               {% include "pages/cadastros/_campo.html" with campo=formulario.condominio %}
             {% endif %}
 
-            <div class="row g-3" data-eithra-aviso-raiz>
+            {% comment %}O campo único: escreva ou fale o que quer avisar, e o
+            sistema monta o comunicado inteiro para a revisão.{% endcomment %}
+            <div class="mb-3">
+              {% include "pages/cadastros/_campo.html" with campo=formulario.texto_do_aviso classe="mb-2" %}
+              <div class="d-flex justify-content-end">
+                <button type="submit" name="acao" value="montar" class="btn btn-label-primary" formnovalidate>
+                  <i class="bx bx-magic-wand me-1" aria-hidden="true"></i> Montar comunicado
+                </button>
+              </div>
+            </div>
+
+            {% include "pages/comunicacao/_campos_predio.html" with formulario=formulario catalogo_icones=catalogo_icones %}
+
+            <div class="row g-3 mt-1" data-eithra-aviso-raiz>
               <div class="col-12 col-lg-6">
                 {% include "pages/cadastros/_campo.html" with campo=formulario.modelo classe="mb-0" %}
               </div>

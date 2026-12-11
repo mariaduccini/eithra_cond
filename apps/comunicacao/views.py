@@ -15,7 +15,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db.models import Q
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -28,10 +28,16 @@ from apps.manutencoes.models import Manutencao
 
 from . import cartao
 from .constants import (
+    CATALOGO_ICONES,
+    ICONE_PADRAO,
     SUGESTOES_DE_AVISO,
+    EstiloDeFechamento,
+    LayoutComunicado,
     ModeloComunicado,
     OrigemComunicado,
     StatusComunicacao,
+    TomDoSelo,
+    glifo_do_icone,
     tipo_do_aviso_pela_descricao,
 )
 from .forms import ComunicacaoForm, FiltroDeComunicacoesForm
@@ -42,10 +48,17 @@ from .permissoes import (
     pode_editar_comunicacao,
 )
 from .services import (
+    ErroDeComunicacao,
     acesso_temporario,
+    avisar_normalizado,
+    comunicados_parecidos,
     criar_comunicacao,
+    desenhar_pdf,
     editar_comunicacao,
     gerar_card,
+    gerar_foto,
+    montar_por_texto,
+    precisa_avisar_normalizacao,
 )
 
 # O tom de cada situação no badge. Discreto: a lista inteira não pode gritar.
@@ -53,6 +66,46 @@ TOM_POR_STATUS = {
     StatusComunicacao.RASCUNHO: "secondary",
     StatusComunicacao.PRONTA: "success",
 }
+
+
+def _campos_do_predio(dados) -> dict:
+    """Os campos do modelo do prédio prontos para o domínio, com os padrões.
+
+    Todo campo é opcional: o comunicado mínimo é título e mensagem. O que não
+    veio fica no padrão, para o desenho nunca receber vazio.
+    """
+    return {
+        "layout": dados.get("layout") or LayoutComunicado.PREDIO,
+        "icone_assunto": dados.get("icone_assunto") or ICONE_PADRAO,
+        "selo": dados.get("selo") or "",
+        "tom_do_selo": dados.get("tom_do_selo") or TomDoSelo.PADRAO,
+        "icone_mensagem": dados.get("icone_mensagem") or ICONE_PADRAO,
+        "bloco_apoio": dados.get("bloco_apoio") or "",
+        "icone_apoio": dados.get("icone_apoio") or "info",
+        "lista_titulo": dados.get("lista_titulo") or "",
+        "itens_lista": dados.get("itens_lista") or [],
+        "nota": dados.get("nota") or "",
+        "fechamento": dados.get("fechamento") or "",
+        "estilo_fechamento": dados.get("estilo_fechamento")
+        or EstiloDeFechamento.PILULA,
+        "valido_ate": dados.get("valido_ate"),
+    }
+
+
+def _guardar_foto(comunicacao, arquivo) -> None:
+    """Guarda a foto enviada no bucket privado, quando houver."""
+    if not arquivo:
+        return
+    try:
+        gerar_foto(
+            comunicacao,
+            conteudo=arquivo.read(),
+            nome=arquivo.name or "foto.png",
+            mime_type=getattr(arquivo, "content_type", "") or "image/png",
+        )
+    except (ErroDeStorage, ImproperlyConfigured):
+        # A foto é opcional: sem ela, o desenho usa o ícone. Nada quebra.
+        pass
 
 
 @login_required
@@ -79,6 +132,11 @@ def criar(request):
 
     if request.method != "POST":
         return _render_formulario(request, condominios=condominios, origem=origem)
+
+    # "Montar comunicado": o texto único vira o comunicado inteiro, e a tela
+    # volta preenchida para a síndica revisar. Nada é registrado ainda.
+    if request.POST.get("acao") == "montar":
+        return _montar_na_tela(request, condominios=condominios, origem=origem)
 
     condominio_da_origem = origem["condominio"] if origem else None
     formulario = ComunicacaoForm(
@@ -116,9 +174,44 @@ def criar(request):
         origem_tipo=origem["origem_tipo"] if origem else OrigemComunicado.AVULSO,
         origem_demanda=origem.get("origem_demanda") if origem else None,
         origem_manutencao=origem.get("origem_manutencao") if origem else None,
+        **_campos_do_predio(dados),
     )
+    _guardar_foto(comunicacao, dados.get("foto"))
     messages.success(request, "Comunicado registrado. Revise o texto e gere o card.")
     return redirect("comunicacao:detalhe", pk=comunicacao.pk)
+
+
+def _montar_na_tela(request, *, condominios, origem):
+    """Monta o comunicado a partir do texto único e devolve o formulário cheio.
+
+    A montagem não toca no banco: ela só preenche a tela para a revisão. Um
+    texto com dado pessoal é recusado aqui, antes de qualquer chamada à
+    inteligência, com a mensagem na tela.
+    """
+    texto = (request.POST.get("texto_do_aviso") or "").strip()
+    condominio = origem["condominio"] if origem else condominios.first()
+
+    try:
+        campos = montar_por_texto(condominio=condominio, texto=texto, origem=origem)
+    except ErroDeComunicacao as erro:
+        formulario = ComunicacaoForm(
+            condominios=condominios,
+            condominio=condominio,
+            initial={"texto_do_aviso": texto, **_iniciais_da_origem(origem)},
+        )
+        formulario.add_error("texto_do_aviso", str(erro))
+        return _render_formulario(
+            request, condominios=condominios, origem=origem, formulario=formulario, status=400
+        )
+
+    iniciais = {"texto_do_aviso": texto, "layout": LayoutComunicado.PREDIO}
+    iniciais.update(_iniciais_da_origem(origem))
+    iniciais.update(campos)
+    formulario = ComunicacaoForm(
+        condominios=condominios, condominio=condominio, initial=iniciais
+    )
+    messages.success(request, "Comunicado montado. Revise e ajuste o que quiser.")
+    return _render_formulario(request, condominios=condominios, origem=origem, formulario=formulario)
 
 
 @login_required
@@ -156,7 +249,9 @@ def editar(request, pk):
         evento_fim=dados["evento_fim"],
         areas_afetadas=dados["areas_afetadas"],
         o_que_fazer=dados["o_que_fazer"],
+        **_campos_do_predio(dados),
     )
+    _guardar_foto(comunicacao, dados.get("foto"))
     messages.success(request, "Comunicado revisado. Gere o card para atualizar a arte.")
     return redirect("comunicacao:detalhe", pk=comunicacao.pk)
 
@@ -199,6 +294,45 @@ def arquivo(request, pk):
     except (ErroDeStorage, ImproperlyConfigured) as erro:
         raise Http404("O card deste comunicado não está disponível.") from erro
     return redirect(destino)
+
+
+@login_required
+def pdf(request, pk):
+    """Entrega o PDF A4 do comunicado, para imprimir e afixar.
+
+    Vale só para o modelo do prédio: o card simples não tem versão de imprimir.
+    O desenho é o mesmo do PNG, no fundo creme. A autorização é a do próprio
+    comunicado — quem não o acompanha recebe 404.
+    """
+    comunicacao = _comunicacao_autorizada(request, pk)
+    if not comunicacao.e_do_predio:
+        raise Http404("Este comunicado não tem versão para imprimir.")
+    try:
+        conteudo = desenhar_pdf(comunicacao)
+    except (ErroDeStorage, ImproperlyConfigured) as erro:
+        raise Http404("O PDF deste comunicado não está disponível.") from erro
+
+    resposta = HttpResponse(conteudo, content_type="application/pdf")
+    resposta["Content-Disposition"] = (
+        f'inline; filename="comunicado-{comunicacao.pk}.pdf"'
+    )
+    return resposta
+
+
+@login_required
+@require_POST
+def normalizar(request, pk):
+    """Cria, em um toque, o comunicado que avisa que tudo voltou ao normal.
+
+    O novo comunicado copia o assunto e o ícone do anterior, marca o selo verde
+    e fica ligado a ele. Quem pode revisar é quem pode normalizar.
+    """
+    comunicacao = _comunicacao_para_editar(request, pk)
+    novo = avisar_normalizado(comunicacao, usuario=request.user)
+    messages.success(
+        request, "Comunicado de normalização criado. Revise o texto e gere o card."
+    )
+    return redirect("comunicacao:detalhe", pk=novo.pk)
 
 
 # -- Autorização ----------------------------------------------------------------
@@ -318,20 +452,51 @@ def _render_formulario(request, *, condominios, origem=None, formulario=None, st
         "formulario": formulario,
         "origem": origem,
         "previa": _previa_do_formulario(formulario),
+        "catalogo_icones": _catalogo_para_tela(),
         "sugestoes_de_aviso": _sugestoes_de_aviso(),
+        "precisa_normalizar": _origem_precisa_normalizar(origem),
     }
     return render(request, "pages/comunicacao/novo.html", contexto, status=status)
+
+
+def _origem_precisa_normalizar(origem) -> bool:
+    """Diz se a origem que motivou este comunicado ainda pede a volta ao normal.
+
+    Quando a demanda ou a manutenção já tem um comunicado em aberto e nada foi
+    dito de volta, a tela lembra de avisar que tudo voltou ao funcionamento.
+    """
+    if not origem:
+        return False
+    referencia = origem.get("origem_manutencao") or origem.get("origem_demanda")
+    return precisa_avisar_normalizacao(referencia) if referencia is not None else False
+
+
+def _catalogo_para_tela() -> list[dict]:
+    """O catálogo de ícones em ordem alfabética, para a grade da tela."""
+    return [
+        {"nome": nome, "glifo": glifo} for nome, glifo in sorted(CATALOGO_ICONES.items())
+    ]
 
 
 def _render_detalhe(request, comunicacao, *, formulario=None, status=200):
     """Monta a tela do comunicado com o que esta pessoa pode fazer com ele."""
     pode_editar = pode_editar_comunicacao(request.user, comunicacao)
+    # A repetição do mesmo aviso: só interessa num rascunho, antes de publicar.
+    parecidos = (
+        comunicados_parecidos(comunicacao, condominio=comunicacao.condominio)
+        if comunicacao.status == StatusComunicacao.RASCUNHO
+        else []
+    )
     contexto = {
         "comunicacao": comunicacao,
         "previa": _previa_da_comunicacao(comunicacao),
         "compartilhar": _compartilhamento(comunicacao),
         "historico": _historico_para_tela(comunicacao),
         "pode_editar": pode_editar,
+        "pode_normalizar": pode_editar
+        and comunicacao.tom_do_selo != TomDoSelo.RESOLVIDO,
+        "parecidos": parecidos,
+        "catalogo_icones": _catalogo_para_tela(),
         "sugestoes_de_aviso": _sugestoes_de_aviso(),
         "formulario": formulario
         or ComunicacaoForm(
@@ -402,7 +567,8 @@ def _iniciais_do_aviso(origem) -> dict:
 
 def _iniciais_da_comunicacao(comunicacao) -> dict:
     """O que a tela de revisão já deve trazer quando é aberta."""
-    return {
+    itens = list(comunicacao.itens_lista or [])
+    iniciais = {
         "condominio": comunicacao.condominio_id,
         "modelo": comunicacao.modelo,
         "orientacao": comunicacao.orientacao,
@@ -417,7 +583,25 @@ def _iniciais_da_comunicacao(comunicacao) -> dict:
         "evento_fim": comunicacao.evento_fim,
         "areas_afetadas": comunicacao.areas_afetadas,
         "o_que_fazer": comunicacao.o_que_fazer,
+        "layout": comunicacao.layout,
+        "icone_assunto": comunicacao.icone_assunto,
+        "selo": comunicacao.selo,
+        "tom_do_selo": comunicacao.tom_do_selo,
+        "icone_mensagem": comunicacao.icone_mensagem,
+        "bloco_apoio": comunicacao.bloco_apoio,
+        "icone_apoio": comunicacao.icone_apoio,
+        "lista_titulo": comunicacao.lista_titulo,
+        "nota": comunicacao.nota,
+        "fechamento": comunicacao.fechamento,
+        "estilo_fechamento": comunicacao.estilo_fechamento,
+        "valido_ate": comunicacao.valido_ate,
     }
+    # Os três pares da lista: o que existe preenche, o que não existe fica vazio.
+    for indice in range(3):
+        item = itens[indice] if indice < len(itens) else {}
+        iniciais[f"item_lista_{indice + 1}_icone"] = item.get("icone", "")
+        iniciais[f"item_lista_{indice + 1}_texto"] = item.get("texto", "")
+    return iniciais
 
 
 def _previa_do_formulario(formulario) -> dict:
@@ -430,7 +614,7 @@ def _previa_do_formulario(formulario) -> dict:
     """
     modelo = formulario["modelo"].value() or ModeloComunicado.AVISO
     condominio = formulario.condominio_efetivo
-    return {
+    previa = {
         "cores": cartao.cores_do_modelo(modelo, condominio=condominio),
         "condominio": getattr(condominio, "nome", "") or "",
         "titulo": formulario["titulo"].value() or "Título do comunicado",
@@ -444,11 +628,17 @@ def _previa_do_formulario(formulario) -> dict:
         "areas_afetadas": formulario["areas_afetadas"].value() or "",
         "o_que_fazer": formulario["o_que_fazer"].value() or "",
     }
+    previa.update(
+        _previa_do_predio(
+            lambda nome: formulario[nome].value(), condominio=condominio
+        )
+    )
+    return previa
 
 
 def _previa_da_comunicacao(comunicacao) -> dict:
     """A prévia do card de um comunicado já escrito."""
-    return {
+    previa = {
         "cores": cartao.cores_do_modelo(
             comunicacao.modelo, condominio=comunicacao.condominio
         ),
@@ -463,6 +653,57 @@ def _previa_da_comunicacao(comunicacao) -> dict:
         "periodo_do_evento": comunicacao.periodo_do_evento,
         "areas_afetadas": comunicacao.areas_afetadas,
         "o_que_fazer": comunicacao.o_que_fazer,
+    }
+    previa.update(
+        _previa_do_predio(
+            lambda nome: getattr(comunicacao, nome, ""),
+            condominio=comunicacao.condominio,
+            itens=comunicacao.itens_da_lista_para_tela,
+        )
+    )
+    return previa
+
+
+def _previa_do_predio(valor, *, condominio, itens=None) -> dict:
+    """Os campos do modelo do prédio prontos para a prévia na tela.
+
+    ``valor`` é o leitor de um campo pelo nome — funciona tanto para o
+    formulário quanto para um comunicado já salvo. O glifo já vem resolvido: a
+    prévia nunca depende de o navegador ter a fonte de ícones.
+    """
+    lista: list[dict] = []
+    if itens is not None:
+        lista = [
+            {"glifo": item.get("glifo") or glifo_do_icone(item.get("icone")), "texto": item["texto"]}
+            for item in itens
+        ]
+    else:
+        for indice in range(1, 4):
+            texto = (valor(f"item_lista_{indice}_texto") or "").strip()
+            if texto:
+                lista.append(
+                    {
+                        "glifo": glifo_do_icone(valor(f"item_lista_{indice}_icone")),
+                        "texto": texto,
+                    }
+                )
+    return {
+        "do_predio": (valor("layout") or LayoutComunicado.PREDIO)
+        == LayoutComunicado.PREDIO,
+        "nome_condominio": getattr(condominio, "nome", "") or "",
+        "glifo_assunto": glifo_do_icone(valor("icone_assunto")),
+        "selo": valor("selo") or "",
+        "tom_do_selo": valor("tom_do_selo") or TomDoSelo.PADRAO,
+        "glifo_mensagem": glifo_do_icone(valor("icone_mensagem")),
+        "bloco_apoio": valor("bloco_apoio") or "",
+        "glifo_apoio": glifo_do_icone(valor("icone_apoio")),
+        "lista_titulo": valor("lista_titulo") or "",
+        "itens": itens,
+        "nota": valor("nota") or "",
+        "fechamento": valor("fechamento") or "",
+        "estilo_fechamento": valor("estilo_fechamento")
+        or EstiloDeFechamento.PILULA,
+        "valido_ate": valor("valido_ate") or "",
     }
 
 

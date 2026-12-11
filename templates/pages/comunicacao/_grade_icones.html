@@ -1,0 +1,22 @@
+{% comment %}
+A grade pequena de ícones: cada desenho é um botão de escolha.
+
+Uso:
+  {% include "pages/comunicacao/_grade_icones.html" with nome_do_campo="icone_assunto" valor=formulario.icone_assunto.value catalogo_icones=catalogo_icones %}
+
+O nome do campo chega pelo formulário; o valor marca o escolhido. O glifo vem do
+catálogo fixo, o mesmo que o PNG desenha. Um ícone fora da lista nunca aparece
+aqui — a grade é a lista.
+{% endcomment %}
+<div class="eithra-grade-icones">
+  {% for icone in catalogo_icones %}
+    <label title="{{ icone.nome }}" aria-label="{{ icone.nome }}">
+      <input
+        type="radio"
+        name="{{ nome_do_campo }}"
+        value="{{ icone.nome }}"
+        {% if valor == icone.nome %}checked{% endif %}>
+      <span aria-hidden="true" style="font-family: boxicons;">{{ icone.glifo }}</span>
+    </label>
+  {% endfor %}
+</div>

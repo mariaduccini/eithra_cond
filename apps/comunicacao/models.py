@@ -26,13 +26,22 @@ from apps.demandas.models import Demanda
 from apps.manutencoes.models import Manutencao
 
 from .constants import (
+    ICONE_PADRAO,
     ICONES_DE_AVISO,
+    EstiloDeFechamento,
+    LayoutComunicado,
+    LIMITE_DA_MENSAGEM,
+    LIMITE_DA_NOTA,
     LIMITE_DAS_AREAS,
+    LIMITE_DO_BLOCO_DE_APOIO,
+    LIMITE_DO_FECHAMENTO,
     LIMITE_DO_LOCAL,
     LIMITE_DO_PUBLICO,
     LIMITE_DO_QUE_FAZER,
-    LIMITE_DA_MENSAGEM,
+    LIMITE_DO_SELO,
     LIMITE_DO_TITULO,
+    LIMITE_DO_TITULO_DA_LISTA,
+    MAXIMO_DE_ITENS_NA_LISTA,
     MIMES_DE_COMUNICADO,
     ModeloComunicado,
     OrigemComunicado,
@@ -41,7 +50,10 @@ from .constants import (
     StatusComunicacao,
     TipoDeAvisoProgramado,
     TipoEventoComunicacao,
+    TomDoSelo,
     descrever_periodo,
+    glifo_do_icone,
+    icone_do_catalogo,
 )
 
 
@@ -53,6 +65,20 @@ def _texto(valor: str | None) -> str:
 def _texto_longo(valor: str | None) -> str:
     """Preserva os parágrafos de um texto livre, sem espaços nas pontas."""
     return (valor or "").strip()
+
+
+def _itens_normalizados(valor) -> list[dict]:
+    """Limpa a lista do comunicado: no máximo três itens, sem texto vazio, com
+    o ícone dentro do catálogo."""
+    itens: list[dict] = []
+    for item in list(valor or [])[:MAXIMO_DE_ITENS_NA_LISTA]:
+        if not isinstance(item, dict):
+            continue
+        texto = _texto(item.get("texto"))
+        if not texto:
+            continue
+        itens.append({"icone": icone_do_catalogo(item.get("icone")), "texto": texto})
+    return itens
 
 
 class ComunicacaoQuerySet(models.QuerySet):
@@ -196,6 +222,114 @@ class Comunicacao(models.Model):
         blank=True,
         default="",
         help_text="A orientação curta ao morador, quando houver.",
+    )
+    # O modelo do prédio: o desenho que a síndica já usa, montado pelo texto.
+    # Todos os campos são opcionais — o comunicado mínimo é título e mensagem.
+    layout = models.CharField(
+        "Modelo do desenho",
+        max_length=10,
+        choices=LayoutComunicado.choices,
+        default=LayoutComunicado.PREDIO,
+        help_text="O modelo do prédio é o desenho novo; os comunicados antigos seguem no simples.",
+    )
+    icone_assunto = models.CharField(
+        "Ícone do assunto",
+        max_length=40,
+        blank=True,
+        default=ICONE_PADRAO,
+        help_text="Um nome do catálogo de ícones.",
+    )
+    selo = models.CharField(
+        "Selo",
+        max_length=LIMITE_DO_SELO,
+        blank=True,
+        default="",
+        help_text="A etiqueta curta ao lado do assunto: FUNCIONANDO, EM OBRAS...",
+    )
+    tom_do_selo = models.CharField(
+        "Tom do selo",
+        max_length=12,
+        choices=TomDoSelo.choices,
+        default=TomDoSelo.PADRAO,
+    )
+    icone_mensagem = models.CharField(
+        "Ícone da mensagem",
+        max_length=40,
+        blank=True,
+        default=ICONE_PADRAO,
+        help_text="O ícone ao lado da mensagem, quando não há foto.",
+    )
+    bloco_apoio = models.CharField(
+        "Bloco de apoio",
+        max_length=LIMITE_DO_BLOCO_DE_APOIO,
+        blank=True,
+        default="",
+        help_text="Uma frase de contexto que reforça a mensagem.",
+    )
+    icone_apoio = models.CharField(
+        "Ícone do apoio",
+        max_length=40,
+        blank=True,
+        default="info",
+    )
+    lista_titulo = models.CharField(
+        "Título da lista",
+        max_length=LIMITE_DO_TITULO_DA_LISTA,
+        blank=True,
+        default="",
+        help_text="Uma pílula curta acima da lista: O QUE MUDA?",
+    )
+    itens_lista = models.JSONField(
+        "Itens da lista",
+        default=list,
+        blank=True,
+        help_text="Até três itens, cada um com ícone e texto curto.",
+    )
+    nota = models.CharField(
+        "Nota",
+        max_length=LIMITE_DA_NOTA,
+        blank=True,
+        default="",
+        help_text="Uma ou duas linhas em destaque, no pé do comunicado.",
+    )
+    fechamento = models.CharField(
+        "Fechamento",
+        max_length=LIMITE_DO_FECHAMENTO,
+        blank=True,
+        default="",
+        help_text="A frase que fecha o comunicado.",
+    )
+    estilo_fechamento = models.CharField(
+        "Estilo do fechamento",
+        max_length=10,
+        choices=EstiloDeFechamento.choices,
+        default=EstiloDeFechamento.PILULA,
+    )
+    # A foto é opcional: guardada no mesmo bucket privado do card, aqui fica só
+    # a referência do objeto. Quando existe, ela entra no lugar do ícone.
+    foto = models.CharField(
+        "Foto",
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="A referência da foto no armazenamento privado, quando houver.",
+    )
+    foto_mime_type = models.CharField("Tipo da foto", max_length=120, blank=True, default="")
+    valido_ate = models.DateField(
+        "Válido até",
+        null=True,
+        blank=True,
+        help_text="Até quando o comunicado vale, quando a validade não vem do evento.",
+    )
+    # O comunicado que este normaliza. Liga a volta ao normal ao aviso anterior.
+    comunicado_anterior = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="normalizacoes",
+        verbose_name="Comunicado anterior",
+        help_text="O comunicado que este veio substituir, quando houver.",
     )
     # A origem é referência, não cópia. Os dois vínculos são opcionais e
     # exclusivos: um comunicado aponta para uma demanda, para uma manutenção, ou
@@ -422,6 +556,17 @@ class Comunicacao(models.Model):
         self.publico_descricao = _texto(self.publico_descricao)
         self.areas_afetadas = _texto(self.areas_afetadas)
         self.o_que_fazer = _texto(self.o_que_fazer)
+        # Os campos do modelo do prédio: texto em uma linha, ícones dentro do
+        # catálogo e a lista sem item vazio. Um ícone fora da lista vira o padrão.
+        self.selo = _texto(self.selo)
+        self.icone_assunto = icone_do_catalogo(self.icone_assunto)
+        self.icone_mensagem = icone_do_catalogo(self.icone_mensagem)
+        self.icone_apoio = icone_do_catalogo(self.icone_apoio)
+        self.bloco_apoio = _texto(self.bloco_apoio)
+        self.lista_titulo = _texto(self.lista_titulo)
+        self.nota = _texto(self.nota)
+        self.fechamento = _texto(self.fechamento)
+        self.itens_lista = _itens_normalizados(self.itens_lista)
         super().save(*args, **kwargs)
 
     @property
@@ -497,6 +642,41 @@ class Comunicacao(models.Model):
         if self.origem_tipo == OrigemComunicado.MANUTENCAO and self.origem_manutencao_id:
             return f"Manutenção · {self.origem_manutencao.titulo}"
         return self.get_origem_tipo_display()
+
+    # -- O modelo do prédio ---------------------------------------------------
+
+    @property
+    def e_do_predio(self) -> bool:
+        """Diz se este comunicado sai pelo desenho novo."""
+        return self.layout == LayoutComunicado.PREDIO
+
+    @property
+    def tem_foto(self) -> bool:
+        """Diz se há uma foto guardada para o lugar do ícone da mensagem."""
+        return bool((self.foto or "").strip())
+
+    @property
+    def glifo_do_assunto(self) -> str:
+        """O glifo do ícone do assunto, para a prévia na tela."""
+        return glifo_do_icone(self.icone_assunto)
+
+    @property
+    def glifo_da_mensagem(self) -> str:
+        """O glifo do ícone da mensagem, para a prévia na tela."""
+        return glifo_do_icone(self.icone_mensagem)
+
+    @property
+    def glifo_do_apoio(self) -> str:
+        """O glifo do ícone do bloco de apoio, para a prévia na tela."""
+        return glifo_do_icone(self.icone_apoio)
+
+    @property
+    def itens_da_lista_para_tela(self) -> list[dict]:
+        """Os itens da lista com o glifo já resolvido, para a prévia na tela."""
+        return [
+            {"icone": item["icone"], "glifo": glifo_do_icone(item["icone"]), "texto": item["texto"]}
+            for item in (self.itens_lista or [])
+        ]
 
 
 class HistoricoComunicacao(models.Model):

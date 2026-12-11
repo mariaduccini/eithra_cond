@@ -28,14 +28,15 @@ MIME_DO_CARD = "image/png"
 EXTENSAO_DO_CARD = "png"
 
 
-def montar_chave(*, comunicacao, extensao: str = EXTENSAO_DO_CARD) -> str:
+def montar_chave(*, comunicacao, extensao: str = EXTENSAO_DO_CARD, nome: str = "card") -> str:
     """Caminho do objeto dentro do bucket privado.
 
-    Só identificadores: o condomínio, o comunicado e a extensão. O caminho não
-    carrega dado pessoal e não permite escapar da pasta do condomínio.
+    Só identificadores: o condomínio, o comunicado e o nome do arquivo. O
+    caminho não carrega dado pessoal e não permite escapar da pasta do
+    condomínio.
     """
     return (
-        f"comunicacao/{comunicacao.condominio_id}/{comunicacao.pk}/card.{extensao}"
+        f"comunicacao/{comunicacao.condominio_id}/{comunicacao.pk}/{nome}.{extensao}"
     )
 
 

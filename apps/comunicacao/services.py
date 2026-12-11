@@ -12,14 +12,31 @@ gerado" —, e nunca se copia para lá o histórico que é da comunicação.
 """
 from __future__ import annotations
 
+import re
+
+from datetime import timedelta
+from difflib import SequenceMatcher
+
 from django.db import transaction
 from django.utils import timezone
 
 from apps.condominios import logo as logo_do_condominio
+from apps.core import llm
 from apps.core.arquivos import calcular_hash
 
-from . import arquivos, cartao
+from . import arquivos, cartao, layout_predio
 from .constants import (
+    EstiloDeFechamento,
+    LIMITE_DA_MENSAGEM_DO_PREDIO,
+    LIMITE_DA_NOTA,
+    LIMITE_DO_BLOCO_DE_APOIO,
+    LIMITE_DO_FECHAMENTO,
+    LIMITE_DO_ITEM_DA_LISTA,
+    LIMITE_DO_SELO,
+    LIMITE_DO_TITULO,
+    LIMITE_DO_TITULO_DA_LISTA,
+    MAXIMO_DE_ITENS_NA_LISTA,
+    LayoutComunicado,
     ModeloComunicado,
     OrigemComunicado,
     OrientacaoDoCard,
@@ -27,6 +44,8 @@ from .constants import (
     StatusComunicacao,
     TipoDeAvisoProgramado,
     TipoEventoComunicacao,
+    TomDoSelo,
+    icone_do_catalogo,
 )
 from .models import Comunicacao, HistoricoComunicacao
 
@@ -54,6 +73,19 @@ ROTULOS_DOS_CAMPOS = {
     "evento_fim": "fim do evento",
     "areas_afetadas": "áreas afetadas",
     "o_que_fazer": "o que fazer",
+    "layout": "modelo do desenho",
+    "icone_assunto": "ícone do assunto",
+    "selo": "selo",
+    "tom_do_selo": "tom do selo",
+    "icone_mensagem": "ícone da mensagem",
+    "bloco_apoio": "bloco de apoio",
+    "icone_apoio": "ícone do apoio",
+    "lista_titulo": "título da lista",
+    "itens_lista": "itens da lista",
+    "nota": "nota",
+    "fechamento": "fechamento",
+    "estilo_fechamento": "estilo do fechamento",
+    "valido_ate": "válido até",
 }
 
 
@@ -129,6 +161,22 @@ def criar_comunicacao(
     origem_tipo: str = OrigemComunicado.AVULSO,
     origem_demanda=None,
     origem_manutencao=None,
+    layout: str = LayoutComunicado.PREDIO,
+    icone_assunto: str = "",
+    selo: str = "",
+    tom_do_selo: str = TomDoSelo.PADRAO,
+    icone_mensagem: str = "",
+    bloco_apoio: str = "",
+    icone_apoio: str = "",
+    lista_titulo: str = "",
+    itens_lista=None,
+    nota: str = "",
+    fechamento: str = "",
+    estilo_fechamento: str = EstiloDeFechamento.PILULA,
+    foto: str = "",
+    foto_mime_type: str = "",
+    valido_ate=None,
+    comunicado_anterior=None,
 ) -> Comunicacao:
     """Registra o comunicado como rascunho e nasce o primeiro evento do histórico.
 
@@ -154,6 +202,22 @@ def criar_comunicacao(
         origem_tipo=origem_tipo,
         origem_demanda=origem_demanda,
         origem_manutencao=origem_manutencao,
+        layout=layout,
+        icone_assunto=icone_assunto or icone_do_catalogo(""),
+        selo=selo,
+        tom_do_selo=tom_do_selo,
+        icone_mensagem=icone_mensagem or icone_do_catalogo(""),
+        bloco_apoio=bloco_apoio,
+        icone_apoio=icone_apoio or "info",
+        lista_titulo=lista_titulo,
+        itens_lista=list(itens_lista or []),
+        nota=nota,
+        fechamento=fechamento,
+        estilo_fechamento=estilo_fechamento,
+        foto=foto,
+        foto_mime_type=foto_mime_type,
+        valido_ate=valido_ate,
+        comunicado_anterior=comunicado_anterior,
         status=StatusComunicacao.RASCUNHO,
         criado_por=criado_por,
     )
@@ -181,6 +245,19 @@ def editar_comunicacao(
     evento_fim=_NAO_INFORMADO,
     areas_afetadas=_NAO_INFORMADO,
     o_que_fazer=_NAO_INFORMADO,
+    layout=_NAO_INFORMADO,
+    icone_assunto=_NAO_INFORMADO,
+    selo=_NAO_INFORMADO,
+    tom_do_selo=_NAO_INFORMADO,
+    icone_mensagem=_NAO_INFORMADO,
+    bloco_apoio=_NAO_INFORMADO,
+    icone_apoio=_NAO_INFORMADO,
+    lista_titulo=_NAO_INFORMADO,
+    itens_lista=_NAO_INFORMADO,
+    nota=_NAO_INFORMADO,
+    fechamento=_NAO_INFORMADO,
+    estilo_fechamento=_NAO_INFORMADO,
+    valido_ate=_NAO_INFORMADO,
 ) -> Comunicacao:
     """Revisa o comunicado e registra, no histórico, o que mudou de verdade.
 
@@ -201,6 +278,19 @@ def editar_comunicacao(
         "evento_fim": evento_fim,
         "areas_afetadas": areas_afetadas,
         "o_que_fazer": o_que_fazer,
+        "layout": layout,
+        "icone_assunto": icone_assunto,
+        "selo": selo,
+        "tom_do_selo": tom_do_selo,
+        "icone_mensagem": icone_mensagem,
+        "bloco_apoio": bloco_apoio,
+        "icone_apoio": icone_apoio,
+        "lista_titulo": lista_titulo,
+        "itens_lista": itens_lista,
+        "nota": nota,
+        "fechamento": fechamento,
+        "estilo_fechamento": estilo_fechamento,
+        "valido_ate": valido_ate,
     }
 
     anteriores: dict[str, str] = {}
@@ -241,11 +331,12 @@ def gerar_card(comunicacao, *, usuario) -> Comunicacao:
     origem acontecem aqui — e em nenhum outro lugar. Nenhuma view gera card por
     conta própria.
 
-    O arquivo vai para o bucket antes de a referência existir: uma falha de
-    armazenamento não deixa um comunicado apontando para um card que não subiu.
+    O desenho é o do layout escolhido: o modelo do prédio desenha a página A4
+    escura; o modelo simples, o card antigo. O arquivo vai para o bucket antes de
+    a referência existir: uma falha de armazenamento não deixa um comunicado
+    apontando para um card que não subiu.
     """
-    logo_bytes = logo_do_condominio.conteudo(comunicacao.condominio)
-    conteudo = cartao.desenhar_cartao(comunicacao=comunicacao, logo_bytes=logo_bytes)
+    conteudo = desenhar_png(comunicacao)
 
     provedor, chave = arquivos.guardar_cartao(
         comunicacao=comunicacao, conteudo=conteudo
@@ -268,6 +359,65 @@ def gerar_card(comunicacao, *, usuario) -> Comunicacao:
         "Card gerado e guardado",
     )
     _lembrar_na_origem(comunicacao, usuario)
+    return comunicacao
+
+
+def desenhar_png(comunicacao, *, logo_bytes=None, foto_bytes=None) -> bytes:
+    """O PNG do comunicado, no desenho do layout escolhido."""
+    if comunicacao.e_do_predio:
+        return layout_predio.desenhar_png(
+            comunicacao,
+            logo_bytes=logo_bytes if logo_bytes is not None else _logo(comunicacao),
+            foto_bytes=foto_bytes if foto_bytes is not None else _foto(comunicacao),
+        )
+    return cartao.desenhar_cartao(
+        comunicacao=comunicacao,
+        logo_bytes=logo_bytes if logo_bytes is not None else _logo(comunicacao),
+    )
+
+
+def desenhar_pdf(comunicacao, *, logo_bytes=None, foto_bytes=None) -> bytes:
+    """O PDF A4 do comunicado, no fundo creme.
+
+    Vale só para o modelo do prédio — o card simples não tem versão de imprimir.
+    """
+    return layout_predio.desenhar_pdf(
+        comunicacao,
+        logo_bytes=logo_bytes if logo_bytes is not None else _logo(comunicacao),
+        foto_bytes=foto_bytes if foto_bytes is not None else _foto(comunicacao),
+    )
+
+
+def _logo(comunicacao) -> bytes | None:
+    """Os bytes da logo do condomínio, quando existir."""
+    try:
+        return logo_do_condominio.conteudo(comunicacao.condominio)
+    except Exception:  # noqa: BLE001 - a logo é acessório; sem ela, nada quebra
+        return None
+
+
+def _foto(comunicacao) -> bytes | None:
+    """Os bytes da foto do comunicado, quando houver — nunca do card simples."""
+    if not comunicacao.tem_foto:
+        return None
+    try:
+        return arquivos.provedor_dos_cartoes().baixar(key=comunicacao.foto)
+    except Exception:  # noqa: BLE001 - a foto é opcional; sem ela, desenha o ícone
+        return None
+
+
+def gerar_foto(comunicacao, *, conteudo: bytes, nome: str = "foto.png", mime_type: str = "image/png") -> Comunicacao:
+    """Guarda a foto do comunicado no bucket privado e registra a referência.
+
+    A foto ocupa o lugar do ícone da mensagem quando existe. O arquivo vai para
+    o bucket antes de a referência existir, como o card.
+    """
+    chave = arquivos.montar_chave(comunicacao=comunicacao, nome=f"foto-{nome}")
+    provedor = arquivos.provedor_dos_cartoes()
+    provedor.enviar(key=chave, conteudo=conteudo, content_type=mime_type)
+    comunicacao.foto = chave
+    comunicacao.foto_mime_type = mime_type
+    comunicacao.save()
     return comunicacao
 
 
@@ -308,6 +458,8 @@ def _como_texto(campo: str, valor) -> str:
         return ""
     if campo == "periodo":
         return _periodo_por_extenso(valor)
+    if campo == "valido_ate":
+        return valor.strftime("%d/%m/%Y") if valor else ""
     if campo in ("evento_inicio", "evento_fim"):
         return valor.strftime("%d/%m/%Y %H:%M") if valor else ""
     if campo == "modelo":
@@ -318,4 +470,309 @@ def _como_texto(campo: str, valor) -> str:
         return PublicoComunicado(valor).label if valor else ""
     if campo == "tipo_do_aviso":
         return TipoDeAvisoProgramado(valor).label if valor else ""
+    if campo == "tom_do_selo":
+        return TomDoSelo(valor).label if valor else ""
+    if campo == "estilo_fechamento":
+        return EstiloDeFechamento(valor).label if valor else ""
+    if campo == "layout":
+        return LayoutComunicado(valor).label if valor else ""
+    if campo == "itens_lista":
+        return " · ".join(str(item.get("texto", "")) for item in (valor or []))
     return str(valor)
+
+
+# -- O comunicado montado pelo texto --------------------------------------------
+
+# O sistema-embutido da leitura: o que a assistente recebe e o que ela devolve.
+# É instrução fixa — o modelo só pode responder o JSON pedido, com os ícones do
+# catálogo e sem inventar fato, data, empresa ou valor.
+SISTEMA_DA_MONTAGEM = (
+    "Você monta o texto de um comunicado de condomínio para os moradores, em "
+    "português do Brasil, com linguagem cordial, objetiva e simples. Responda "
+    "APENAS com um objeto JSON, sem texto em volta, com as chaves: titulo "
+    "(curto, até 3 palavras fortes, em caixa alta na arte), selo (até 4 "
+    "palavras, ou vazio), tom_do_selo (\"padrao\", \"resolvido\" ou "
+    "\"urgente\"), mensagem (de uma a três frases), bloco_apoio (uma frase de "
+    "contexto, ou vazio), lista_titulo (curto, ou vazio), itens_lista (de 0 a 3 "
+    "objetos com as chaves icone e texto, texto de até 45 caracteres), nota (de "
+    "uma a duas linhas, ou vazio), fechamento (uma frase de encerramento), "
+    "icone_assunto, icone_mensagem e icone_apoio (escolhidos APENAS da lista de "
+    "ícones permitidos). Nunca invente fato, data, empresa, valor ou nome "
+    "próprio que não esteja no texto do morador."
+)
+
+# A lista de ícones permitidos, na língua do modelo.
+_ICONES_PARA_O_MODELO = (
+    "megafone, aviso, predio, elevador, academia, agua, gota, garrafa, vento, "
+    "salitre, alerta, check, info, ferramenta, chave, limpeza, balde, calendario, "
+    "relogio, moedas, escudo, piscina, portao, carro, garagem, lixo, energia, "
+    "fogo, seguranca, camera, pessoas, porta, obra, inseto, dedetizacao, "
+    "encomenda, festa, barulho, ajardinamento, arvore, temperatura, lampada, "
+    "tomada, presente, balao"
+)
+
+_RE_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_RE_TELEFONE = re.compile(r"\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b")
+_RE_CPF = re.compile(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b")
+# Unidade seguida de um nome próprio: "apto 302 Fulano", "bloco B José".
+_RE_UNIDADE_NOME = re.compile(
+    r"\b(?:apto|apt|apartamento|unidade|ap|casa|bloco|torre|sala|cobertura|loja)"
+    r"\.?\s*\d+\s*[A-Za-zÁÉÍÓÚÂÊÔÃÕÇáéíóúâêôãõç]*\s+"
+    r"[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]{2,}",
+    re.IGNORECASE,
+)
+
+
+def texto_tem_dado_pessoal(texto: str) -> bool:
+    """Diz se o texto traz dado pessoal que não pode ir para o elevador.
+
+    A regra é a do comunicado: número de unidade junto de um nome, CPF,
+    telefone ou e-mail. Basta um deles para a montagem ser recusada.
+    """
+    alvo = texto or ""
+    return bool(
+        _RE_CPF.search(alvo)
+        or _RE_EMAIL.search(alvo)
+        or _RE_TELEFONE.search(alvo)
+        or _RE_UNIDADE_NOME.search(alvo)
+    )
+
+
+def montar_por_texto(*, condominio, texto: str, origem=None) -> dict:
+    """Monta o comunicado a partir do que a gestão escreveu.
+
+    Sem inteligência configurada, o texto vira título e mensagem, e o resto fica
+    vazio. Com ela, a assistente devolve o JSON pedido — mas os fatos vêm só do
+    que o morador escreveu e do contexto da origem; um ícone fora do catálogo
+    vira o padrão, e nada é inventado.
+
+    Recusa, antes de qualquer chamada, o texto que traz dado pessoal.
+    """
+    limpo = _texto_longo(texto)
+    if not limpo:
+        raise ErroDeComunicacao("Escreva o que você quer avisar.")
+    if texto_tem_dado_pessoal(limpo):
+        raise ErroDeComunicacao(
+            "O texto tem um dado pessoal (unidade com nome, CPF, telefone ou "
+            "e-mail). Escreva sem identificar moradores."
+        )
+
+    base = _campos_minimos(limpo)
+    if not llm.disponivel():
+        return base
+
+    pedido = _pedido_da_montagem(limpo, origem)
+    resposta = llm.pedir_json(
+        sistema=SISTEMA_DA_MONTAGEM,
+        pedido=pedido,
+        modulo="comunicacao",
+        condominio=condominio,
+    )
+    return _campos_da_ia(resposta, base)
+
+
+def _campos_minimos(texto: str) -> dict:
+    """O comunicado que se monta sem inteligência: título e mensagem."""
+    return {
+        "titulo": texto[:LIMITE_DO_TITULO].strip(),
+        "mensagem": texto,
+        "icone_assunto": icone_do_catalogo(""),
+        "icone_mensagem": icone_do_catalogo(""),
+        "tom_do_selo": TomDoSelo.PADRAO,
+    }
+
+
+def _pedido_da_montagem(texto: str, origem) -> str:
+    """O pedido: o que o morador escreveu e o que a origem já sabe."""
+    partes = [
+        f"Texto do morador: {texto}",
+        f"Ícones permitidos: {_ICONES_PARA_O_MODELO}.",
+    ]
+    contexto = contexto_da_origem(origem)
+    if contexto:
+        partes.append(
+            "Fatos da origem (use só estes, e não mencione o que não estiver aqui): "
+            + contexto
+        )
+    return "\n".join(partes)
+
+
+def _campos_da_ia(resposta, base: dict) -> dict:
+    """A resposta da assistente, já saneada contra as regras do comunicado."""
+    if not isinstance(resposta, dict):
+        return base
+
+    campos = dict(base)
+    if (titulo := _texto(resposta.get("titulo")))[:1]:
+        campos["titulo"] = titulo[:LIMITE_DO_TITULO]
+    if (mensagem := _texto_longo(resposta.get("mensagem"))):
+        campos["mensagem"] = mensagem[:LIMITE_DA_MENSAGEM_DO_PREDIO]
+
+    campos["selo"] = _texto(resposta.get("selo"))[:LIMITE_DO_SELO]
+    campos["tom_do_selo"] = _tom_valido(resposta.get("tom_do_selo"))
+    campos["bloco_apoio"] = _texto(resposta.get("bloco_apoio"))[:LIMITE_DO_BLOCO_DE_APOIO]
+    campos["lista_titulo"] = _texto(resposta.get("lista_titulo"))[:LIMITE_DO_TITULO_DA_LISTA]
+    campos["itens_lista"] = _itens_da_resposta(resposta.get("itens_lista"))
+    campos["nota"] = _texto(resposta.get("nota"))[:LIMITE_DA_NOTA]
+    campos["fechamento"] = _texto(resposta.get("fechamento"))[:LIMITE_DO_FECHAMENTO]
+    campos["icone_assunto"] = icone_do_catalogo(resposta.get("icone_assunto"))
+    campos["icone_mensagem"] = icone_do_catalogo(resposta.get("icone_mensagem"))
+    campos["icone_apoio"] = icone_do_catalogo(resposta.get("icone_apoio"))
+    return campos
+
+
+def _tom_valido(valor) -> str:
+    """O tom do selo, dentro dos três permitidos; qualquer outro é o padrão."""
+    return valor if valor in set(TomDoSelo.values) else TomDoSelo.PADRAO
+
+
+def _itens_da_resposta(valor) -> list[dict]:
+    """Os itens da lista da resposta, no máximo três e com o ícone do catálogo."""
+    itens: list[dict] = []
+    for item in list(valor or [])[:MAXIMO_DE_ITENS_NA_LISTA]:
+        if not isinstance(item, dict):
+            continue
+        texto = _texto(item.get("texto"))[:LIMITE_DO_ITEM_DA_LISTA]
+        if not texto:
+            continue
+        itens.append({"icone": icone_do_catalogo(item.get("icone")), "texto": texto})
+    return itens
+
+
+def contexto_da_origem(origem) -> str:
+    """Os fatos que a origem já sabe, para a montagem usar sem inventar.
+
+    Local, equipamento, fornecedor acionado, situação e data prevista — só o que
+    existe. Sem fornecedor ou previsão, nada é mencionado.
+    """
+    if not origem:
+        return ""
+    referencia = origem.get("origem_manutencao") or origem.get("origem_demanda")
+    if referencia is None:
+        return ""
+
+    partes: list[str] = []
+    local = getattr(referencia, "local", None)
+    nome_local = getattr(local, "nome", "") if local is not None else ""
+    equipamento = getattr(referencia, "equipamento", None)
+    nome_equipamento = getattr(equipamento, "nome", "") if equipamento is not None else ""
+
+    for rotulo, valor in (
+        ("local", nome_local),
+        ("equipamento", nome_equipamento),
+        ("fornecedor acionado", _nome_fornecedor(referencia)),
+        ("situação", _situacao(referencia)),
+        ("data prevista", _data_prevista(referencia)),
+    ):
+        if valor:
+            partes.append(f"{rotulo}: {valor}")
+    return "; ".join(partes)
+
+
+def _nome_fornecedor(referencia) -> str:
+    fornecedor = getattr(referencia, "fornecedor", None)
+    return getattr(fornecedor, "nome", "") if fornecedor is not None else ""
+
+
+def _situacao(referencia) -> str:
+    try:
+        return referencia.get_status_display()
+    except AttributeError:
+        return str(getattr(referencia, "status", "") or "")
+
+
+def _data_prevista(referencia) -> str:
+    data = getattr(referencia, "data_prevista", None) or getattr(
+        referencia, "proxima_data_prevista", None
+    )
+    return data.strftime("%d/%m/%Y") if data else ""
+
+
+# -- Situação resolvida em um toque ---------------------------------------------
+
+
+@transaction.atomic
+def avisar_normalizado(comunicacao, *, usuario) -> Comunicacao:
+    """Cria o comunicado que avisa que tudo voltou ao normal.
+
+    Copia o assunto e o ícone do comunicado anterior, marca o selo verde de
+    "FUNCIONANDO", escreve a mensagem com check e fecha em frase. O novo
+    comunicado aponta para o anterior, para que a volta ao normal fique ligada
+    ao aviso que a motivou.
+    """
+    novo = Comunicacao(
+        condominio=comunicacao.condominio,
+        modelo=ModeloComunicado.AVISO,
+        orientacao=comunicacao.orientacao,
+        titulo=comunicacao.titulo,
+        mensagem="O serviço foi concluído e tudo voltou ao funcionamento normal.",
+        local=comunicacao.local,
+        periodo=timezone.localdate(),
+        publico=comunicacao.publico,
+        publico_descricao=comunicacao.publico_descricao,
+        layout=LayoutComunicado.PREDIO,
+        icone_assunto=icone_do_catalogo(comunicacao.icone_assunto),
+        selo="FUNCIONANDO",
+        tom_do_selo=TomDoSelo.RESOLVIDO,
+        icone_mensagem="check",
+        nota="",
+        fechamento="Agradecemos a compreensão de todos.",
+        estilo_fechamento=EstiloDeFechamento.FRASE,
+        origem_tipo=comunicacao.origem_tipo,
+        origem_demanda=comunicacao.origem_demanda,
+        origem_manutencao=comunicacao.origem_manutencao,
+        comunicado_anterior=comunicacao,
+        status=StatusComunicacao.RASCUNHO,
+        criado_por=usuario,
+    )
+    novo.full_clean()
+    novo.save()
+    _registrar(novo, usuario, TipoEventoComunicacao.CRIADA, "Comunicado de normalização criado")
+    return novo
+
+
+# -- Repetição do mesmo aviso ---------------------------------------------------
+
+
+def comunicados_parecidos(comunicacao_ou_texto, *, condominio, icone_assunto: str = "", titulo: str = ""):
+    """Os comunicados ativos do mesmo condomínio que repetem este assunto.
+
+    Procura os últimos quinze dias: mesmo ícone de assunto ou título parecido
+    (semelhança a partir de 0,7). Serve para avisar a gestão antes de publicar
+    duas vezes a mesma coisa.
+    """
+    limite = timezone.now() - timedelta(days=15)
+    recentes = (
+        Comunicacao.objects.filter(condominio=condominio, ativo=True, criado_em__gte=limite)
+        .exclude(pk=getattr(comunicacao_ou_texto, "pk", None))
+        .select_related("condominio")
+    )
+    alvo_titulo = titulo or getattr(comunicacao_ou_texto, "titulo", "")
+    alvo_icone = icone_assunto or getattr(comunicacao_ou_texto, "icone_assunto", "")
+
+    parecidos = []
+    for outro in recentes:
+        mesma_icone = alvo_icone and outro.icone_assunto == alvo_icone
+        semelhante = SequenceMatcher(
+            None, (alvo_titulo or "").lower(), (outro.titulo or "").lower()
+        ).ratio()
+        if mesma_icone or semelhante >= 0.7:
+            parecidos.append(outro)
+    return parecidos
+
+
+# -- Aviso de normalização ------------------------------------------------------
+
+
+def precisa_avisar_normalizacao(origem) -> bool:
+    """Diz se a origem concluída ainda tem um comunicado a normalizar.
+
+    Vale quando existe um comunicado ligado à origem com tom diferente de
+    "resolvido" e sem um comunicado posterior que já avise a volta ao normal.
+    """
+    comunicacoes = list(getattr(origem, "comunicacoes", []).all()) if hasattr(origem, "comunicacoes") else []
+    if not comunicacoes:
+        return False
+    resolvidos = [c for c in comunicacoes if c.tom_do_selo == TomDoSelo.RESOLVIDO]
+    abertos = [c for c in comunicacoes if c.tom_do_selo != TomDoSelo.RESOLVIDO]
+    return bool(abertos) and not resolvidos

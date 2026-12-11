@@ -60,9 +60,22 @@ manda a decisão ao domínio, sempre por POST.
                 </button>
               </form>
             {% endif %}
+            {% if comunicacao.e_do_predio %}
+              <a href="{% url 'comunicacao:pdf' comunicacao.pk %}" class="btn btn-label-secondary" target="_blank" rel="noopener">
+                <i class="bx bx-printer me-1" aria-hidden="true"></i> Baixar PDF para imprimir
+              </a>
+            {% endif %}
+            {% if pode_normalizar and comunicacao.e_do_predio %}
+              <form method="post" action="{% url 'comunicacao:normalizar' comunicacao.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-label-success">
+                  <i class="bx bx-check-circle me-1" aria-hidden="true"></i> Avisar que voltou ao normal
+                </button>
+              </form>
+            {% endif %}
             {% if comunicacao.esta_pronta %}
               <a href="{% url 'comunicacao:arquivo' comunicacao.pk %}" class="btn btn-label-secondary" target="_blank" rel="noopener">
-                <i class="bx bx-download me-1" aria-hidden="true"></i> Abrir card
+                <i class="bx bx-image me-1" aria-hidden="true"></i> Baixar imagem
               </a>
               <a href="{{ compartilhar.whatsapp }}" class="btn btn-label-secondary" target="_blank" rel="noopener">
                 <i class="bx bxl-whatsapp me-1" aria-hidden="true"></i> Enviar no grupo
@@ -100,6 +113,9 @@ manda a decisão ao domínio, sempre por POST.
             <form method="post" action="{% url 'comunicacao:editar' comunicacao.pk %}" novalidate>
               {% csrf_token %}
               {{ formulario.condominio }}
+              {% if comunicacao.e_do_predio %}
+                {% include "pages/comunicacao/_campos_predio.html" with formulario=formulario catalogo_icones=catalogo_icones %}
+              {% endif %}
               <div class="row g-3" data-eithra-aviso-raiz>
                 <div class="col-12 col-lg-6">
                   {% include "pages/cadastros/_campo.html" with campo=formulario.modelo classe="mb-0" %}

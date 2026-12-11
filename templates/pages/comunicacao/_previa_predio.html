@@ -1,0 +1,133 @@
+{% comment %}
+A prévia do comunicado no modelo do prédio, desenhada com a mesma paleta e a
+mesma estrutura do PNG gerado.
+
+Uso:
+  {% include "pages/comunicacao/_previa_predio.html" with previa=previa %}
+
+O que se vê aqui é a leitura de tela do que sai no arquivo: fundo marrom, pílula
+âmbar, assunto com selo, mensagem em caixa creme, apoio, lista, nota, fechamento
+e rodapé. Nada aqui decide regra — a prévia só deixa o texto visível antes de
+virar imagem. Blocos vazios não aparecem, como no desenho final.
+
+O estilo é local de propósito: a peça inteira vive nesta marcação.
+{% endcomment %}
+<div
+  style="
+    width: 100%;
+    max-width: 22rem;
+    border-radius: .75rem;
+    overflow: hidden;
+    background: #2A120A;
+    color: #fff;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: .6rem;
+    box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .2);
+  ">
+
+  {% if previa.nome_condominio %}
+    <div style="text-align: center; font-weight: 700; font-size: .7rem; letter-spacing: .1em; text-transform: uppercase;">
+      {{ previa.nome_condominio }}
+    </div>
+  {% endif %}
+
+  <div
+    style="
+      border: 2px solid #F5A400;
+      border-radius: 999px;
+      padding: .35rem .75rem;
+      text-align: center;
+      font-weight: 700;
+      font-size: .68rem;
+      letter-spacing: .06em;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: .4rem;
+    ">
+    <span style="font-family: boxicons; color: #F5A400; font-size: 1rem;">{{ previa.glifo_assunto }}</span>
+    <span style="border-left: 2px solid #F5A400; padding-left: .5rem;">COMUNICADO AOS MORADORES</span>
+  </div>
+
+  <div style="display: flex; align-items: flex-start; gap: .5rem; margin-top: .2rem;">
+    <span style="font-family: boxicons; color: #F9C46B; font-size: 1.6rem;">{{ previa.glifo_assunto }}</span>
+    <div style="border-left: 2px solid #F5A400; padding-left: .5rem;">
+      <div style="font-weight: 800; font-size: 1rem; text-transform: uppercase; line-height: 1.1;">
+        {{ previa.titulo|default:"TÍTULO" }}
+      </div>
+      {% if previa.selo %}
+        <span
+          style="
+            display: inline-block;
+            margin-top: .3rem;
+            padding: .15rem .6rem;
+            border-radius: 999px;
+            font-size: .62rem;
+            font-weight: 800;
+            letter-spacing: .05em;
+            background: {% if previa.tom_do_selo == 'resolvido' %}#1E8E3E{% elif previa.tom_do_selo == 'urgente' %}#C62828{% else %}#F5A400{% endif %};
+            color: {% if previa.tom_do_selo == 'padrao' %}#2A120A{% else %}#fff{% endif %};
+          ">
+          {{ previa.selo|upper }}
+        </span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div style="background: #F6EEE3; border-radius: .7rem; padding: .7rem .8rem; display: flex; align-items: flex-start; gap: .5rem;">
+    <span style="font-family: boxicons; color: #2A120A; font-size: 1.3rem;">{{ previa.glifo_mensagem }}</span>
+    <div style="border-left: 2px solid #2A120A; padding-left: .5rem; color: #2A120A; font-weight: 600; font-size: .82rem;">
+      {{ previa.mensagem|default:"Escreva o comunicado."|linebreaksbr }}
+    </div>
+  </div>
+
+  {% if previa.bloco_apoio %}
+    <div style="border: 2px solid #F5A400; border-radius: .7rem; padding: .6rem .8rem; display: flex; align-items: flex-start; gap: .5rem;">
+      <span style="font-family: boxicons; color: #F5A400; font-size: 1.2rem;">{{ previa.glifo_apoio }}</span>
+      <div style="border-left: 2px solid #F5A400; padding-left: .5rem; font-weight: 600; font-size: .8rem;">
+        {{ previa.bloco_apoio }}
+      </div>
+    </div>
+  {% endif %}
+
+  {% if previa.itens %}
+    <div>
+      {% if previa.lista_titulo %}
+        <span style="display: inline-block; background: #F5A400; color: #2A120A; border-radius: 999px; padding: .15rem .6rem; font-size: .62rem; font-weight: 800; margin-bottom: .4rem;">
+          {{ previa.lista_titulo|upper }}
+        </span>
+      {% endif %}
+      <div style="display: flex; gap: .5rem;">
+        {% for item in previa.itens %}
+          <div style="flex: 1; border-left: 2px solid #F5A400; padding-left: .4rem;">
+            <span style="font-family: boxicons; color: #F9C46B; font-size: 1.1rem;">{{ item.glifo }}</span>
+            <div style="font-size: .7rem; font-weight: 600; margin-top: .2rem;">{{ item.texto }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
+  {% if previa.nota %}
+    <div style="text-align: center; font-weight: 600; font-size: .78rem;">{{ previa.nota }}</div>
+  {% endif %}
+
+  {% if previa.fechamento %}
+    {% if previa.estilo_fechamento == 'frase' %}
+      <div style="text-align: center; font-weight: 700; font-size: .95rem;">{{ previa.fechamento }}</div>
+    {% else %}
+      <div style="text-align: center;">
+        <span style="display: inline-block; background: #F5A400; color: #2A120A; border-radius: 999px; padding: .3rem .8rem; font-size: .72rem; font-weight: 800;">
+          {{ previa.fechamento }}
+        </span>
+      </div>
+    {% endif %}
+  {% endif %}
+
+  <div style="border-top: 3px solid #F5A400; padding-top: .4rem; display: flex; justify-content: space-between; font-size: .62rem; color: #F6EEE3;">
+    <span>Administração | {{ previa.nome_condominio }}</span>
+    <span>{% if previa.valido_ate %}Válido até {{ previa.valido_ate }}{% endif %}</span>
+  </div>
+</div>

@@ -11,6 +11,9 @@ aqui decide regra — a prévia só deixa o texto visível antes de virar imagem
 O estilo é local de propósito: a peça inteira vive nesta marcação e pode ser
 retirada sem deixar rastro em folha de estilo nenhuma.
 {% endcomment %}
+{% if previa.do_predio %}
+  {% include "pages/comunicacao/_previa_predio.html" with previa=previa %}
+{% else %}
 <div
   style="
     width: 100%;
@@ -89,3 +92,4 @@ retirada sem deixar rastro em folha de estilo nenhuma.
     </div>
   </div>
 </div>
+{% endif %}

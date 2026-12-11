@@ -18,4 +18,6 @@ urlpatterns = [
     path("<uuid:pk>/editar/", views.editar, name="editar"),
     path("<uuid:pk>/gerar/", views.gerar, name="gerar"),
     path("<uuid:pk>/arquivo/", views.arquivo, name="arquivo"),
+    path("<uuid:pk>/pdf/", views.pdf, name="pdf"),
+    path("<uuid:pk>/normalizar/", views.normalizar, name="normalizar"),
 ]

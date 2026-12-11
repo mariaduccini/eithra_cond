@@ -14,24 +14,50 @@ from django import forms
 from apps.condominios.models import Condominio
 
 from .constants import (
+    EstiloDeFechamento,
+    ICONE_PADRAO,
+    LayoutComunicado,
     LIMITE_DAS_AREAS,
     LIMITE_DA_MENSAGEM,
+    LIMITE_DA_MENSAGEM_DO_PREDIO,
+    LIMITE_DA_NOTA,
+    LIMITE_DO_BLOCO_DE_APOIO,
+    LIMITE_DO_FECHAMENTO,
+    LIMITE_DO_ITEM_DA_LISTA,
     LIMITE_DO_LOCAL,
     LIMITE_DO_PUBLICO,
     LIMITE_DO_QUE_FAZER,
+    LIMITE_DO_SELO,
     LIMITE_DO_TITULO,
+    LIMITE_DO_TITULO_DA_LISTA,
+    MAXIMO_DE_ITENS_NA_LISTA,
     ModeloComunicado,
     OrientacaoDoCard,
     PublicoComunicado,
     StatusComunicacao,
     TipoDeAvisoProgramado,
+    TomDoSelo,
+    icone_do_catalogo,
     montar_titulo_do_aviso,
 )
+from .services import texto_tem_dado_pessoal
 
 
 def _linha(valor: str | None) -> str:
     """Uma linha só: sem espaços repetidos e sem espaço nas pontas."""
     return " ".join((valor or "").split())
+
+
+def _bloco(tamanho: int, valor: str | None, nome: str) -> str:
+    """O texto de um bloco do prédio, recusado quando passa do limite.
+
+    A frase diz qual bloco estourou — a mesma linguagem da tela, e não um
+    "valor longo demais" genérico.
+    """
+    texto = _linha(valor)
+    if len(texto) > tamanho:
+        raise forms.ValidationError(f"Texto longo demais para o bloco {nome}.")
+    return texto
 
 
 class ComunicacaoForm(forms.Form):
@@ -177,6 +203,140 @@ class ComunicacaoForm(forms.Form):
             }
         ),
     )
+    # -- O comunicado no modelo do prédio ------------------------------------
+    #
+    # O campo único do topo: a pessoa escreve ou fala o que quer avisar, e a
+    # montagem preenche o resto. Os demais campos são a revisão do que veio —
+    # todos opcionais, porque o comunicado mínimo é título e mensagem. O texto
+    # de cada bloco é recusado no limite, com o nome do bloco na frase.
+    texto_do_aviso = forms.CharField(
+        label="O que você quer avisar?",
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "class": "form-control",
+                "rows": 3,
+                "placeholder": "Escreva com as suas palavras, ou use o microfone.",
+            }
+        ),
+    )
+    layout = forms.ChoiceField(
+        label="Modelo do desenho",
+        choices=LayoutComunicado.choices,
+        initial=LayoutComunicado.PREDIO,
+        required=False,
+        widget=forms.HiddenInput(),
+    )
+    icone_assunto = forms.CharField(required=False, widget=forms.HiddenInput())
+    selo = forms.CharField(
+        label="Selo",
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "EM OBRAS, FUNCIONANDO...",
+                "autocomplete": "off",
+            }
+        ),
+    )
+    tom_do_selo = forms.ChoiceField(
+        label="Tom do selo",
+        choices=TomDoSelo.choices,
+        initial=TomDoSelo.PADRAO,
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    icone_mensagem = forms.CharField(required=False, widget=forms.HiddenInput())
+    bloco_apoio = forms.CharField(
+        label="Bloco de apoio",
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "class": "form-control",
+                "rows": 2,
+                "placeholder": "Uma frase de contexto que reforça a mensagem.",
+            }
+        ),
+    )
+    icone_apoio = forms.CharField(required=False, widget=forms.HiddenInput())
+    lista_titulo = forms.CharField(
+        label="Título da lista",
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "O QUE MUDA?",
+                "autocomplete": "off",
+            }
+        ),
+    )
+    item_lista_1_icone = forms.CharField(required=False, widget=forms.HiddenInput())
+    item_lista_1_texto = forms.CharField(
+        label="Item 1",
+        required=False,
+        widget=forms.TextInput(
+            attrs={"class": "form-control", "autocomplete": "off"}
+        ),
+    )
+    item_lista_2_icone = forms.CharField(required=False, widget=forms.HiddenInput())
+    item_lista_2_texto = forms.CharField(
+        label="Item 2",
+        required=False,
+        widget=forms.TextInput(
+            attrs={"class": "form-control", "autocomplete": "off"}
+        ),
+    )
+    item_lista_3_icone = forms.CharField(required=False, widget=forms.HiddenInput())
+    item_lista_3_texto = forms.CharField(
+        label="Item 3",
+        required=False,
+        widget=forms.TextInput(
+            attrs={"class": "form-control", "autocomplete": "off"}
+        ),
+    )
+    nota = forms.CharField(
+        label="Nota",
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "Uma linha de destaque no pé do comunicado.",
+                "autocomplete": "off",
+            }
+        ),
+    )
+    fechamento = forms.CharField(
+        label="Fechamento",
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "Contamos com a colaboração de todos!",
+                "autocomplete": "off",
+            }
+        ),
+    )
+    estilo_fechamento = forms.ChoiceField(
+        label="Estilo do fechamento",
+        choices=EstiloDeFechamento.choices,
+        initial=EstiloDeFechamento.PILULA,
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    valido_ate = forms.DateField(
+        label="Válido até",
+        required=False,
+        input_formats=["%Y-%m-%d", "%d/%m/%Y"],
+        widget=forms.DateInput(
+            attrs={"class": "form-control", "type": "date"},
+            format="%Y-%m-%d",
+        ),
+    )
+    foto = forms.ImageField(
+        label="Foto",
+        required=False,
+        widget=forms.ClearableFileInput(attrs={"class": "form-control"}),
+    )
 
     def __init__(self, *args, condominios=None, condominio=None, instancia=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -239,6 +399,44 @@ class ComunicacaoForm(forms.Form):
     def clean_o_que_fazer(self):
         return _linha(self.cleaned_data["o_que_fazer"])
 
+    def clean_texto_do_aviso(self):
+        """Recusa, antes de qualquer coisa, o texto que identifica um morador."""
+        texto = (self.cleaned_data["texto_do_aviso"] or "").strip()
+        if texto and texto_tem_dado_pessoal(texto):
+            raise forms.ValidationError(
+                "O texto tem um dado pessoal (unidade com nome, CPF, telefone ou "
+                "e-mail). Escreva sem identificar moradores."
+            )
+        return texto
+
+    def clean_selo(self):
+        return _bloco(LIMITE_DO_SELO, self.cleaned_data["selo"], "selo")
+
+    def clean_bloco_apoio(self):
+        return _bloco(
+            LIMITE_DO_BLOCO_DE_APOIO, self.cleaned_data["bloco_apoio"], "apoio"
+        )
+
+    def clean_lista_titulo(self):
+        return _bloco(
+            LIMITE_DO_TITULO_DA_LISTA, self.cleaned_data["lista_titulo"], "título da lista"
+        )
+
+    def clean_nota(self):
+        return _bloco(LIMITE_DA_NOTA, self.cleaned_data["nota"], "nota")
+
+    def clean_fechamento(self):
+        return _bloco(LIMITE_DO_FECHAMENTO, self.cleaned_data["fechamento"], "fechamento")
+
+    def clean_icone_assunto(self):
+        return icone_do_catalogo(self.cleaned_data["icone_assunto"])
+
+    def clean_icone_mensagem(self):
+        return icone_do_catalogo(self.cleaned_data["icone_mensagem"])
+
+    def clean_icone_apoio(self):
+        return icone_do_catalogo(self.cleaned_data["icone_apoio"])
+
     def clean(self):
         """Recusa o comunicado incoerente antes que ele chegue ao domínio.
 
@@ -262,6 +460,34 @@ class ComunicacaoForm(forms.Form):
 
         if not dados.get("titulo"):
             self.add_error("titulo", "Escreva o título do comunicado.")
+
+        # O modelo do prédio tem o próprio limite de mensagem: o texto que não
+        # cabe no bloco é recusado com o nome do bloco, e nunca sai cortado.
+        if dados.get("layout") == LayoutComunicado.PREDIO:
+            if len(dados.get("mensagem") or "") > LIMITE_DA_MENSAGEM_DO_PREDIO:
+                self.add_error("mensagem", "Texto longo demais para o bloco mensagem.")
+
+        # A lista é montada dos três pares da tela, sem item vazio e com o
+        # ícone dentro do catálogo. Cada item respeita o próprio limite.
+        itens: list[dict] = []
+        for indice in range(1, MAXIMO_DE_ITENS_NA_LISTA + 1):
+            texto_item = dados.get(f"item_lista_{indice}_texto") or ""
+            if len(texto_item) > LIMITE_DO_ITEM_DA_LISTA:
+                self.add_error(
+                    f"item_lista_{indice}_texto",
+                    "Texto longo demais para o bloco item da lista.",
+                )
+                continue
+            if texto_item:
+                itens.append(
+                    {
+                        "icone": icone_do_catalogo(
+                            dados.get(f"item_lista_{indice}_icone")
+                        ),
+                        "texto": _linha(texto_item),
+                    }
+                )
+        dados["itens_lista"] = itens
         return dados
 
 
