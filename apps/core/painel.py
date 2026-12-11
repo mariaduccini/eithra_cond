@@ -231,7 +231,11 @@ def _dos_acionamentos_da_portaria(condominio, hoje):
 
 
 def _das_manutencoes(usuario, condominio, hoje):
-    """As atenções das manutenções — o que a operação precisa fazer agora."""
+    """As atenções das manutenções — o que a operação precisa fazer agora.
+
+    Quando o serviço nasceu de uma demanda, a linha leva à demanda: é lá que o
+    pedido inteiro vive, com o serviço e o histórico dele dentro.
+    """
     linhas = []
     for atencao in obter_atencoes_de_manutencoes(
         condominios=[condominio], usuario=usuario, hoje=hoje
@@ -239,6 +243,11 @@ def _das_manutencoes(usuario, condominio, hoje):
         if atencao.tipo == TipoAtencao.PROXIMA:
             continue
         manutencao = atencao.manutencao
+        destino = (
+            reverse("demandas:detalhe", args=[manutencao.demanda_origem_id])
+            if manutencao.demanda_origem_id
+            else reverse("manutencoes:detalhe", args=[manutencao.pk])
+        )
         linhas.append(
             _linha(
                 tipo="Manutenção",
@@ -252,7 +261,7 @@ def _das_manutencoes(usuario, condominio, hoje):
                     if atencao.tipo == TipoAtencao.AGUARDANDO_CONCLUSAO
                     else "Fazer"
                 ),
-                url=reverse("manutencoes:detalhe", args=[manutencao.pk]),
+                url=destino,
                 dias=(
                     atencao.dias_de_diferenca
                     if atencao.dias_de_diferenca is not None

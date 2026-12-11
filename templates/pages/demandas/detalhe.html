@@ -158,6 +158,58 @@
         </section>
       {% endif %}
 
+      {% comment %}O serviço que esta demanda contratou. A demanda pede; o
+      serviço executa — e os dois andam juntos: daqui se registra a execução e
+      se confere sem sair da demanda. O bloco existe só quando há serviço.{% endcomment %}
+      {% if servicos %}
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Serviço" %}
+          <ul class="list-unstyled mb-0">
+            {% for servico in servicos %}
+              <li class="py-2{% if not forloop.last %} border-bottom{% endif %}">
+                <div class="d-flex align-items-start justify-content-between gap-3">
+                  <div class="min-w-0">
+                    <div class="fw-medium">{{ servico.titulo }}</div>
+                    <div class="small text-body-secondary">
+                      {% if servico.fornecedor %}{{ servico.fornecedor }} · {% endif %}
+                      <span class="badge bg-label-secondary">{{ servico.situacao }}</span>
+                      {% if servico.custo_previsto is not None %} · previsto R$ {{ servico.custo_previsto }}{% endif %}
+                      {% if servico.custo_real is not None %} · real R$ {{ servico.custo_real }}{% endif %}
+                    </div>
+                    {% if servico.execucao %}
+                      <div class="small text-body-secondary mt-1">Executado em {{ servico.execucao|date:"d/m" }}</div>
+                    {% endif %}
+                    {% if servico.conferencia %}
+                      <div class="small text-body-secondary mt-1">Conferência: {{ servico.conferencia }}</div>
+                    {% endif %}
+                    {% if servico.materiais %}
+                      <div class="small text-body-secondary mt-1">
+                        {% for nome, quantidade in servico.materiais %}{{ quantidade }} {{ nome }}{% if not forloop.last %} · {% endif %}{% endfor %}
+                      </div>
+                    {% endif %}
+                    <div class="mt-1">
+                      <a href="{{ servico.url }}" class="eithra-doc-falta-acao">abrir o serviço</a>
+                    </div>
+                  </div>
+                  {% if servico.aberta %}
+                    <div class="d-flex gap-2 flex-shrink-0">
+                      <a href="{{ servico.url }}?abrir=execucao" class="eithra-acao-icone" title="Registrar execução" aria-label="Registrar execução">
+                        <i class="bx bx-wrench" aria-hidden="true"></i>
+                      </a>
+                      {% if servico.conferencia %}
+                        <a href="{{ servico.url }}?abrir=conferir" class="eithra-acao-icone" title="Conferir execução" aria-label="Conferir execução">
+                          <i class="bx bx-check-shield" aria-hidden="true"></i>
+                        </a>
+                      {% endif %}
+                    </div>
+                  {% endif %}
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+
       <section class="eithra-doc-secao">
         {% include "components/_secao.html" with titulo="Informações principais" %}
         {% if pode_editar %}
@@ -985,9 +1037,10 @@
 
   {% comment %}Concluir é uma etapa só. O ícone do cabeçalho abre esta janela, e ela
   pergunta o essencial — o que foi feito e, se houver, a prova —, sem obrigar
-  nenhum dos dois: a demanda encerra mesmo em silêncio. Quando existe manutenção
-  em aberto ligada à demanda, o aviso aparece aqui e pede a confirmação a mais;
-  nada disso substitui o serviço oficial do domínio, que é quem encerra.{% endcomment %}
+  nenhum dos dois: a demanda encerra mesmo em silêncio. O serviço corretivo que a
+  demanda abriu fecha junto com ela; se a conferência dele ainda não foi
+  aprovada, o aviso aparece aqui e a conclusão espera. Nada disso substitui o
+  serviço oficial do domínio, que é quem encerra.{% endcomment %}
   {% if pode_concluir %}
     <div
       class="modal fade{% if modal_aberto == 'concluir' %} show eithra-modal-reaberto{% endif %}"
@@ -1045,15 +1098,18 @@
               <div class="alert alert-danger mt-3 mb-0" role="alert" data-eithra-erro-de-formulario>{{ erro }}</div>
             {% endfor %}
 
-            {% if manutencao_aberta %}
+            {% comment %}Enquanto a conferência de um serviço corretivo não for
+            aprovada, a demanda não fecha: concluir aqui seria encerrar o pedido
+            com o serviço por conferir. O aviso diz o que falta e leva direto à
+            janela de conferir — o caminho para quem decide.{% endcomment %}
+            {% if servico_a_conferir %}
               <div class="alert alert-warning mt-3 mb-0" role="alert">
                 <div class="d-flex align-items-start gap-2">
                   <i class="bx bx-error-circle mt-1" aria-hidden="true"></i>
                   <div>
-                    <div>Há uma manutenção em aberto ligada a esta demanda.</div>
-                    <div class="form-check mt-2">
-                      <input class="form-check-input" type="checkbox" name="confirmar_manutencao" id="confirmar-manutencao" value="1">
-                      <label class="form-check-label" for="confirmar-manutencao">Concluir mesmo assim</label>
+                    <div>Falta aprovar a conferência do serviço antes de concluir.</div>
+                    <div class="mt-1">
+                      <a href="{% url 'manutencoes:detalhe' servico_a_conferir.pk %}?abrir=conferir" class="eithra-doc-falta-acao">Conferir o serviço</a>
                     </div>
                   </div>
                 </div>

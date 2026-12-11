@@ -2,11 +2,12 @@
 
 Concluir continua sendo o serviço oficial do domínio que encerra — a tela nova
 apenas orquestra, numa transação só, o que já existia: a mudança de situação, o
-relato e a prova que o sustenta. Estes testes prendem o contrato: o ícone só
-existe para quem tem a conclusão entre as situações que alcança; um clique
-confirma e registra; o lote dá a cada demanda o próprio evento; a manutenção em
-aberto pede a confirmação a mais; e o envio direto de quem não pode é recusado
-com 403 — ou 404, quando a demanda nem é visível para a pessoa.
+relato e a prova que o sustenta, e o serviço corretivo que a demanda abriu. Estes
+testes prendem o contrato: o ícone só existe para quem tem a conclusão entre as
+situações que alcança; um clique confirma e registra; o lote dá a cada demanda o
+próprio evento; concluir a demanda conclui o serviço que ela abriu, e só a
+conferência devida trava; e o envio direto de quem não pode é recusado com 403 —
+ou 404, quando a demanda nem é visível para a pessoa.
 
 Nenhum teste fala com armazenamento de verdade: o provider é substituído por um
 storage em memória, como no resto do módulo.
@@ -27,6 +28,7 @@ from apps.demandas.tests.apoio import (
     criar_vinculo,
     png,
 )
+from apps.manutencoes.constants import StatusManutencao
 from apps.manutencoes.services import criar_manutencao
 
 
@@ -198,10 +200,10 @@ class ConcluirEmLoteTests(BaseDeConclusao):
         self.assertEqual(resposta.status_code, 405)
 
 
-class ManutencaoAbertaTests(BaseDeConclusao):
-    """A manutenção em aberto é um aviso, não um impedimento do domínio."""
+class ServicoDaDemandaTests(BaseDeConclusao):
+    """O serviço corretivo abre e fecha com a demanda — sem confirmação a mais."""
 
-    def test_o_modal_avisa_da_manutencao_aberta(self):
+    def test_o_detalhe_mostra_o_servico_da_demanda(self):
         demanda = self._demanda()
         criar_manutencao(
             condominio=self.condominio,
@@ -213,32 +215,27 @@ class ManutencaoAbertaTests(BaseDeConclusao):
         resposta = self.client.get(reverse("demandas:detalhe", args=[demanda.pk]))
 
         self.assertEqual(resposta.status_code, 200)
-        self.assertContains(resposta, "Há uma manutenção em aberto ligada a esta demanda")
+        self.assertContains(resposta, "Trocar o rolamento")
+        self.assertNotContains(resposta, "Há uma manutenção em aberto ligada a esta demanda")
 
-    def test_concluir_com_manutencao_aberta_pede_confirmacao(self):
+    def test_concluir_a_demanda_conclui_o_servico_aberto(self):
         demanda = self._demanda()
-        criar_manutencao(
+        manutencao = criar_manutencao(
             condominio=self.condominio,
             criado_por=self.gestao,
             demanda_origem=demanda,
             titulo="Trocar o rolamento",
         )
 
-        sem_confirmar = self._concluir(demanda, texto="Encerrando mesmo assim.")
+        resposta = self._concluir(demanda, texto="Rolamento trocado e testado.")
 
-        self.assertEqual(sem_confirmar.status_code, 400)
+        self.assertEqual(resposta.status_code, 302)
         demanda.refresh_from_db()
-        self.assertEqual(demanda.status, StatusDemanda.ABERTA)
-
-        confirmando = self._concluir(
-            demanda, texto="Encerrando mesmo assim.", confirmar_manutencao="1"
-        )
-
-        self.assertEqual(confirmando.status_code, 302)
-        demanda.refresh_from_db()
+        manutencao.refresh_from_db()
         self.assertEqual(demanda.status, StatusDemanda.CONCLUIDA)
+        self.assertEqual(manutencao.status, StatusManutencao.CONCLUIDA)
 
-    def test_sem_manutencao_aberta_a_confirmacao_nao_e_pedida(self):
+    def test_sem_servico_a_demanda_conclui_normalmente(self):
         demanda = self._demanda()
 
         resposta = self._concluir(demanda, texto="Reparo concluído.")

@@ -40,7 +40,6 @@ from apps.governanca.permissoes import (
     pode_ver_governanca_em_algum,
 )
 from apps.inspecao.permissoes import pode_ver_inspecao_em_algum
-from apps.manutencoes.permissoes import pode_ver_alguma_manutencao
 from apps.portaria.permissoes import condominios_para_ver, pode_ver_portaria_em_algum
 from apps.rotinas.permissoes import pode_ver_alguma_rotina
 from apps.vision.permissoes import pode_ver_vision_em_algum
@@ -56,8 +55,9 @@ NAVIGATION = [
     },
     # -- DIA A DIA ------------------------------------------------------------
     # O que se toca todos os dias, na ordem em que a operação procura: as
-    # demandas que chegam, as manutenções que saem delas, o que se repete sem
-    # ninguém lembrar, a portaria e as câmeras do prédio.
+    # demandas que chegam, o que se repete sem ninguém lembrar, a portaria e as
+    # câmeras do prédio. A manutenção não tem item próprio: o serviço mora
+    # dentro da demanda que o pediu, e a lista dele continua no endereço.
     {
         "label": "Demandas",
         "view_name": "demandas:listagem",
@@ -66,16 +66,6 @@ NAVIGATION = [
         # condomínio enxerga o item. O menu não autoriza — a view é que decide.
         "visivel_para": pode_ver_alguma_demanda,
         "active_prefixes": ("demandas:",),
-        "secao": "DIA A DIA",
-    },
-    {
-        "label": "Manutenções",
-        "view_name": "manutencoes:listagem",
-        "icon": "bx-wrench",
-        # Módulo de quem executa e acompanha o serviço: quem vê a manutenção em
-        # algum condomínio enxerga o item. O menu não autoriza — a view decide.
-        "visivel_para": pode_ver_alguma_manutencao,
-        "active_prefixes": ("manutencoes:",),
         "secao": "DIA A DIA",
     },
     {
@@ -148,9 +138,10 @@ NAVIGATION = [
     {
         # A obra tocada aos poucos — o AVCB, a troca de bombas, a reforma do
         # hall. Entra ao lado do dia a dia da operação, porque é o que a gestão
-        # acompanha com prazos, valores e entregas. O menu não autoriza — a view
-        # é que decide.
-        "label": "Projetos",
+        # acompanha com prazos, valores e entregas. O endereço e o nome interno
+        # seguem sendo "projetos" — o que mudou foi só como a porta se chama. O
+        # menu não autoriza — a view é que decide.
+        "label": "Obras",
         "view_name": "projetos:lista",
         "icon": "bx-briefcase-alt-2",
         "visivel_para": pode_ver_governanca_em_algum,

@@ -1984,6 +1984,11 @@ def _base_da_listagem(request, condominios, filtros):
         if dados["minhas"]:
             queryset = queryset.minhas(request.user)
 
+    # O serviço avulso — o que nasceu sem demanda — tem recorte próprio, para a
+    # lista dele poder ser aberta direto da lista de demandas.
+    if request.GET.get("sem_demanda") == "1":
+        queryset = queryset.filter(demanda_origem__isnull=True)
+
     return queryset
 
 

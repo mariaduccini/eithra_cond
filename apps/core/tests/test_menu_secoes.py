@@ -51,12 +51,17 @@ class SecoesDaSindicaTests(TestCase):
         )
 
     def test_os_itens_antigos_deixaram_de_existir(self):
-        """Não há mais item de topo "Governança", "Gestão" nem "Contagem"."""
+        """Não há mais item de topo "Governança", "Gestão" nem "Contagem".
+
+        "Manutenções" também saiu: o serviço mora dentro da demanda que o pediu,
+        e a lista dele continua alcançável pelo endereço.
+        """
         navegacao = _navegacao(self.sindica)
         labels = [item["label"] for item in navegacao]
-        for antigo in ("Governança", "Gestão", "Contagem do estoque"):
+        for antigo in ("Governança", "Gestão", "Contagem do estoque", "Manutenções"):
             with self.subTest(item=antigo):
                 self.assertNotIn(antigo, labels)
+        self.assertIn("Obras", labels)
 
     def test_editar_contrato_acende_so_contratos_e_garantias(self):
         navegacao = _por_label(_navegacao(self.sindica, "governanca:editar_contrato"))

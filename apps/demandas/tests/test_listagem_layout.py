@@ -550,7 +550,12 @@ class ProjetoNaListagemTests(TestCase):
         return resposta
 
     def test_o_chip_do_projeto_aparece_na_linha(self):
-        self.assertContains(self._abrir(), "Projeto: Regularização do AVCB")
+        # A demanda ligada a projeto saiu da lista padrão: o chip aparece quando
+        # o projeto é escolhido no filtro, que é a porta para essa demanda.
+        self.assertContains(
+            self._abrir(projeto=str(self.projeto.pk)),
+            "Projeto: Regularização do AVCB",
+        )
 
     def test_o_filtro_de_projeto_recorta_a_lista(self):
         resposta = self._abrir(projeto=str(self.projeto.pk))

@@ -61,7 +61,10 @@ from apps.estoque.services import (
 )
 from apps.governanca import acervo
 from apps.governanca.permissoes import pode_gerenciar_acervo, pode_ver_acervo
+from apps.manutencoes.constants import StatusConferencia, TipoManutencao
+from apps.manutencoes.models import SITUACOES_ENCERRADAS, Manutencao
 from apps.manutencoes.permissoes import pode_criar_manutencao
+from apps.manutencoes.services import ErroDeManutencao, concluir_manutencao
 
 from . import acionamento, movimentacao, rascunhos
 from .constants import (
@@ -294,6 +297,11 @@ DIAS_PARA_ESTAR_PARADA = 7
 # A aba que cada chip abre. Só "Concluídas no mês" troca de lado; os demais
 # vivem na operação corrente.
 ABA_DO_CHIP = {"concluidas": "concluidas"}
+
+# Os grupos da lista: o que a obra acompanha e o que o escritório resolve fora
+# dela. Sem grupo escolhido, a lista mostra a demanda do dia a dia — os dois
+# lados têm porta própria, e é por ela que eles aparecem.
+GRUPOS_DA_LISTAGEM = ("obras", "gestao")
 
 # O que cada chip diz na tela: o rótulo, o ícone e o tom. O tom pinta o chip sem
 # gritar — o atraso usa o vermelho claro, a espera o laranja, a parada o cinza e
@@ -1346,9 +1354,9 @@ def concluir(request, pk):
     um), prende a evidência ao evento de conclusão e encerra a demanda pelo
     serviço oficial do domínio — nada muda de situação antes da confirmação.
 
-    A manutenção aberta ligada à demanda é um aviso, não um impedimento: o
-    domínio não proíbe concluir com serviço em curso. Concluir assim pede uma
-    confirmação a mais, e nada mais.
+    O serviço corretivo que a demanda abriu termina junto com ela: são um ato só,
+    e não dois. A exceção é a conferência devida e ainda não aprovada — aí o
+    serviço trava a conclusão, porque quem confere é que decide se ele acabou.
     """
     demanda = _demanda_para_concluir(request, pk)
     formulario = ConclusaoDaDemandaForm(request.POST, request.FILES)
@@ -1364,15 +1372,15 @@ def concluir(request, pk):
     texto = formulario.cleaned_data.get("texto") or ""
     arquivos = formulario.arquivos_enviados()
 
-    # Há uma manutenção em aberto para esta demanda e ninguém confirmou seguir
-    # mesmo assim: a tela volta com o aviso, e nada foi concluído.
-    if _manutencao_da_demanda(demanda) is not None and not request.POST.get(
-        "confirmar_manutencao"
-    ):
+    # Os serviços corretivos que continuam abertos. A conferência devida e ainda
+    # não aprovada trava: ninguém encerra o que falta conferir.
+    abertas = list(
+        demanda.manutencoes_geradas.abertas().filter(tipo=TipoManutencao.CORRETIVA)
+    )
+    travada = _servico_pendente_de_conferencia(demanda)
+    if travada is not None:
         formulario.add_error(
-            None,
-            "Há uma manutenção em aberto ligada a esta demanda. "
-            "Confirme para concluir mesmo assim.",
+            None, "Falta aprovar a conferência do serviço antes de concluir."
         )
         return _render_detalhe(
             request,
@@ -1382,12 +1390,24 @@ def concluir(request, pk):
             status=400,
         )
 
-    # A conclusão, o relato, as provas e o material são uma coisa só: ou tudo
-    # entra, ou nada entra. A prova acompanha o evento de conclusão — é o
-    # instante que ela sustenta —, e o relato ganha o evento próprio de sempre.
+    # A conclusão, o relato, as provas, o material e os serviços são uma coisa
+    # só: ou tudo entra, ou nada entra. A prova acompanha o evento de conclusão
+    # — é o instante que ela sustenta —, e o relato ganha o evento próprio de
+    # sempre. Os serviços terminam antes da demanda, para o encerramento dela
+    # encontrar o que ela abriu já resolvido.
     negativo = False
     try:
         with transaction.atomic():
+            for servico in abertas:
+                concluir_manutencao(
+                    manutencao=servico,
+                    usuario=request.user,
+                    descricao_servico=(
+                        texto
+                        or servico.descricao_servico
+                        or f"Concluída com a demanda: {demanda.titulo}"
+                    ),
+                )
             evento = alterar_status(
                 demanda=demanda,
                 usuario=request.user,
@@ -1408,7 +1428,7 @@ def concluir(request, pk):
                     evento=evento,
                 )
             negativo = _registrar_material(request, demanda)
-    except (ErroDeDemanda, ErroDeEvidencia, ErroDeStorage) as erro:
+    except (ErroDeDemanda, ErroDeEvidencia, ErroDeStorage, ErroDeManutencao) as erro:
         formulario.add_error(None, str(erro))
         return _render_detalhe(
             request,
@@ -2175,6 +2195,29 @@ def _render_listagem(
     # a lista só o oferece — e só deixa selecionar para o lote — quando a pessoa
     # tem a conclusão entre as situações que alcança.
     linhas = [_demanda_para_tela(item, request.user) for item in pagina_demandas]
+    # Os grupos: a lista mostra demanda, e os dois lados que não são o dia a dia
+    # — a obra e o escritório — têm porta e contador próprios. O serviço avulso
+    # que nasceu sem demanda continua na lista dele, e o número aparece aqui
+    # como o convite para ir vê-lo.
+    base_sem_grupo = _base_sem_grupo(request, condominios, filtros)
+    contagem_obras = (
+        base_sem_grupo.filter(projetos_vinculados__isnull=False)
+        .abertas()
+        .distinct()
+        .count()
+    )
+    contagem_gestao = (
+        base_sem_grupo.filter(area=AreaDemanda.ADMINISTRATIVA).abertas().count()
+    )
+    contagem_avulsos = (
+        Manutencao.objects.filter(
+            condominio__in=condominios,
+            tipo=TipoManutencao.CORRETIVA,
+            demanda_origem__isnull=True,
+        )
+        .abertas()
+        .count()
+    )
 
     contexto = {
         "demandas": linhas,
@@ -2183,6 +2226,15 @@ def _render_listagem(
         # quatro que abrem a lista já recortada.
         "chips": _chips_da_listagem(request, condominios, filtros, chip),
         "chip": chip,
+        "grupo": _grupo_da_listagem(request),
+        # As três portas ao lado dos filtros rápidos: a obra, o escritório e o
+        # serviço avulso, cada uma com o próprio contador.
+        "chips_de_grupo": _chips_de_grupo(
+            request, contagem_obras, contagem_gestao, contagem_avulsos
+        ),
+        "contagem_obras": contagem_obras,
+        "contagem_gestao": contagem_gestao,
+        "contagem_avulsos": contagem_avulsos,
         "pagina_demandas": pagina_demandas,
         "filtros": filtros,
         "filtros_ativos": tem_filtros(filtros),
@@ -2406,6 +2458,13 @@ def _render_detalhe(
         # pode acionar.
         "acionar": _acionar_para_tela(request, demanda),
         "relacionadas": _relacionadas_para_tela(demanda, manutencao),
+        # O serviço que esta demanda abriu, com o que ele já consumiu do
+        # estoque. A demanda é a porta: quem acompanha o pedido vê o que saiu
+        # dele sem trocar de tela.
+        "servicos": _servicos_para_tela(demanda),
+        # A conferência devida e ainda não aprovada: o que trava a conclusão da
+        # demanda, com o caminho para quem decide.
+        "servico_a_conferir": _servico_pendente_de_conferencia(demanda),
         # Quem mais pediu por esta demanda, quando outros relatos foram juntados
         # a ela. É leitura da gestão: o morador nunca vê o nome dos outros.
         "pedidos_agrupados": _pedidos_agrupados_para_tela(demanda, pode_editar),
@@ -2424,9 +2483,9 @@ def _render_detalhe(
         # pode guardar a foto ou o vídeo sem mexer na situação.
         "pode_adicionar_evidencia": pode_observar,
         # Concluir é a ação de quem encerra a demanda: o ícone abre a janela de
-        # uma etapa, e o aviso de manutenção aberta acompanha essa janela.
+        # uma etapa. O serviço corretivo que ela abriu fecha junto; só a
+        # conferência devida trava, e o aviso na janela diz isso.
         "pode_concluir": pode_concluir,
-        "manutencao_aberta": manutencao is not None,
         # Uma demanda que pede compra, ainda sem compra ligada, oferece registrar
         # a compra junto da conclusão. A demanda comum não muda de tela.
         "oferecer_compra_ao_concluir": (
@@ -2560,11 +2619,22 @@ def _demandas_filtradas(
 
 
 def _base_da_listagem(request, condominios, filtros):
-    """O universo visível já passado pelos filtros do formulário.
+    """O universo visível já passado pelos filtros do formulário e pelo grupo.
 
     Filtro não é recorte de aba nem de chip: é o que a pessoa digitou ou
     escolheu. Fica separado para a lista e os contadores dos chips lerem a mesma
-    base — assim o número do chip nunca discorda das linhas que ele mostra.
+    base — assim o número do chip nunca discorda das linhas que ele mostra. O
+    grupo entra depois, e não é filtro: é a porta por onde a lista é lida.
+    """
+    return _aplicar_grupo(_base_sem_grupo(request, condominios, filtros), request, filtros)
+
+
+def _base_sem_grupo(request, condominios, filtros):
+    """O universo visível já passado pelos filtros — sem o recorte de grupo.
+
+    É a base que os contadores dos grupos consultam: para contar quantas obras
+    ou quantas demandas de gestão existem, o recorte do grupo em vigor não pode
+    estar aplicado.
     """
     queryset = Demanda.objects.filter(
         condominio__in=condominios, ativo=True
@@ -2629,6 +2699,35 @@ def _base_da_listagem(request, condominios, filtros):
             queryset = queryset.minhas(request.user)
 
     return queryset
+
+
+def _aplicar_grupo(queryset, request, filtros):
+    """O recorte da porta por onde a lista está sendo lida.
+
+    A lista de demandas mostra demanda. O que a obra acompanha e o que o
+    escritório resolve têm porta própria — e é só por ela que aparecem. Quando a
+    pessoa escolhe uma área ou um projeto no filtro, o grupo sai do caminho: o
+    filtro é explícito, e a resposta tem que ser o recorte inteiro que ela pediu,
+    não o cruzamento com a porta.
+    """
+    grupo = _grupo_da_listagem(request)
+    if grupo == "obras":
+        return queryset.filter(projetos_vinculados__isnull=False).distinct()
+    if grupo == "gestao":
+        return queryset.filter(area=AreaDemanda.ADMINISTRATIVA)
+    if filtros.is_valid() and (
+        filtros.cleaned_data.get("area") or filtros.cleaned_data.get("projeto")
+    ):
+        return queryset
+    return queryset.filter(projetos_vinculados__isnull=True).exclude(
+        area=AreaDemanda.ADMINISTRATIVA
+    )
+
+
+def _grupo_da_listagem(request) -> str:
+    """O grupo pedido no endereço, validado — ou vazio, sem nenhum."""
+    grupo = (request.GET.get("grupo") or "").strip().lower()
+    return grupo if grupo in GRUPOS_DA_LISTAGEM else ""
 
 
 def _recorte_do_chip(queryset, chip):
@@ -2697,6 +2796,55 @@ def _chips_da_listagem(request, condominios, filtros, chip_ativo):
             }
         )
     return chips
+
+
+def _chips_de_grupo(request, contagem_obras, contagem_gestao, contagem_avulsos):
+    """As três portas que não são o dia a dia da lista.
+
+    A lista mostra demanda; a obra, o escritório e o serviço avulso têm porta e
+    contador próprios. Os dois primeiros filtram a mesma base por ``grupo``; o
+    terceiro sai da lista de demandas e abre a lista de manutenções no recorte
+    das corretivas que não vieram de demanda. O chip ativo, clicado de novo,
+    limpa o recorte.
+    """
+    grupo = _grupo_da_listagem(request)
+    avulsos = reverse("manutencoes:listagem") + "?tipo=corretiva&sem_demanda=1"
+    return [
+        {
+            "titulo": "De obras",
+            "icone": "bx-briefcase-alt-2",
+            "tom": "muted",
+            "total": contagem_obras,
+            "ativo": grupo == "obras",
+            "url": _url_com(
+                request,
+                grupo=None if grupo == "obras" else "obras",
+                chip=None,
+                page=None,
+            ),
+        },
+        {
+            "titulo": "Gestão",
+            "icone": "bx-buildings",
+            "tom": "muted",
+            "total": contagem_gestao,
+            "ativo": grupo == "gestao",
+            "url": _url_com(
+                request,
+                grupo=None if grupo == "gestao" else "gestao",
+                chip=None,
+                page=None,
+            ),
+        },
+        {
+            "titulo": "Serviços avulsos",
+            "icone": "bx-wrench",
+            "tom": "muted",
+            "total": contagem_avulsos,
+            "ativo": False,
+            "url": avulsos,
+        },
+    ]
 
 
 # -- Recorte, ordenação e endereços da listagem --------------------------------
@@ -3182,6 +3330,71 @@ def _manutencao_da_demanda(demanda):
     passado da demanda, e o histórico dela já conta essa parte.
     """
     return demanda.manutencoes_geradas.abertas().order_by("-criado_em").first()
+
+
+def _servicos_para_tela(demanda):
+    """Os serviços que esta demanda abriu, do mais recente para o mais antigo.
+
+    A manutenção é do módulo dela — quem executa, confere e conclui continua lá.
+    Aqui ela entra como serviço da demanda: o que ficou combinado, com quem, em
+    que pé está, quanto custou e o que saiu do estoque para ela. As ações
+    apontam para a tela do serviço, já aberta na janela certa.
+    """
+    from apps.estoque.models import MovimentacaoEstoque
+
+    saida = []
+    for manutencao in demanda.manutencoes_geradas.select_related("fornecedor").order_by(
+        "-criado_em"
+    ):
+        fornecedor = manutencao.fornecedor
+        saida.append(
+            {
+                "pk": manutencao.pk,
+                "titulo": manutencao.titulo,
+                "fornecedor": (
+                    fornecedor.nome_fantasia or fornecedor.nome_razao_social
+                    if fornecedor
+                    else ""
+                ),
+                "situacao": manutencao.get_status_display(),
+                "aberta": manutencao.status not in SITUACOES_ENCERRADAS,
+                "custo_previsto": manutencao.custo_previsto,
+                "custo_real": manutencao.custo_real,
+                "execucao": manutencao.data_execucao,
+                "conferencia": (
+                    manutencao.get_status_conferencia_display()
+                    if manutencao.exige_conferencia
+                    else ""
+                ),
+                "materiais": list(
+                    MovimentacaoEstoque.objects.filter(manutencao=manutencao)
+                    .select_related("item")
+                    .values_list("item__nome", "quantidade")[:10]
+                ),
+                "url": reverse("manutencoes:detalhe", args=[manutencao.pk]),
+            }
+        )
+    return saida
+
+
+def _servico_pendente_de_conferencia(demanda):
+    """O serviço corretivo aberto que ainda deve conferência, se houver algum.
+
+    É o que trava a conclusão da demanda: enquanto a conferência não for
+    aprovada, o encerramento espera por quem confere. A mesma leitura alimenta o
+    aviso da janela de conclusão e a recusa do POST.
+    """
+    return next(
+        (
+            servico
+            for servico in demanda.manutencoes_geradas.abertas().filter(
+                tipo=TipoManutencao.CORRETIVA
+            )
+            if servico.exige_conferencia
+            and servico.status_conferencia != StatusConferencia.APROVADA
+        ),
+        None,
+    )
 
 
 def _conclusao_sugerida_pela_manutencao(demanda) -> bool:

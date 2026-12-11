@@ -189,7 +189,7 @@ class ErrorPageTests(TestCase):
 class MenuDestaqueTests(TestCase):
     """O item aceso acompanha a tela aberta — inclusive nas telas de dentro.
 
-    Sem isto, abrir o detalhe de um projeto apagava o item "Projetos": só a
+    Sem isto, abrir o detalhe de uma obra apagava o item "Obras": só a
     lista acendia. O destaque vale para o módulo inteiro, e não só para a
     rota de lista.
     """
@@ -214,9 +214,8 @@ class MenuDestaqueTests(TestCase):
 
     def test_o_modulo_acende_nas_telas_de_dentro(self):
         casos = {
-            "Projetos": ("projetos:lista", "projetos:detalhe"),
+            "Obras": ("projetos:lista", "projetos:detalhe"),
             "Demandas": ("demandas:listagem", "demandas:detalhe"),
-            "Manutenções": ("manutencoes:listagem", "manutencoes:detalhe"),
             "Portaria": ("portaria:painel", "portaria:passagens"),
             "Câmeras": ("vision:cameras", "vision:visao_geral"),
             "Comunicação": ("comunicacao:listagem", "comunicacao:detalhe"),
@@ -273,4 +272,4 @@ class MenuDestaqueTests(TestCase):
     def test_o_item_nao_acende_fora_do_modulo(self):
         self.assertTrue(_esta_ativo(self._item("Painel"), "core:home"))
         self.assertFalse(_esta_ativo(self._item("Painel"), "projetos:lista"))
-        self.assertFalse(_esta_ativo(self._item("Projetos"), "demandas:listagem"))
+        self.assertFalse(_esta_ativo(self._item("Obras"), "demandas:listagem"))

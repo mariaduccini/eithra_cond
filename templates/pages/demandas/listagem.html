@@ -23,15 +23,16 @@
 
   {% comment %}
     O esqueleto da listagem — chips, busca, grade e rodapé — vem do componente
-    comum. Aqui se diz só o que é desta tela: os chips de filtro rápido, o
-    endereço que limpa o filtro e o miolo da grade. O "Limpar filtro" só existe
+    comum. Aqui se diz só o que é desta tela: os chips de filtro rápido, a
+    segunda linha com as três portas (a obra, o escritório e o serviço avulso),
+    o endereço que limpa o filtro e o miolo da grade. O "Limpar filtro" só existe
     quando há um chip ativo; sem ele, o endereço não é montado e o componente
     não o mostra.
   {% endcomment %}
   {% if chip %}
     {% querystring chip=None aba=None page=None as listagem_chip_limpar_url %}
   {% endif %}
-  {% include "components/_listagem.html" with listagem_chips=chips listagem_chips_rotulo="Filtros rápidos" listagem_busca="pages/demandas/_filtros.html" listagem_tabela="pages/demandas/_tabela.html" listagem_pagina=pagina_demandas listagem_tem_itens=demandas %}
+  {% include "components/_listagem.html" with listagem_chips=chips listagem_chips_rotulo="Filtros rápidos" listagem_chips_extra=chips_de_grupo listagem_chips_extra_rotulo="Grupos" listagem_busca="pages/demandas/_filtros.html" listagem_tabela="pages/demandas/_tabela.html" listagem_pagina=pagina_demandas listagem_tem_itens=demandas %}
 
   {% if pode_criar %}
     {% comment %}O registro é uma sessão efêmera: cada passo que o servidor
