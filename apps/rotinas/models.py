@@ -39,7 +39,7 @@ from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.condominios.models import Condominio
 from apps.core.constants import Prioridade
 from apps.demandas.models import Demanda
-from apps.manutencoes.models import Manutencao
+from apps.manutencoes.models import Manutencao, PlanoPreventivo
 
 from .constants import (
     SITUACOES_ENCERRADAS,
@@ -1128,6 +1128,13 @@ class DecisaoModeloAtividade(models.Model):
         blank=True,
         related_name="modelos_de_origem",
     )
+    plano = models.ForeignKey(
+        PlanoPreventivo,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="modelos_de_origem",
+    )
     decidido_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -1152,13 +1159,19 @@ class DecisaoModeloAtividade(models.Model):
                     models.Q(
                         estado=EstadoModeloAtividade.ATIVADA,
                         rotina__isnull=False,
+                        plano__isnull=True,
+                    )
+                    | models.Q(
+                        estado=EstadoModeloAtividade.ATIVADA,
+                        rotina__isnull=True,
+                        plano__isnull=False,
                     )
                     | (
                         ~models.Q(estado=EstadoModeloAtividade.ATIVADA)
-                        & models.Q(rotina__isnull=True)
+                        & models.Q(rotina__isnull=True, plano__isnull=True)
                     )
                 ),
-                name="decisao_modelo_ativada_tem_rotina",
+                name="decisao_modelo_tem_alvo",
             ),
         ]
         indexes = [
@@ -1185,11 +1198,23 @@ class DecisaoModeloAtividade(models.Model):
             and self.rotina.condominio_id != self.condominio_id
         ):
             erros["rotina"] = "A atividade escolhida pertence a outro condomínio."
-        if self.estado == EstadoModeloAtividade.ATIVADA and not self.rotina_id:
-            erros["rotina"] = "A ativação precisa apontar para a atividade criada."
-        if self.estado != EstadoModeloAtividade.ATIVADA and self.rotina_id:
+        if (
+            self.plano_id
+            and self.condominio_id
+            and self.plano.condominio_id != self.condominio_id
+        ):
+            erros["plano"] = "O plano escolhido pertence a outro condomínio."
+        if self.estado == EstadoModeloAtividade.ATIVADA and not (
+            self.rotina_id or self.plano_id
+        ):
             erros["rotina"] = (
-                "Somente um modelo ativado pode apontar para uma atividade."
+                "A ativação precisa apontar para a atividade ou para o plano criado."
+            )
+        if self.estado == EstadoModeloAtividade.ATIVADA and self.rotina_id and self.plano_id:
+            erros["plano"] = "A ativação aponta para uma atividade ou para um plano, nunca para os dois."
+        if self.estado != EstadoModeloAtividade.ATIVADA and (self.rotina_id or self.plano_id):
+            erros["rotina"] = (
+                "Somente um modelo ativado pode apontar para uma atividade ou plano."
             )
         if erros:
             raise ValidationError(erros)

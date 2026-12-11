@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from apps.condominios.constants import Papel
 from apps.core.constants import Prioridade
+from apps.manutencoes.models import PlanoPreventivo
 from apps.rotinas.biblioteca import (
     ErroDeBiblioteca,
     ativar_modelo,
@@ -36,6 +37,12 @@ class BibliotecaPreventivaTests(TestCase):
         self.condominio = criar_condominio("Condomínio Alfa")
         self.gestora = criar_pessoa("gestora@biblioteca.test")
         criar_vinculo(self.gestora, self.condominio, papel=Papel.SINDICA)
+        # O plano preventivo é acompanhado pela administradora do condomínio;
+        # sem ela o serviço canônico recusa a criação do plano.
+        self.administradora = criar_pessoa("administradora@biblioteca.test")
+        criar_vinculo(
+            self.administradora, self.condominio, papel=Papel.ADMINISTRADORA
+        )
         self.client.force_login(self.gestora)
         self.modelo = self.criar_modelo()
 
@@ -175,34 +182,45 @@ class BibliotecaPreventivaTests(TestCase):
         )
 
         self.assertEqual(resposta.status_code, 302)
-        rotina = RotinaRecorrente.objects.get(condominio=self.condominio)
+        plano = PlanoPreventivo.objects.get(condominio=self.condominio)
         decisao = DecisaoModeloAtividade.objects.get(
             condominio=self.condominio, modelo=self.modelo
         )
         self.assertEqual(decisao.estado, EstadoModeloAtividade.ATIVADA)
-        self.assertEqual(decisao.rotina, rotina)
-        self.assertEqual(rotina.execucoes.count(), 1)
+        self.assertEqual(decisao.plano, plano)
+        self.assertIsNone(decisao.rotina)
+        self.assertFalse(RotinaRecorrente.objects.exists())
 
     def test_ativacao_cria_rotina_e_copia_checklist_para_ocorrencia(self):
+        # Rotina da equipe (sem gatilho de equipamento): o caminho que copia o
+        # checklist do catálogo para a ocorrência continua sendo exercitado.
+        modelo = self.criar_modelo(
+            chave="teste-limpeza-caixa",
+            titulo="Limpar caixa d'água",
+            categoria="Limpeza",
+            gatilhos_equipamento=[],
+            checklist_sugerido=["Conferir nível de combustível"],
+        )
         rotina = ativar_modelo(
-            modelo=self.modelo,
+            modelo=modelo,
             condominio=self.condominio,
             usuario=self.gestora,
-            dados=self.dados_ativacao(),
+            dados=self.dados_ativacao(titulo=modelo.titulo),
         )
         decisao = DecisaoModeloAtividade.objects.get(
-            condominio=self.condominio, modelo=self.modelo
+            condominio=self.condominio, modelo=modelo
         )
 
         self.assertEqual(decisao.estado, EstadoModeloAtividade.ATIVADA)
         self.assertEqual(decisao.rotina, rotina)
+        self.assertIsNone(decisao.plano)
         self.assertEqual(rotina.execucoes.count(), 1)
         with self.assertRaisesMessage(ErroDeBiblioteca, "já foi ativado"):
             ativar_modelo(
-                modelo=self.modelo,
+                modelo=modelo,
                 condominio=self.condominio,
                 usuario=self.gestora,
-                dados=self.dados_ativacao(),
+                dados=self.dados_ativacao(titulo=modelo.titulo),
             )
         self.assertEqual(RotinaRecorrente.objects.count(), 1)
 
@@ -257,9 +275,11 @@ class BibliotecaPreventivaTests(TestCase):
             titulo="Testar grupo gerador",
             gatilhos_equipamento=[],
         )
-        rotina = RotinaRecorrente.objects.get(condominio=self.condominio)
-        rotina.ativo = False
-        rotina.save(update_fields=["ativo"])
+        plano = PlanoPreventivo.objects.get(condominio=self.condominio)
+        plano.ativo = False
+        plano.save(update_fields=["ativo"])
+        # A detecção de repetição olha rotinas e planos: mesmo o modelo de
+        # equipamento já ativado barra um novo de título equivalente.
         with self.assertRaisesMessage(ErroDeBiblioteca, "Já existe"):
             ativar_modelo(
                 modelo=outro_modelo,
@@ -267,7 +287,8 @@ class BibliotecaPreventivaTests(TestCase):
                 usuario=self.gestora,
                 dados=self.dados_ativacao(titulo=outro_modelo.titulo),
             )
-        self.assertEqual(RotinaRecorrente.objects.count(), 1)
+        self.assertEqual(PlanoPreventivo.objects.count(), 1)
+        self.assertFalse(RotinaRecorrente.objects.exists())
 
     def test_decisao_nao_se_aplica_isolada_por_condominio(self):
         outro_condominio = criar_condominio("Condomínio Beta")

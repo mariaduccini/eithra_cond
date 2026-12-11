@@ -50,6 +50,15 @@ SITUACOES_DA_LISTA = (
     ("inativas", "Inativas"),
 )
 
+# A origem da atividade na lista única: rotina da equipe ou manutenção de
+# equipamento (plano preventivo). É o recorte que a porta de entrada usa para
+# levar a pessoa direto ao que ela pediu.
+ORIGENS_DA_LISTA = (
+    ("", "Todas as atividades"),
+    ("rotina", "Rotina da equipe"),
+    ("manutencao", "Manutenção de equipamento"),
+)
+
 # Recortes da lista de execuções, na mesma ideia: o que merece atenção primeiro.
 RECORTES_DE_EXECUCOES = (
     ("pendentes", "Pendentes"),
@@ -752,6 +761,12 @@ class FiltroDeRotinasForm(forms.Form):
     situacao = forms.ChoiceField(
         label="Situação",
         choices=SITUACOES_DA_LISTA,
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
+    )
+    origem = forms.ChoiceField(
+        label="Origem",
+        choices=ORIGENS_DA_LISTA,
         required=False,
         widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
     )

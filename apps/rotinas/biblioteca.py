@@ -5,6 +5,9 @@ import unicodedata
 from django.db import transaction
 
 from apps.core.recorrencia import Periodicidade
+from apps.manutencoes.constants import FrequenciaUnidade
+from apps.manutencoes.models import PlanoPreventivo
+from apps.manutencoes.services import ErroDeManutencao, criar_plano_preventivo
 
 from .constants import TipoRotina
 from .models import (
@@ -109,20 +112,26 @@ def _motivo_curto(modelo, equipamentos, locais):
     return ""
 
 
-def _rotina_existente(modelo, rotinas):
-    """Detecção conservadora por título exato; não associa por semelhança."""
+def _modelo_de_equipamento(modelo) -> bool:
+    """Um modelo que descreve manutenção de equipamento, e não rotina da equipe.
+
+    A presença de gatilho de equipamento é a única pista que o catálogo dá para
+    dizer que a atividade nasce presa a um equipamento — e é por isso que ela
+    vira plano preventivo, não rotina.
+    """
+    return bool(modelo.gatilhos_equipamento)
+
+
+def _atividade_existente(modelo, rotinas, planos):
+    """Detecção conservadora por título exato; vale para rotina e para plano."""
     equivalentes = {_normalizar(modelo.titulo)}
     equivalentes.update(
         _normalizar(titulo) for titulo in modelo.titulos_equivalentes
     )
-    return next(
-        (
-            rotina
-            for rotina in rotinas
-            if _normalizar(rotina.titulo) in equivalentes
-        ),
-        None,
-    )
+    for atividade in (*rotinas, *planos):
+        if _normalizar(atividade.titulo) in equivalentes:
+            return atividade
+    return None
 
 
 def modelos_para_condominio(condominio):
@@ -138,10 +147,13 @@ def modelos_para_condominio(condominio):
     rotinas = list(
         RotinaRecorrente.objects.filter(condominio=condominio)
     )
+    planos = list(
+        PlanoPreventivo.objects.filter(condominio=condominio)
+    )
     decisoes = {
         decisao.modelo_id: decisao
         for decisao in DecisaoModeloAtividade.objects.filter(condominio=condominio)
-        .select_related("rotina")
+        .select_related("rotina", "plano")
     }
     sugestoes = []
     demais = []
@@ -150,7 +162,7 @@ def modelos_para_condominio(condominio):
         decisao = decisoes.get(modelo.pk)
         evidencias = _evidencias(modelo, equipamentos, locais)
         existente = (
-            _rotina_existente(modelo, rotinas)
+            _atividade_existente(modelo, rotinas, planos)
             if decisao is None or decisao.estado == EstadoModeloAtividade.DISPONIVEL
             else None
         )
@@ -211,9 +223,10 @@ def ativar_modelo(*, modelo, condominio, usuario, dados):
             "Confirme a frequência com profissional ou documentação técnica."
         )
 
-    existente = _rotina_existente(
+    existente = _atividade_existente(
         modelo,
         RotinaRecorrente.objects.filter(condominio=condominio),
+        PlanoPreventivo.objects.filter(condominio=condominio),
     )
     if existente is not None:
         raise ErroDeBiblioteca(
@@ -221,6 +234,29 @@ def ativar_modelo(*, modelo, condominio, usuario, dados):
             "de criar outra."
         )
 
+    if _modelo_de_equipamento(modelo):
+        atividade = _criar_plano_do_modelo(
+            condominio=condominio, usuario=usuario, dados=dados
+        )
+        decisao.plano = atividade
+        decisao.rotina = None
+    else:
+        atividade = _criar_rotina_do_modelo(
+            modelo=modelo, condominio=condominio, usuario=usuario, dados=dados
+        )
+        decisao.rotina = atividade
+        decisao.plano = None
+
+    decisao.estado = EstadoModeloAtividade.ATIVADA
+    decisao.decidido_por = usuario
+    decisao.observacao = ""
+    decisao.save()
+    decisao.full_clean()
+    return atividade
+
+
+def _criar_rotina_do_modelo(*, modelo, condominio, usuario, dados):
+    """Cria a rotina da equipe a partir do modelo, copiando o checklist."""
     inicio = dados["data_inicio"]
     unica = dados.get("execucao_unica", False)
     periodicidade_tipo = dados.get("periodicidade_tipo")
@@ -256,7 +292,7 @@ def ativar_modelo(*, modelo, condominio, usuario, dados):
             )
 
     try:
-        rotina = criar_rotina(
+        return criar_rotina(
             condominio=condominio,
             criado_por=usuario,
             titulo=dados["titulo"],
@@ -280,13 +316,44 @@ def ativar_modelo(*, modelo, condominio, usuario, dados):
     except ErroDeRotina as erro:
         raise ErroDeBiblioteca(str(erro)) from erro
 
-    decisao.estado = EstadoModeloAtividade.ATIVADA
-    decisao.rotina = rotina
-    decisao.decidido_por = usuario
-    decisao.observacao = ""
-    decisao.save()
-    decisao.full_clean()
-    return rotina
+
+def _criar_plano_do_modelo(*, condominio, usuario, dados):
+    """Cria o plano preventivo do equipamento a partir do modelo.
+
+    Não há checklist nem ocorrência imediata: o plano é a regra, e a manutenção
+    nasce quando a data chega. A periodicidade informada na tela é traduzida
+    para a frequência em dias, meses ou anos que o plano entende.
+    """
+    periodicidade_tipo = dados.get("periodicidade_tipo")
+    if not periodicidade_tipo:
+        raise ErroDeBiblioteca("Escolha uma periodicidade antes de ativar.")
+    intervalo = dados.get("intervalo") or 1
+    unidade, intervalo_do_plano = _frequencia_do_plano(periodicidade_tipo, intervalo)
+    try:
+        return criar_plano_preventivo(
+            condominio=condominio,
+            criado_por=usuario,
+            titulo=dados["titulo"],
+            local=dados.get("local"),
+            equipamento=dados.get("equipamento"),
+            fornecedor=dados.get("fornecedor"),
+            frequencia_unidade=unidade,
+            frequencia_intervalo=intervalo_do_plano,
+            proxima_data_prevista=dados["data_inicio"],
+        )
+    except ErroDeManutencao as erro:
+        raise ErroDeBiblioteca(str(erro)) from erro
+
+
+def _frequencia_do_plano(periodicidade_tipo, intervalo):
+    """Traduz a periodicidade da rotina para a frequência em dias/meses/anos."""
+    if periodicidade_tipo in (Periodicidade.DIARIA, Periodicidade.INTERVALO_DIAS):
+        return FrequenciaUnidade.DIAS, intervalo
+    if periodicidade_tipo == Periodicidade.SEMANAL:
+        return FrequenciaUnidade.DIAS, intervalo * 7
+    if periodicidade_tipo == Periodicidade.ANUAL:
+        return FrequenciaUnidade.ANOS, intervalo
+    return FrequenciaUnidade.MESES, intervalo
 
 
 @transaction.atomic
@@ -301,6 +368,7 @@ def marcar_nao_aplica(*, modelo, condominio, usuario, observacao):
         raise ErroDeBiblioteca("Um modelo ativado não pode ser dispensado.")
     decisao.estado = EstadoModeloAtividade.NAO_APLICA
     decisao.rotina = None
+    decisao.plano = None
     decisao.decidido_por = usuario
     decisao.observacao = (observacao or "").strip()
     decisao.save()

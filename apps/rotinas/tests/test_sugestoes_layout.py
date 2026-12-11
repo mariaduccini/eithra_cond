@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from apps.condominios.constants import Papel
 from apps.core.constants import Prioridade
+from apps.manutencoes.models import PlanoPreventivo
 from apps.rotinas.constants import Periodicidade, TipoRotina
 from apps.rotinas.models import (
     DecisaoModeloAtividade,
@@ -25,6 +26,12 @@ class SugestoesDeAtividadesTests(TestCase):
         self.condominio = criar_condominio("Condomínio Sugestões")
         self.gestora = criar_pessoa("gestora@sugestoes.test")
         criar_vinculo(self.gestora, self.condominio, papel=Papel.SINDICA)
+        # Modelos de equipamento viram plano preventivo, que é acompanhado pela
+        # administradora do condomínio.
+        self.administradora = criar_pessoa("administradora@sugestoes.test")
+        criar_vinculo(
+            self.administradora, self.condominio, papel=Papel.ADMINISTRADORA
+        )
         self.client.force_login(self.gestora)
         self.modelo = self.criar_modelo()
 
@@ -84,7 +91,9 @@ class SugestoesDeAtividadesTests(TestCase):
         )
 
         self.assertContains(resposta, "Atividade criada. Ajuste quando quiser.")
-        self.assertTrue(RotinaRecorrente.objects.filter(condominio=self.condominio).exists())
+        self.assertTrue(
+            PlanoPreventivo.objects.filter(condominio=self.condominio).exists()
+        )
         self.assertEqual(
             self.contagens(),
             {"para_ativar": 0, "ja_ativas": 1, "nao_aplicam": 0},

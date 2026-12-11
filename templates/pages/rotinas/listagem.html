@@ -2,8 +2,8 @@
 {% load static %}
 {% load eithra_forms %}
 
-{# O cadastro das rotinas: o que precisa voltar a acontecer, com o ritmo e a
-   próxima data. Cada linha leva à rotina; não há botão "visualizar". #}
+{# Atividades programadas: o que precisa voltar a acontecer. Rotina da equipe e
+   manutenção de equipamento chegam juntas, na mesma lista e na mesma porta. #}
 
 {% block title %}Atividades programadas · Eithra{% endblock %}
 
@@ -35,12 +35,42 @@
           type="button"
           class="btn btn-primary"
           data-bs-toggle="modal"
-          data-bs-target="#registrar-rotina">
-          <i class="bx bx-plus me-1" aria-hidden="true"></i> Registrar rotina
+          data-bs-target="#nova-atividade">
+          <i class="bx bx-plus me-1" aria-hidden="true"></i> Nova atividade
         </button>
       {% endif %}
     </div>
   </header>
+
+  {% comment %}Os chips recortam a lista: a origem separa rotina da equipe de
+  manutenção de equipamento, e "Vencidas" olha só o que passou da data. O mesmo
+  recorte que a lista aplica quando o chip está aceso.{% endcomment %}
+  <div class="eithra-chips-filtro mb-3" role="group" aria-label="Filtros rápidos">
+    <a class="eithra-chip-filtro{% if not origem_escolhida %} is-ativo{% endif %}"
+       href="{% querystring origem=None page=None %}"
+       {% if not origem_escolhida %}aria-current="true"{% endif %}>
+      <i class="bx bx-list-ul" aria-hidden="true"></i>
+      <span class="eithra-chip-filtro-rotulo">Todas</span>
+    </a>
+    <a class="eithra-chip-filtro{% if origem_escolhida == 'manutencao' %} is-ativo{% endif %}"
+       href="{% querystring origem='manutencao' page=None %}"
+       {% if origem_escolhida == 'manutencao' %}aria-current="true"{% endif %}>
+      <i class="bx bx-wrench" aria-hidden="true"></i>
+      <span class="eithra-chip-filtro-rotulo">Manutenção de equipamento</span>
+    </a>
+    <a class="eithra-chip-filtro{% if origem_escolhida == 'rotina' %} is-ativo{% endif %}"
+       href="{% querystring origem='rotina' page=None %}"
+       {% if origem_escolhida == 'rotina' %}aria-current="true"{% endif %}>
+      <i class="bx bx-repeat" aria-hidden="true"></i>
+      <span class="eithra-chip-filtro-rotulo">Rotina da equipe</span>
+    </a>
+    <a class="eithra-chip-filtro{% if filtros.situacao.value == 'vencidas' %} is-ativo{% endif %}"
+       href="{% querystring situacao='vencidas' page=None %}"
+       {% if filtros.situacao.value == 'vencidas' %}aria-current="true"{% endif %}>
+      <i class="bx bx-error-circle" aria-hidden="true"></i>
+      <span class="eithra-chip-filtro-rotulo">Vencidas</span>
+    </a>
+  </div>
 
   {% comment %}A busca fica à vista, porque é o que se usa no dia a dia. O resto dos
   filtros só ocupa espaço quando serve: recolhe atrás de "Filtros" e abre sozinho
@@ -63,6 +93,8 @@
           <i class="bx bx-slider-alt me-1" aria-hidden="true"></i> Filtros{% if filtros_quantos %} <span class="badge rounded-pill bg-primary ms-1">{{ filtros_quantos }}</span>{% endif %}
         </button>
       </div>
+      {# A origem acesa pelos chips precisa sobreviver ao envio dos filtros. #}
+      {% if origem_escolhida %}<input type="hidden" name="origem" value="{{ origem_escolhida }}">{% endif %}
 
       {# A faixa só ocupa espaço quando serve: abre sozinha se já há filtro valendo. #}
       <div class="collapse{% if filtros_ativos %} show{% endif %}" id="rotinas-filtros">
@@ -119,38 +151,46 @@
     {% if rotinas %}
       <div class="table-responsive d-none d-lg-block">
         <table class="table align-middle mb-0">
-          <caption class="visually-hidden">Rotinas em acompanhamento</caption>
+          <caption class="visually-hidden">Atividades programadas em acompanhamento</caption>
           <thead>
             <tr>
-              <th scope="col">Rotina</th>
+              <th scope="col">Atividade</th>
+              <th scope="col">Tipo</th>
               {% if mostrar_condominio %}<th scope="col">Condomínio</th>{% endif %}
-              <th scope="col">Responsável</th>
+              <th scope="col">Local / equipamento</th>
+              <th scope="col">Ritmo</th>
               <th scope="col">Próxima</th>
+              <th scope="col">Responsável</th>
               <th scope="col">Situação</th>
               <th scope="col" class="text-end">Ações</th>
             </tr>
           </thead>
           <tbody>
-            {% for rotina in rotinas %}
-              <tr class="{% if rotina.destaque %}eithra-linha-destaque eithra-linha-destaque--{{ rotina.destaque }}{% endif %}{% if not rotina.ativo %} eithra-linha-encerrada{% endif %}" data-href="{% url 'rotinas:detalhe' rotina.pk %}">
+            {% for linha in rotinas %}
+              <tr class="{% if linha.destaque %}eithra-linha-destaque eithra-linha-destaque--{{ linha.destaque }}{% endif %}{% if not linha.ativo %} eithra-linha-encerrada{% endif %}" data-href="{{ linha.url }}">
                 <td>
-                  <a
-                    href="{% url 'rotinas:detalhe' rotina.pk %}"
-                    class="fw-medium text-decoration-none">{{ rotina.titulo }}</a>
-                  <div class="text-body-secondary small">
-                    {{ rotina.tipo }} · {{ rotina.periodicidade }}{% if rotina.local %} · {{ rotina.local }}{% endif %}
-                  </div>
+                  <a href="{{ linha.url }}" class="fw-medium text-decoration-none">{{ linha.titulo }}</a>
+                  {% if linha.parece_repetida %}
+                    <span class="badge bg-label-warning mt-1" title="Parece repetir: {{ linha.parecida_com }}">
+                      <i class="bx bx-copy" aria-hidden="true"></i> Parece repetida
+                    </span>
+                  {% endif %}
                 </td>
-                {% if mostrar_condominio %}<td>{{ rotina.condominio }}</td>{% endif %}
-                <td>{{ rotina.responsavel }}</td>
-                <td>{{ rotina.proxima }}</td>
+                <td>{{ linha.origem_rotulo }}</td>
+                {% if mostrar_condominio %}<td>{{ linha.condominio }}</td>{% endif %}
                 <td>
-                  <span class="badge bg-label-{{ rotina.situacao_tom }}">{{ rotina.situacao }}</span>
+                  {% if linha.local %}{{ linha.local }}{% endif %}{% if linha.local and linha.equipamento %} · {% endif %}{% if linha.equipamento %}{{ linha.equipamento }}{% endif %}
+                </td>
+                <td>{{ linha.periodicidade }}</td>
+                <td>{{ linha.proxima }}</td>
+                <td>{{ linha.responsavel }}</td>
+                <td>
+                  <span class="badge bg-label-{{ linha.situacao_tom }}">{{ linha.situacao }}</span>
                 </td>
                 <td class="text-end text-nowrap">
-                  {% if rotina.acoes %}
+                  {% if linha.acoes %}
                     <div class="dropdown">
-                      {% include "pages/rotinas/acoes.html" with alvo=rotina pontos=1 %}
+                      {% include "pages/rotinas/acoes.html" with alvo=linha pontos=1 %}
                     </div>
                   {% endif %}
                 </td>
@@ -161,24 +201,27 @@
       </div>
 
       <div class="list-group list-group-flush d-lg-none">
-        {% for rotina in rotinas %}
-          <div class="list-group-item{% if rotina.destaque %} eithra-cartao-destaque--{{ rotina.destaque }}{% endif %}" data-href="{% url 'rotinas:detalhe' rotina.pk %}">
+        {% for linha in rotinas %}
+          <div class="list-group-item{% if linha.destaque %} eithra-cartao-destaque--{{ linha.destaque }}{% endif %}" data-href="{{ linha.url }}">
             <div class="d-flex justify-content-between align-items-start gap-2">
-              <a
-                href="{% url 'rotinas:detalhe' rotina.pk %}"
-                class="fw-medium text-decoration-none">{{ rotina.titulo }}</a>
-              <span class="badge bg-label-{{ rotina.situacao_tom }} flex-shrink-0">{{ rotina.situacao }}</span>
+              <a href="{{ linha.url }}" class="fw-medium text-decoration-none">{{ linha.titulo }}</a>
+              <span class="badge bg-label-{{ linha.situacao_tom }} flex-shrink-0">{{ linha.situacao }}</span>
             </div>
+            {% if linha.parece_repetida %}
+              <span class="badge bg-label-warning mt-1">
+                <i class="bx bx-copy" aria-hidden="true"></i> Parece repetida: {{ linha.parecida_com }}
+              </span>
+            {% endif %}
             <div class="text-body-secondary small mt-1">
-              {{ rotina.tipo }} · {{ rotina.periodicidade }}{% if rotina.local %} · {{ rotina.local }}{% endif %}
+              {{ linha.origem_rotulo }} · {{ linha.periodicidade }}{% if linha.local %} · {{ linha.local }}{% endif %}
             </div>
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
               <span class="text-body-secondary small">
-                Próxima: {{ rotina.proxima }}{% if mostrar_condominio %} · {{ rotina.condominio }}{% endif %}
+                Próxima: {{ linha.proxima }}{% if mostrar_condominio %} · {{ linha.condominio }}{% endif %}
               </span>
-              {% if rotina.acoes %}
+              {% if linha.acoes %}
                 <div class="dropdown">
-                  {% include "pages/rotinas/acoes.html" with alvo=rotina %}
+                  {% include "pages/rotinas/acoes.html" with alvo=linha %}
                 </div>
               {% endif %}
             </div>
@@ -187,9 +230,9 @@
       </div>
     {% else %}
       {% if filtros_ativos %}
-        {% include "components/state.html" with state_icon="bx-search" state_title="Nenhum resultado encontrado" state_message="Nenhuma rotina deste condomínio corresponde aos filtros aplicados. Limpe os filtros para ver a lista inteira." %}
+        {% include "components/state.html" with state_icon="bx-search" state_title="Nenhum resultado encontrado" state_message="Nenhuma atividade deste condomínio corresponde aos filtros aplicados. Limpe os filtros para ver a lista inteira." %}
       {% else %}
-        {% include "components/state.html" with state_icon="bx-repeat" state_title="Nenhuma rotina em vista" state_message="Quando algo precisar voltar a acontecer, registre a rotina aqui." %}
+        {% include "components/state.html" with state_icon="bx-repeat" state_title="Nenhuma atividade em vista" state_message="Quando algo precisar voltar a acontecer, registre a atividade aqui." %}
       {% endif %}
     {% endif %}
     <div class="card-body pt-3">
@@ -198,6 +241,42 @@
   </div>
 
   {% if pode_criar and formulario_rotina %}
+    {% comment %}A porta é uma só: quem chega clica em "Nova atividade" e escolhe o
+    que precisa voltar a acontecer. Manutenção de equipamento abre o modal de
+    plano, que vive na tela de planos; rotina da equipe abre o modal daqui.{% endcomment %}
+    <div
+      class="modal fade"
+      id="nova-atividade"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="nova-atividade-titulo"
+      aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="nova-atividade-titulo">Nova atividade programada</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <p class="text-body-secondary">O que precisa voltar a acontecer?</p>
+            <div class="d-grid gap-2">
+              <a href="{% url 'manutencoes:planos' %}?abrir=criar" class="btn btn-label-primary btn-lg text-start">
+                <i class="bx bx-wrench me-2" aria-hidden="true"></i> Manutenção de equipamento
+              </a>
+              <button
+                type="button"
+                class="btn btn-label-secondary btn-lg text-start"
+                data-bs-dismiss="modal"
+                data-bs-toggle="modal"
+                data-bs-target="#registrar-rotina">
+                <i class="bx bx-repeat me-2" aria-hidden="true"></i> Rotina da equipe
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div
       class="modal fade{% if modal_aberto == 'criar' %} show{% endif %}"
       id="registrar-rotina"
@@ -217,7 +296,7 @@
             value="{% if formulario_rotina.data_inicio.value %}{{ formulario_rotina.data_inicio.value }}{% else %}{% now 'Y-m-d' %}{% endif %}">
 
           <div class="modal-header">
-            <h5 class="modal-title" id="registrar-rotina-titulo">Nova atividade programada</h5>
+            <h5 class="modal-title" id="registrar-rotina-titulo">Nova rotina da equipe</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
           </div>
 

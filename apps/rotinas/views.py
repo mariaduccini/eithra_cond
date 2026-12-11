@@ -34,6 +34,10 @@ from apps.core.filtros import quantos_filtros, tem_filtros
 from apps.core.paginacao import paginar_do_pedido
 from apps.estoque.permissoes import pode_ver_estoque
 from apps.estoque.services import material_da_ocorrencia
+from apps.manutencoes.models import PlanoPreventivo
+from apps.manutencoes.permissoes import (
+    condominios_para_criar as condominios_para_criar_plano,
+)
 
 from .biblioteca import (
     ErroDeBiblioteca,
@@ -958,7 +962,12 @@ def _cadastros_ativos_entre(modelo, condominios):
 
 
 def _render_listagem(request, condominios, *, formulario=None, modal=None, status=200):
-    """Monta a lista de rotinas com os filtros aplicados e o formulário de nova."""
+    """Monta a lista única de atividades programadas.
+
+    Rotina da equipe e manutenção de equipamento chegam juntas, na ordem de
+    atenção. A porta é uma só: quem chega pela origem "Manutenção de
+    equipamento" vê só os planos; "Rotina da equipe" vê só as rotinas.
+    """
     filtros = FiltroDeRotinasForm(
         request.GET or None,
         condominios=condominios,
@@ -966,9 +975,11 @@ def _render_listagem(request, condominios, *, formulario=None, modal=None, statu
         locais=_cadastros_ativos_entre(LocalOperacional, condominios),
         equipamentos=_cadastros_ativos_entre(Equipamento, condominios),
     )
-    pagina_rotinas = paginar_do_pedido(
-        _rotinas_filtradas(request, condominios, filtros), request.GET
-    )
+    # O aviso de repetição precisa ver a lista inteira, e não só a página: um
+    # par pode ter metade dos dois lados em páginas diferentes.
+    atividades = _atividades_filtradas(request, condominios, filtros)
+    _marcar_parecidas(atividades)
+    pagina_rotinas = paginar_do_pedido(atividades, request.GET)
     pode_criar_condominios = condominios_para_criar(request.user)
     pode_criar = pode_criar_condominios.exists()
 
@@ -976,7 +987,7 @@ def _render_listagem(request, condominios, *, formulario=None, modal=None, statu
         formulario = RotinaForm(condominios=pode_criar_condominios)
 
     contexto = {
-        "rotinas": [_rotina_para_tela(item, request.user) for item in pagina_rotinas],
+        "rotinas": list(pagina_rotinas),
         "pagina_rotinas": pagina_rotinas,
         "filtros": filtros,
         "filtros_ativos": tem_filtros(filtros),
@@ -987,6 +998,11 @@ def _render_listagem(request, condominios, *, formulario=None, modal=None, statu
         "modal_aberto": modal,
         "mostrar_condominio": condominios.count() > 1,
         "resumo_da_rotina": RESUMO_DA_ROTINA,
+        # A origem vem do formulário já limpo: é a mesma leitura que recortou a
+        # lista, para o chip aceso nunca discordar do que está na tela.
+        "origem_escolhida": (
+            filtros.cleaned_data.get("origem") if filtros.is_valid() else ""
+        ),
         # Ditar é escrever: o microfone só se oferece onde a pessoa poderia
         # registrar rotina — a mesma permissão que o serviço de transcrição
         # confere no backend, para o botão nunca dar em nada.
@@ -1228,7 +1244,11 @@ def revisar_modelo_preventivo(request, chave):
     )
     if request.method == "POST" and formulario.is_valid():
         try:
-            rotina = ativar_modelo(
+            # A ativação devolve uma rotina ou um plano, conforme o modelo. Quem
+            # grava não escolhe o tipo: o próprio modelo decide. Por isso a volta
+            # é para a lista, que mostra as duas origens juntas — e não para a
+            # ficha de uma rotina que pode nem ter sido criada.
+            ativar_modelo(
                 modelo=modelo,
                 condominio=condominio,
                 usuario=request.user,
@@ -1240,7 +1260,7 @@ def revisar_modelo_preventivo(request, chave):
             messages.success(
                 request, "Atividade programada criada e vinculada ao modelo."
             )
-            return redirect("rotinas:detalhe", pk=rotina.pk)
+            return redirect("rotinas:listagem")
 
     return render(
         request,
@@ -1508,6 +1528,78 @@ def _rotinas_filtradas(request, condominios, filtros):
     return queryset.na_ordem_de_atencao()
 
 
+def _planos_filtrados(request, condominios, filtros):
+    """Os planos preventivos com os mesmos filtros essenciais da lista.
+
+    O plano não tem "tipo" de rotina: quando o filtro pede um tipo, a resposta
+    honesta é "nenhum plano" — não inventar uma classificação que ele não tem.
+    """
+    consulta = PlanoPreventivo.objects.filter(
+        condominio__in=condominios
+    ).select_related("condominio", "responsavel", "local", "equipamento")
+
+    if filtros.is_valid():
+        dados = filtros.cleaned_data
+        if dados["tipo"]:
+            return consulta.none()
+        if dados["condominio"]:
+            consulta = consulta.filter(condominio=dados["condominio"])
+        if dados["responsavel"]:
+            consulta = consulta.filter(responsavel=dados["responsavel"])
+        if dados["local"]:
+            consulta = consulta.filter(local=dados["local"])
+        if dados["equipamento"]:
+            consulta = consulta.filter(equipamento=dados["equipamento"])
+
+        hoje = timezone.localdate()
+        situacao = dados["situacao"]
+        if situacao == "ativas":
+            consulta = consulta.filter(ativo=True)
+        elif situacao == "vencidas":
+            consulta = consulta.filter(ativo=True, proxima_data_prevista__lt=hoje)
+        elif situacao == "proximas":
+            consulta = consulta.filter(
+                ativo=True,
+                proxima_data_prevista__gte=hoje,
+                proxima_data_prevista__lte=hoje + timezone.timedelta(days=7),
+            )
+        elif situacao == "sem_proxima":
+            # O plano tem sempre uma próxima data: esse recorte é só de rotina.
+            consulta = consulta.none()
+        elif situacao == "inativas":
+            consulta = consulta.filter(ativo=False)
+
+        if dados["busca"]:
+            termo = dados["busca"]
+            consulta = consulta.filter(
+                Q(titulo__icontains=termo) | Q(descricao__icontains=termo)
+            )
+
+    return consulta
+
+
+def _atividades_filtradas(request, condominios, filtros):
+    """Rotinas e planos na mesma lista, já na ordem de atenção.
+
+    A origem recorta o conjunto antes de qualquer outra coisa: quem chega pela
+    porta "Manutenção de equipamento" não precisa ver a rotina da equipe, e
+    vice-versa.
+    """
+    origem = filtros.cleaned_data.get("origem") if filtros.is_valid() else ""
+    atividades = []
+    if origem != "manutencao":
+        atividades.extend(
+            _rotina_para_tela(item, request.user)
+            for item in _rotinas_filtradas(request, condominios, filtros)
+        )
+    if origem != "rotina":
+        atividades.extend(
+            _plano_para_a_lista(item, request.user)
+            for item in _planos_filtrados(request, condominios, filtros)
+        )
+    return _na_ordem_de_atencao(atividades)
+
+
 def _execucoes_filtradas(request, condominios, filtros):
     """Aplica os filtros essenciais e devolve as ocorrências na ordem de atenção."""
     queryset = execucoes_para_ver(request.user).filter(
@@ -1696,7 +1788,152 @@ def _rotina_para_tela(rotina, usuario=None) -> dict:
         "ativo": rotina.ativo,
         "destaque": destaque_da_linha(tom, encerrada=not rotina.ativo),
         "acoes": _acoes_da_rotina(rotina, usuario),
+        # O que a lista única precisa além da linha da rotina: a origem, o
+        # endereço que abre a ficha e as chaves que só a ordenação usa.
+        "tipo_chave": "rotina",
+        "origem_rotulo": "Rotina da equipe",
+        "url": reverse("rotinas:detalhe", args=[rotina.pk]),
+        "parece_repetida": False,
+        "parecida_com": "",
+        "equipamento_id": rotina.equipamento_id,
+        "_ordem": rotina.proxima_execucao,
+        "_vencida": bool(
+            rotina.ativo
+            and rotina.proxima_execucao
+            and rotina.proxima_execucao < timezone.localdate()
+        ),
     }
+
+
+# -- Os planos preventivos na lista única ---------------------------------------
+#
+# O plano vive em outro app, mas entra na mesma lista: a pessoa não precisa
+# saber onde cada regra mora. A linha do plano imita a da rotina — mesmas
+# colunas —, e o que é próprio dele (o ritmo em dias/meses/anos e a edição, que
+# acontece na tela de planos) aparece traduzido aqui.
+
+
+def _ritmo_do_plano(plano) -> str:
+    """A frequência do plano em palavras simples, como a da rotina."""
+    intervalo = plano.frequencia_intervalo or 1
+    unidade = plano.get_frequencia_unidade_display().lower()
+    if intervalo == 1:
+        return {"dias": "Todo dia", "meses": "Todo mês", "anos": "Todo ano"}.get(
+            plano.frequencia_unidade, f"A cada 1 {unidade}"
+        )
+    return f"A cada {intervalo} {unidade}"
+
+
+def _situacao_do_plano(plano):
+    """Como o plano deve ser lido agora, na mesma linguagem da rotina."""
+    if not plano.ativo:
+        return "Inativa", "secondary"
+    if plano.proxima_data_prevista is None:
+        return "Sem próxima", "warning"
+    if plano.proxima_data_prevista < timezone.localdate():
+        return "Vencida", "danger"
+    return "Ativa", "success"
+
+
+def _acoes_do_plano(plano, usuario) -> list[dict]:
+    """As ações da linha do plano — hoje, só abrir a edição onde ela vive."""
+    if usuario is None:
+        return []
+    if not condominios_para_criar_plano(usuario).filter(
+        pk=plano.condominio_id
+    ).exists():
+        return []
+    return [
+        {
+            "label": "Editar",
+            "icon": "bx-pencil",
+            "url": f"{reverse('manutencoes:planos')}?abrir=editar&item={plano.pk}",
+            "post": False,
+        }
+    ]
+
+
+def _plano_para_a_lista(plano, usuario=None) -> dict:
+    """O plano como a linha da lista única precisa dele."""
+    situacao, tom = _situacao_do_plano(plano)
+    return {
+        "pk": plano.pk,
+        "titulo": plano.titulo,
+        "tipo": "Manutenção de equipamento",
+        "periodicidade": _ritmo_do_plano(plano),
+        "condominio": plano.condominio.nome,
+        "responsavel": _nome_de(plano.responsavel),
+        "local": plano.local.nome if plano.local else "",
+        "equipamento": plano.equipamento.nome if plano.equipamento else "",
+        "proxima": _data_por_extenso(plano.proxima_data_prevista),
+        "situacao": situacao,
+        "situacao_tom": tom,
+        "ativo": plano.ativo,
+        "destaque": destaque_da_linha(tom, encerrada=not plano.ativo),
+        "acoes": _acoes_do_plano(plano, usuario),
+        "tipo_chave": "plano",
+        "origem_rotulo": "Manutenção de equipamento",
+        "url": f"{reverse('manutencoes:planos')}?abrir=editar&item={plano.pk}",
+        "parece_repetida": False,
+        "parecida_com": "",
+        "equipamento_id": plano.equipamento_id,
+        "_ordem": plano.proxima_data_prevista,
+        "_vencida": bool(
+            plano.ativo
+            and plano.proxima_data_prevista
+            and plano.proxima_data_prevista < timezone.localdate()
+        ),
+    }
+
+
+def _na_ordem_de_atencao(atividades: list[dict]) -> list[dict]:
+    """O que venceu primeiro; depois, o que vence antes; sem data no fim.
+
+    A mesma leitura da rotina, agora valendo para as duas origens juntas: a
+    lista é de trabalho, e o trabalho urgente não espera pela ordem de cadastro.
+    """
+    hoje = timezone.localdate()
+    return sorted(
+        atividades,
+        key=lambda linha: (
+            not linha["_vencida"],
+            linha["_ordem"] is None,
+            linha["_ordem"] or hoje,
+            linha["titulo"].lower(),
+        ),
+    )
+
+
+def _marcar_parecidas(atividades: list[dict]) -> None:
+    """Sinaliza as linhas que parecem repetir outra — sem criar nem fundir nada.
+
+    Duas atividades parecem a mesma quando têm o mesmo título (sem diferenciar
+    maiúsculas) ou quando apontam para o mesmo equipamento. O aviso só diz com
+    qual linha se parece: quem decide o que fazer é quem está olhando a tela.
+    """
+
+    def chave(titulo):
+        return " ".join(titulo.lower().split())
+
+    grupos = {}
+    for linha in atividades:
+        grupos.setdefault(("titulo", chave(linha["titulo"])), []).append(linha)
+        if linha["equipamento_id"]:
+            grupos.setdefault(("equipamento", linha["equipamento_id"]), []).append(
+                linha
+            )
+
+    for grupo in grupos.values():
+        if len(grupo) < 2:
+            continue
+        for linha in grupo:
+            for outra in grupo:
+                if outra is linha:
+                    continue
+                linha["parece_repetida"] = True
+                linha["parecida_com"] = outra["titulo"]
+                break
+
 
 
 def _rotina_para_detalhe(rotina) -> dict:

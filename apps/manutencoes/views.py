@@ -868,6 +868,10 @@ def planos(request):
         plano = _plano_pedido_para_editar(request)
         if plano is not None:
             return _render_planos(request, condominios, plano=plano, modal="editar")
+    if request.GET.get("abrir") == "criar":
+        # A entrada única das atividades programadas abre o modal de plano por
+        # aqui, sem tirar a tela de planos do ar.
+        return _render_planos(request, condominios, modal="criar")
     return _render_planos(request, condominios)
 
 
@@ -921,7 +925,10 @@ def criar_plano(request):
         )
 
     messages.success(request, "Plano preventivo registrado.")
-    return redirect("manutencoes:planos")
+    # A porta única das atividades programadas: depois de criar, a pessoa volta
+    # para a lista que mostra rotina e manutenção juntas, e não para uma tela
+    # interna que ela nem chegou a escolher.
+    return redirect("rotinas:listagem")
 
 
 @login_required
