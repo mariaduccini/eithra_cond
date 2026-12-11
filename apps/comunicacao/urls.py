@@ -14,6 +14,7 @@ app_name = "comunicacao"
 urlpatterns = [
     path("", views.listagem, name="listagem"),
     path("novo/", views.criar, name="criar"),
+    path("previa/", views.previa, name="previa"),
     path("<uuid:pk>/", views.detalhe, name="detalhe"),
     path("<uuid:pk>/editar/", views.editar, name="editar"),
     path("<uuid:pk>/gerar/", views.gerar, name="gerar"),

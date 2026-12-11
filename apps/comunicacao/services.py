@@ -487,18 +487,33 @@ def _como_texto(campo: str, valor) -> str:
 # É instrução fixa — o modelo só pode responder o JSON pedido, com os ícones do
 # catálogo e sem inventar fato, data, empresa ou valor.
 SISTEMA_DA_MONTAGEM = (
-    "Você monta o texto de um comunicado de condomínio para os moradores, em "
-    "português do Brasil, com linguagem cordial, objetiva e simples. Responda "
-    "APENAS com um objeto JSON, sem texto em volta, com as chaves: titulo "
-    "(curto, até 3 palavras fortes, em caixa alta na arte), selo (até 4 "
-    "palavras, ou vazio), tom_do_selo (\"padrao\", \"resolvido\" ou "
-    "\"urgente\"), mensagem (de uma a três frases), bloco_apoio (uma frase de "
-    "contexto, ou vazio), lista_titulo (curto, ou vazio), itens_lista (de 0 a 3 "
-    "objetos com as chaves icone e texto, texto de até 45 caracteres), nota (de "
-    "uma a duas linhas, ou vazio), fechamento (uma frase de encerramento), "
-    "icone_assunto, icone_mensagem e icone_apoio (escolhidos APENAS da lista de "
-    "ícones permitidos). Nunca invente fato, data, empresa, valor ou nome "
-    "próprio que não esteja no texto do morador."
+    "Você monta o texto de um comunicado de condomínio PARA OS MORADORES, em "
+    "português do Brasil, com linguagem simples e cordial. Escreva para quem "
+    "mora no prédio: diga o que muda para eles — o que acontece, onde, quando e "
+    "o que fazer. Traduza o jargão interno em efeito percebido (por exemplo, "
+    "\"analisar a vazão para mitigar a pressão\" vira \"pode haver variação na "
+    "pressão da água nos próximos dias enquanto ajustamos o sistema\"). NUNCA "
+    "cite unidade, nome de morador ou de funcionário, valor, custo, orçamento "
+    "ou qualquer detalhe técnico interno. Se o assunto não afeta os moradores "
+    "(estudo, orçamento, cotação, conferência de documento, aplicação "
+    "financeira), devolva \"sem_impacto\": true e não escreva o comunicado. "
+    "Responda APENAS com um objeto JSON, sem texto em volta, com as chaves: "
+    "sem_impacto (booleano), titulo (curto, até 3 palavras fortes, em caixa "
+    "alta na arte), selo (até 4 palavras, ou vazio), tom_do_selo (\"padrao\", "
+    "\"resolvido\" ou \"urgente\"), mensagem (de uma a três frases), bloco_apoio "
+    "(uma frase de contexto, ou vazio), lista_titulo (curto, ou vazio), "
+    "itens_lista (de 0 a 3 objetos com as chaves icone e texto, texto de até 45 "
+    "caracteres), nota (de uma a duas linhas, ou vazio), fechamento (uma frase "
+    "de encerramento), icone_assunto, icone_mensagem e icone_apoio (escolhidos "
+    "APENAS da lista de ícones permitidos). Nunca invente fato, data, empresa, "
+    "valor ou nome próprio que não esteja no texto recebido."
+)
+
+# O reforço para quando a gestão decide avisar os moradores apesar de o assunto
+# parecer interno: a assistente escreve o comunicado e não devolve sem_impacto.
+_INSTRUCAO_MESMO_ASSIM = (
+    "\nA gestão já decidiu avisar os moradores mesmo assim: escreva o comunicado "
+    "para eles e NÃO devolva sem_impacto verdadeiro."
 )
 
 # A lista de ícones permitidos, na língua do modelo.
@@ -521,6 +536,8 @@ _RE_UNIDADE_NOME = re.compile(
     r"[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]{2,}",
     re.IGNORECASE,
 )
+# Valor em reais: "R$ 5.000", "R$5000,00". Nunca vai para o morador.
+_RE_DINHEIRO = re.compile(r"R\$\s*\d[\d.,]*", re.IGNORECASE)
 
 
 def texto_tem_dado_pessoal(texto: str) -> bool:
@@ -538,13 +555,124 @@ def texto_tem_dado_pessoal(texto: str) -> bool:
     )
 
 
-def montar_por_texto(*, condominio, texto: str, origem=None) -> dict:
+def mascarar_dado_pessoal(texto: str) -> str:
+    """Troca o dado pessoal por uma marca, no texto que não foi digitado à mão.
+
+    O que vem da demanda ou da manutenção pode trazer a unidade com o nome do
+    morador: isso não pode ir para a inteligência nem para o card. Aqui a marca
+    substitui — diferente de ``texto_tem_dado_pessoal``, que recusa o texto
+    escrito pela síndica.
+    """
+    alvo = texto or ""
+    alvo = _RE_CPF.sub("[dado pessoal]", alvo)
+    alvo = _RE_EMAIL.sub("[e-mail]", alvo)
+    alvo = _RE_TELEFONE.sub("[telefone]", alvo)
+    alvo = _RE_DINHEIRO.sub("[valor]", alvo)
+    alvo = _RE_UNIDADE_NOME.sub("[unidade]", alvo)
+    return alvo
+
+
+def montar_da_origem(*, condominio, origem) -> dict:
+    """Monta o comunicado, sozinho, a partir do que a origem já sabe.
+
+    A mesma montagem do botão "Montar comunicado", sem a síndica digitar: o
+    título e a descrição da origem, o local, a situação, o fornecedor, a previsão
+    e as últimas atualizações viram o pedido à assistente. O texto da origem é
+    mascarado antes de sair — ele não foi escrito por quem responde pelo prédio.
+
+    Sem inteligência configurada, o título vira o local e a situação em linguagem
+    simples, e a mensagem fica para a síndica. Um assunto interno volta com
+    ``sem_impacto`` verdadeiro, e nada é escrito.
+    """
+    texto = _texto_longo(resumo_da_origem(origem))
+    base = _campos_minimos_da_origem(origem)
+    if not texto:
+        return base
+    if not llm.disponivel():
+        return base
+
+    pedido = mascarar_dado_pessoal(_pedido_da_montagem(texto, origem))
+    resposta = llm.pedir_json(
+        sistema=SISTEMA_DA_MONTAGEM,
+        pedido=pedido,
+        modulo="comunicacao",
+        condominio=condominio,
+    )
+    return _campos_da_ia(resposta, base)
+
+
+def resumo_da_origem(origem) -> str:
+    """O resumo curto do que a origem traz, para o campo de texto da tela.
+
+    É o que a síndica vê já preenchido e pode editar: o título e, quando houver,
+    o local com a situação e a descrição. Nada de texto cru da demanda.
+    """
+    referencia = _referencia_da_origem(origem)
+    if referencia is None:
+        return ""
+
+    partes = [_texto(getattr(referencia, "titulo", ""))]
+    local = _nome_do_local(referencia)
+    situacao = _situacao(referencia)
+    onde = " · ".join(p for p in (local, situacao) if p)
+    if onde:
+        partes.append(onde)
+    descricao = _texto(_descricao_da_origem(referencia))
+    if descricao:
+        partes.append(descricao)
+    # O resumo aparece na tela e vai para o formulário: a unidade com nome, o
+    # CPF, o telefone ou o valor não podem nem ser vistos nem enviados.
+    return mascarar_dado_pessoal(" — ".join(p for p in partes if p))
+
+
+def data_da_origem(origem):
+    """A data prevista da origem, para o período do comunicado já vir preenchido."""
+    referencia = _referencia_da_origem(origem)
+    if referencia is None:
+        return None
+    return _previsao_da_referencia(referencia)
+
+
+def _campos_minimos_da_origem(origem) -> dict:
+    """O comunicado que se monta sem inteligência, a partir dos fatos da origem.
+
+    Um modelo fixo: o título é o local e a situação, e a mensagem fica em branco,
+    para a síndica escrever com as palavras dela.
+    """
+    referencia = _referencia_da_origem(origem)
+    local = _nome_do_local(referencia)
+    situacao = _situacao(referencia) if referencia is not None else ""
+    titulo = " · ".join(p for p in (local, situacao) if p) or "Comunicado aos moradores"
+    return {
+        "titulo": titulo[:LIMITE_DO_TITULO].strip(),
+        "mensagem": "",
+        "icone_assunto": icone_do_catalogo(""),
+        "icone_mensagem": icone_do_catalogo(""),
+        "tom_do_selo": TomDoSelo.PADRAO,
+        "sem_impacto": False,
+    }
+
+
+def _referencia_da_origem(origem):
+    """A demanda ou a manutenção por trás do comunicado, ou nada."""
+    if not origem:
+        return None
+    return origem.get("origem_manutencao") or origem.get("origem_demanda")
+
+
+def montar_por_texto(
+    *, condominio, texto: str, origem=None, mesmo_assim: bool = False
+) -> dict:
     """Monta o comunicado a partir do que a gestão escreveu.
 
     Sem inteligência configurada, o texto vira título e mensagem, e o resto fica
     vazio. Com ela, a assistente devolve o JSON pedido — mas os fatos vêm só do
     que o morador escreveu e do contexto da origem; um ícone fora do catálogo
     vira o padrão, e nada é inventado.
+
+    ``mesmo_assim`` é a decisão da síndica de avisar os moradores apesar de o
+    assunto parecer interno: a assistente recebe o pedido reforçado para escrever
+    o comunicado, e a marca ``sem_impacto`` não volta.
 
     Recusa, antes de qualquer chamada, o texto que traz dado pessoal.
     """
@@ -562,13 +690,18 @@ def montar_por_texto(*, condominio, texto: str, origem=None) -> dict:
         return base
 
     pedido = _pedido_da_montagem(limpo, origem)
+    if mesmo_assim:
+        pedido += _INSTRUCAO_MESMO_ASSIM
     resposta = llm.pedir_json(
         sistema=SISTEMA_DA_MONTAGEM,
         pedido=pedido,
         modulo="comunicacao",
         condominio=condominio,
     )
-    return _campos_da_ia(resposta, base)
+    campos = _campos_da_ia(resposta, base)
+    if mesmo_assim:
+        campos["sem_impacto"] = False
+    return campos
 
 
 def _campos_minimos(texto: str) -> dict:
@@ -598,11 +731,19 @@ def _pedido_da_montagem(texto: str, origem) -> str:
 
 
 def _campos_da_ia(resposta, base: dict) -> dict:
-    """A resposta da assistente, já saneada contra as regras do comunicado."""
+    """A resposta da assistente, já saneada contra as regras do comunicado.
+
+    O assunto interno chega como ``sem_impacto``: nesse caso a assistente não
+    escreve o comunicado, e a resposta volta como veio — a tela pergunta antes de
+    gerar qualquer coisa.
+    """
     if not isinstance(resposta, dict):
         return base
 
     campos = dict(base)
+    campos["sem_impacto"] = bool(resposta.get("sem_impacto"))
+    if campos["sem_impacto"]:
+        return campos
     if (titulo := _texto(resposta.get("titulo")))[:1]:
         campos["titulo"] = titulo[:LIMITE_DO_TITULO]
     if (mensagem := _texto_longo(resposta.get("mensagem"))):
@@ -642,36 +783,93 @@ def _itens_da_resposta(valor) -> list[dict]:
 def contexto_da_origem(origem) -> str:
     """Os fatos que a origem já sabe, para a montagem usar sem inventar.
 
-    Local, equipamento, fornecedor acionado, situação e data prevista — só o que
-    existe. Sem fornecedor ou previsão, nada é mencionado.
+    O título e a descrição da origem, o local, o equipamento, o fornecedor
+    acionado, a situação, a data prevista e as três últimas atualizações — só o
+    que existe. Sem fornecedor, previsão ou atualização, nada é mencionado.
     """
-    if not origem:
-        return ""
-    referencia = origem.get("origem_manutencao") or origem.get("origem_demanda")
+    referencia = _referencia_da_origem(origem)
     if referencia is None:
         return ""
 
     partes: list[str] = []
-    local = getattr(referencia, "local", None)
-    nome_local = getattr(local, "nome", "") if local is not None else ""
-    equipamento = getattr(referencia, "equipamento", None)
-    nome_equipamento = getattr(equipamento, "nome", "") if equipamento is not None else ""
-
     for rotulo, valor in (
-        ("local", nome_local),
-        ("equipamento", nome_equipamento),
+        ("título", getattr(referencia, "titulo", "")),
+        ("descrição", _descricao_da_origem(referencia)),
+        ("local", _nome_do_local(referencia)),
+        ("equipamento", _nome_do_equipamento(referencia)),
         ("fornecedor acionado", _nome_fornecedor(referencia)),
         ("situação", _situacao(referencia)),
         ("data prevista", _data_prevista(referencia)),
     ):
         if valor:
             partes.append(f"{rotulo}: {valor}")
+    atualizacoes = _ultimas_atualizacoes(referencia)
+    if atualizacoes:
+        partes.append("últimas atualizações: " + " | ".join(atualizacoes))
     return "; ".join(partes)
 
 
+def _nome_do_local(referencia) -> str:
+    """O nome do lugar apontado pela origem, quando houver."""
+    local = getattr(referencia, "local", None) if referencia is not None else None
+    return getattr(local, "nome", "") if local is not None else ""
+
+
+def _nome_do_equipamento(referencia) -> str:
+    """O nome do equipamento da origem, quando houver."""
+    equipamento = (
+        getattr(referencia, "equipamento", None) if referencia is not None else None
+    )
+    return getattr(equipamento, "nome", "") if equipamento is not None else ""
+
+
+def _descricao_da_origem(referencia) -> str:
+    """A descrição da origem, seja da demanda ou da manutenção."""
+    if referencia is None:
+        return ""
+    return (
+        getattr(referencia, "descricao", "")
+        or getattr(referencia, "descricao_problema", "")
+        or getattr(referencia, "descricao_servico", "")
+        or ""
+    )
+
+
+def _ultimas_atualizacoes(referencia) -> list[str]:
+    """As três últimas atualizações registradas na origem, da mais nova à antiga."""
+    if referencia is None:
+        return []
+    historico = getattr(referencia, "historico", None)
+    if historico is None:
+        return []
+    try:
+        eventos = list(historico.order_by("-data_hora")[:3])
+    except Exception:  # noqa: BLE001 - o histórico é acessório à montagem
+        return []
+
+    atualizacoes: list[str] = []
+    for evento in eventos:
+        texto = (
+            getattr(evento, "texto_para_morador", "")
+            or getattr(evento, "descricao", "")
+            or ""
+        )
+        texto = _texto(str(texto))
+        if texto:
+            atualizacoes.append(texto)
+    return atualizacoes
+
+
 def _nome_fornecedor(referencia) -> str:
+    """O nome do fornecedor acionado, pela razão social ou pelo nome fantasia."""
     fornecedor = getattr(referencia, "fornecedor", None)
-    return getattr(fornecedor, "nome", "") if fornecedor is not None else ""
+    if fornecedor is None:
+        return ""
+    return (
+        getattr(fornecedor, "nome_razao_social", "")
+        or getattr(fornecedor, "nome_fantasia", "")
+        or ""
+    )
 
 
 def _situacao(referencia) -> str:
@@ -681,10 +879,17 @@ def _situacao(referencia) -> str:
         return str(getattr(referencia, "status", "") or "")
 
 
-def _data_prevista(referencia) -> str:
-    data = getattr(referencia, "data_prevista", None) or getattr(
-        referencia, "proxima_data_prevista", None
+def _previsao_da_referencia(referencia):
+    """A data prevista da origem, seja da demanda ou da manutenção."""
+    return (
+        getattr(referencia, "data_prevista", None)
+        or getattr(referencia, "proxima_data_prevista", None)
+        or getattr(referencia, "previsao", None)
     )
+
+
+def _data_prevista(referencia) -> str:
+    data = _previsao_da_referencia(referencia)
     return data.strftime("%d/%m/%Y") if data else ""
 
 

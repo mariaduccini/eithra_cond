@@ -1,114 +1,158 @@
 {% comment %}
-Os campos do comunicado no modelo do prédio, recolhíveis.
+Os campos do comunicado no modelo do prédio, em blocos recolhíveis.
 
 Uso:
   {% include "pages/comunicacao/_campos_predio.html" with formulario=formulario catalogo_icones=catalogo_icones %}
 
-Todo campo é opcional: o comunicado mínimo é título e mensagem. Os ícones são
-escolhidos pela grade do catálogo fixo, e o resto é texto. Nada aqui decide
-regra — o domínio valida e o desenho acompanha.
+Abaixo da prévia ficam só os blocos do próprio comunicado — título, selo,
+mensagem, apoio, lista, nota, fechamento — e a foto. Cada um abre no seu
+recolhível: no dia a dia, vale o que a montagem trouxe, e a síndica só abre o
+que quer ajustar. Todo campo é opcional: o comunicado mínimo é título e
+mensagem. Os ícones são escolhidos pela grade do catálogo fixo, e o resto é
+texto. Nada aqui decide regra — o domínio valida e o desenho acompanha.
 {% endcomment %}
+
 <details class="eithra-bloco-predio mt-3">
   <summary class="d-flex align-items-center gap-2">
-    <i class="bx bx-edit" aria-hidden="true"></i> Ajustar o comunicado
+    <i class="bx bx-text" aria-hidden="true"></i> Título e assunto
   </summary>
 
   <div class="mt-3">
-    <div class="mb-3">
-      {% include "pages/cadastros/_campo.html" with campo=formulario.titulo %}
-      <div class="form-text">A frase curta do assunto, em caixa alta na arte. Até 3 palavras fortes.</div>
-    </div>
+    {% include "pages/cadastros/_campo.html" with campo=formulario.titulo %}
+    <div class="form-text">A frase curta do assunto, em caixa alta na arte. Até 3 palavras fortes.</div>
 
-    <div class="mb-3">
-      {% include "pages/cadastros/_campo.html" with campo=formulario.mensagem %}
-      <div class="form-text">A mensagem principal, de 1 a 3 frases.</div>
-    </div>
-
-    <div class="mb-3">
+    <div class="mt-3">
       <label class="form-label">Ícone do assunto</label>
       {% include "pages/comunicacao/_grade_icones.html" with nome_do_campo="icone_assunto" valor=formulario.icone_assunto.value catalogo_icones=catalogo_icones %}
     </div>
+  </div>
+</details>
 
-    <div class="row g-3 mb-3">
-      <div class="col-12 col-lg-8">
-        {% include "pages/cadastros/_campo.html" with campo=formulario.selo classe="mb-0" %}
-      </div>
-      <div class="col-12 col-lg-4">
-        {% include "pages/cadastros/_campo.html" with campo=formulario.tom_do_selo classe="mb-0" %}
-      </div>
+<details class="eithra-bloco-predio mt-3">
+  <summary class="d-flex align-items-center gap-2">
+    <i class="bx bx-purchase-tag" aria-hidden="true"></i> Selo
+  </summary>
+
+  <div class="row g-3 mt-1">
+    <div class="col-12 col-lg-8">
+      {% include "pages/cadastros/_campo.html" with campo=formulario.selo classe="mb-0" %}
     </div>
+    <div class="col-12 col-lg-4">
+      {% include "pages/cadastros/_campo.html" with campo=formulario.tom_do_selo classe="mb-0" %}
+    </div>
+  </div>
+</details>
 
-    <div class="mb-3">
+<details class="eithra-bloco-predio mt-3">
+  <summary class="d-flex align-items-center gap-2">
+    <i class="bx bx-message-square-detail" aria-hidden="true"></i> Mensagem
+  </summary>
+
+  <div class="mt-3">
+    {% include "pages/cadastros/_campo.html" with campo=formulario.mensagem %}
+    <div class="form-text">A mensagem principal, de 1 a 3 frases.</div>
+
+    <div class="mt-3">
       <label class="form-label">Ícone da mensagem</label>
       {% include "pages/comunicacao/_grade_icones.html" with nome_do_campo="icone_mensagem" valor=formulario.icone_mensagem.value catalogo_icones=catalogo_icones %}
     </div>
-
-    <div class="mb-3">
-      {% include "pages/cadastros/_campo.html" with campo=formulario.bloco_apoio %}
-      <label class="form-label mt-2">Ícone do apoio</label>
-      {% include "pages/comunicacao/_grade_icones.html" with nome_do_campo="icone_apoio" valor=formulario.icone_apoio.value catalogo_icones=catalogo_icones %}
-    </div>
-
-    <div class="mb-3">
-      {% include "pages/cadastros/_campo.html" with campo=formulario.lista_titulo %}
-      <div class="row g-2 mt-1">
-        <div class="col-12 col-lg-8">
-          {% include "pages/cadastros/_campo.html" with campo=formulario.item_lista_1_texto classe="mb-0" %}
-        </div>
-        <div class="col-12 col-lg-4 d-flex align-items-end">
-          <label class="form-label visually-hidden">Ícone do item 1</label>
-          <select name="item_lista_1_icone" class="form-select">
-            <option value="">Ícone…</option>
-            {% for icone in catalogo_icones %}<option value="{{ icone.nome }}" {% if formulario.item_lista_1_icone.value == icone.nome %}selected{% endif %}>{{ icone.nome }}</option>{% endfor %}
-          </select>
-        </div>
-        <div class="col-12 col-lg-8">
-          {% include "pages/cadastros/_campo.html" with campo=formulario.item_lista_2_texto classe="mb-0" %}
-        </div>
-        <div class="col-12 col-lg-4 d-flex align-items-end">
-          <label class="form-label visually-hidden">Ícone do item 2</label>
-          <select name="item_lista_2_icone" class="form-select">
-            <option value="">Ícone…</option>
-            {% for icone in catalogo_icones %}<option value="{{ icone.nome }}" {% if formulario.item_lista_2_icone.value == icone.nome %}selected{% endif %}>{{ icone.nome }}</option>{% endfor %}
-          </select>
-        </div>
-        <div class="col-12 col-lg-8">
-          {% include "pages/cadastros/_campo.html" with campo=formulario.item_lista_3_texto classe="mb-0" %}
-        </div>
-        <div class="col-12 col-lg-4 d-flex align-items-end">
-          <label class="form-label visually-hidden">Ícone do item 3</label>
-          <select name="item_lista_3_icone" class="form-select">
-            <option value="">Ícone…</option>
-            {% for icone in catalogo_icones %}<option value="{{ icone.nome }}" {% if formulario.item_lista_3_icone.value == icone.nome %}selected{% endif %}>{{ icone.nome }}</option>{% endfor %}
-          </select>
-        </div>
-      </div>
-      <div class="form-text">Até 3 itens, cada um com um ícone e um texto curto (até 45 caracteres).</div>
-    </div>
-
-    <div class="row g-3 mb-3">
-      <div class="col-12 col-lg-6">
-        {% include "pages/cadastros/_campo.html" with campo=formulario.nota classe="mb-0" %}
-      </div>
-      <div class="col-12 col-lg-6">
-        {% include "pages/cadastros/_campo.html" with campo=formulario.valido_ate classe="mb-0" %}
-      </div>
-    </div>
-
-    <div class="row g-3 mb-3">
-      <div class="col-12 col-lg-8">
-        {% include "pages/cadastros/_campo.html" with campo=formulario.fechamento classe="mb-0" %}
-      </div>
-      <div class="col-12 col-lg-4">
-        {% include "pages/cadastros/_campo.html" with campo=formulario.estilo_fechamento classe="mb-0" %}
-      </div>
-    </div>
-
-    <div class="mb-2">
-      {% include "pages/cadastros/_campo.html" with campo=formulario.foto %}
-      <div class="form-text">Opcional. A foto entra no lugar do ícone da mensagem.</div>
-    </div>
-
-    {{ formulario.layout }}
   </div>
 </details>
+
+<details class="eithra-bloco-predio mt-3">
+  <summary class="d-flex align-items-center gap-2">
+    <i class="bx bx-info-circle" aria-hidden="true"></i> Apoio
+  </summary>
+
+  <div class="mt-3">
+    {% include "pages/cadastros/_campo.html" with campo=formulario.bloco_apoio %}
+    <label class="form-label mt-2">Ícone do apoio</label>
+    {% include "pages/comunicacao/_grade_icones.html" with nome_do_campo="icone_apoio" valor=formulario.icone_apoio.value catalogo_icones=catalogo_icones %}
+  </div>
+</details>
+
+<details class="eithra-bloco-predio mt-3">
+  <summary class="d-flex align-items-center gap-2">
+    <i class="bx bx-list-ul" aria-hidden="true"></i> Lista
+  </summary>
+
+  <div class="mt-3">
+    {% include "pages/cadastros/_campo.html" with campo=formulario.lista_titulo %}
+    <div class="row g-2 mt-1">
+      <div class="col-12 col-lg-8">
+        {% include "pages/cadastros/_campo.html" with campo=formulario.item_lista_1_texto classe="mb-0" %}
+      </div>
+      <div class="col-12 col-lg-4 d-flex align-items-end">
+        <label class="form-label visually-hidden">Ícone do item 1</label>
+        <select name="item_lista_1_icone" class="form-select">
+          <option value="">Ícone…</option>
+          {% for icone in catalogo_icones %}<option value="{{ icone.nome }}" {% if formulario.item_lista_1_icone.value == icone.nome %}selected{% endif %}>{{ icone.nome }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-lg-8">
+        {% include "pages/cadastros/_campo.html" with campo=formulario.item_lista_2_texto classe="mb-0" %}
+      </div>
+      <div class="col-12 col-lg-4 d-flex align-items-end">
+        <label class="form-label visually-hidden">Ícone do item 2</label>
+        <select name="item_lista_2_icone" class="form-select">
+          <option value="">Ícone…</option>
+          {% for icone in catalogo_icones %}<option value="{{ icone.nome }}" {% if formulario.item_lista_2_icone.value == icone.nome %}selected{% endif %}>{{ icone.nome }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-lg-8">
+        {% include "pages/cadastros/_campo.html" with campo=formulario.item_lista_3_texto classe="mb-0" %}
+      </div>
+      <div class="col-12 col-lg-4 d-flex align-items-end">
+        <label class="form-label visually-hidden">Ícone do item 3</label>
+        <select name="item_lista_3_icone" class="form-select">
+          <option value="">Ícone…</option>
+          {% for icone in catalogo_icones %}<option value="{{ icone.nome }}" {% if formulario.item_lista_3_icone.value == icone.nome %}selected{% endif %}>{{ icone.nome }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-text">Até 3 itens, cada um com um ícone e um texto curto (até 45 caracteres).</div>
+  </div>
+</details>
+
+<details class="eithra-bloco-predio mt-3">
+  <summary class="d-flex align-items-center gap-2">
+    <i class="bx bx-note" aria-hidden="true"></i> Nota e validade
+  </summary>
+
+  <div class="row g-3 mt-1">
+    <div class="col-12 col-lg-6">
+      {% include "pages/cadastros/_campo.html" with campo=formulario.nota classe="mb-0" %}
+    </div>
+    <div class="col-12 col-lg-6">
+      {% include "pages/cadastros/_campo.html" with campo=formulario.valido_ate classe="mb-0" %}
+    </div>
+  </div>
+</details>
+
+<details class="eithra-bloco-predio mt-3">
+  <summary class="d-flex align-items-center gap-2">
+    <i class="bx bx-flag" aria-hidden="true"></i> Fechamento
+  </summary>
+
+  <div class="row g-3 mt-1">
+    <div class="col-12 col-lg-8">
+      {% include "pages/cadastros/_campo.html" with campo=formulario.fechamento classe="mb-0" %}
+    </div>
+    <div class="col-12 col-lg-4">
+      {% include "pages/cadastros/_campo.html" with campo=formulario.estilo_fechamento classe="mb-0" %}
+    </div>
+  </div>
+</details>
+
+<details class="eithra-bloco-predio mt-3">
+  <summary class="d-flex align-items-center gap-2">
+    <i class="bx bx-image" aria-hidden="true"></i> Foto
+  </summary>
+
+  <div class="mt-3">
+    {% include "pages/cadastros/_campo.html" with campo=formulario.foto %}
+    <div class="form-text">Opcional. A foto entra no lugar do ícone da mensagem.</div>
+  </div>
+</details>
+
+{{ formulario.layout }}

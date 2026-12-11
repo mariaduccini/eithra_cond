@@ -17,6 +17,7 @@ from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -30,14 +31,19 @@ from . import cartao
 from .constants import (
     CATALOGO_ICONES,
     ICONE_PADRAO,
+    LIMITE_DO_ITEM_DA_LISTA,
+    MAXIMO_DE_ITENS_NA_LISTA,
     SUGESTOES_DE_AVISO,
     EstiloDeFechamento,
     LayoutComunicado,
     ModeloComunicado,
+    OrientacaoDoCard,
     OrigemComunicado,
+    PublicoComunicado,
     StatusComunicacao,
     TomDoSelo,
     glifo_do_icone,
+    icone_do_catalogo,
     tipo_do_aviso_pela_descricao,
 )
 from .forms import ComunicacaoForm, FiltroDeComunicacoesForm
@@ -53,12 +59,16 @@ from .services import (
     avisar_normalizado,
     comunicados_parecidos,
     criar_comunicacao,
+    data_da_origem,
     desenhar_pdf,
+    desenhar_png,
     editar_comunicacao,
     gerar_card,
     gerar_foto,
+    montar_da_origem,
     montar_por_texto,
     precisa_avisar_normalizacao,
+    resumo_da_origem,
 )
 
 # O tom de cada situação no badge. Discreto: a lista inteira não pode gritar.
@@ -131,12 +141,25 @@ def criar(request):
     origem = _origem_do_pedido(request, condominios)
 
     if request.method != "POST":
+        # Vindo de uma demanda ou de uma manutenção, a tela já chega montada: a
+        # síndica revisa em vez de digitar. O aviso programado continua com o
+        # formulário próprio dele.
+        if origem and not origem.get("aviso"):
+            return _montar_da_origem(request, condominios=condominios, origem=origem)
         return _render_formulario(request, condominios=condominios, origem=origem)
 
     # "Montar comunicado": o texto único vira o comunicado inteiro, e a tela
-    # volta preenchida para a síndica revisar. Nada é registrado ainda.
-    if request.POST.get("acao") == "montar":
-        return _montar_na_tela(request, condominios=condominios, origem=origem)
+    # volta preenchida para a síndica revisar. Nada é registrado ainda. O
+    # "Montar assim mesmo" é a mesma montagem, para o assunto que parecia
+    # interno: a decisão de avisar os moradores vence a marca sem_impacto.
+    acao = request.POST.get("acao")
+    if acao in {"montar", "montar-assim-mesmo"}:
+        return _montar_na_tela(
+            request,
+            condominios=condominios,
+            origem=origem,
+            mesmo_assim=acao == "montar-assim-mesmo",
+        )
 
     condominio_da_origem = origem["condominio"] if origem else None
     formulario = ComunicacaoForm(
@@ -181,18 +204,24 @@ def criar(request):
     return redirect("comunicacao:detalhe", pk=comunicacao.pk)
 
 
-def _montar_na_tela(request, *, condominios, origem):
+def _montar_na_tela(request, *, condominios, origem, mesmo_assim=False):
     """Monta o comunicado a partir do texto único e devolve o formulário cheio.
 
     A montagem não toca no banco: ela só preenche a tela para a revisão. Um
     texto com dado pessoal é recusado aqui, antes de qualquer chamada à
-    inteligência, com a mensagem na tela.
+    inteligência, com a mensagem na tela. ``mesmo_assim`` avisa os moradores
+    apesar de o assunto parecer interno.
     """
     texto = (request.POST.get("texto_do_aviso") or "").strip()
     condominio = origem["condominio"] if origem else condominios.first()
 
     try:
-        campos = montar_por_texto(condominio=condominio, texto=texto, origem=origem)
+        campos = montar_por_texto(
+            condominio=condominio,
+            texto=texto,
+            origem=origem,
+            mesmo_assim=mesmo_assim,
+        )
     except ErroDeComunicacao as erro:
         formulario = ComunicacaoForm(
             condominios=condominios,
@@ -211,7 +240,44 @@ def _montar_na_tela(request, *, condominios, origem):
         condominios=condominios, condominio=condominio, initial=iniciais
     )
     messages.success(request, "Comunicado montado. Revise e ajuste o que quiser.")
-    return _render_formulario(request, condominios=condominios, origem=origem, formulario=formulario)
+    return _render_formulario(
+        request,
+        condominios=condominios,
+        origem=origem,
+        formulario=formulario,
+        sem_impacto=campos.get("sem_impacto", False),
+    )
+
+
+def _montar_da_origem(request, *, condominios, origem):
+    """Abre a tela já montada a partir do que a origem traz.
+
+    A síndica não digita: a montagem lê o título e a descrição da origem, o
+    local, a situação, o fornecedor, a previsão e as últimas atualizações, e
+    devolve o comunicado pronto para revisão. Um assunto interno volta como
+    pergunta — e nada é montado sozinho nesse caso.
+    """
+    condominio = origem["condominio"]
+    campos = montar_da_origem(condominio=condominio, origem=origem)
+    iniciais = {
+        "layout": LayoutComunicado.PREDIO,
+        "texto_do_aviso": resumo_da_origem(origem),
+    }
+    # A data do comunicado vem da previsão da origem: a síndica confirma ou troca.
+    data = data_da_origem(origem)
+    if data is not None:
+        iniciais["periodo"] = data
+    iniciais.update(campos)
+    formulario = ComunicacaoForm(
+        condominios=condominios, condominio=condominio, initial=iniciais
+    )
+    return _render_formulario(
+        request,
+        condominios=condominios,
+        origem=origem,
+        formulario=formulario,
+        sem_impacto=campos.get("sem_impacto", False),
+    )
 
 
 @login_required
@@ -317,6 +383,81 @@ def pdf(request, pk):
         f'inline; filename="comunicado-{comunicacao.pk}.pdf"'
     )
     return resposta
+
+
+@login_required
+def previa(request):
+    """Desenha, em miniatura, o comunicado que está na tela.
+
+    A prévia é a imagem real — o mesmo A4 do arquivo final, com a logo do
+    condomínio — e não um desenho à parte que poderia divergir do que sai. A tela
+    pede este endereço a cada pausa da digitação. Nada é gravado: o comunicado
+    existe só na memória, o tempo do desenho.
+    """
+    condominios = condominios_para_criar(request.user)
+    if not condominios.exists():
+        raise Http404("Nenhum condomínio disponível para escrever comunicado.")
+
+    condominio = None
+    condominio_id = request.GET.get("condominio")
+    if condominio_id:
+        condominio = condominios.filter(pk=condominio_id).first()
+    if condominio is None:
+        condominio = condominios.first()
+
+    comunicacao = _comunicacao_da_previa(request.GET, condominio=condominio)
+    try:
+        conteudo = desenhar_png(comunicacao)
+    except (ErroDeStorage, ImproperlyConfigured) as erro:
+        raise Http404("A prévia não pôde ser desenhada.") from erro
+
+    resposta = HttpResponse(conteudo, content_type="image/png")
+    resposta["Cache-Control"] = "no-store"
+    return resposta
+
+
+def _comunicacao_da_previa(dados, *, condominio) -> Comunicacao:
+    """Uma comunicação em memória — nunca salva — só para desenhar a miniatura.
+
+    Os valores vêm do que está na tela; o que faltar cai no padrão do desenho,
+    para a prévia nunca receber vazio.
+    """
+    itens: list[dict] = []
+    for indice in range(1, MAXIMO_DE_ITENS_NA_LISTA + 1):
+        texto = (dados.get(f"item_lista_{indice}_texto") or "").strip()
+        if texto:
+            itens.append(
+                {
+                    "icone": icone_do_catalogo(dados.get(f"item_lista_{indice}_icone")),
+                    "texto": texto[:LIMITE_DO_ITEM_DA_LISTA],
+                }
+            )
+
+    def valor(nome, padrao=""):
+        return dados.get(nome) or padrao
+
+    return Comunicacao(
+        condominio=condominio,
+        layout=valor("layout", LayoutComunicado.PREDIO),
+        modelo=valor("modelo", ModeloComunicado.AVISO),
+        orientacao=valor("orientacao", OrientacaoDoCard.VERTICAL),
+        titulo=valor("titulo"),
+        mensagem=valor("mensagem"),
+        local=valor("local"),
+        publico=valor("publico", PublicoComunicado.TODOS),
+        publico_descricao=valor("publico_descricao"),
+        icone_assunto=icone_do_catalogo(valor("icone_assunto")),
+        selo=valor("selo"),
+        tom_do_selo=valor("tom_do_selo", TomDoSelo.PADRAO),
+        icone_mensagem=icone_do_catalogo(valor("icone_mensagem")),
+        bloco_apoio=valor("bloco_apoio"),
+        icone_apoio=icone_do_catalogo(valor("icone_apoio")),
+        lista_titulo=valor("lista_titulo"),
+        itens_lista=itens,
+        nota=valor("nota"),
+        fechamento=valor("fechamento"),
+        estilo_fechamento=valor("estilo_fechamento", EstiloDeFechamento.PILULA),
+    )
 
 
 @login_required
@@ -439,7 +580,9 @@ def _render_listagem(request, condominios, *, status=200):
     return render(request, "pages/comunicacao/listagem.html", contexto, status=status)
 
 
-def _render_formulario(request, *, condominios, origem=None, formulario=None, status=200):
+def _render_formulario(
+    request, *, condominios, origem=None, formulario=None, status=200, sem_impacto=False
+):
     """Monta a tela de escrita de um comunicado, com a prévia do card."""
     if formulario is None:
         formulario = ComunicacaoForm(
@@ -452,6 +595,8 @@ def _render_formulario(request, *, condominios, origem=None, formulario=None, st
         "formulario": formulario,
         "origem": origem,
         "previa": _previa_do_formulario(formulario),
+        "previa_url": reverse("comunicacao:previa"),
+        "sem_impacto": sem_impacto,
         "catalogo_icones": _catalogo_para_tela(),
         "sugestoes_de_aviso": _sugestoes_de_aviso(),
         "precisa_normalizar": _origem_precisa_normalizar(origem),
@@ -517,7 +662,12 @@ def _iniciais_da_origem(origem) -> dict:
         return {}
     if origem.get("aviso"):
         return _iniciais_do_aviso(origem)
-    return {"titulo": origem.get("titulo_sugerido", "")}
+    iniciais = {"titulo": origem.get("titulo_sugerido", "")}
+    # A data do comunicado vem da previsão da origem, quando ela existe.
+    data = data_da_origem(origem)
+    if data is not None:
+        iniciais["periodo"] = data
+    return iniciais
 
 
 def _iniciais_do_aviso(origem) -> dict:
