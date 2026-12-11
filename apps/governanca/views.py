@@ -117,6 +117,7 @@ from .permissoes import (
     condominios_do_acervo,
     condominios_para_operar,
     condominios_para_ver,
+    pode_contratar,
     pode_editar_atas,
     pode_gerenciar_acervo,
     pode_gerenciar_tipos,
@@ -1746,24 +1747,35 @@ def propostas_demanda(request, pk):
 @login_required
 @require_POST
 def anexar_proposta_demanda(request, pk):
-    """Lê uma proposta que chegou em arquivo para uma demanda."""
+    """Lê as propostas que chegaram em arquivo para uma demanda.
+
+    Vários arquivos de uma vez: cada um é lido por conta própria. O erro de um
+    não impede os outros — a mensagem diz de qual arquivo foi o problema.
+    """
     demanda = _demanda_para_propostas(request, pk)
     destino = reverse("governanca:propostas_demanda", args=[demanda.pk])
-    arquivo = request.FILES.get("arquivo")
-    if arquivo is None:
+    arquivos = [arquivo for arquivo in request.FILES.getlist("arquivo") if arquivo]
+    if not arquivos:
         messages.error(request, "Escolha o arquivo da proposta.")
         return redirect(destino)
-    try:
-        services.importar_proposta_do_arquivo(
-            condominio=demanda.condominio,
-            criado_por=request.user,
-            arquivo=arquivo,
-            demanda=demanda,
+    lidas = 0
+    for arquivo in arquivos:
+        try:
+            services.importar_proposta_do_arquivo(
+                condominio=demanda.condominio,
+                criado_por=request.user,
+                arquivo=arquivo,
+                demanda=demanda,
+            )
+        except (arquivos.ErroDeArquivo, ErroDeStorage, services.ErroDeGovernanca) as erro:
+            messages.error(request, f"{arquivo.name}: {erro}")
+            continue
+        lidas += 1
+    if lidas:
+        messages.success(
+            request,
+            f"{lidas} proposta(s) lida(s). Confira as contas e o que falta.",
         )
-    except (arquivos.ErroDeArquivo, ErroDeStorage, services.ErroDeGovernanca) as erro:
-        messages.error(request, str(erro))
-        return redirect(destino)
-    messages.success(request, "Proposta lida. Confira as contas e o que falta.")
     return redirect(destino)
 
 
@@ -1814,6 +1826,53 @@ def descartar_proposta_demanda(request, pk, proposta_pk):
     else:
         messages.success(request, "Proposta descartada.")
     return redirect("governanca:propostas_demanda", pk=demanda.pk)
+
+
+@login_required
+@require_POST
+def contratar_proposta_demanda(request, pk, proposta_pk):
+    """Transforma a proposta escolhida em serviço, lembrando a alçada."""
+    demanda = _demanda_para_propostas(request, pk)
+    if not pode_contratar(request.user, demanda.condominio):
+        raise PermissionDenied("Só a síndica ou a administradora contratam.")
+    proposta = _obter_ou_404(
+        PropostaFornecedor.objects.filter(demanda=demanda), proposta_pk
+    )
+    necessario = request.POST.get("necessario", "1") == "1"
+    try:
+        services.contratar_proposta(
+            proposta=proposta, usuario=request.user, necessario=necessario
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return redirect("demandas:detalhe", pk=demanda.pk)
+    messages.success(request, "Contratado. O serviço já está na demanda.")
+    return redirect("demandas:detalhe", pk=demanda.pk)
+
+
+@login_required
+@require_POST
+def registrar_aprovacao_demanda(request, pk):
+    """Guarda no histórico quem aprovou o gasto, com o comprovante se houver."""
+    demanda = _demanda_para_propostas(request, pk)
+    if not pode_contratar(request.user, demanda.condominio):
+        raise PermissionDenied(
+            "Só a síndica ou a administradora registram a aprovação."
+        )
+    try:
+        data = date.fromisoformat(request.POST.get("data") or "")
+    except ValueError:
+        data = timezone.localdate()
+    services.registrar_aprovacao_da_demanda(
+        demanda=demanda,
+        usuario=request.user,
+        quem=request.POST.get("quem", "conselho"),
+        data=data,
+        conselheiros=request.POST.get("conselheiros", ""),
+        arquivo=request.FILES.get("comprovante"),
+    )
+    messages.success(request, "Aprovação registrada no histórico.")
+    return redirect("demandas:detalhe", pk=demanda.pk)
 
 
 @login_required

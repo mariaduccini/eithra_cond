@@ -12,6 +12,7 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
         name="arquivo"
         class="form-control form-control-sm eithra-propostas-arquivo"
         accept="application/pdf,image/png,image/jpeg"
+        multiple
         required
         aria-label="Arquivo da proposta, em PDF ou foto">
       <button type="submit" class="btn btn-sm btn-primary">
@@ -41,6 +42,7 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
               <div class="fw-medium text-truncate">{{ proposta.fornecedor }}</div>
               <div class="small text-body-secondary">
                 {{ proposta.total|default:"Sem total declarado" }}
+                {% if proposta.menor_preco %}<span class="badge bg-label-success">Menor preço</span>{% endif %}
                 {% if proposta.cnpj %} · CNPJ {{ proposta.cnpj }}{% endif %}
                 {% if not proposta.tem_cadastro %}
                   · <a href="{% url 'cadastros:fornecedores' %}?condominio={{ bloco.condominio_pk }}">Cadastrar fornecedor</a>
@@ -161,33 +163,53 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
           {% endif %}
 
           {% if bloco.pode_operar %}
-            <div class="d-flex flex-wrap gap-2 mt-3">
-              {% if not proposta.escolhida %}
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+              {% if not proposta.escolhida and bloco.quantidade >= 2 %}
                 <form method="post" action="{{ proposta.url_escolher }}">
                   {% csrf_token %}
-                  <button type="submit" class="btn btn-sm btn-primary">
-                    <i class="bx bx-check me-1" aria-hidden="true"></i> Escolher esta
+                  <button
+                    type="submit"
+                    class="btn btn-icon btn-text-secondary rounded-pill"
+                    title="Escolher esta"
+                    aria-label="Escolher esta proposta"
+                    data-bs-toggle="tooltip">
+                    <i class="bx bx-check" aria-hidden="true"></i>
                   </button>
                 </form>
               {% endif %}
               {% if not proposta.escolhida and not proposta.descartada %}
                 <form method="post" action="{{ proposta.url_descartar }}">
                   {% csrf_token %}
-                  <button type="submit" class="btn btn-sm btn-label-secondary">
-                    <i class="bx bx-x me-1" aria-hidden="true"></i> Descartar
+                  <button
+                    type="submit"
+                    class="btn btn-icon btn-text-secondary rounded-pill"
+                    title="Descartar"
+                    aria-label="Descartar esta proposta"
+                    data-bs-toggle="tooltip">
+                    <i class="bx bx-x" aria-hidden="true"></i>
                   </button>
                 </form>
               {% endif %}
               {% if proposta.url_contrato and not proposta.descartada %}
-                <a class="btn btn-sm btn-label-secondary" href="{{ proposta.url_contrato }}">
-                  <i class="bx bx-file me-1" aria-hidden="true"></i> Virar contrato fixo
+                <a
+                  class="btn btn-icon btn-text-secondary rounded-pill"
+                  href="{{ proposta.url_contrato }}"
+                  title="Virar contrato fixo"
+                  aria-label="Virar contrato fixo"
+                  data-bs-toggle="tooltip">
+                  <i class="bx bx-file" aria-hidden="true"></i>
                 </a>
               {% endif %}
               {% if proposta.url_projeto and proposta.escolhida %}
                 <form method="post" action="{{ proposta.url_projeto }}">
                   {% csrf_token %}
-                  <button type="submit" class="btn btn-sm btn-label-secondary">
-                    <i class="bx bx-buildings me-1" aria-hidden="true"></i> Virar projeto
+                  <button
+                    type="submit"
+                    class="btn btn-icon btn-text-secondary rounded-pill"
+                    title="Virar projeto"
+                    aria-label="Virar projeto"
+                    data-bs-toggle="tooltip">
+                    <i class="bx bx-buildings" aria-hidden="true"></i>
                   </button>
                 </form>
               {% endif %}
@@ -196,6 +218,100 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
         </li>
       {% endfor %}
     </ul>
+
+    {% if bloco.lembrete %}
+      {% now "Y-m-d" as hoje %}
+      <div class="small text-{{ bloco.lembrete.tom }} d-flex align-items-start gap-2 mt-2">
+        <i class="bx bx-info-circle mt-1" aria-hidden="true"></i>
+        <span>{{ bloco.lembrete.texto }}</span>
+      </div>
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+        <span class="small text-body-secondary">O gasto é:</span>
+        <a
+          class="btn btn-sm {% if bloco.necessario %}btn-label-primary{% else %}btn-label-secondary{% endif %}"
+          href="?necessario=1">necessário</a>
+        <a
+          class="btn btn-sm {% if bloco.necessario %}btn-label-secondary{% else %}btn-label-primary{% endif %}"
+          href="?necessario=0">melhoria</a>
+        {% if bloco.lembrete.nivel == "conselho" %}
+          <a
+            class="btn btn-icon btn-text-secondary rounded-pill"
+            href="{{ bloco.whatsapp_conselho }}"
+            target="_blank"
+            rel="noopener"
+            title="Pedir ao conselho no WhatsApp"
+            aria-label="Pedir ao conselho no WhatsApp"
+            data-bs-toggle="tooltip">
+            <i class="bx bx-message-rounded-dots" aria-hidden="true"></i>
+          </a>
+        {% elif bloco.lembrete.nivel == "assembleia" %}
+          <form method="post" action="{% url 'demandas:sugerir_plano' bloco.demanda_pk %}">
+            {% csrf_token %}
+            <button
+              type="submit"
+              class="btn btn-icon btn-text-secondary rounded-pill"
+              title="Sugerir para o plano"
+              aria-label="Sugerir para o plano"
+              data-bs-toggle="tooltip">
+              <i class="bx bx-calendar-plus" aria-hidden="true"></i>
+            </button>
+          </form>
+        {% endif %}
+      </div>
+      {% if bloco.so_um_orcamento %}
+        <div class="small text-body-secondary mt-2">
+          Só 1 orçamento. Para gastos acima do limite do conselho, o ideal é comparar 3 — anexe mais se quiser.
+        </div>
+      {% endif %}
+      {% if bloco.pode_contratar and bloco.alvo_pk and not bloco.ja_contratado %}
+        <form class="mt-2" method="post" action="{{ bloco.contratar_url }}">
+          {% csrf_token %}
+          <input type="hidden" name="necessario" value="{{ bloco.necessario|yesno:'1,0' }}">
+          <button type="submit" class="btn btn-sm btn-primary">
+            <i class="bx bx-briefcase-alt-2 me-1" aria-hidden="true"></i> Contratar
+          </button>
+        </form>
+      {% endif %}
+      {% if bloco.pode_contratar %}
+        <details class="mt-2">
+          <summary class="small">
+            <i class="bx bx-badge-check me-1" aria-hidden="true"></i>Registrar aprovação
+          </summary>
+          <form
+            class="d-flex flex-wrap gap-2 align-items-end mt-2"
+            method="post"
+            action="{{ bloco.aprovacao_url }}"
+            enctype="multipart/form-data">
+            {% csrf_token %}
+            <label class="small">
+              Quem aprovou
+              <select name="quem" class="form-select form-select-sm">
+                <option value="conselho">Conselho</option>
+                <option value="assembleia">Assembleia</option>
+                <option value="sindica">Síndica</option>
+              </select>
+            </label>
+            <label class="small">
+              Data
+              <input type="date" name="data" class="form-control form-control-sm" value="{{ hoje }}">
+            </label>
+            <label class="small">
+              Conselheiros (opcional)
+              <input type="text" name="conselheiros" class="form-control form-control-sm">
+            </label>
+            <label class="small">
+              Comprovante (opcional)
+              <input
+                type="file"
+                name="comprovante"
+                class="form-control form-control-sm"
+                accept="application/pdf,image/png,image/jpeg">
+            </label>
+            <button type="submit" class="btn btn-sm btn-primary">Registrar</button>
+          </form>
+        </details>
+      {% endif %}
+    {% endif %}
   {% else %}
     <p class="text-body-secondary mb-0">
       <i class="bx bx-file-blank me-1" aria-hidden="true"></i>Nenhuma proposta anexada ainda.

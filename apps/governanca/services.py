@@ -1824,6 +1824,96 @@ def descartar_proposta(
     return proposta
 
 
+@transaction.atomic
+def contratar_proposta(
+    *, proposta: PropostaFornecedor, usuario, necessario: bool
+):
+    """Transforma a proposta (da demanda) em serviço. Lembra a alçada, não bloqueia."""
+    from apps.demandas import services as demandas_sv
+    from apps.demandas.constants import StatusDemanda, TipoEventoDemanda
+    from apps.manutencoes.services import criar_manutencao
+
+    from .convencao import lembrete_de_alcada
+
+    _exigir_autor(usuario)
+    demanda = proposta.demanda
+    if demanda is None:
+        raise ErroDeGovernanca("Só proposta de demanda vira serviço por aqui.")
+    if proposta.situacao == SituacaoProposta.DESCARTADA:
+        raise ErroDeGovernanca("Proposta descartada não é contratada.")
+    if proposta.situacao != SituacaoProposta.ESCOLHIDA:
+        escolher_proposta(proposta=proposta, usuario=usuario)
+        proposta.refresh_from_db()
+    servico = criar_manutencao(
+        condominio=demanda.condominio,
+        criado_por=usuario,
+        titulo=demanda.titulo,
+        descricao_problema=demanda.descricao,
+        local=demanda.local,
+        equipamento=demanda.equipamento,
+        fornecedor=proposta.fornecedor,
+        custo_previsto=proposta.valor_total_declarado,
+        demanda_origem=demanda,
+    )
+    if demanda.status in (StatusDemanda.ABERTA, StatusDemanda.AGUARDANDO):
+        demandas_sv.alterar_status(
+            demanda=demanda,
+            usuario=usuario,
+            novo_status=StatusDemanda.EM_ANDAMENTO,
+        )
+    lembrete = lembrete_de_alcada(
+        demanda.condominio, proposta.valor_total_declarado, necessario=necessario
+    )
+    linha = (
+        f"Contratado {proposta.fornecedor_nome or 'fornecedor'} "
+        f"R$ {_valor_em_texto(proposta.valor_total_declarado) or '—'}"
+    )
+    if lembrete.nivel in ("conselho", "assembleia"):
+        linha += f" (alçada: {lembrete.nivel} — aprovação não registrada)"
+    demandas_sv._registrar(demanda, usuario, TipoEventoDemanda.EDICAO, linha)
+    return servico
+
+
+def registrar_aprovacao_da_demanda(
+    *, demanda, usuario, quem: str, data, conselheiros: str = "", arquivo=None
+):
+    """Guarda no histórico quem aprovou o gasto; o print vai como evidência."""
+    from apps.demandas import services as demandas_sv
+    from apps.demandas.constants import TipoEventoDemanda
+    from apps.demandas.evidencias import anexar_evidencias
+
+    _exigir_autor(usuario)
+    rotulos = {
+        "conselho": "pelo conselho",
+        "assembleia": "em assembleia",
+        "sindica": "pela síndica",
+    }
+    texto = f"Aprovado {rotulos.get(quem, quem)} em {data:%d/%m/%Y}"
+    if conselheiros.strip():
+        texto += f" ({conselheiros.strip()[:120]})"
+    if arquivo:
+        texto += " — comprovante anexado"
+    evento = demandas_sv._registrar(demanda, usuario, TipoEventoDemanda.OBSERVACAO, texto)
+    if arquivo:
+        anexar_evidencias(
+            demanda=demanda, arquivos=[arquivo], usuario=usuario, evento=evento
+        )
+    return evento
+
+
+def texto_pedido_ao_conselho(demanda, propostas) -> str:
+    """Mensagem para o grupo do conselho: comparativo, sem nome de morador."""
+    linhas = [f"Conselho, peço aprovação para: {demanda.titulo}."]
+    for p in propostas:
+        if p.situacao == SituacaoProposta.DESCARTADA:
+            continue
+        linhas.append(
+            f"• {p.fornecedor_nome or 'Fornecedor'}: R$ {_valor_em_texto(p.valor_total_declarado) or '—'}"
+        )
+    linhas.append("Respondam 'aprovo' para registrar. Obrigada!")
+    return "\n".join(linhas)
+
+
 # O nome da primeira etapa de um projeto que nasce de uma proposta. É genérico de
 # propósito: o que se sabe é que o serviço será executado — o resto a gestão
 # renomeia e detalha como quiser.

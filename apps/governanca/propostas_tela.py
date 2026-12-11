@@ -290,12 +290,16 @@ def bloco_de_propostas(
     descartar_url,
     contrato_url=None,
     projeto_url=None,
+    extras=None,
 ) -> dict:
     """O bloco inteiro — o envio, a lista e a comparação — para um destino.
 
     A lista sai na ordem da decisão: a escolhida no topo, as recebidas em
     seguida e as descartadas por último. Dentro de cada grupo, a ordem que
     chegou — a mais recente primeiro. A descartada, na tela, é uma linha só.
+
+    ``extras`` acrescenta o que só a tela da demanda tem — o lembrete da
+    alçada, o contratar e a aprovação —, sem que este bloco precise conhecê-lo.
     """
     ordenadas = sorted(
         propostas_baixadas, key=lambda proposta: ORDEM_DA_SITUACAO.get(proposta.situacao, 9)
@@ -310,15 +314,30 @@ def bloco_de_propostas(
         )
         for proposta in ordenadas
     ]
+    # O menor preço só ajuda quando há o que comparar: com duas ou mais
+    # propostas vivas, a mais barata ganha a etiqueta.
+    valores = [
+        proposta.valor_total_declarado
+        for proposta in ordenadas
+        if proposta.situacao != SituacaoProposta.DESCARTADA
+        and proposta.valor_total_declarado is not None
+    ]
+    menor = min(valores) if len(valores) >= 2 else None
+    for proposta, item in zip(ordenadas, itens):
+        item["menor_preco"] = (
+            menor is not None and proposta.valor_total_declarado == menor
+        )
     return {
         "condominio_pk": condominio_pk,
         "pode_operar": pode_operar,
         "quantidade": len(itens),
+        "uma_so": len(itens) == 1,
         "anexar_url": anexar_url,
         "comparar_url": comparar_url,
         "pode_comparar": len(itens) >= 2,
         "itens": itens,
         "tem_escolhida": any(item["escolhida"] for item in itens),
+        **(extras or {}),
     }
 
 
@@ -354,10 +373,14 @@ def bloco_do_item(request, projeto, item) -> dict:
 
 def bloco_da_demanda(request, demanda) -> dict:
     """O bloco de propostas de uma demanda."""
+    from urllib.parse import quote
+
     from django.urls import reverse
 
+    from .convencao import despesa_necessaria, lembrete_de_alcada
     from .models import PropostaFornecedor
-    from .permissoes import pode_operar
+    from .permissoes import pode_contratar, pode_operar
+    from .services import texto_pedido_ao_conselho
 
     propostas = list(
         PropostaFornecedor.objects.filter(demanda=demanda)
@@ -367,6 +390,49 @@ def bloco_da_demanda(request, demanda) -> dict:
     # A proposta escolhida na demanda pode virar projeto — mas só enquanto a
     # demanda não tem um. Depois disso, o toque não apareceria para lugar nenhum.
     ja_tem_projeto = demanda.projetos_vinculados.exists()
+
+    # O lembrete da alçada mira a proposta que já decide: a escolhida ou, quando
+    # só há uma, ela mesma. O texto pedido ao conselho compara todas.
+    escolhida = next(
+        (p for p in propostas if p.situacao == SituacaoProposta.ESCOLHIDA), None
+    )
+    alvo = escolhida or (propostas[0] if len(propostas) == 1 else None)
+    # O chip necessário/melhoria é trocável: o que vier na URL manda, e sem ele
+    # vale a leitura do texto da demanda.
+    if "necessario" in request.GET:
+        necessario = request.GET.get("necessario") == "1"
+    else:
+        necessario = despesa_necessaria(demanda)
+    lembrete = (
+        lembrete_de_alcada(
+            demanda.condominio, alvo.valor_total_declarado, necessario=necessario
+        )
+        if alvo
+        else None
+    )
+    extras = {
+        "alvo_pk": alvo.pk if alvo else None,
+        "demanda_pk": demanda.pk,
+        "necessario": necessario,
+        "lembrete": lembrete,
+        "so_um_orcamento": bool(
+            alvo
+            and len(propostas) == 1
+            and lembrete
+            and alvo.valor_total_declarado
+            and alvo.valor_total_declarado > lembrete.limite
+        ),
+        "whatsapp_conselho": "https://wa.me/?text="
+        + quote(texto_pedido_ao_conselho(demanda, propostas)),
+        "contratar_url": (
+            reverse("governanca:contratar_proposta_demanda", args=[demanda.pk, alvo.pk])
+            if alvo
+            else ""
+        ),
+        "aprovacao_url": reverse("governanca:registrar_aprovacao_demanda", args=[demanda.pk]),
+        "pode_contratar": pode_contratar(request.user, demanda.condominio),
+        "ja_contratado": demanda.manutencoes_geradas.exists(),
+    }
     return bloco_de_propostas(
         propostas,
         condominio_pk=demanda.condominio_id,
@@ -391,6 +457,7 @@ def bloco_da_demanda(request, demanda) -> dict:
                 "governanca:projeto_da_proposta", args=[demanda.pk, proposta.pk]
             )
         ),
+        extras=extras,
     )
 
 

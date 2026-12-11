@@ -122,6 +122,76 @@ def aprovacao_de_despesa(
     return Aprovacao(AlcadaDaDespesa.SINDICA, "", "")
 
 
+# O que faz um gasto ser necessário: conserto, segurança, coisa que parou. É
+# leitura de texto, não decisão: o que casa aqui vira lembrete na tela.
+PALAVRAS_DE_NECESSARIO = (
+    "corretiv",
+    "seguran",
+    "incendio",
+    "avcb",
+    "vazament",
+    "elevador",
+    "eletric",
+    "hidraul",
+    "estrutur",
+    "infiltra",
+    "bomba",
+    "gerador",
+    "urgente",
+    "quebr",
+    "parou",
+    "risco",
+)
+
+
+def despesa_necessaria(demanda) -> bool:
+    """Lê se o gasto da demanda é necessário (conserto, segurança) ou melhoria."""
+    texto = _sem_acento(
+        f"{demanda.titulo} {demanda.descricao} {demanda.tipo_problema or ''}"
+    ).lower()
+    return any(palavra in texto for palavra in PALAVRAS_DE_NECESSARIO)
+
+
+@dataclass(frozen=True)
+class LembreteDeAlcada:
+    """O que a convenção lembra sobre um gasto — nunca o que ela proíbe."""
+
+    nivel: str  # "sindica" | "conselho" | "assembleia"
+    texto: str
+    tom: str  # "secondary" | "warning"
+    limite: Decimal
+
+
+def lembrete_de_alcada(condominio, valor, *, necessario: bool) -> LembreteDeAlcada:
+    """Diz, em uma frase, quem a convenção pede que aprove o gasto.
+
+    É lembrete, não bloqueio: o sistema mostra o artigo e deixa decidir.
+    """
+    limite = limite_do_conselho(condominio)
+    quem = alcada(condominio, valor, necessario=necessario)
+    limite_txt = (
+        f"R$ {limite:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    )
+    if quem == AlcadaDaDespesa.ASSEMBLEIA:
+        return LembreteDeAlcada(
+            "assembleia",
+            f"Acima de {limite_txt} a convenção pede assembleia (Art. 6 §2º). "
+            "Se for necessário e urgente, pode contratar e ratificar depois.",
+            "warning",
+            limite,
+        )
+    if quem == AlcadaDaDespesa.CONSELHO:
+        return LembreteDeAlcada(
+            "conselho",
+            f"Pela convenção, o conselho aprova gastos de melhoria até {limite_txt} (Art. 6 §1º).",
+            "warning",
+            limite,
+        )
+    return LembreteDeAlcada(
+        "sindica", "Dentro da sua alçada (Art. 6).", "secondary", limite
+    )
+
+
 def aprovacao_do_projeto(projeto) -> Aprovacao:
     """A aprovação que um projeto pede, a partir do valor que ele carrega.
 

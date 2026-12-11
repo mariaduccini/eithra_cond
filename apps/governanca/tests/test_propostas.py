@@ -1249,7 +1249,7 @@ class ProjetoDaPropostaTests(TestCase):
 
         proposta = self._proposta()
         services.escolher_proposta(proposta=proposta, usuario=self.gestao)
-        pedido = SimpleNamespace(user=self.gestao)
+        pedido = SimpleNamespace(user=self.gestao, GET={})
 
         antes = propostas_tela.bloco_da_demanda(pedido, self.demanda)
         self.assertTrue(antes["itens"][0]["url_projeto"])

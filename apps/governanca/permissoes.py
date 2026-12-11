@@ -101,6 +101,19 @@ def pode_gerenciar_tipos(usuario, condominio) -> bool:
     return condominios_para_gerenciar(usuario).filter(pk=condominio.pk).exists()
 
 
+def pode_contratar(usuario, condominio) -> bool:
+    """Diz se a pessoa pode contratar a proposta e registrar a aprovação.
+
+    Contratar fecha o gasto: é decisão de quem responde pelo condomínio —
+    administradora e síndica. A supervisão acompanha, mas não contrata. Sem
+    certeza, a resposta é negar.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+
+    return condominios_para_gerenciar(usuario).filter(pk=condominio.pk).exists()
+
+
 def _get_condominio(objeto):
     """O condomínio do registro, ou nada quando ele não foi resolvido."""
     if objeto is None or not getattr(objeto, "pk", None):
