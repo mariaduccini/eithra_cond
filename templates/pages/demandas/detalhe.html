@@ -524,6 +524,26 @@
                 <option value="{{ local.nome }}" data-local-id="{{ local.pk }}"></option>
               {% endfor %}
             </datalist>
+            {% comment %}Sem lugar nem equipamento, o cadastro tem uma ligação a
+            oferecer. [usar] só completa os campos — nada é gravado sem o Salvar.{% endcomment %}
+            {% if sugestao_de_ligacao %}
+              <div class="small text-body-secondary mb-2" data-eithra-sugestao-ligacao>
+                Sugestão:
+                {% if sugestao_de_ligacao.equipamento %}{{ sugestao_de_ligacao.equipamento }}{% endif %}
+                {% if sugestao_de_ligacao.equipamento and sugestao_de_ligacao.local %}·{% endif %}
+                {% if sugestao_de_ligacao.local %}{{ sugestao_de_ligacao.local }}{% endif %}
+                <button
+                  type="button"
+                  class="btn btn-sm btn-label-secondary ms-1"
+                  data-eithra-usar-sugestao
+                  data-local-id="{{ sugestao_de_ligacao.local_id }}"
+                  data-local-nome="{{ sugestao_de_ligacao.local }}"
+                  data-equipamento-id="{{ sugestao_de_ligacao.equipamento_id }}">usar</button>
+                {% if sugestao_de_ligacao.motivo %}
+                  <span class="d-block">{{ sugestao_de_ligacao.motivo }}</span>
+                {% endif %}
+              </div>
+            {% endif %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.responsavel %}
 
             {% with detalhes_com_erro=formulario_demanda|tem_erro:"relato,equipamento,alvos,tipo_problema,prioridade,prazo,solicitante,impacto,risco" %}

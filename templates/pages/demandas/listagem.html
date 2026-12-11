@@ -142,6 +142,12 @@
                 {% if sugestoes.equipamento.valor %}
                   <div class="small">Equipamento: {{ sugestoes.equipamento.valor }}</div>
                 {% endif %}
+                {% comment %}Quando quem encontrou o lugar e o equipamento foi a
+                ligação automática do cadastro, a tela diz por quê — em texto pequeno,
+                para quem confirma saber de onde a proposta veio.{% endcomment %}
+                {% if sugestoes.local.motivo %}
+                  <div class="small text-body-secondary">{{ sugestoes.local.motivo }}</div>
+                {% endif %}
               </div>
 
               {% comment %}O peso chega calculado pelo motor e já vem selecionado. O

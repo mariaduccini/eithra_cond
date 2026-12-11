@@ -20,6 +20,7 @@ linguagem humana, o motivo da recusa.
 import uuid
 import json
 import re
+import types
 from datetime import date, time, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -34,7 +35,7 @@ from django.utils import timezone
 from django.utils.formats import number_format
 from django.views.decorators.http import require_POST
 
-from apps.cadastros.models import Fornecedor
+from apps.cadastros.models import Fornecedor, LocalOperacional
 from apps.comunidade.models import Pessoa, Unidade
 from apps.condominios import logo
 from apps.condominios.acesso import condominios_com_papel, condominios_do_usuario
@@ -1063,6 +1064,40 @@ def editar_prancha(request, pk):
 
     messages.success(request, "Prancha atualizada.")
     return redirect(_destino_do_acervo(atual))
+
+
+def _locais_do_pedido(request, condominio) -> list[LocalOperacional]:
+    """Os locais marcados no formulário da prancha, presos ao condomínio."""
+    ids = [pk for pk in request.GET.getlist("locais") if pk]
+    if not ids:
+        return []
+    return list(LocalOperacional.objects.filter(condominio=condominio, pk__in=ids))
+
+
+@login_required
+def sugerir_equipamentos_da_prancha(request):
+    """Os equipamentos que a disciplina e o local da prancha alcançam.
+
+    Antes de salvar a prancha, a tela pergunta quem ela cobriria; a resposta é a
+    mesma regra determinística do acervo, aplicada a um objeto simples — a
+    prancha ainda não existe. A tela marca o que veio e nunca desmarca o que a
+    pessoa já escolheu.
+    """
+    atual = _condominio_para_gerenciar_acervo(request)
+
+    from apps.cadastros.ligacoes import equipamentos_para_prancha
+
+    prancha = types.SimpleNamespace(
+        disciplina=(request.GET.get("disciplina") or "").strip(),
+        titulo=(request.GET.get("titulo") or "").strip(),
+        ficha="",
+        texto_extraido="",
+        condominio=atual,
+    )
+    sugeridos = equipamentos_para_prancha(
+        prancha, locais=_locais_do_pedido(request, atual)
+    )
+    return JsonResponse({"equipamentos": [str(item.pk) for item in sugeridos]})
 
 
 @login_required

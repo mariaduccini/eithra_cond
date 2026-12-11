@@ -95,9 +95,9 @@ def interpretar(relato, *, condominio=None, hoje=None, ignorar=None) -> derivaca
     # O assunto administrativo não tem lugar nem equipamento a descobrir: pedir
     # ajuda ao serviço só gastaria uma resposta para não mudar nada.
     if leitura.e_administrativa:
-        return leitura
+        return _completar_com_ligacoes(relato, leitura, condominio)
     if not _vale_consultar(leitura):
-        return leitura
+        return _completar_com_ligacoes(relato, leitura, condominio)
 
     resposta = llm.pedir_json(
         sistema=INSTRUCAO,
@@ -106,8 +106,35 @@ def interpretar(relato, *, condominio=None, hoje=None, ignorar=None) -> derivaca
         condominio=condominio,
     )
     if not resposta:
+        return _completar_com_ligacoes(relato, leitura, condominio)
+    return _completar_com_ligacoes(
+        relato, _aplicar(relato, leitura, resposta, condominio), condominio
+    )
+
+
+def _completar_com_ligacoes(relato, leitura, condominio) -> derivacao.Leitura:
+    """Fecha o que ficou vazio com as ligações do cadastro, sem IA.
+
+    A leitura semântica roda antes e tem prioridade; o que sobrou em aberto o
+    cadastro do condomínio resolve pelas mesmas regras determinísticas, e o
+    motivo acompanha para a tela dizer a quem confirma de onde veio. Nada é
+    reescrito: só o campo vazio é preenchido.
+    """
+    if condominio is None or (leitura.local and leitura.equipamento):
         return leitura
-    return _aplicar(relato, leitura, resposta, condominio)
+
+    from apps.cadastros.ligacoes import sugerir_local_equipamento
+
+    sugestao = sugerir_local_equipamento(condominio, relato)
+    if leitura.equipamento is None and sugestao.equipamento is not None:
+        leitura = replace(leitura, equipamento=sugestao.equipamento)
+    if leitura.local is None and sugestao.local is not None:
+        leitura = replace(
+            leitura,
+            local=sugestao.local,
+            origem_do_local=derivacao.OrigemSugestao.RELATO,
+        )
+    return replace(leitura, motivo_da_ligacao=sugestao.motivo)
 
 
 def _vale_consultar(leitura) -> bool:

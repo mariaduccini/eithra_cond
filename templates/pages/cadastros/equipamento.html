@@ -50,6 +50,13 @@
           href="{% url 'cadastros:equipamentos' %}?condominio={{ condominio_atual.pk }}&abrir=editar&item={{ memoria.ativo.pk }}">
           <i class="bx bx-pencil me-1" aria-hidden="true"></i>Editar cadastro
         </a>
+        <button
+          type="button"
+          class="btn btn-label-secondary"
+          data-bs-toggle="modal"
+          data-bs-target="#trocar-peca">
+          <i class="bx bx-transfer me-1" aria-hidden="true"></i>Registrar troca
+        </button>
         {% if tem_foto_referencia %}
           <form method="post" enctype="multipart/form-data" action="{% url 'cadastros:foto_referencia' memoria.ativo.pk %}">
             {% csrf_token %}
@@ -68,6 +75,37 @@
       <i class="bx bx-block mt-1" aria-hidden="true"></i>
       <div>Este equipamento foi retirado da operação. Ele não aparece nas listas, mas a memória dele continua guardada.</div>
     </div>
+  {% endif %}
+
+  {% comment %} Ao cadastrar o equipamento, o acervo já pode ter pranchas que o cobrem.
+     A tela oferece ligá-las: quem confirma marca o que vale. Nunca desmarca
+     nada por conta própria. {% endcomment %}
+  {% if pranchas_a_ligar %}
+    <section class="eithra-detail-section">
+      <h2 class="h6 mb-2">Pranchas do acervo deste local</h2>
+      <p class="text-body-secondary small">Estas pranchas cobrem este equipamento e ainda não estão ligadas a ele.</p>
+      <form method="post" action="{% url 'cadastros:ligar_pranchas_do_equipamento' memoria.ativo.pk %}">
+        {% csrf_token %}
+        <ul class="eithra-lista">
+          {% for prancha in pranchas_a_ligar %}
+            <li class="eithra-linha">
+              <div class="eithra-linha-corpo">
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" name="pranchas" value="{{ prancha.pk }}" id="prancha-{{ prancha.pk }}" data-eithra-prancha>
+                  <label class="form-check-label" for="prancha-{{ prancha.pk }}">{{ prancha.titulo }}</label>
+                </div>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+        <div class="d-flex flex-wrap gap-2 mt-3">
+          <button type="button" class="btn btn-label-secondary" data-eithra-ligar-todas>
+            <i class="bx bx-check-double me-1" aria-hidden="true"></i>Ligar todas
+          </button>
+          <button type="submit" class="btn btn-primary">Ligar selecionadas</button>
+        </div>
+      </form>
+    </section>
   {% endif %}
 
   {% comment %} Identidade: o que o ativo é. Só o que existe vira par — campo sem resposta
@@ -208,6 +246,27 @@
     {% endif %}
   </section>
 
+  {% comment %} As trocas da peça deste equipamento. O equipamento é a posição — a peça
+     muda e o registro fica. Cada linha é o resumo do que saiu. {% endcomment %}
+  {% if trocas %}
+    <section class="eithra-detail-section">
+      <h2 class="h6 mb-2">Trocas</h2>
+      <ul class="eithra-lista">
+        {% for troca in trocas %}
+          <li class="eithra-linha">
+            <div class="eithra-linha-corpo">
+              <div class="eithra-linha-nome">{{ troca.quando|date:"d/m/Y" }}</div>
+              <div class="eithra-linha-contexto">{{ troca.resumo }}{% if troca.fornecedor %} <span aria-hidden="true">·</span> {{ troca.fornecedor }}{% endif %}</div>
+            </div>
+            <div class="eithra-linha-acao">
+              <a class="btn btn-sm btn-label-secondary" href="{{ troca.url }}">Abrir</a>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
   {% comment %} O problema que se repetiu — só quando os dados sustentam. Não é diagnóstico
      técnico: é repetição estrutural, lida dos vínculos que já existem. {% endcomment %}
   {% if memoria.reincidencia %}
@@ -300,4 +359,79 @@
       </ul>
     </section>
   {% endif %}
+
+  {% comment %} A troca da peça: o que entra vai para o cadastro, o que sai fica no
+     serviço. A nota fiscal fica para depois — aqui só se registra a troca. {% endcomment %}
+  {% if pode_gerenciar %}
+    <div
+      class="modal fade{% if abrir_troca %} show{% endif %}"
+      id="trocar-peca"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="trocar-peca-titulo"
+      aria-hidden="{% if abrir_troca %}false{% else %}true{% endif %}"
+      {% if abrir_troca %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form
+          class="modal-content"
+          method="post"
+          action="{% url 'cadastros:registrar_troca_equipamento' memoria.ativo.pk %}"
+          novalidate>
+          {% csrf_token %}
+          <div class="modal-header">
+            <h5 class="modal-title" id="trocar-peca-titulo">Registrar troca da peça</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <p class="text-body-secondary small">O lugar continua o mesmo. O que estiver aqui descreve a peça que entra; a que sai fica guardada no serviço, com o tempo de uso e o custo.</p>
+            {% include "pages/cadastros/_campo.html" with campo=formulario_troca.data %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_troca.fabricante %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_troca.modelo %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_troca.numero_serie %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_troca.fornecedor %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_troca.valor %}
+            <div class="mb-0">
+              <label class="form-label" for="{{ formulario_troca.motivo.id_for_label }}">Motivo</label>
+              <div class="d-flex flex-wrap gap-2 mb-2">
+                <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-motivo="queimou">queimou</button>
+                <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-motivo="fim da vida útil">fim da vida útil</button>
+                <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-motivo="modernização">modernização</button>
+                <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-motivo="outro">outro</button>
+              </div>
+              {{ formulario_troca.motivo }}
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Registrar troca</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <script>
+    // Os atalhos de motivo e o "ligar todas" das pranchas: só preenchem o que a
+    // pessoa já vê na tela. O envio continua sendo do formulário.
+    document.addEventListener("click", function (evento) {
+      var motivo = evento.target.closest("[data-eithra-motivo]");
+      if (motivo) {
+        var campo = document.getElementById("{{ formulario_troca.motivo.id_for_label }}");
+        if (campo) {
+          campo.value = motivo.getAttribute("data-eithra-motivo");
+          campo.focus();
+        }
+        return;
+      }
+      var todas = evento.target.closest("[data-eithra-ligar-todas]");
+      if (todas) {
+        document.querySelectorAll("[data-eithra-prancha]").forEach(function (caixa) {
+          caixa.checked = true;
+        });
+      }
+    });
+  </script>
 {% endblock %}

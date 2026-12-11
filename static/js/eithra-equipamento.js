@@ -159,6 +159,13 @@
       this.localInput.addEventListener('change', aoTrocarLocal);
       this.atualizarNota();
     }
+
+    // A escolha pode vir de fora — do atalho que usa a sugestão do cadastro. A
+    // busca visível acompanha o select e a nota do local se refaz.
+    this.select.addEventListener('change', function () {
+      self.restaurar();
+      self.atualizarNota();
+    });
   };
 
   Equipamento.prototype.aoTrocarLocal = function () {
@@ -351,6 +358,37 @@
       }
     });
   }
+
+  // O atalho "usar" da sugestão de ligação: completa o lugar e o equipamento do
+  // cadastro no formulário. Nada é gravado — só os campos são preenchidos.
+  document.addEventListener('click', function (evento) {
+    var alvo = evento.target;
+    var botao = alvo && alvo.closest && alvo.closest('[data-eithra-usar-sugestao]');
+    if (!botao) {
+      return;
+    }
+    var formulario = botao.closest('form');
+    if (!formulario) {
+      return;
+    }
+    var localNome = botao.getAttribute('data-local-nome') || '';
+    var localId = botao.getAttribute('data-local-id') || '';
+    var equipamentoId = botao.getAttribute('data-equipamento-id') || '';
+    var localTexto = formulario.querySelector('input[name="local_texto"]');
+    if (localTexto && localNome) {
+      localTexto.value = localNome;
+      localTexto.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    var selectLocal = formulario.querySelector('select[name="local"]');
+    if (selectLocal && localId) {
+      selectLocal.value = localId;
+    }
+    var select = formulario.querySelector('select[name="equipamento"]');
+    if (select && equipamentoId) {
+      select.value = equipamentoId;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', iniciar);

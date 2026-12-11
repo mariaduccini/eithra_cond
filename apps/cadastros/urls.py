@@ -95,6 +95,16 @@ urlpatterns = [
         name="foto_referencia",
     ),
     path(
+        "equipamentos/<uuid:pk>/troca/",
+        views.registrar_troca_equipamento,
+        name="registrar_troca_equipamento",
+    ),
+    path(
+        "equipamentos/<uuid:pk>/ligar-pranchas/",
+        views.ligar_pranchas_do_equipamento,
+        name="ligar_pranchas_do_equipamento",
+    ),
+    path(
         "equipamentos/tipos/",
         views.tipos_de_equipamento,
         name="tipos_de_equipamento",

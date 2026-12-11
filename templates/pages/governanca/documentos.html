@@ -222,6 +222,7 @@
           class="modal-content"
           method="post"
           action="{% url 'governanca:criar_prancha' %}"
+          data-eithra-sugere-equipamentos="{% url 'governanca:sugerir_equipamentos_da_prancha' %}"
           novalidate>
           {% csrf_token %}
           <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
@@ -254,6 +255,7 @@
             </div>
             <div class="mt-3">
               {% include "pages/cadastros/_campo.html" with campo=formulario_prancha.equipamentos %}
+              <p class="form-text mb-0" data-eithra-aviso-sugestao hidden></p>
             </div>
             <div class="mt-3">
               {% include "pages/cadastros/_campo.html" with campo=formulario_prancha.ficha %}
@@ -287,6 +289,7 @@
             class="modal-content"
             method="post"
             action="{% url 'governanca:editar_prancha' item_prancha.pk %}"
+            data-eithra-sugere-equipamentos="{% url 'governanca:sugerir_equipamentos_da_prancha' %}"
             novalidate>
             {% csrf_token %}
             <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
@@ -316,6 +319,7 @@
               </div>
               <div class="mt-3">
                 {% include "pages/cadastros/_campo.html" with campo=formulario_prancha_edicao.equipamentos %}
+                <p class="form-text mb-0" data-eithra-aviso-sugestao hidden></p>
               </div>
               <div class="mt-3">
                 {% include "pages/cadastros/_campo.html" with campo=formulario_prancha_edicao.ficha %}
@@ -626,9 +630,61 @@
         aplicar();
       }
 
+      // A prancha ainda não existe quando a disciplina e os locais são
+      // escolhidos: a tela pergunta ao servidor quem ela cobriria e marca o que
+      // veio. Só marca — nunca desmarca o que a pessoa já escolheu.
+      function ligarSugestao(modal) {
+        var form = modal.querySelector('form[data-eithra-sugere-equipamentos]');
+        if (!form) { return; }
+        var url = form.getAttribute('data-eithra-sugere-equipamentos');
+        var select = form.querySelector('select[name="equipamentos"]');
+        var aviso = form.querySelector('[data-eithra-aviso-sugestao]');
+        if (!url || !select || !aviso) { return; }
+        var locais = form.querySelector('select[name="locais"]');
+        var radios = form.querySelectorAll('input[name="disciplina"]');
+
+        function disciplinaEscolhida() {
+          var escolhida = '';
+          radios.forEach(function (radio) { if (radio.checked) { escolhida = radio.value; } });
+          return escolhida;
+        }
+
+        function marcar(ids) {
+          if (!ids || !ids.length) { aviso.hidden = true; aviso.textContent = ''; return; }
+          Array.prototype.forEach.call(select.options, function (opcao) {
+            if (ids.indexOf(opcao.value) !== -1) { opcao.selected = true; }
+          });
+          aviso.hidden = false;
+          aviso.textContent = ids.length +
+            ' equipamentos sugeridos pela disciplina e local — desmarque o que não for';
+        }
+
+        function buscar() {
+          var disciplina = disciplinaEscolhida();
+          if (!disciplina) { aviso.hidden = true; aviso.textContent = ''; return; }
+          var titulo = form.querySelector('[name="titulo"]');
+          var parametros = new URLSearchParams();
+          parametros.set('disciplina', disciplina);
+          if (titulo && titulo.value) { parametros.set('titulo', titulo.value); }
+          if (locais) {
+            Array.prototype.forEach.call(locais.options, function (opcao) {
+              if (opcao.selected) { parametros.append('locais', opcao.value); }
+            });
+          }
+          fetch(url + '?' + parametros.toString())
+            .then(function (resposta) { return resposta.ok ? resposta.json() : null; })
+            .then(function (dados) { marcar(dados && dados.equipamentos); })
+            .catch(function () { aviso.hidden = true; });
+        }
+
+        if (locais) { locais.addEventListener('change', buscar); }
+        radios.forEach(function (radio) { radio.addEventListener('change', buscar); });
+      }
+
       document.querySelectorAll('#nova-prancha, #editar-prancha').forEach(function (modal) {
         ligarContador(modal);
         ligarDisciplina(modal);
+        ligarSugestao(modal);
       });
     })();
   </script>

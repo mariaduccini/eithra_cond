@@ -204,6 +204,11 @@ urlpatterns = [
         name="editar_prancha",
     ),
     path(
+        "documentos/pranchas/sugerir/",
+        views.sugerir_equipamentos_da_prancha,
+        name="sugerir_equipamentos_da_prancha",
+    ),
+    path(
         "documentos/ler-validade/",
         views.ler_validade_arquivo,
         name="ler_validade_arquivo",

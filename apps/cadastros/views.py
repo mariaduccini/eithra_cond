@@ -28,6 +28,7 @@ from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.accounts import avatar, primeiro_acesso
@@ -43,7 +44,7 @@ from apps.condominios.models import AcessoUsuarioCondominio, Condominio
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
 from apps.governanca import acervo
-from apps.governanca.models import RegrasDaConvencao
+from apps.governanca.models import DocumentoOperacional, RegrasDaConvencao
 from apps.governanca.permissoes import (
     pode_gerenciar_tipos as pode_gerenciar_tipos_de_governanca,
     pode_ver_governanca,
@@ -60,6 +61,7 @@ from .forms import (
     LocalForm,
     TipoEquipamentoForm,
     TipoLocalOperacionalForm,
+    TrocaDeEquipamentoForm,
 )
 from .models import (
     Equipamento,
@@ -1049,6 +1051,70 @@ def _render_tipos_de_local(
 # -- Equipamentos ---------------------------------------------------------------
 
 
+def _detalhe_para_ligar_pranchas(equipamento, condominio):
+    """O detalhe do equipamento quando o acervo tem pranchas que ainda o cobrem.
+
+    Cadastrar o equipamento é o momento de ligar as pranchas que já o cobrem —
+    mas quem confirma é a pessoa, na tela de detalhe. Sem nada a ligar, ou com
+    tudo já ligado, devolve ``None`` e a tela segue o caminho de sempre.
+    """
+    from apps.cadastros.ligacoes import pranchas_para_equipamento
+
+    sugeridas = pranchas_para_equipamento(equipamento)
+    if not sugeridas:
+        return None
+    ja_ligadas = set(equipamento.documentos_tecnicos.values_list("pk", flat=True))
+    if all(prancha.pk in ja_ligadas for prancha in sugeridas):
+        return None
+    return (
+        reverse("cadastros:equipamento", args=[equipamento.pk])
+        + f"?condominio={condominio.pk}&sugerir_pranchas=1"
+    )
+
+
+def _pranchas_a_ligar(equipamento) -> list:
+    """As pranchas do acervo que cobrem o equipamento e ainda não estão ligadas."""
+    from apps.cadastros.ligacoes import pranchas_para_equipamento
+
+    ja_ligadas = set(equipamento.documentos_tecnicos.values_list("pk", flat=True))
+    return [
+        prancha
+        for prancha in pranchas_para_equipamento(equipamento)
+        if prancha.pk not in ja_ligadas
+    ]
+
+
+def _trocas_do_equipamento(equipamento) -> list:
+    """As trocas já registradas neste equipamento, da mais nova para a mais velha.
+
+    A troca é um serviço concluído com o título "Troca: ...". A tela mostra a
+    data e a primeira linha da descrição — o resumo da peça que saiu.
+    """
+    from apps.manutencoes.models import Manutencao
+
+    registros = (
+        Manutencao.objects.filter(equipamento=equipamento, titulo__startswith="Troca:")
+        .select_related("fornecedor")
+        .order_by("-criado_em")
+    )
+    trocas = []
+    for manutencao in registros:
+        descricao = (manutencao.descricao_servico or "").strip()
+        trocas.append(
+            {
+                "quando": manutencao.data_conclusao
+                or manutencao.data_execucao
+                or manutencao.criado_em,
+                "resumo": descricao.splitlines()[0] if descricao else "",
+                "fornecedor": str(manutencao.fornecedor)
+                if manutencao.fornecedor_id
+                else "",
+                "url": reverse("manutencoes:detalhe", args=[manutencao.pk]),
+            }
+        )
+    return trocas
+
+
 @login_required
 def equipamentos(request):
     """Os equipamentos cadastrados no condomínio em vista."""
@@ -1080,12 +1146,21 @@ def criar_equipamento(request):
         if pulados:
             mensagem += f" ({pulados} {'já tinha' if pulados == 1 else 'já tinham'})"
         messages.success(request, f"{mensagem}.")
+        destino = next(
+            (
+                url
+                for url in (_detalhe_para_ligar_pranchas(item, atual) for item in criados)
+                if url
+            ),
+            None,
+        )
     else:
-        services.criar_equipamento(
+        equipamento = services.criar_equipamento(
             condominio=atual, criado_por=request.user, dados=dados
         )
         messages.success(request, "Equipamento cadastrado.")
-    return redirect(_destino("cadastros:equipamentos", atual))
+        destino = _detalhe_para_ligar_pranchas(equipamento, atual)
+    return redirect(destino or _destino("cadastros:equipamentos", atual))
 
 
 @login_required
@@ -1106,9 +1181,80 @@ def editar_equipamento(request, pk):
 
     dados = dict(formulario.cleaned_data)
     dados.pop("repetir_em", None)
-    services.editar_equipamento(equipamento=equipamento, dados=dados)
+    equipamento = services.editar_equipamento(equipamento=equipamento, dados=dados)
     messages.success(request, "Equipamento atualizado.")
-    return redirect(_destino("cadastros:equipamentos", atual))
+    return redirect(
+        _detalhe_para_ligar_pranchas(equipamento, atual)
+        or _destino("cadastros:equipamentos", atual)
+    )
+
+
+@login_required
+@require_POST
+def ligar_pranchas_do_equipamento(request, pk):
+    """Liga ao equipamento as pranchas do acervo que a tela marcou.
+
+    Cadastrar o equipamento oferece as pranchas que o cobrem; quem confirma
+    escolhe quais valem. Só entram pranchas do próprio condomínio — o vínculo
+    não atravessa o acervo de outro.
+    """
+    atual = _condominio_para_gestao(request)
+    equipamento = _obter_ou_404(Equipamento.objects.filter(condominio=atual), pk)
+    escolhidas = request.POST.getlist("pranchas")
+    pranchas = DocumentoOperacional.objects.filter(
+        pk__in=escolhidas, condominio=atual
+    )
+    ligadas = 0
+    for prancha in pranchas:
+        prancha.equipamentos.add(equipamento)
+        ligadas += 1
+    if ligadas:
+        messages.success(
+            request,
+            f"{ligadas} {'prancha ligada' if ligadas == 1 else 'pranchas ligadas'}"
+            " ao equipamento.",
+        )
+    return redirect(
+        reverse("cadastros:equipamento", args=[equipamento.pk])
+        + f"?condominio={atual.pk}"
+    )
+
+
+@login_required
+@require_POST
+def registrar_troca_equipamento(request, pk):
+    """Registra a troca da peça deste equipamento.
+
+    A posição continua a mesma — o registro é do lugar, e a peça anterior fica
+    descrita no serviço. Só quem responde pelo condomínio registra a troca.
+    """
+    atual = _condominio_para_gestao(request)
+    equipamento = _obter_ou_404(Equipamento.objects.filter(condominio=atual), pk)
+    formulario = TrocaDeEquipamentoForm(request.POST, condominio=atual)
+    if not formulario.is_valid():
+        messages.error(request, "Confira os dados da troca.")
+        return redirect(
+            reverse("cadastros:equipamento", args=[equipamento.pk])
+            + f"?condominio={atual.pk}&abrir=troca"
+        )
+
+    dados = formulario.cleaned_data
+    services.registrar_troca(
+        equipamento=equipamento,
+        usuario=request.user,
+        data=dados["data"],
+        fabricante=dados.get("fabricante") or "",
+        modelo=dados.get("modelo") or "",
+        numero_serie=dados.get("numero_serie") or "",
+        fornecedor=dados.get("fornecedor"),
+        valor=dados.get("valor"),
+        motivo=dados.get("motivo") or "",
+    )
+    messages.success(request, "Troca registrada.")
+    return redirect(
+        reverse("cadastros:equipamento", args=[equipamento.pk])
+        + f"?condominio={atual.pk}"
+    )
 
 
 @login_required
@@ -1135,18 +1281,34 @@ def equipamento(request, pk):
     registro = _obter_ou_404(
         Equipamento.objects.filter(condominio__in=base["condominios"]), pk
     )
+    pode_gerenciar = pode_gerenciar_cadastros(request.user, registro.condominio)
     contexto = {
         **_base_da_memoria(base, registro),
-        "pode_gerenciar": pode_gerenciar_cadastros(request.user, registro.condominio),
+        "pode_gerenciar": pode_gerenciar,
         "memoria": memoria.memoria_do_equipamento(registro, request.user),
         "foto_referencia": foto_referencia.endereco(registro),
         "tem_foto_referencia": foto_referencia.tem_foto(registro),
+        "formulario_troca": TrocaDeEquipamentoForm(
+            condominio=registro.condominio,
+            initial={
+                "data": timezone.localdate(),
+                "fabricante": registro.fabricante or "",
+                "modelo": registro.modelo or "",
+                "numero_serie": registro.numero_serie or "",
+            },
+        ),
+        "abrir_troca": request.GET.get("abrir") == "troca",
+        "trocas": _trocas_do_equipamento(registro),
     }
     # As pranchas do próprio equipamento e as do lugar onde ele está: quem abre a
     # bomba de recalque quer ver a prancha da casa de bombas.
     contexto.update(
         acervo.bloco_tecnico(documentos=acervo.documentos_do_equipamento(registro))
     )
+    # Ao cadastrar o equipamento, a tela oferece as pranchas do acervo que já o
+    # cobrem — quem confirma escolhe quais ligar.
+    if pode_gerenciar and request.GET.get("sugerir_pranchas") == "1":
+        contexto["pranchas_a_ligar"] = _pranchas_a_ligar(registro)
     return render(request, "pages/cadastros/equipamento.html", contexto)
 
 

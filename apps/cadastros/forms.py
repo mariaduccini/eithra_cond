@@ -642,6 +642,50 @@ class EquipamentoForm(forms.ModelForm):
         return [atalho for atalho in atalhos if atalho["chaves"]]
 
 
+class TrocaDeEquipamentoForm(forms.Form):
+    """A troca da peça de um equipamento: o lugar fica, a peça muda.
+
+    O equipamento é uma posição — bomba 1, extintor do 7º andar. Quando a peça
+    é substituída, o cadastro continua sendo do lugar e o serviço guarda o que
+    saiu. O que se digita aqui descreve a peça que entra; a que sai é lida do
+    próprio cadastro na hora de registrar, no serviço, e nunca do navegador.
+    """
+
+    data = forms.DateField(
+        label="Data da troca", widget=forms.DateInput(attrs=DATA)
+    )
+    fabricante = forms.CharField(
+        label="Fabricante", required=False, widget=forms.TextInput(attrs={**TEXTO, "autocomplete": "off"})
+    )
+    modelo = forms.CharField(
+        label="Modelo", required=False, widget=forms.TextInput(attrs={**TEXTO, "autocomplete": "off"})
+    )
+    numero_serie = forms.CharField(
+        label="Número de série", required=False, widget=forms.TextInput(attrs={**TEXTO, "autocomplete": "off"})
+    )
+    fornecedor = forms.ModelChoiceField(
+        label="Fornecedor",
+        required=False,
+        queryset=Fornecedor.objects.none(),
+        widget=forms.Select(attrs=SELECAO),
+    )
+    valor = forms.DecimalField(
+        label="Valor",
+        required=False,
+        max_digits=12,
+        decimal_places=2,
+        widget=forms.NumberInput(attrs={**TEXTO, "step": "0.01", "min": "0"}),
+    )
+    motivo = forms.CharField(
+        label="Motivo", required=False, widget=forms.TextInput(attrs={**TEXTO, "autocomplete": "off"})
+    )
+
+    def __init__(self, *args, condominio=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["fornecedor"].queryset = _escolhiveis(Fornecedor, condominio, ())
+        self.fields["fornecedor"].empty_label = "Sem fornecedor"
+
+
 class FornecedorForm(forms.ModelForm):
     """Cadastro de quem atende o condomínio.
 

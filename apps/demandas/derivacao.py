@@ -449,6 +449,10 @@ class Leitura:
     # que a rastreabilidade continue dizendo a verdade.
     origem_do_local: str = OrigemSugestao.RELATO
     equipamento: Equipamento | None = None
+    # Por que o local e o equipamento foram ligados ao relato, quando a ligação
+    # automática foi quem os encontrou. É frase para a tela mostrar a quem
+    # confirma; vazia quando nada foi sugerido.
+    motivo_da_ligacao: str = ""
     area: Sugestao = field(default_factory=Sugestao)
     # A que lado da operação a demanda pertence — operacional ou administrativa.
     # É diferente de ``area`` acima: aquela é o tipo do local cadastrado; esta é

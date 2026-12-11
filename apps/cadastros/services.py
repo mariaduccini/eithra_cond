@@ -209,6 +209,83 @@ def editar_equipamento(*, equipamento: Equipamento, dados: dict) -> Equipamento:
 
 
 @transaction.atomic
+def registrar_troca(
+    *,
+    equipamento: Equipamento,
+    usuario,
+    data,
+    fabricante: str = "",
+    modelo: str = "",
+    numero_serie: str = "",
+    fornecedor=None,
+    valor=None,
+    motivo: str = "",
+):
+    """Troca a peça de um equipamento, guardando a anterior no histórico.
+
+    O equipamento é a posição, não a peça: trocar o modelo deixa o registro no
+    mesmo lugar, e o que sai fica descrito no serviço da manutenção — a peça
+    anterior, o tempo de uso dela e o que foi gasto no período. A manutenção
+    nasce e conclui no mesmo passo: a troca já aconteceu quando é registrada.
+    """
+    from apps.manutencoes.models import Manutencao
+    from apps.manutencoes.services import concluir_manutencao, criar_manutencao
+
+    desde = equipamento.data_instalacao or equipamento.data_aquisicao
+    servicos = Manutencao.objects.filter(equipamento=equipamento)
+    if desde:
+        servicos = servicos.filter(criado_em__date__gte=desde)
+    custo = sum((manutencao.custo_real or 0) for manutencao in servicos)
+    meses = (
+        (data.year - desde.year) * 12 + data.month - desde.month if desde else None
+    )
+
+    if desde:
+        bloco = (
+            f"PEÇA ANTERIOR: fabricante {equipamento.fabricante or '—'} · "
+            f"modelo {equipamento.modelo or '—'} · "
+            f"série {equipamento.numero_serie or '—'} · instalada em "
+            f"{desde:%d/%m/%Y} · em uso por {meses} meses · "
+        )
+    else:
+        bloco = (
+            f"PEÇA ANTERIOR: fabricante {equipamento.fabricante or '—'} · "
+            f"modelo {equipamento.modelo or '—'} · "
+            f"série {equipamento.numero_serie or '—'} · "
+        )
+    bloco += (
+        f"serviços no período: {servicos.count()} · custo dos serviços: "
+        f"R$ {custo:.2f}\nMOTIVO: {motivo or '—'}"
+    )
+
+    manutencao = criar_manutencao(
+        condominio=equipamento.condominio,
+        criado_por=usuario,
+        titulo=f"Troca: {equipamento.nome}",
+        local=equipamento.local,
+        equipamento=equipamento,
+        fornecedor=fornecedor,
+        custo_previsto=valor,
+    )
+    concluir_manutencao(
+        manutencao=manutencao,
+        usuario=usuario,
+        descricao_servico=bloco,
+        custo_real=valor,
+        data_conclusao=data,
+    )
+
+    equipamento.fabricante = fabricante
+    equipamento.modelo = modelo
+    equipamento.numero_serie = numero_serie
+    equipamento.data_instalacao = data
+    if not equipamento.data_aquisicao:
+        equipamento.data_aquisicao = data
+    equipamento.save()
+    return manutencao
+
+
+@transaction.atomic
 def criar_fornecedor(
     *, condominio: Condominio, criado_por, dados: dict, especialidades=()
 ) -> Fornecedor:

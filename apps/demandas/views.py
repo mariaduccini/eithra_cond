@@ -2469,6 +2469,9 @@ def _render_detalhe(
         # a ela. É leitura da gestão: o morador nunca vê o nome dos outros.
         "pedidos_agrupados": _pedidos_agrupados_para_tela(demanda, pode_editar),
         "pode_editar": pode_editar,
+        # Sem lugar nem equipamento, a correção oferece a ligação que o cadastro
+        # faria — só para quem edita, e só para completar os campos com um toque.
+        "sugestao_de_ligacao": _sugestao_de_ligacao(demanda) if pode_editar else None,
         # Ligar um pagamento do balanço a esta demanda é decidir pelo mês: a
         # mesma autoridade que corrige o balanço do condomínio.
         "pode_ligar_pagamentos": pode_corrigir_balanco(
@@ -2984,6 +2987,34 @@ def _iniciais_da_demanda(demanda):
     }
 
 
+def _sugestao_de_ligacao(demanda) -> dict | None:
+    """O lugar e o equipamento que o cadastro ligaria a esta demanda, se faltam.
+
+    Só existe quando a demanda não tem nenhum dos dois — o caso em que a ligação
+    automática ajuda a corrigir. Quem preenche está corrigindo o cadastro, e a
+    sugestão é um atalho; [usar] só completa os campos, nada é gravado sozinho.
+    """
+    if demanda.local_id or demanda.equipamento_id:
+        return None
+    if not demanda.condominio_id:
+        return None
+
+    from apps.cadastros.ligacoes import sugerir_local_equipamento
+
+    sugestao = sugerir_local_equipamento(
+        demanda.condominio, f"{demanda.titulo} {demanda.descricao}"
+    )
+    if sugestao.local is None and sugestao.equipamento is None:
+        return None
+    return {
+        "local": sugestao.local.nome if sugestao.local else "",
+        "local_id": str(sugestao.local.pk) if sugestao.local else "",
+        "equipamento": sugestao.equipamento.nome if sugestao.equipamento else "",
+        "equipamento_id": str(sugestao.equipamento.pk) if sugestao.equipamento else "",
+        "motivo": sugestao.motivo,
+    }
+
+
 def _etapa_do_registro_invalida(etapa: str) -> str:
     if etapa == "informacoes":
         return "informacoes"
@@ -3173,6 +3204,9 @@ def _sugestoes_para_tela(formulario, usuario):
         "assunto": {"valor": dados.get("titulo") or leitura.assunto},
         "local": {
             "valor": leitura.local.nome if leitura.local else dados.get("local_texto") or "",
+            # Por que o lugar foi ligado ao relato, quando quem o encontrou foi a
+            # ligação automática do cadastro. A tela mostra em texto pequeno.
+            "motivo": leitura.motivo_da_ligacao,
         },
         # A área não é campo: é a leitura do tipo do lugar onde o problema está.
         # Vem pronta do backend, e some quando o cadastro não a sustenta.
