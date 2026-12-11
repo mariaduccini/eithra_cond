@@ -238,7 +238,7 @@ class ProcessarTextoTests(SimpleTestCase):
         self.assertIsNone(dados["numero_documento"])
         self.assertEqual(dados["itens"], [])
 
-    def test_subtotal_desconto_pago_e_troco_nao_viram_total(self):
+    def test_subtotal_desconto_e_troco_nao_viram_total(self):
         dados = processar_texto(
             "\n".join(
                 [
@@ -250,7 +250,8 @@ class ProcessarTextoTests(SimpleTestCase):
             )
         )
 
-        self.assertIsNone(dados["valor_total"])
+        # O cupom fecha em "VALOR PAGO": ele é o total; subtotal e troco não são.
+        self.assertEqual(dados["valor_total"], "300.00")
 
     def test_rotulos_colados_e_sem_acento_sao_reconhecidos(self):
         dados = processar_texto(
@@ -330,6 +331,14 @@ class ProcessarTextoTests(SimpleTestCase):
 class SugerirDadosTests(SimpleTestCase):
     """O roteamento por tipo de arquivo, com o OCR substituído por texto fixo."""
 
+    def setUp(self):
+        # A reserva com IA só entra quando as regras não acham linhas; aqui ela
+        # fica desligada — estes casos provam as regras, não a IA, e a chamada
+        # tocaria o banco (cache), que este SimpleTestCase não tem.
+        ia = patch("apps.core.llm.disponivel", return_value=False)
+        ia.start()
+        self.addCleanup(ia.stop)
+
     def test_pdf_textual_usa_o_parser_sem_chamar_ocr(self):
         conteudo = gerar_pdf_textual(NOTA)
 
@@ -392,7 +401,7 @@ class SugerirDadosTests(SimpleTestCase):
 
         self.assertEqual(status, StatusLeituraDocumentoCompra.LIDO)
         self.assertTrue(dados["tabela_de_itens_sem_linhas"])
-        self.assertIn("cabeçalho", dados["aviso_itens"])
+        self.assertIn("Não consegui separar os itens da nota", dados["aviso_itens"])
         self.assertEqual(dados["itens"], [])
 
     def test_imagem_cai_no_ocr(self):

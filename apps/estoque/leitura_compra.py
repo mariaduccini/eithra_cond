@@ -21,10 +21,12 @@ compra: só rótulos de total explícitos alimentam o ``valor_total``.
 """
 from __future__ import annotations
 
+import difflib
 import io
 import logging
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -53,6 +55,10 @@ MAX_LINHAS_ANALISADAS = 400
 
 MIME_PDF = "application/pdf"
 MIMES_DE_IMAGEM = ("image/jpeg", "image/png")
+
+# Modelos cujo documento o condomínio recebe: NF-e, NFC-e e CF-e SAT. A chave
+# de acesso de qualquer outro modelo é ignorada.
+_MODELOS_ACEITOS = ("55", "65", "59")
 
 _PADRAO_DINHEIRO = r"(?:R\$\s*)?(-?\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|-?\d+(?:[,.]\d{1,2})?)"
 _PADRAO_DATA = r"(?P<dia>\d{2})[/-](?P<mes>\d{2})[/-](?P<ano>\d{4})"
@@ -106,9 +112,13 @@ _ROTULOS_DE_TOTAL = (
     "VALOR TOTAL DA COMPRA",
     "VALOR TOTAL",
     "TOTAL A PAGAR",
+    "VALOR A PAGAR",
     "TOTAL GERAL",
     "TOTAL DA COMPRA",
     "TOTAL",
+    # O cupom fecha em "VALOR PAGO"; entra por último porque é o menos
+    # específico — se houver um total explícito, ele vence.
+    "VALOR PAGO",
 )
 _ROTULOS_DE_DATA = (
     "DATA DE EMISSAO",
@@ -215,6 +225,83 @@ _LETRAS_TOLERANTES = {
     "n": "[nñ]",
 }
 
+# Acréscimos que somam ao total e descontos que abatem. Cada rótulo achado com
+# valor diferente de zero vira uma linha de despesa da compra — frete e taxa
+# entram no total, desconto abate a conferência.
+_ROTULOS_DE_ACRESCIMO = (
+    "VALOR DO FRETE",
+    "VALOR DO SEGURO",
+    "OUTRAS DESPESAS",
+    "ACRESCIMO",
+    "FRETE",
+    "SEGURO",
+)
+_ROTULOS_DE_DESCONTO = ("VALOR DO DESCONTO", "DESCONTO")
+
+# Linhas de serviço e material genérico: não são produto nem item de estoque.
+_PALAVRAS_DE_DESPESA = (
+    "material diverso",
+    "materiais diversos",
+    "material de consumo",
+    "servico",
+    "servicos",
+    "mao de obra",
+    "frete",
+    "taxa",
+    "desconto",
+    "diversos",
+)
+
+# Colunas técnicas do DANFE que não são produto e não podem virar descrição.
+_PALAVRAS_TECNICAS = (
+    "ncm",
+    "cst",
+    "cfop",
+    "cod",
+    "xped",
+    "cest",
+    "icms",
+    "cofins",
+    "aproximado de tributos",
+)
+
+# Dicionário simples de palavras: sem IA, a categoria sai do vocabulário que o
+# estoque já usa. A ordem importa — "cloro" é piscina antes de ser limpeza.
+_CATEGORIAS_POR_PALAVRA = (
+    ("piscina", ("flocg", "floc", "cloro", "clor", "algicida", "hipoclorito", "barrilha", "piscin")),
+    (
+        "eletrica",
+        ("lampada", "lamp", "led", "tomada", "disjuntor", "fio", "cabo", "interruptor", "rele", "luminaria", "refletor", "reator"),
+    ),
+    (
+        "limpeza",
+        ("detergente", "sabao", "desinfetante", "agua sanitaria", "multiuso", "papel", "esponja", "vassoura", "rodo"),
+    ),
+    (
+        "hidraulica",
+        ("torneira", "registro", "tubo", "cano", "conexao", "joelho", "valvula", "sifao", "veda rosca", "bomba", "acoplada"),
+    ),
+)
+
+# Unidades que o nome pode trazer embutidas ("1KG", "2 L", "500 ML").
+_UNIDADES_NO_NOME = {
+    "kg": UnidadeMedida.QUILO,
+    "g": UnidadeMedida.OUTRA,
+    "l": UnidadeMedida.LITRO,
+    "lt": UnidadeMedida.LITRO,
+    "ml": UnidadeMedida.OUTRA,
+    "m": UnidadeMedida.METRO,
+    "m2": UnidadeMedida.OUTRA,
+    "m3": UnidadeMedida.OUTRA,
+    "un": UnidadeMedida.UNIDADE,
+    "und": UnidadeMedida.UNIDADE,
+    "cx": UnidadeMedida.CAIXA,
+    "pct": UnidadeMedida.PACOTE,
+    "rl": UnidadeMedida.ROLO,
+    "par": UnidadeMedida.PAR,
+    "jg": UnidadeMedida.JOGO,
+}
+
 
 def _normalizar(texto: str) -> str:
     """Normaliza apenas para comparação exata, sem aproximação fuzzy."""
@@ -243,6 +330,26 @@ def _valor_monetario(texto: str | None) -> str | None:
     """O primeiro valor em dinheiro de um trecho, já em forma canônica."""
     achado = re.search(_PADRAO_DINHEIRO, texto or "")
     return _dinheiro(achado.group(1)) if achado else None
+
+
+def _valor_em_frase(linhas: list[str]) -> str | None:
+    """O valor de um recibo escrito em frase, sem rótulo de total.
+
+    O recibo simples não tem tabela nem "VALOR TOTAL": ele diz "Recebi ... a
+    quantia de R$ 350,00 ... referente a ...". O valor vem na própria frase, e é
+    o único número que o documento dá — por isso é ele que fecha o total.
+    """
+    for linha in linhas:
+        achado = re.search(
+            r"(?i)\b(?:quantia|importancia|valor)\s+de\s+(.+)$",
+            _normalizar(linha),
+        )
+        if not achado:
+            continue
+        valor = _valor_monetario(achado.group(1))
+        if valor:
+            return valor
+    return None
 
 
 def _quantidade(texto: str | None) -> str | None:
@@ -616,6 +723,417 @@ def _limpar_descricao(texto: str) -> str:
     return " ".join(limpo.split())[:200]
 
 
+def _chave_de_comparacao(texto: str) -> str:
+    """O nome reduzido ao que compara: sem acento, sem pontuação, sem medida.
+
+    "LAMPADA LED 9W BULBO OUROLUX" vira "lampada led 9w bulbo ourolux" e o
+    item do catálogo "Lâmpada LED 9W" vira "lampada led 9w". É essa forma que
+    permite dizer que um nome lido é o mesmo item já cadastrado.
+    """
+    normalizado = _normalizar(texto)
+    return re.sub(r"[^0-9a-z ]+", " ", normalizado).strip()
+
+
+def _semelhanca_entre(nome_lido: str, nome_item: str) -> float:
+    """Quão parecidos são dois nomes de item — para casar a linha com o catálogo.
+
+    Devolve 1.0 quando o nome do catálogo está contido no nome lido, o que
+    cobre o caso em que a nota escreve o produto com marca e medida extras
+    ("Flocgel 1kg Hidroall" contém "Flocgel"). Fora disso, usa difflib: nomes
+    com pelo menos 75% de coincidência são o mesmo item.
+    """
+    a = _chave_de_comparacao(nome_lido)
+    b = _chave_de_comparacao(nome_item)
+    if not a or not b or len(b) < 4:
+        return 0.0
+    if a == b:
+        return 1.0
+    if b in a or a in b:
+        return 0.95
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+def _nome_limpo(descricao: str) -> str:
+    """O nome de cadastro proposto: produto + medida, sem marca nem código.
+
+    "FLOCGEL 1KG HIDROALL" vira "Flocgel 1 kg": fica o primeiro termo e a
+    medida escrita de forma legível; o que vem depois da medida costuma ser a
+    marca e sai. Sem medida, mantém-se o nome como veio, em caixa de título.
+    """
+    texto = " ".join((descricao or "").split())
+    if not texto:
+        return ""
+    medida = re.search(
+        r"(?i)(\d+(?:[.,]\d+)?)\s*(KG|ML|LT|M2|M3|UND|UN|CX|PCT|RL|PAR|JG|L|G|M)\b",
+        texto,
+    )
+    if medida:
+        numero = medida.group(1).replace(",", ".")
+        unidade = medida.group(2).lower()
+        antes = texto[: medida.start()].strip()
+        produto = antes or texto[: medida.start()].strip()
+        produto = produto.title() if produto else ""
+        if not produto:
+            return f"{numero} {unidade}".strip().title()
+        return f"{produto} {numero} {unidade}".strip()
+    return texto.title()[:60]
+
+
+def _unidade_do_nome(descricao: str):
+    """A unidade que o próprio nome do produto revela ("1KG" → quilo)."""
+    achado = re.search(
+        r"(?i)\d+(?:[.,]\d+)?\s*(KG|ML|LT|M2|M3|UND|UN|CX|PCT|RL|PAR|JG|L|G|M)\b",
+        descricao or "",
+    )
+    if not achado:
+        return None
+    return _UNIDADES_NO_NOME.get(achado.group(1).lower())
+
+
+def _categoria_do_nome(descricao: str) -> str:
+    """A categoria pelo dicionário de palavras que o estoque já usa."""
+    compacto = _normalizar(descricao).replace(" ", "")
+    for categoria, palavras in _CATEGORIAS_POR_PALAVRA:
+        if any(palavra in compacto for palavra in palavras):
+            return categoria
+    return ""
+
+
+def _parece_despesa(descricao: str) -> bool:
+    """Se a linha é serviço ou material genérico — despesa, não item de estoque."""
+    compacto = _normalizar(descricao)
+    return any(palavra in compacto for palavra in _PALAVRAS_DE_DESPESA)
+
+
+def _tem_palavra_tecnica(linha: str) -> bool:
+    """Se a linha carrega colunas técnicas do DANFE, que não são descrição."""
+    compacta = _normalizar(linha).replace(" ", "")
+    return any(palavra in compacta for palavra in _PALAVRAS_TECNICAS)
+
+
+# Trio quantidade · unitário · total: a conta que fecha é o que autoriza a linha.
+_RE_CONTA = re.compile(
+    rf"(?P<quantidade>\d+(?:[.,]\d{{1,3}})?)\s*"
+    rf"(?P<unidade>{_RE_UNIDADE_NA_LINHA})?\s*[xX×=]?\s*"
+    rf"(?P<unitario>{_PADRAO_DINHEIRO})\s*[xX×=]?\s*"
+    rf"(?P<total>{_PADRAO_DINHEIRO})\s*$"
+)
+
+
+def _item_por_conta(linha: str, descricao_pendente: str = "") -> dict | None:
+    """Lê a linha pelo trio quantidade · unitário · total, e não pela posição.
+
+    Vale para o DANFE, o cupom ("2 x 10,00 = 20,00") e o recibo com tabela. A
+    descrição é o texto em caixa alta antes do trio; quando ela caiu na linha de
+    cima, a pendência é recolada. Sem a conta fechando (tolerância de R$ 0,02),
+    a linha é recusada — é isso que impede confundir colunas.
+    """
+    if _tem_palavra_tecnica(linha):
+        return None
+    achado = _RE_CONTA.search(linha)
+    if not achado:
+        return None
+    quantidade = _quantidade(achado.group("quantidade"))
+    unitario = _dinheiro(achado.group("unitario"))
+    total = _dinheiro(achado.group("total"))
+    if not (quantidade and unitario and total):
+        return None
+    try:
+        esperado = (Decimal(quantidade) * Decimal(unitario)).quantize(
+            Decimal("0.01")
+        )
+    except (InvalidOperation, ValueError):
+        return None
+    if abs(esperado - Decimal(total)) > Decimal("0.02"):
+        return None
+    descricao = " ".join(linha[: achado.start()].split())
+    if not descricao:
+        descricao = descricao_pendente
+    if not descricao or not _parece_item(descricao):
+        return None
+    return {
+        "descricao": _limpar_descricao(descricao)[:200],
+        "quantidade": quantidade,
+        "unidade": _unidade(achado.group("unidade")),
+        "valor_unitario": unitario,
+        "valor_total": total,
+        "categoria_sugerida": "",
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Chave de acesso, data e conferência do total
+# --------------------------------------------------------------------------- #
+
+
+def _digito_da_chave(chave_sem_dv: str) -> str:
+    """Dígito verificador da chave de acesso, no módulo 11 da NF-e."""
+    pesos = (2, 3, 4, 5, 6, 7, 8, 9)
+    soma = 0
+    for posicao, digito in enumerate(reversed(chave_sem_dv)):
+        soma += int(digito) * pesos[posicao % 8]
+    resto = soma % 11
+    digito = 11 - resto
+    return "0" if digito >= 10 else str(digito)
+
+
+def _campos_da_chave(chave: str) -> dict:
+    """O que a própria chave revela, sem depender do layout do documento."""
+    return {
+        "chave": chave,
+        "uf": chave[0:2],
+        "ano": int(chave[2:4]),
+        "mes": int(chave[4:6]),
+        "cnpj": chave[6:20],
+        "modelo": chave[20:22],
+        "serie": chave[22:25],
+        "numero": chave[25:34],
+    }
+
+
+def _chave_de_acesso(texto: str) -> dict | None:
+    """A chave de 44 dígitos válida do texto, com os campos que ela carrega.
+
+    A chave vem com ou sem espaços; por isso os dígitos são reunidos antes de
+    procurar a janela de 44. O dígito verificador é conferido no módulo 11 e o
+    modelo tem de ser um dos documentos que o condomínio recebe (55 NF-e, 65
+    NFC-e, 59 CF-e SAT) — chave inválida ou de outro documento é ignorada, e
+    nunca inventada.
+    """
+    digitos = re.sub(r"\D", "", texto or "")
+    for inicio in range(0, max(0, len(digitos) - 43)):
+        chave = digitos[inicio : inicio + 44]
+        if len(chave) < 44:
+            break
+        if chave[20:22] not in _MODELOS_ACEITOS:
+            continue
+        if _digito_da_chave(chave[:43]) == chave[43]:
+            return _campos_da_chave(chave)
+    return None
+
+
+def _datas_no_texto(texto: str) -> list[tuple[date, int]]:
+    """Todas as datas dd/mm/aaaa do texto, com a posição em que aparecem."""
+    datas = []
+    for achado in re.finditer(_PADRAO_DATA, texto or ""):
+        campos = achado.groupdict()
+        try:
+            datas.append(
+                (
+                    date(int(campos["ano"]), int(campos["mes"]), int(campos["dia"])),
+                    achado.start(),
+                )
+            )
+        except ValueError:
+            continue
+    return datas
+
+
+def _data_do_documento(texto: str, chave: dict | None) -> str | None:
+    """A data mais provável: a mais repetida e a mais perto de "emissão".
+
+    Quando há chave, só valem as datas que caem no mês dela — é o AAMM da
+    própria chave limitando a escolha. Recibo sem chave: a data solta costuma
+    vir perto do rodapé ("Salvador, 03/12/2026"), e continua valendo.
+    """
+    # A posição de cada data é medida no texto normalizado — é nele que a
+    # janela de contexto (o "emissão" que vem antes) é procurada, e misturar as
+    # duas formas desalinharia os índices.
+    alvo = _normalizar(texto)
+    candidatas = _datas_no_texto(alvo)
+    if not candidatas:
+        return None
+    if chave:
+        no_mes = [
+            (dia, posicao)
+            for dia, posicao in candidatas
+            if dia.year % 100 == chave["ano"] and dia.month == chave["mes"]
+        ]
+        if no_mes:
+            candidatas = no_mes
+    alvo = _normalizar(texto)
+    contagem = Counter(dia for dia, _ in candidatas)
+    melhor = None
+    melhor_pontos = -1
+    for dia, posicao in candidatas:
+        janela = alvo[max(0, posicao - 40) : posicao]
+        pontos = contagem[dia] * 2
+        if any(palavra in janela for palavra in ("emissa", "compra", "pedido", "invoice", "emissao")):
+            pontos += 3
+        elif "data" in janela:
+            pontos += 1
+        if pontos > melhor_pontos:
+            melhor_pontos = pontos
+            melhor = dia
+    return melhor.isoformat() if melhor else None
+
+
+def _despesas_de_valores(linhas: list[str]) -> tuple[list[dict], str]:
+    """Frete, seguro e outras despesas viram linhas; o desconto só abate.
+
+    Devolve a lista de despesas já no formato de item da compra e o valor do
+    desconto (texto decimal), que entra na conferência do total.
+    """
+    despesas = []
+    for rotulo in _ROTULOS_DE_ACRESCIMO:
+        valor = _valor_monetario(_valor_apos_rotulo(linhas, (rotulo,)))
+        if valor and Decimal(valor) != 0:
+            despesas.append(
+                {
+                    "descricao": rotulo.title(),
+                    "quantidade": "1",
+                    "unidade": None,
+                    "valor_unitario": valor,
+                    "valor_total": valor,
+                    "categoria_sugerida": "",
+                    "caso": "despesa",
+                    "tipo_despesa": "acrescimo",
+                }
+            )
+            break  # um único frete por documento; o primeiro rótulo vence
+    desconto = _valor_monetario(_valor_apos_rotulo(linhas, _ROTULOS_DE_DESCONTO)) or "0.00"
+    return despesas, desconto
+
+
+def _conferencia(itens: list[dict], acrescimos: list[dict], desconto: str, total) -> dict:
+    """A soma das linhas, mais frete, menos desconto, contra o total lido."""
+    if total in (None, ""):
+        return {"soma": None, "total": None, "bate": None}
+    try:
+        soma = sum(
+            (Decimal(item["valor_total"]) for item in itens + acrescimos if item.get("valor_total")),
+            Decimal("0"),
+        )
+        soma += Decimal(desconto or "0") * -1
+        total_dec = Decimal(str(total))
+    except (InvalidOperation, ValueError, TypeError):
+        return {"soma": None, "total": None, "bate": None}
+    return {
+        "soma": format(soma.quantize(Decimal("0.01")), ".2f"),
+        "total": format(total_dec.quantize(Decimal("0.01")), ".2f"),
+        "bate": abs(soma - total_dec) <= Decimal("0.05"),
+    }
+
+
+def mascarar_texto(texto: str) -> str:
+    """O texto guardado e mostrado sem CPF e sem o bloco do destinatário.
+
+    A máscara de CPF é a mesma que o sistema já usa nos comprovantes. O bloco
+    DESTINATÁRIO/REMETENTE — nome e endereço de quem comprou — é a seção inteira
+    entre ele e o começo dos dados do produto, e sai por inteiro.
+    """
+    from apps.balancos.comprovantes import mascarar_cpf
+
+    texto = mascarar_cpf(texto or "")
+    linhas = texto.splitlines()
+    resultado = []
+    dentro = False
+    for linha in linhas:
+        compacta = _normalizar(linha)
+        if "destinatario" in compacta or "remetente" in compacta:
+            dentro = True
+            resultado.append("[destinatário oculto]")
+            continue
+        if dentro:
+            if any(
+                marcador in compacta
+                for marcador in (
+                    "dados do produto",
+                    "calculo do imposto",
+                    "calculo do issqn",
+                    "fatura",
+                    "duplicata",
+                    "transportador",
+                    "itens",
+                    "produtos",
+                )
+            ):
+                dentro = False
+            else:
+                continue
+        resultado.append(linha)
+    return "\n".join(resultado)
+
+
+def _chave_por_qr(conteudo: bytes) -> dict | None:
+    """Lê a chave de acesso do QR code de um cupom (NFC-e) ou SAT.
+
+    O QR traz a chave no parâmetro "p=" ou "chNFe=" da URL. Nada é acessado:
+    a URL é lida, não seguida. Sem OpenCV instalado, nada é lido.
+    """
+    try:
+        import cv2
+        import numpy as np
+        from PIL import Image
+    except ImportError:
+        return None
+    try:
+        with Image.open(io.BytesIO(conteudo)) as imagem:
+            arranjo = np.array(imagem.convert("RGB"))
+        texto, _pontos, _ = cv2.QRCodeDetector().detectAndDecode(arranjo)
+    except Exception:
+        logger.exception("Falha ao ler o QR code do cupom.")
+        return None
+    if not texto:
+        return None
+    achado = re.search(r"(?:chNFe=|p=)(\d{44})", texto)
+    chave_bruta = achado.group(1) if achado else re.sub(r"\D", "", texto)
+    return _chave_de_acesso(chave_bruta)
+
+
+def _linhas_por_ia(texto_mascarado: str, total) -> list[dict]:
+    """Reserva com IA, usada só quando as regras não acharam nenhuma linha.
+
+    O texto vai já mascarado — sem CPF, sem o bloco do destinatário. A resposta
+    só é aceita se a soma das linhas bater com o total lido; fora isso é
+    descartada. Sem IA configurada, não há chamada nenhuma.
+    """
+    if not (texto_mascarado or "").strip():
+        return []
+    try:
+        from apps.core import llm
+    except ImportError:
+        return []
+    if not llm.disponivel():
+        return []
+    pedido = (
+        "Leia o documento abaixo e devolva SOMENTE um JSON no formato "
+        '{"itens": [{"descricao": "texto", "quantidade": "1", '
+        '"unidade": "un", "valor_unitario": "0,00", "valor_total": "0,00"}]}. '
+        "Não invente valores: use só o que estiver no texto.\n\n"
+        f"{texto_mascarado}"
+    )
+    resposta = llm.pedir_json(
+        sistema="Você extrai os itens de uma nota fiscal, cupom ou recibo.",
+        pedido=pedido,
+        modulo="estoque",
+    )
+    if not isinstance(resposta, dict):
+        return []
+    itens = []
+    for bruto in resposta.get("itens", []) or []:
+        if not isinstance(bruto, dict) or not str(bruto.get("descricao") or "").strip():
+            continue
+        itens.append(
+            {
+                "descricao": " ".join(str(bruto["descricao"]).split())[:200],
+                "quantidade": _quantidade(str(bruto.get("quantidade") or "1")),
+                "unidade": _unidade(str(bruto.get("unidade") or "")),
+                "valor_unitario": _dinheiro(str(bruto.get("valor_unitario") or "")),
+                "valor_total": _dinheiro(str(bruto.get("valor_total") or "")),
+                "categoria_sugerida": "",
+                "caso": "novo",
+            }
+        )
+    if not itens:
+        return []
+    # A resposta passa pela mesma conferência das regras; se não bate, é
+    # descartada em bloco — meia resposta seria pior que nenhuma.
+    if _conferencia(itens, [], "0.00", total).get("bate") is not True:
+        return []
+    return itens
+
+
 def _itens(linhas: list[str]) -> list[dict]:
     """Lê itens de cupom, de nota e de recibo, na ordem em que aparecem.
 
@@ -653,6 +1171,14 @@ def _itens(linhas: list[str]) -> list[dict]:
             descricao_pendente = ""
             continue
 
+        # A linha lida pela conta (qtd × unit ≈ total) vale para o DANFE e para
+        # o cupom, em que a descrição pode ter caído na linha de cima.
+        conta = _item_por_conta(linha, descricao_pendente)
+        if conta is not None:
+            itens.append(conta)
+            descricao_pendente = ""
+            continue
+
         # O total do item costuma cair sozinho na linha seguinte.
         if itens and not itens[-1]["valor_total"] and _RE_SOMENTE_DINHEIRO.match(linha):
             itens[-1]["valor_total"] = _valor_monetario(linha)
@@ -663,31 +1189,68 @@ def _itens(linhas: list[str]) -> list[dict]:
         else:
             descricao_pendente = ""
 
-    return [item for item in itens if item.get("descricao")]
+    itens = [item for item in itens if item.get("descricao")]
+    for item in itens:
+        item.setdefault("unidade", None)
+        # Cada linha já sai com o caso provável: material genérico e serviço
+        # são despesa; o resto só vira despesa se o casamento com o catálogo
+        # falhar, o que é decidido depois, com os itens do condomínio em mãos.
+        if "caso" not in item:
+            item["caso"] = "despesa" if _parece_despesa(item["descricao"]) else "novo"
+    return itens
 
 
-def processar_texto(texto: str) -> dict:
+def processar_texto(texto: str, *, chave: dict | None = None) -> dict:
     """Extrai os campos reconhecíveis de um texto já obtido — puro e testável.
 
     Nenhuma chamada de rede, nenhum acesso ao banco: entra texto, saem propostas.
     Dois rótulos podem apontar a mesma coisa ("RAZÃO SOCIAL" e "Fornecedor"); a
     ordem das tuplas de rótulo é a ordem de preferência.
+
+    ``chave`` permite passar a chave de acesso lida fora do texto (o QR code do
+    cupom); quando ela vem, manda no número, na série e no CNPJ do emitente.
     """
     linhas = _linhas(texto)
+    chave = chave or _chave_de_acesso(texto)
     itens = _itens(linhas)
+    despesas, desconto = _despesas_de_valores(linhas)
+    itens = itens + despesas
     fornecedor = _fornecedor(linhas, texto)
+    # O total sai do rótulo mais específico; o recibo, que não rotula nada, deixa
+    # o valor na própria frase ("a quantia de R$ 350,00").
     total = _valor_monetario(_valor_apos_rotulo(linhas, _ROTULOS_DE_TOTAL))
+    if total is None:
+        total = _valor_em_frase(linhas)
+    texto_mascarado = mascarar_texto(texto)
+    # A chave manda no número e na série; o rótulo só entra quando não há chave.
+    numero = _documento_da_nota(texto)
+    if chave:
+        numero = str(int(chave["numero"])) or numero
+    data = _data_do_documento(texto, chave)
+    if data is None:
+        data = _data(linhas)
     return {
         "fornecedor": fornecedor,
-        "cnpj": _documento_fiscal(texto),
-        "data_compra": _data(linhas),
-        "numero_documento": _documento_da_nota(texto),
+        "cnpj": (chave["cnpj"] if chave else None) or _documento_fiscal(texto),
+        "data_compra": data,
+        # True quando a data saiu do próprio documento; False quando nada foi
+        # lido — aí a tela sugere a data do envio com "confira".
+        "data_da_nota": data is not None,
+        "numero_documento": numero,
         "valor_total": total,
         "forma_pagamento": (
             " ".join((_valor_apos_rotulo(linhas, _ROTULOS_DE_PAGAMENTO) or "").split())[:60]
             or None
         ),
+        "chave_acesso": chave["chave"] if chave else "",
+        "modelo_documento": chave["modelo"] if chave else "",
+        "serie_documento": str(int(chave["serie"])) if chave else "",
+        "desconto": desconto,
         "itens": itens,
+        "conferencia": _conferencia(itens, [], desconto, total),
+        # O texto guardado já sai mascarado: CPF e bloco do destinatário não
+        # ficam no registro nem chegam à reserva com IA.
+        "texto_mascarado": texto_mascarado,
         # O cabeçalho foi reconhecido, mas nenhuma linha de item foi associada:
         # o rascunho precisa dizer isso em vez de parecer vazio por descuido.
         "tabela_de_itens_sem_linhas": _tem_cabecalho_de_itens(linhas) and not itens,
@@ -910,26 +1473,55 @@ def _contrato_vazio() -> dict:
         "fornecedor": None,
         "cnpj": None,
         "data_compra": None,
+        # A data pode vir da nota ou ser a do envio; o rótulo diz qual é, para a
+        # tela mostrar "lido da nota" ou "confira".
+        "data_da_nota": False,
         "numero_documento": None,
         "valor_total": None,
         "forma_pagamento": None,
+        "chave_acesso": "",
+        "modelo_documento": "",
+        "serie_documento": "",
+        "desconto": "0.00",
         "itens": [],
+        "conferencia": {"soma": None, "total": None, "bate": None},
+        "conferencia_mensagem": "",
+        "texto_mascarado": "",
         "tabela_de_itens_sem_linhas": False,
         "aviso_itens": "",
     }
 
 
-def _propostas(texto: str, origem: str) -> tuple[str, dict, str]:
+def _propostas(texto: str, origem: str, chave: dict | None = None) -> tuple[str, dict, str]:
     """Fecha a leitura: junta o que foi reconhecido e diz se dá para revisar."""
     dados = _contrato_vazio()
-    dados.update(processar_texto(texto))
+    dados.update(processar_texto(texto, chave=chave))
     dados["procedencia"] = _procedencia(origem)
+    # Reserva com IA: só quando as regras não acharam nenhuma linha. Fica fora de
+    # processar_texto, que é puro (sem rede nem banco); aqui já há contexto para a
+    # chamada. O texto vai mascarado e a resposta só é aceita se fechar com o total.
+    if not dados.get("itens"):
+        itens_ia = _linhas_por_ia(
+            dados.get("texto_mascarado", ""), dados.get("valor_total")
+        )
+        if itens_ia:
+            dados["itens"] = itens_ia
+            dados["tabela_de_itens_sem_linhas"] = False
+            dados["conferencia"] = _conferencia(
+                itens_ia,
+                [],
+                dados.get("desconto") or "0.00",
+                dados.get("valor_total"),
+            )
+    # A frase é curta de propósito: o sistema já juntou tudo em uma linha, e a
+    # gestão só precisa saber disso — sem prometer uma revisão item a item.
     if dados.get("tabela_de_itens_sem_linhas"):
         dados["aviso_itens"] = (
-            "O cabeçalho da tabela de itens foi reconhecido, mas as linhas de "
-            "produto não puderam ser associadas com segurança. Confira o "
-            "documento e informe os itens manualmente."
+            "Não consegui separar os itens da nota; juntei tudo em 1 linha. "
+            "Confira."
         )
+    if dados.get("conferencia", {}).get("bate") is True:
+        dados["conferencia_mensagem"] = "itens conferidos com o total"
     if not _tem_proposta(dados):
         return (
             StatusLeituraDocumentoCompra.REVISAO_MANUAL,
@@ -977,10 +1569,17 @@ def sugerir_dados(*, conteudo: bytes, mime_type: str) -> tuple[str, dict, str]:
             "automática. Confira os dados manualmente.",
         )
 
+    # Nos cupons (foto de papel térmico), o QR code do NFC-e/SAT é a fonte mais
+    # confiável da chave — é ele que revela número, série e o CNPJ do emitente
+    # mesmo quando o texto reconhecido sai ruim. A URL não é acessada.
+    chave_qr = _chave_por_qr(conteudo) if mime_type in MIMES_DE_IMAGEM else None
+
     # Daqui para baixo o texto só pode vir do OCR local.
     try:
         texto = _texto_por_ocr(conteudo, mime_type)
     except ImportError:
+        if chave_qr:
+            return _propostas("", "Chave lida do QR code do cupom", chave=chave_qr)
         return (
             StatusLeituraDocumentoCompra.REVISAO_MANUAL,
             _contrato_vazio(),
@@ -989,6 +1588,8 @@ def sugerir_dados(*, conteudo: bytes, mime_type: str) -> tuple[str, dict, str]:
         )
     except Exception:
         logger.exception("Falha inesperada no OCR local do documento da compra.")
+        if chave_qr:
+            return _propostas("", "Chave lida do QR code do cupom", chave=chave_qr)
         return (
             StatusLeituraDocumentoCompra.ERRO,
             _contrato_vazio(),
@@ -996,53 +1597,126 @@ def sugerir_dados(*, conteudo: bytes, mime_type: str) -> tuple[str, dict, str]:
             "concluída. Confira os dados manualmente ou tente novamente.",
         )
 
-    if not texto.strip():
+    if not texto.strip() and chave_qr is None:
         return (
             StatusLeituraDocumentoCompra.REVISAO_MANUAL,
             _contrato_vazio(),
             "O arquivo foi armazenado, mas não foi possível reconhecer texto "
             "nele. Confira os dados manualmente ou tente uma foto mais nítida.",
         )
-    return _propostas(texto, "Texto reconhecido por OCR local")
+    return _propostas(texto, "Texto reconhecido por OCR local", chave=chave_qr)
+
+
+def _classificar_proposta(linha: dict, candidatos: list) -> None:
+    """Decide o caso de uma linha lida: liga a um item, cria item ou é despesa.
+
+    Três casos convivem na mesma grade, e cada um vira um chip trocável:
+
+    * ``despesa`` — linha genérica ou serviço; fica só como valor da compra;
+    * ``mesmo`` — o nome lido casa com um item do catálogo; liga a ele;
+    * ``novo`` — não casou: propõe nome limpo, unidade e categoria para criar.
+    """
+    descricao = linha.get("descricao", "")
+    if linha.get("caso") == "despesa" or _parece_despesa(descricao):
+        linha["caso"] = "despesa"
+        linha["item_estoque_sugerido"] = ""
+        linha["item_estoque_candidatos"] = []
+        return
+
+    ranqueados = []
+    for item in candidatos:
+        pontos = _semelhanca_entre(descricao, item.nome)
+        if pontos >= 0.75:
+            ranqueados.append((pontos, item))
+    ranqueados.sort(key=lambda par: (-par[0], _normalizar(par[1].nome)))
+
+    linha["item_estoque_candidatos"] = [str(item.pk) for _p, item in ranqueados[:5]]
+    if ranqueados:
+        melhor = ranqueados[0][1]
+        linha["caso"] = "mesmo"
+        linha["item_estoque_sugerido"] = str(melhor.pk)
+        linha["categoria_sugerida"] = (
+            linha.get("categoria_sugerida") or melhor.categoria_texto
+        )
+        return
+
+    # Nada no catálogo se parece: é material de consumo que ainda não existe.
+    # O sistema propõe o nome limpo e deixa o mínimo vazio — quem define o
+    # mínimo é a gestão, depois; a etiqueta avisa isso.
+    linha["caso"] = "novo"
+    linha["item_estoque_sugerido"] = ""
+    linha["nome_limpo"] = _nome_limpo(descricao)
+    linha["unidade_sugerida"] = (
+        _unidade_do_nome(descricao)
+        or linha.get("unidade")
+        or UnidadeMedida.UNIDADE
+    )
+    linha["categoria_sugerida"] = (
+        linha.get("categoria_sugerida") or _categoria_do_nome(descricao)
+    )
+    linha["minimo_pendente"] = True
+
+
+def _linha_de_fallback(dados: dict, compra) -> list[dict]:
+    """Uma linha só, quando a nota não deixou separar os itens.
+
+    Em vez de pedir que a gestão digite tudo, o sistema propõe uma linha com o
+    total lido e a descrição tirada da demanda de origem (ou "Compra <fornecedor>"
+    como despesa, sem demanda). A gestão pode dividir em mais linhas depois.
+    """
+    total = dados.get("valor_total")
+    if not total:
+        return []
+    demanda = getattr(compra, "demanda_origem", None)
+    titulo = " ".join((getattr(demanda, "titulo", "") or "").split())
+    if titulo:
+        descricao, caso = titulo[:200], "novo"
+    else:
+        fornecedor = " ".join((dados.get("fornecedor") or "").split())
+        descricao = f"Compra {fornecedor}".strip()[:200]
+        caso = "despesa"
+    return [
+        {
+            "descricao": descricao,
+            "quantidade": "1",
+            "unidade": None,
+            "valor_unitario": total,
+            "valor_total": total,
+            "categoria_sugerida": "",
+            "caso": caso,
+            "fallback": True,
+        }
+    ]
 
 
 def associar_itens_existentes(documento: DocumentoCompra) -> dict:
-    """Anota correspondências exatas do catálogo no contrato de sugestões."""
+    """Classifica cada linha lida contra o catálogo do condomínio.
+
+    Marca o caso (mesmo item, item novo ou despesa), liga o item quando o nome
+    casa (difflib ≥ 0,75) e prepara a criação dos itens novos. Quando nada pôde
+    ser separado, propõe uma única linha pelo total — nunca deixa a compra vazia
+    com a leitura já feita.
+    """
     dados = dict(documento.dados_extraidos or {})
+    compra = documento.compra
     candidatos = list(
         ItemEstoque.objects.filter(
-            condominio_id=documento.compra.condominio_id,
+            condominio_id=compra.condominio_id,
             ativo=True,
         )
     )
+    propostas = list(dados.get("itens", []))
+    if not propostas:
+        propostas = _linha_de_fallback(dados, compra)
+        if propostas:
+            dados["aviso_itens"] = (
+                "Não consegui separar os itens da nota; juntei tudo em 1 linha. "
+                "Confira."
+            )
     itens = []
-    for proposta in dados.get("itens", []):
+    for proposta in propostas:
         linha = dict(proposta)
-        nome = _normalizar(linha.get("descricao", ""))
-        exatos = [item for item in candidatos if _normalizar(item.nome) == nome]
-        linha["item_estoque_sugerido"] = str(exatos[0].pk) if len(exatos) == 1 else ""
-        semelhantes = []
-        if not exatos and nome:
-            tokens = set(nome.split())
-            ranqueados = []
-            for item in candidatos:
-                nome_candidato = _normalizar(item.nome)
-                intersecao = tokens.intersection(nome_candidato.split())
-                pontuacao = len(intersecao) / max(
-                    len(tokens), len(nome_candidato.split()), 1
-                )
-                if nome in nome_candidato or nome_candidato in nome or pontuacao >= 0.5:
-                    ranqueados.append((pontuacao, item))
-            semelhantes = [
-                str(item.pk)
-                for _pontuacao, item in sorted(
-                    ranqueados,
-                    key=lambda par: (-par[0], _normalizar(par[1].nome)),
-                )[:5]
-            ]
-        linha["item_estoque_candidatos"] = semelhantes
-        if exatos:
-            linha["categoria_sugerida"] = exatos[0].categoria_texto
+        _classificar_proposta(linha, candidatos)
         itens.append(linha)
     dados["itens"] = itens
     return dados

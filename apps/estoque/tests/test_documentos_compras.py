@@ -190,7 +190,7 @@ class DocumentoCompraTests(TestCase):
         self.assertEqual(proposta["item_estoque_sugerido"], str(item.pk))
         self.assertEqual(ItemEstoque.objects.count(), 1)
 
-    def test_item_nao_encontrado_exige_escolha_e_nao_cria_catalogo(self):
+    def test_nome_parecido_liga_ao_catalogo_sem_criar_duplicado(self):
         parecido = criar_item_estoque(
             self.condominio, self.gestao, nome="Valvula nova em bronze"
         )
@@ -198,11 +198,10 @@ class DocumentoCompraTests(TestCase):
             "ITEM: Valvula nova | QTD: 2 | VALOR UNITARIO: 3,50"
         )
 
-        self.assertEqual(documento.dados_extraidos["itens"][0]["item_estoque_sugerido"], "")
-        self.assertEqual(
-            documento.dados_extraidos["itens"][0]["item_estoque_candidatos"],
-            [str(parecido.pk)],
-        )
+        proposta = documento.dados_extraidos["itens"][0]
+        self.assertEqual(proposta["caso"], "mesmo")
+        self.assertEqual(proposta["item_estoque_sugerido"], str(parecido.pk))
+        self.assertEqual(proposta["item_estoque_candidatos"], [str(parecido.pk)])
         self.assertEqual(ItemEstoque.objects.count(), 1)
 
     def test_selecionar_item_existente_e_incluir_linha_apenas_uma_vez(self):
@@ -459,7 +458,7 @@ class UploadCompraViewTests(TestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertContains(
             resposta,
-            "O cabeçalho da tabela de itens foi reconhecido",
+            "Não consegui separar os itens da nota",
         )
 
     def test_detalhe_marca_a_linha_cuja_associacao_e_incerta(self):

@@ -1428,6 +1428,23 @@ def _recusar_documento_repetido(compra, fornecedor, numero_documento) -> None:
         )
 
 
+def _resumo_das_linhas(itens) -> str:
+    """A frase curta da confirmação: quantos itens ligados, novos e despesas."""
+    ligados = sum(1 for item in itens if item.get("caso") == "mesmo")
+    novos = sum(1 for item in itens if item.get("caso") == "novo")
+    despesas = sum(1 for item in itens if item.get("caso") == "despesa")
+    partes = []
+    if ligados:
+        partes.append(
+            f"{ligados} " + ("item ligado" if ligados == 1 else "itens ligados")
+        )
+    if novos:
+        partes.append(f"{novos} " + ("novo" if novos == 1 else "novos"))
+    if despesas:
+        partes.append(f"{despesas} " + ("despesa" if despesas == 1 else "despesas"))
+    return " · ".join(partes)
+
+
 def _sugestoes_da_compra(compra) -> dict:
     """A leitura mais recente da compra, pronta para o topo da tela.
 
@@ -1460,22 +1477,49 @@ def _sugestoes_da_compra(compra) -> dict:
     sugestoes["itens_pendentes"] = sum(
         1 for proposta in sugestoes["itens"] if not proposta.get("item_compra_id")
     )
-    # Cada linha lida ganha o "caso" dela: repõe um item do estoque, é item novo
-    # ou pede conferência. O chip diz isso à gestão na própria grade de itens.
+    # A data pode ter vindo da nota ou não. Quando não veio, a confirmação
+    # sugere a data do envio do arquivo, marcada como "confira".
+    sugestoes["data_da_nota"] = bool(dados.get("data_da_nota"))
+    sugestoes["data_sugerida_envio"] = ""
+    if (
+        not sugestoes["data_compra"]
+        and documento is not None
+        and documento.criado_em is not None
+    ):
+        sugestoes["data_sugerida_envio"] = documento.criado_em.date().isoformat()
+    sugestoes["conferencia_mensagem"] = dados.get("conferencia_mensagem") or ""
+    sugestoes["aviso_itens"] = dados.get("aviso_itens") or ""
+    # O resumo conta os casos antes de os rótulos substituírem o código: é ele
+    # que a confirmação mostra ("3 itens ligados · 2 novos · 1 despesa").
+    sugestoes["resumo"] = _resumo_das_linhas(sugestoes["itens"])
+    # Cada linha lida ganha o "caso" dela em palavras: liga a um item do
+    # estoque, propõe cadastrar item novo ou é despesa. O chip diz isso à gestão
+    # na própria grade, e é trocável com um toque. O documento e o índice ficam
+    # junto para a troca saber qual linha do documento está sendo revista.
     catalogo = {
         str(item.pk): item
         for item in ItemEstoque.objects.do_condominio(compra.condominio).ativos()
     }
-    for proposta in sugestoes["itens"]:
+    sugestoes["documento_pk"] = documento.pk if documento is not None else None
+    for indice, proposta in enumerate(sugestoes["itens"]):
         escolhido = catalogo.get(str(proposta.get("item_estoque_sugerido") or ""))
+        codigo = proposta.get("caso")
         if proposta.get("revisar"):
-            caso, tom = "Confira esta linha", "warning"
+            rotulo, tom = "Confira esta linha", "warning"
+        elif codigo == "despesa":
+            rotulo, tom = "Sem item (despesa)", "secondary"
+        elif codigo == "mesmo" and escolhido is not None:
+            rotulo, tom = f"É o mesmo que {escolhido.nome}", "success"
+        elif codigo == "novo":
+            rotulo, tom = "Cadastrar item novo", "primary"
         elif escolhido is not None:
-            caso, tom = f"Repõe {escolhido.nome}", "success"
+            rotulo, tom = f"Repõe {escolhido.nome}", "success"
         else:
-            caso, tom = "Item novo", "secondary"
-        proposta["caso"] = caso
+            rotulo, tom = "Item novo", "secondary"
+        proposta["caso_codigo"] = codigo
+        proposta["caso"] = rotulo
         proposta["caso_tom"] = tom
+        proposta["indice"] = indice
 
     cnpj = "".join(
         caractere for caractere in str(sugestoes["cnpj"]) if caractere.isdigit()
@@ -1826,6 +1870,15 @@ def _iniciais_revisao_compra(compra):
     sugestoes = (documento.dados_extraidos or {}) if documento else {}
     if compra.data_compra is None and sugestoes.get("data_compra"):
         iniciais["data_compra"] = sugestoes.get("data_compra") or ""
+    # A nota não trouxe data: a sugestão passa a ser a do envio do arquivo, e o
+    # rótulo "confira" avisa que essa data não saiu do documento.
+    if (
+        compra.data_compra is None
+        and not iniciais.get("data_compra")
+        and documento is not None
+        and documento.criado_em is not None
+    ):
+        iniciais["data_compra"] = documento.criado_em.date().isoformat()
     if compra.fornecedor_id is None:
         cnpj = "".join(
             caractere

@@ -18,16 +18,32 @@ from django.urls import reverse
 
 from apps.balancos.tests.apoio import StorageDeMentira, pdf_textual
 from apps.condominios.constants import Papel
-from apps.estoque.constants import DestinoDoItem, StatusCompra
-from apps.estoque.models import Compra, DocumentoCompra
+from apps.estoque.constants import (
+    DestinoDoItem,
+    StatusCompra,
+    TipoDocumentoCompra,
+    TipoMovimentacaoEstoque,
+    UnidadeMedida,
+)
+from apps.estoque.leitura_compra import _propostas, processar_texto
+from apps.estoque.models import (
+    Compra,
+    DocumentoCompra,
+    ItemEstoque,
+    MovimentacaoEstoque,
+)
 from apps.estoque.services import (
     adicionar_item_compra,
     configurar_reembolso_compra,
+    confirmar_compra,
     criar_compra,
+    criar_compra_com_documento,
+    selecionar_item_extraido,
 )
 from apps.estoque.tests.apoio import (
     criar_condominio,
     criar_fornecedor,
+    criar_item_estoque,
     criar_pessoa,
     criar_vinculo,
 )
@@ -58,6 +74,12 @@ class BaseDaCompraPelaNota(TestCase):
         )
         patcher.start()
         self.addCleanup(patcher.stop)
+        # A reserva com IA só entra quando as regras não acham linhas; nos testes
+        # ela fica desligada, para nenhum caso chamar o provedor de verdade. O
+        # teste de privacidade liga e desliga a IA sozinho, dentro do próprio caso.
+        ia = patch("apps.core.llm.disponivel", return_value=False)
+        ia.start()
+        self.addCleanup(ia.stop)
 
     def _demanda(self, **campos):
         base = {
@@ -79,6 +101,25 @@ class BaseDaCompraPelaNota(TestCase):
         return self.client.post(
             reverse("demandas:registrar_compra", args=[demanda.pk]), dados
         )
+
+    def _compra_com_documento(self, texto, demanda=None):
+        """Uma compra de rascunho com a nota já lida, sem passar pela tela.
+
+        A data segue a regra da tela: a que a nota trouxe vira a data da compra
+        (sem data, fica vazia e a tela sugere a do envio com o rótulo "confira").
+        """
+        compra, documento = criar_compra_com_documento(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            arquivo=pdf_textual(texto),
+            tipo_documento=TipoDocumentoCompra.NOTA_FISCAL,
+            demanda_origem=demanda,
+        )
+        data_da_nota = (documento.dados_extraidos or {}).get("data_compra")
+        if data_da_nota:
+            compra.data_compra = date.fromisoformat(data_da_nota)
+            compra.save(update_fields=["data_compra"])
+        return compra, documento
 
 
 class ModalCurtoDaDemandaTests(BaseDaCompraPelaNota):
@@ -362,7 +403,7 @@ class TelaDoRascunhoTests(BaseDaCompraPelaNota):
 
         self.assertContains(resposta, "Lampada LED")
         self.assertContains(resposta, "sugerido pela nota")
-        self.assertContains(resposta, "Item novo")
+        self.assertContains(resposta, "Cadastrar item novo")
         self.assertNotContains(resposta, "Nenhum item ainda")
 
     def test_sem_leitura_o_titulo_e_o_vazio_continuam(self):
@@ -377,3 +418,288 @@ class TelaDoRascunhoTests(BaseDaCompraPelaNota):
 
         self.assertContains(resposta, "Compra · sem data")
         self.assertContains(resposta, "Nenhum item ainda")
+
+
+CHAVE_55 = "35261211222333000181550020000396931123456780"
+
+NOTA_DANFE = "\n".join(
+    [
+        "CHAVE DE ACESSO " + CHAVE_55,
+        "RECEBEMOS DE HIDROAZUL COMERCIO LTDA OS PRODUTOS CONSTANTES DA NOTA",
+        "DATA DA EMISSAO 08/12/2026",
+        "DESCRICAO QTD UN VL UNIT VL TOTAL",
+        "FLOC GEL HIDROAZUL 4UN 5 UN 39,40 197,00",
+        "VALOR DO FRETE 13,99",
+        "VALOR TOTAL DA NOTA R$ 210,99",
+    ]
+)
+
+
+class ItensNovosDaNotaTests(BaseDaCompraPelaNota):
+    """A linha lida cai em um caso só: liga, cadastra ou é despesa."""
+
+    NOTA_LAMPADA = "\n".join(
+        [
+            "FORNECEDOR: Casa das Bombas Ltda",
+            "CNPJ: 11.222.333/0001-81",
+            "LAMPADA LED 9W BULBO OUROLUX 2 UN 6,25 12,50",
+            "VALOR TOTAL DA NOTA: R$ 12,50",
+        ]
+    )
+    NOTA_FLOCGEL = "\n".join(
+        [
+            "FORNECEDOR: Casa das Bombas Ltda",
+            "CNPJ: 11.222.333/0001-81",
+            "DATA DA EMISSAO 08/12/2026",
+            "FLOCGEL 1KG HIDROALL 1 UN 60,00 60,00",
+            "VALOR TOTAL DA NOTA: R$ 60,00",
+        ]
+    )
+    NOTA_FLOCGEL_DUPLO = "\n".join(
+        [
+            "FORNECEDOR: Casa das Bombas Ltda",
+            "CNPJ: 11.222.333/0001-81",
+            "DATA DA EMISSAO 08/12/2026",
+            "FLOCGEL 1KG HIDROALL 1 UN 60,00 60,00",
+            "FLOCGEL 1KG HIDROALL 1 UN 60,00 60,00",
+            "VALOR TOTAL DA NOTA: R$ 120,00",
+        ]
+    )
+    NOTA_FRETE = "\n".join(
+        [
+            "FORNECEDOR: Transportadora Bahia Ltda",
+            "VALOR DO FRETE: 13,99",
+            "VALOR TOTAL DA NOTA: R$ 13,99",
+        ]
+    )
+
+    def test_nome_parecido_liga_ao_item_do_cadastro(self):
+        item = criar_item_estoque(
+            self.condominio, self.gestao, nome="Lâmpada LED 9W"
+        )
+
+        _compra, documento = self._compra_com_documento(self.NOTA_LAMPADA)
+
+        itens = documento.dados_extraidos["itens"]
+        self.assertEqual(len(itens), 1)
+        self.assertEqual(itens[0]["caso"], "mesmo")
+        self.assertEqual(itens[0]["item_estoque_sugerido"], str(item.pk))
+
+    def test_sem_cadastro_cria_item_novo_com_entrada(self):
+        compra, _documento = self._compra_com_documento(self.NOTA_FLOCGEL)
+
+        confirmar_compra(compra=compra, usuario=self.gestao)
+
+        item = ItemEstoque.objects.get(nome="Flocgel 1 kg")
+        self.assertEqual(item.unidade, UnidadeMedida.QUILO)
+        self.assertEqual(item.categoria_texto, "piscina")
+        self.assertEqual(item.estoque_minimo, Decimal("0"))
+        entrada = MovimentacaoEstoque.objects.get(
+            item=item, tipo=TipoMovimentacaoEstoque.ENTRADA_COMPRA
+        )
+        self.assertEqual(entrada.quantidade, Decimal("1"))
+
+    def test_duas_linhas_iguais_viram_um_item_novo(self):
+        compra, documento = self._compra_com_documento(self.NOTA_FLOCGEL_DUPLO)
+
+        itens = documento.dados_extraidos["itens"]
+        self.assertEqual(len(itens), 2)
+        self.assertTrue(all(proposta["caso"] == "novo" for proposta in itens))
+
+        confirmar_compra(compra=compra, usuario=self.gestao)
+
+        self.assertEqual(
+            ItemEstoque.objects.filter(nome="Flocgel 1 kg").count(), 1
+        )
+
+    def test_frete_vira_despesa_sem_item_e_soma_no_total(self):
+        dados = processar_texto(self.NOTA_FRETE)
+
+        self.assertEqual(len(dados["itens"]), 1)
+        self.assertEqual(dados["itens"][0]["caso"], "despesa")
+        self.assertEqual(dados["itens"][0]["valor_total"], "13.99")
+        self.assertFalse(dados["itens"][0].get("item_estoque_sugerido"))
+        self.assertTrue(dados["conferencia"]["bate"])
+
+    def test_trocar_o_chip_de_novo_para_mesmo_liga_ao_item(self):
+        item = criar_item_estoque(self.condominio, self.gestao, nome="Cloro granulado")
+        _compra, documento = self._compra_com_documento(self.NOTA_FLOCGEL)
+        self.assertEqual(documento.dados_extraidos["itens"][0]["caso"], "novo")
+
+        selecionar_item_extraido(documento=documento, indice=0, item=item)
+
+        documento.refresh_from_db()
+        proposta = documento.dados_extraidos["itens"][0]
+        self.assertEqual(proposta["caso"], "mesmo")
+        self.assertEqual(proposta["item_estoque_sugerido"], str(item.pk))
+        self.assertNotIn("minimo_pendente", proposta)
+
+
+class LeituraIncompletaTests(BaseDaCompraPelaNota):
+    """A leitura proativa quando a nota veio sem data, número ou linhas."""
+
+    NOTA_SEM_LINHAS = "\n".join(
+        [
+            "FORNECEDOR: GJL VENDAS LTDA",
+            "CNPJ: 11.222.333/0001-81",
+            "DESCRICAO QTD UN VL UNIT VL TOTAL",
+            "VALOR TOTAL DA NOTA: R$ 210,99",
+        ]
+    )
+
+    def test_data_de_emissao_e_lida_do_texto(self):
+        dados = processar_texto("DATA DE EMISSAO: 05/12/2026")
+
+        self.assertEqual(dados["data_compra"], "2026-12-05")
+        self.assertTrue(dados["data_da_nota"])
+
+    def test_sem_data_a_confirmacao_sugere_a_do_envio_com_confira(self):
+        compra, _documento = self._compra_com_documento(NOTA)
+
+        resposta = self.client.get(reverse("compras:detalhe", args=[compra.pk]))
+
+        sugestoes = resposta.context["sugestoes_compra"]
+        self.assertFalse(sugestoes["data_da_nota"])
+        self.assertEqual(
+            sugestoes["data_sugerida_envio"], date.today().isoformat()
+        )
+        self.assertEqual(
+            resposta.context["formulario_confirmacao"]["data_compra"].value(),
+            date.today().isoformat(),
+        )
+        self.assertContains(resposta, "confira")
+
+    def test_a_chave_de_44_digitos_e_guardada(self):
+        dados = processar_texto("CHAVE DE ACESSO " + CHAVE_55)
+
+        self.assertEqual(dados["chave_acesso"], CHAVE_55)
+        self.assertEqual(dados["numero_documento"], "39693")
+        self.assertEqual(dados["serie_documento"], "2")
+
+    def test_sem_linhas_o_sistema_junta_tudo_na_linha_da_demanda(self):
+        demanda = self._demanda(
+            titulo="Compra emergencial de flocgel para piscina"
+        )
+
+        _compra, documento = self._compra_com_documento(
+            self.NOTA_SEM_LINHAS, demanda=demanda
+        )
+
+        itens = documento.dados_extraidos["itens"]
+        self.assertEqual(len(itens), 1)
+        self.assertEqual(
+            itens[0]["descricao"], "Compra emergencial de flocgel para piscina"
+        )
+        self.assertEqual(itens[0]["valor_total"], "210.99")
+        self.assertEqual(itens[0]["caso"], "novo")
+        self.assertIn("não consegui separar", documento.dados_extraidos["aviso_itens"].lower())
+
+
+class LeituraGenericaTests(BaseDaCompraPelaNota):
+    """A leitura que serve para DANFE, cupom e recibo, sem depender do layout."""
+
+    CUPOM = "\n".join(
+        [
+            "MERCADO DO BAIRRO LTDA",
+            "CNPJ 11.222.333/0001-81",
+            "DETERGENTE NEUTRO",
+            "2 x 10,00 = 20,00",
+            "SABAO EM PO",
+            "1 x 5,50 = 5,50",
+            "VALOR A PAGAR R$ 25,50",
+        ]
+    )
+    RECIBO = "\n".join(
+        [
+            "RECIBO DE PAGAMENTO",
+            "Recebi de Jose da Silva a quantia de R$ 350,00 referente a conserto "
+            "do portao.",
+            "Salvador, 03/12/2026",
+        ]
+    )
+
+    def test_danfe_le_numero_serie_data_linha_e_frete(self):
+        dados = processar_texto(NOTA_DANFE)
+
+        self.assertEqual(dados["chave_acesso"], CHAVE_55)
+        self.assertEqual(dados["numero_documento"], "39693")
+        self.assertEqual(dados["serie_documento"], "2")
+        self.assertEqual(dados["cnpj"], "11222333000181")
+        self.assertEqual(dados["data_compra"], "2026-12-08")
+        self.assertEqual(dados["valor_total"], "210.99")
+        itens = [item for item in dados["itens"] if item.get("caso") != "despesa"]
+        self.assertEqual(len(itens), 1)
+        self.assertIn("FLOC GEL HIDROAZUL", itens[0]["descricao"])
+        self.assertEqual(itens[0]["quantidade"], "5")
+        self.assertEqual(itens[0]["valor_total"], "197.00")
+        frete = [item for item in dados["itens"] if item.get("caso") == "despesa"]
+        self.assertEqual(frete[0]["valor_total"], "13.99")
+        self.assertTrue(dados["conferencia"]["bate"])
+        self.assertEqual(dados["conferencia"]["soma"], "210.99")
+
+    def test_a_conferencia_do_danfe_aparece_na_compra(self):
+        _compra, documento = self._compra_com_documento(NOTA_DANFE)
+
+        self.assertEqual(
+            documento.dados_extraidos["conferencia_mensagem"],
+            "itens conferidos com o total",
+        )
+
+    def test_cupom_com_conta_le_as_linhas(self):
+        dados = processar_texto(self.CUPOM)
+
+        self.assertEqual(len(dados["itens"]), 2)
+        self.assertEqual(dados["valor_total"], "25.50")
+        self.assertTrue(dados["conferencia"]["bate"])
+        self.assertEqual(dados["itens"][0]["descricao"], "DETERGENTE NEUTRO")
+        self.assertEqual(dados["itens"][0]["valor_total"], "20.00")
+
+    def test_recibo_simples_vira_uma_despesa_com_a_data(self):
+        _compra, documento = self._compra_com_documento(self.RECIBO)
+
+        dados = documento.dados_extraidos
+        self.assertEqual(dados["data_compra"], "2026-12-03")
+        self.assertEqual(len(dados["itens"]), 1)
+        self.assertEqual(dados["itens"][0]["caso"], "despesa")
+        self.assertEqual(dados["itens"][0]["valor_total"], "350.00")
+
+    def test_chave_com_digito_verificador_errado_e_ignorada(self):
+        chave_errada = CHAVE_55[:-1] + ("1" if CHAVE_55[-1] == "0" else "0")
+
+        dados = processar_texto("CHAVE DE ACESSO " + chave_errada)
+
+        self.assertEqual(dados["chave_acesso"], "")
+
+    def test_cpf_e_destinatario_nao_vazam_para_o_texto_nem_para_a_ia(self):
+        texto = "\n".join(
+            [
+                "DESTINATARIO",
+                "JOAO DA SILVA",
+                "CPF 123.456.789-00",
+                "DADOS DO PRODUTO",
+                "VALOR TOTAL DA NOTA: R$ 100,00",
+            ]
+        )
+
+        with patch("apps.core.llm.disponivel", return_value=True), patch(
+            "apps.core.llm.pedir_json", return_value={}
+        ) as ia:
+            _status, dados, _erro = _propostas(
+                texto, "Texto extraído localmente do PDF"
+            )
+
+        self.assertNotIn("123.456.789-00", dados["texto_mascarado"])
+        self.assertNotIn("JOAO DA SILVA", dados["texto_mascarado"])
+        pedido = ia.call_args.kwargs["pedido"]
+        self.assertNotIn("123.456.789-00", pedido)
+        self.assertNotIn("JOAO DA SILVA", pedido)
+
+    def test_o_resumo_da_confirmacao_conta_os_casos(self):
+        compra, _documento = self._compra_com_documento(NOTA_DANFE)
+
+        resposta = self.client.get(reverse("compras:detalhe", args=[compra.pk]))
+
+        self.assertEqual(
+            resposta.context["sugestoes_compra"]["resumo"], "1 novo · 1 despesa"
+        )
+        self.assertContains(resposta, "1 novo · 1 despesa")

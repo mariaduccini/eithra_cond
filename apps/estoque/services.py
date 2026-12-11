@@ -665,6 +665,10 @@ def selecionar_item_extraido(*, documento, indice, item):
         raise ErroDeEstoque("O item extraído não está mais disponível.") from None
     proposta["item_estoque_sugerido"] = str(item.pk)
     proposta["categoria_sugerida"] = item.categoria_texto
+    # Trocar o chip para um item existente fecha o caso "mesmo": a linha deixa de
+    # propor item novo e passa a repor o item escolhido.
+    proposta["caso"] = "mesmo"
+    proposta.pop("minimo_pendente", None)
     itens[int(indice)] = proposta
     dados["itens"] = itens
     documento.dados_extraidos = dados
@@ -730,6 +734,8 @@ def cadastrar_item_extraido(
     )
     proposta["item_estoque_sugerido"] = str(item.pk)
     proposta["categoria_sugerida"] = item.categoria_texto
+    proposta["caso"] = "mesmo"
+    proposta.pop("minimo_pendente", None)
     itens[int(indice)] = proposta
     dados["itens"] = itens
     documento.dados_extraidos = dados
@@ -1082,6 +1088,122 @@ def remover_item_compra(*, linha: ItemCompra) -> None:
     linha.delete()
 
 
+def _item_de_catalogo(compra, proposta, nome, usuario):
+    """O item de catálogo da linha nova, sem duplicar o que já existe.
+
+    Antes de criar, o nome é procurado de novo: duas linhas da mesma nota com o
+    mesmo nome limpo apontam para o mesmo item. O mínimo fica vazio — quem o
+    define é a gestão, depois, e é isso que a etiqueta "definir mínimo" avisa.
+    """
+    existente = ItemEstoque.objects.filter(
+        condominio=compra.condominio,
+        nome__iexact=nome,
+    ).first()
+    if existente is not None:
+        return existente
+    unidade = (
+        proposta.get("unidade_sugerida")
+        or proposta.get("unidade")
+        or UnidadeMedida.UNIDADE
+    )
+    if unidade not in dict(UnidadeMedida.choices):
+        unidade = UnidadeMedida.UNIDADE
+    return criar_item(
+        condominio=compra.condominio,
+        criado_por=usuario,
+        nome=nome,
+        categoria_texto=_texto(proposta.get("categoria_sugerida")),
+        unidade=unidade,
+    )
+
+
+def _linha_da_proposta(*, compra, proposta, itens_criados, usuario) -> ItemCompra | None:
+    """Transforma uma proposta lida em linha da compra, decidindo o destino.
+
+    O caso já vem classificado pela leitura: ``despesa`` não vira item nem
+    entrada; ``mesmo`` repõe o item encontrado; ``novo`` cria o item e já dá a
+    entrada. Sem descrição não há linha para criar.
+    """
+    descricao = _texto(proposta.get("descricao"))
+    if not descricao:
+        return None
+    quantidade = proposta.get("quantidade") or "1"
+    valor_unitario = proposta.get("valor_unitario") or proposta.get("valor_total")
+    unidade = proposta.get("unidade") or UnidadeMedida.UNIDADE
+    caso = proposta.get("caso") or "novo"
+
+    if caso == "despesa":
+        return adicionar_item_compra(
+            compra=compra,
+            descricao=descricao,
+            quantidade=quantidade,
+            valor_unitario=valor_unitario,
+            unidade=unidade,
+            destino=DestinoDoItem.USO_IMEDIATO,
+        )
+
+    item = None
+    if caso == "mesmo":
+        item = ItemEstoque.objects.filter(
+            pk=proposta.get("item_estoque_sugerido") or 0,
+            condominio_id=compra.condominio_id,
+            ativo=True,
+        ).first()
+    if item is None:
+        nome = _texto(proposta.get("nome_limpo")) or descricao
+        item = itens_criados.get(_sem_acento(nome))
+        if item is None:
+            item = _item_de_catalogo(compra, proposta, nome, usuario)
+            itens_criados[_sem_acento(nome)] = item
+    return adicionar_item_compra(
+        compra=compra,
+        descricao=descricao,
+        quantidade=quantidade,
+        valor_unitario=valor_unitario,
+        unidade=unidade,
+        destino=DestinoDoItem.ESTOQUE,
+        item_estoque=item,
+    )
+
+
+def _materializar_propostas_da_leitura(*, compra, usuario) -> None:
+    """Converte as propostas da leitura em linhas reais, uma única vez.
+
+    É a confirmação com um toque: em vez de repetir item a item o que a nota já
+    disse, o sistema liga cada linha ao item encontrado, cria o item novo (sem
+    duplicar nome) e registra a despesa. O que já foi incluído não é tocado.
+    """
+    documento = compra.documentos.order_by("-criado_em").first()
+    if documento is None:
+        return
+    dados = dict(documento.dados_extraidos or {})
+    propostas = list(dados.get("itens", []))
+    if not propostas or all(p.get("item_compra_id") for p in propostas):
+        return
+
+    itens_criados: dict[str, ItemEstoque] = {}
+    mudou = False
+    for indice, proposta in enumerate(propostas):
+        if proposta.get("item_compra_id"):
+            continue
+        linha = _linha_da_proposta(
+            compra=compra,
+            proposta=proposta,
+            itens_criados=itens_criados,
+            usuario=usuario,
+        )
+        if linha is None:
+            continue
+        proposta = dict(proposta)
+        proposta["item_compra_id"] = str(linha.pk)
+        propostas[indice] = proposta
+        mudou = True
+    if mudou:
+        dados["itens"] = propostas
+        documento.dados_extraidos = dados
+        documento.save(update_fields=["dados_extraidos"])
+
+
 @transaction.atomic
 def confirmar_compra(*, compra: Compra, usuario) -> Compra:
     """Faz a compra valer: aplica o destino de cada linha e movimenta o estoque.
@@ -1098,6 +1220,11 @@ def confirmar_compra(*, compra: Compra, usuario) -> Compra:
         raise ErroDeEstoque("Só um rascunho pode ser confirmado.")
     if compra.data_compra is None:
         raise ErroDeEstoque("Informe a data antes de confirmar a compra.")
+
+    # A confirmação vale para o que a nota leu: cada proposta pendente vira uma
+    # linha (ligada, nova ou despesa) num toque só, antes de o destino ser
+    # aplicado. Quem já trouxe os itens à mão não é afetado.
+    _materializar_propostas_da_leitura(compra=compra, usuario=usuario)
 
     linhas = list(compra.itens.select_related("item_estoque").order_by("criado_em"))
     if not linhas:

@@ -274,6 +274,9 @@
                             {% if item.caso %}
                               <span class="badge bg-label-{{ item.caso_tom }}">{{ item.caso }}</span>
                             {% endif %}
+                            {% if item.minimo_pendente %}
+                              <span class="badge bg-label-warning">definir mínimo</span>
+                            {% endif %}
                             <span class="eithra-lido-arquivo">sugerido pela nota</span>
                           </div>
                           {% if item.ja_incluido %}
@@ -882,6 +885,15 @@
               Confirmar faz a compra valer: o que tem destino de estoque entra no
               estoque agora. Depois de confirmada, a compra não muda mais.
             </p>
+            {% if sugestoes_compra.resumo %}
+              <p class="fw-medium mt-2 mb-0" data-resumo-confirmacao>{{ sugestoes_compra.resumo }}</p>
+            {% endif %}
+            {% if sugestoes_compra.conferencia_mensagem %}
+              <p class="text-body-secondary small mb-0" data-conferencia-confirmacao>
+                <i class="bx bx-check-circle" aria-hidden="true"></i>
+                {{ sugestoes_compra.conferencia_mensagem }}
+              </p>
+            {% endif %}
             {{ formulario_confirmacao.condominio }}
             {% if sugestoes_compra.fornecedor_novo %}
               <div class="alert alert-info mt-3" role="status">
