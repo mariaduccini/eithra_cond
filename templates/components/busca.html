@@ -26,6 +26,12 @@ Variáveis: busca_id (obrigatória), busca_rotulo (obrigatória), busca_exemplo.
   {% if condominio_atual %}
     <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
   {% endif %}
+  {% if busca_aba %}
+    <input type="hidden" name="aba" value="{{ busca_aba }}">
+  {% endif %}
+  {% if busca_disciplina %}
+    <input type="hidden" name="disciplina" value="{{ busca_disciplina }}">
+  {% endif %}
   {% if termo %}
     <a
       class="eithra-busca-limpar"

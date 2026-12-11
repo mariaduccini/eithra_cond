@@ -304,6 +304,19 @@
     </form>
   {% endif %}
 
+  {% comment %}As pranchas do acervo ligadas a este projeto e, para a gestão, as
+  que a disciplina das etapas sugere.{% endcomment %}
+  {% if documentos_tecnicos or documentos_sugeridos %}
+    <section class="eithra-projeto-etapa">
+      <header class="eithra-projeto-etapa-topo">
+        <div>
+          <h2 class="h6 mb-0">Documentos técnicos</h2>
+        </div>
+      </header>
+      {% include "pages/governanca/_documentos_tecnicos.html" %}
+    </section>
+  {% endif %}
+
   {% if demandas %}
     <section class="eithra-projeto-etapa">
       <header class="eithra-projeto-etapa-topo">

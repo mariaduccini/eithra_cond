@@ -253,6 +253,16 @@
         </section>
       {% endif %}
 
+      {% comment %}As pranchas do acervo que respondem por esta demanda: as
+      ligadas ao local e ao equipamento dela e, para a gestão, até três
+      sugestões pela disciplina do relato.{% endcomment %}
+      {% if documentos_tecnicos or documentos_sugeridos %}
+        <section class="eithra-doc-secao">
+          {% include "components/_secao.html" with titulo="Documentos técnicos" %}
+          {% include "pages/governanca/_documentos_tecnicos.html" %}
+        </section>
+      {% endif %}
+
       {% if relacionadas %}
         <section class="eithra-doc-secao">
           {% include "components/_secao.html" with titulo="Relacionadas" %}

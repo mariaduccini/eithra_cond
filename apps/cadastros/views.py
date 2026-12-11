@@ -42,6 +42,7 @@ from apps.condominios.acesso import administra_o_sistema
 from apps.condominios.models import AcessoUsuarioCondominio, Condominio
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
+from apps.governanca import acervo
 from apps.governanca.models import RegrasDaConvencao
 from apps.governanca.permissoes import (
     pode_gerenciar_tipos as pode_gerenciar_tipos_de_governanca,
@@ -875,6 +876,9 @@ def local(request, pk):
         "pode_gerenciar": pode_gerenciar_cadastros(request.user, registro.condominio),
         "memoria": memoria.memoria_do_local(registro, request.user),
     }
+    # As pranchas que respondem por este lugar. A leitura é pela ligação que já
+    # existe — nada é copiado para o local.
+    contexto.update(acervo.bloco_tecnico(documentos=acervo.documentos_do_local(registro)))
     return render(request, "pages/cadastros/local.html", contexto)
 
 
@@ -1138,6 +1142,11 @@ def equipamento(request, pk):
         "foto_referencia": foto_referencia.endereco(registro),
         "tem_foto_referencia": foto_referencia.tem_foto(registro),
     }
+    # As pranchas do próprio equipamento e as do lugar onde ele está: quem abre a
+    # bomba de recalque quer ver a prancha da casa de bombas.
+    contexto.update(
+        acervo.bloco_tecnico(documentos=acervo.documentos_do_equipamento(registro))
+    )
     return render(request, "pages/cadastros/equipamento.html", contexto)
 
 

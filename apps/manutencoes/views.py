@@ -45,6 +45,8 @@ from apps.demandas.models import Demanda
 from apps.estoque.constants import StatusCompra
 from apps.estoque.permissoes import pode_criar_compra, pode_ver_estoque
 from apps.estoque.services import material_da_manutencao
+from apps.governanca import acervo
+from apps.governanca.permissoes import pode_gerenciar_acervo, pode_ver_acervo
 
 from . import interpretacao
 from .atencao import _atencao_da_manutencao, _dias_de_antecedencia
@@ -1577,6 +1579,26 @@ def _render_detalhe(
 
     contexto = {
         "manutencao": detalhe,
+        # As pranchas do acervo que respondem por esta manutenção: as ligadas ao
+        # local e ao equipamento dela, o vínculo explícito e até três sugestões
+        # pela disciplina do problema. Operacional abre o PDF; só a gestão liga.
+        **(
+            acervo.bloco_do_fato(
+                condominio=manutencao.condominio,
+                documentos=acervo.documentos_da_manutencao(manutencao),
+                ligados_ids=[
+                    vinculo.documento_id
+                    for vinculo in acervo.vinculos_do_fato(manutencao=manutencao)
+                ],
+                texto=f"{manutencao.titulo} {manutencao.descricao_problema}",
+                alvo_tipo="manutencao",
+                alvo_id=manutencao.pk,
+                voltar=request.get_full_path(),
+                pode_ligar=pode_gerenciar_acervo(request.user, manutencao.condominio),
+            )
+            if pode_ver_acervo(request.user, manutencao.condominio)
+            else {}
+        ),
         "historico": historico,
         # A garantia e o contrato vigentes que cobrem este serviço. Sem
         # permissão de Governança, ou sem vínculo, ambos vêm vazios e nada

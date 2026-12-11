@@ -16,8 +16,20 @@
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2">
       {% include "pages/cadastros/_seletor_condominio.html" %}
-      {% include "components/busca.html" with busca_id="busca-documentos" busca_rotulo="Buscar documento" busca_exemplo="Buscar título, emissor ou referência" %}
-      {% if pode_operar %}
+      {% if aba == 'acervo' %}
+        {% include "components/busca.html" with busca_id="busca-documentos" busca_rotulo="Buscar no acervo" busca_exemplo="Buscar título ou ficha" busca_aba="acervo" busca_disciplina=disciplina_filtrada %}
+      {% else %}
+        {% include "components/busca.html" with busca_id="busca-documentos" busca_rotulo="Buscar documento" busca_exemplo="Buscar título, emissor ou referência" %}
+      {% endif %}
+      {% if aba == 'acervo' %}
+        {% if pode_gerenciar_acervo %}
+          <a
+            class="btn btn-primary"
+            href="?condominio={{ condominio_atual.pk }}&aba=acervo&abrir=prancha">
+            <i class="bx bx-plus me-1" aria-hidden="true"></i> Nova prancha
+          </a>
+        {% endif %}
+      {% elif pode_operar %}
         <button
           type="button"
           class="btn btn-primary"
@@ -29,6 +41,86 @@
     </div>
   </header>
 
+  <ul class="nav nav-pills eithra-abas mb-3" role="tablist">
+    <li class="nav-item" role="presentation">
+      <a
+        class="nav-link{% if aba != 'acervo' %} active{% endif %}"
+        href="?condominio={{ condominio_atual.pk }}"
+        role="tab">
+        <i class="bx bx-file me-1" aria-hidden="true"></i> Documentos
+      </a>
+    </li>
+    <li class="nav-item" role="presentation">
+      <a
+        class="nav-link{% if aba == 'acervo' %} active{% endif %}"
+        href="?condominio={{ condominio_atual.pk }}&aba=acervo"
+        role="tab">
+        <i class="bx bx-buildings me-1" aria-hidden="true"></i> Acervo técnico
+      </a>
+    </li>
+  </ul>
+
+  {% if aba == 'acervo' %}
+    <section class="eithra-acervo">
+      {% if acervo_disciplinas %}
+        <div class="eithra-atalhos-alvos mb-3" role="group" aria-label="Filtrar por disciplina">
+          <a
+            class="eithra-chip-filtro{% if not disciplina_filtrada %} is-ativo{% endif %}"
+            href="?condominio={{ condominio_atual.pk }}&aba=acervo{% if termo %}&q={{ termo }}{% endif %}">
+            <span class="eithra-chip-filtro-rotulo">Todas</span>
+          </a>
+          {% for disciplina in acervo_disciplinas %}
+            <a
+              class="eithra-chip-filtro{% if disciplina.ativo %} is-ativo{% endif %}"
+              href="?condominio={{ condominio_atual.pk }}&aba=acervo&disciplina={{ disciplina.valor }}{% if termo %}&q={{ termo }}{% endif %}"
+              aria-label="Filtrar por {{ disciplina.rotulo }}">
+              <i class="bx {{ disciplina.icone }}" aria-hidden="true"></i>
+              <span class="eithra-chip-filtro-rotulo">{{ disciplina.rotulo }}</span>
+              <span class="eithra-chip-filtro-contador">{{ disciplina.contagem }}</span>
+            </a>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      {% for grupo in acervo_grupos %}
+        <section class="eithra-acervo-grupo mb-4">
+          <h2 class="h6 d-flex align-items-center gap-2 mb-3">
+            <i class="bx {{ grupo.icone }}" aria-hidden="true"></i>{{ grupo.rotulo }}
+            <span class="badge bg-label-secondary">{{ grupo.contagem }}</span>
+          </h2>
+          {% for bloco in grupo.locais %}
+            <div class="mb-3">
+              {% if bloco.local %}<h3 class="h6 text-body-secondary mb-2">{{ bloco.local }}</h3>{% endif %}
+              <ul class="eithra-lista">
+                {% for linha in bloco.linhas %}
+                  {% include "pages/governanca/_linha_do_acervo.html" with linha=linha %}
+                {% endfor %}
+              </ul>
+              {% if bloco.antigas %}
+                <details class="eithra-acervo-antigas">
+                  <summary class="small text-body-secondary">
+                    Ver revisões antigas ({{ bloco.antigas|length }})
+                  </summary>
+                  <ul class="eithra-lista mt-2">
+                    {% for linha in bloco.antigas %}
+                      {% include "pages/governanca/_linha_do_acervo.html" with linha=linha %}
+                    {% endfor %}
+                  </ul>
+                </details>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </section>
+      {% empty %}
+        {% if termo or disciplina_filtrada %}
+          {% querystring q=None disciplina=None page=None as busca_limpa %}
+          {% include "components/state.html" with state_icon="bx-search" state_title="Nenhuma prancha encontrada" state_message="Nenhuma prancha do acervo deste condomínio corresponde ao filtro. Tente outro termo ou limpe o filtro." state_action_url=busca_limpa state_action_label="Limpar filtro" state_action_tone="discreta" %}
+        {% else %}
+          {% include "components/state.html" with state_icon="bx-buildings" state_title="Acervo técnico vazio" state_message="As plantas e os projetos do prédio aparecem aqui quando forem registrados, ligados aos locais e equipamentos que cobrem." %}
+        {% endif %}
+      {% endfor %}
+    </section>
+  {% else %}
   <div class="card eithra-operational-table-shell">
     {% if documentos %}
       <div class="table-responsive d-none d-lg-block">
@@ -163,6 +255,135 @@
       {% include "components/paginacao.html" with page_obj=pagina_documentos %}
     </div>
   </div>
+  {% endif %}
+
+  {% if pode_gerenciar_acervo %}
+    <div
+      class="modal fade{% if modal_aberto == 'prancha' %} show{% endif %}"
+      id="nova-prancha"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="nova-prancha-titulo"
+      aria-hidden="{% if modal_aberto == 'prancha' %}false{% else %}true{% endif %}"
+      {% if modal_aberto == 'prancha' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
+      <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <form
+          class="modal-content"
+          method="post"
+          action="{% url 'governanca:criar_prancha' %}"
+          novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+          <div class="modal-header">
+            <h5 class="modal-title" id="nova-prancha-titulo">Nova prancha do acervo</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            {% include "pages/cadastros/_campo.html" with campo=formulario_prancha.titulo %}
+            <div class="mb-6">
+              <span class="form-label d-block">{{ formulario_prancha.disciplina.label }}</span>
+              <div class="d-flex flex-wrap gap-2">
+                {% for opcao in formulario_prancha.disciplina %}
+                  <label class="btn btn-label-secondary eithra-disciplina" for="{{ opcao.id_for_label }}">
+                    {{ opcao.tag }}{{ opcao.choice_label }}
+                  </label>
+                {% endfor %}
+              </div>
+              {% if formulario_prancha.disciplina.errors %}
+                <div class="text-danger small mt-1">{{ formulario_prancha.disciplina.errors.0 }}</div>
+              {% endif %}
+            </div>
+            <div class="row g-3">
+              <div class="col-6">{% include "pages/cadastros/_campo.html" with campo=formulario_prancha.prancha %}</div>
+              <div class="col-6">{% include "pages/cadastros/_campo.html" with campo=formulario_prancha.revisao %}</div>
+            </div>
+            <div class="mt-3">
+              {% include "pages/cadastros/_campo.html" with campo=formulario_prancha.locais %}
+              {% include "pages/demandas/_atalhos_alvos.html" with atalhos_alvos=atalhos_do_acervo campo_alvos=formulario_prancha.locais %}
+            </div>
+            <div class="mt-3">
+              {% include "pages/cadastros/_campo.html" with campo=formulario_prancha.equipamentos %}
+            </div>
+            <div class="mt-3">
+              {% include "pages/cadastros/_campo.html" with campo=formulario_prancha.ficha %}
+              <div class="form-text text-end" data-eithra-contador="#{{ formulario_prancha.ficha.id_for_label }}" hidden></div>
+            </div>
+            <div class="mt-3">
+              {% include "pages/cadastros/_campo.html" with campo=formulario_prancha.substitui %}
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
+              Cancelar
+            </button>
+            <button type="submit" class="btn btn-primary">Registrar prancha</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    {% if item_prancha %}
+      <div
+        class="modal fade{% if modal_aberto == 'editar-prancha' %} show{% endif %}"
+        id="editar-prancha"
+        tabindex="-1"
+        role="dialog"
+        aria-labelledby="editar-prancha-titulo"
+        aria-hidden="{% if modal_aberto == 'editar-prancha' %}false{% else %}true{% endif %}"
+        {% if modal_aberto == 'editar-prancha' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+          <form
+            class="modal-content"
+            method="post"
+            action="{% url 'governanca:editar_prancha' item_prancha.pk %}"
+            novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+            <div class="modal-header">
+              <h5 class="modal-title" id="editar-prancha-titulo">Editar prancha</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+              {% include "pages/cadastros/_campo.html" with campo=formulario_prancha_edicao.titulo %}
+              <div class="mb-6">
+                <span class="form-label d-block">{{ formulario_prancha_edicao.disciplina.label }}</span>
+                <div class="d-flex flex-wrap gap-2">
+                  {% for opcao in formulario_prancha_edicao.disciplina %}
+                    <label class="btn btn-label-secondary eithra-disciplina" for="{{ opcao.id_for_label }}">
+                      {{ opcao.tag }}{{ opcao.choice_label }}
+                    </label>
+                  {% endfor %}
+                </div>
+              </div>
+              <div class="row g-3">
+                <div class="col-6">{% include "pages/cadastros/_campo.html" with campo=formulario_prancha_edicao.prancha %}</div>
+                <div class="col-6">{% include "pages/cadastros/_campo.html" with campo=formulario_prancha_edicao.revisao %}</div>
+              </div>
+              <div class="mt-3">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_prancha_edicao.locais %}
+                {% include "pages/demandas/_atalhos_alvos.html" with atalhos_alvos=atalhos_do_acervo campo_alvos=formulario_prancha_edicao.locais %}
+              </div>
+              <div class="mt-3">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_prancha_edicao.equipamentos %}
+              </div>
+              <div class="mt-3">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_prancha_edicao.ficha %}
+              </div>
+              <div class="mt-3">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_prancha_edicao.substitui %}
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
+                Cancelar
+              </button>
+              <button type="submit" class="btn btn-primary">Salvar</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    {% endif %}
+  {% endif %}
 
   {% if pode_operar %}
     <div
@@ -415,4 +636,49 @@
 {% block scripts %}
   {{ block.super }}
   <script src="{% static 'js/eithra-leitura-arquivo.js' %}"></script>
+  <script>
+    // O contador da ficha e a lista de revisões recortada pela disciplina — os
+    // dois valem só para os modais do acervo. A escolha de substituir só oferece
+    // a mesma disciplina, que é a regra do domínio; aqui ela aparece na tela.
+    (function () {
+      function ligarContador(escopo) {
+        escopo.querySelectorAll('[data-eithra-contador]').forEach(function (aviso) {
+          var campo = escopo.querySelector(aviso.getAttribute('data-eithra-contador'));
+          if (!campo) { return; }
+          var limite = campo.getAttribute('maxlength');
+          function atualizar() {
+            aviso.hidden = false;
+            aviso.textContent = campo.value.length + (limite ? '/' + limite : '');
+          }
+          campo.addEventListener('input', atualizar);
+          atualizar();
+        });
+      }
+
+      function ligarDisciplina(escopo) {
+        var radios = escopo.querySelectorAll('input[name="disciplina"]');
+        var lista = escopo.querySelector('select[name="substitui"]');
+        if (!radios.length || !lista) { return; }
+        var opcoes = Array.prototype.slice.call(lista.options);
+        function aplicar() {
+          var escolhida = '';
+          radios.forEach(function (radio) { if (radio.checked) { escolhida = radio.value; } });
+          opcoes.forEach(function (opcao) {
+            var disciplina = opcao.getAttribute('data-disciplina');
+            var esconder = Boolean(escolhida && disciplina && disciplina !== escolhida);
+            opcao.hidden = esconder;
+            opcao.disabled = esconder;
+            if (esconder) { opcao.selected = false; }
+          });
+        }
+        radios.forEach(function (radio) { radio.addEventListener('change', aplicar); });
+        aplicar();
+      }
+
+      document.querySelectorAll('#nova-prancha, #editar-prancha').forEach(function (modal) {
+        ligarContador(modal);
+        ligarDisciplina(modal);
+      });
+    })();
+  </script>
 {% endblock %}

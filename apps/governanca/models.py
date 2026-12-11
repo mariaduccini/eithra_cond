@@ -46,9 +46,11 @@ from apps.manutencoes.models import Manutencao
 from apps.rotinas.models import RotinaRecorrente
 
 from .constants import (
+    MAXIMO_DA_FICHA,
     TIPOS_QUE_NASCEM_CONCLUIDOS,
     TOM_POR_SITUACAO,
     ClasseProjeto,
+    DisciplinaTecnica,
     FonteDaAprovacao,
     FonteDoValor,
     GravidadeDaOcorrencia,
@@ -1510,6 +1512,69 @@ class DocumentoOperacional(models.Model):
     criado_em = models.DateTimeField("Criado em", auto_now_add=True)
     atualizado_em = models.DateTimeField("Atualizado em", auto_now=True)
 
+    # -- Acervo técnico ------------------------------------------------------
+    # A prancha do prédio — a planta, o projeto, o laudo de engenharia — é um
+    # documento como qualquer outro; o que a torna peça do acervo é a
+    # disciplina. Sem disciplina, o documento continua sendo documento comum.
+    disciplina = models.CharField(
+        "Disciplina",
+        max_length=20,
+        choices=DisciplinaTecnica.choices,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="A que disciplina do prédio a prancha pertence. Em branco, não é acervo técnico.",
+    )
+    revisao = models.CharField(
+        "Revisão",
+        max_length=10,
+        blank=True,
+        default="",
+        help_text="A revisão da prancha, quando houver (ex.: R01).",
+    )
+    prancha = models.CharField(
+        "Prancha",
+        max_length=30,
+        blank=True,
+        default="",
+        help_text="A numeração da prancha no jogo, quando houver (ex.: 05/15).",
+    )
+    ficha = models.TextField(
+        "Ficha",
+        blank=True,
+        default="",
+        help_text="O que esta prancha mostra, em poucas linhas. É o que se lê no lugar do desenho.",
+    )
+    texto_extraido = models.TextField(
+        "Texto extraído",
+        blank=True,
+        default="",
+        help_text="O texto lido dos arquivos ligados, quando legível. Guardado para consulta.",
+    )
+    substituido_por = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="substitui",
+        verbose_name="Substituído por",
+        help_text="A revisão que tomou o lugar desta. A antiga continua acessível.",
+    )
+    locais = models.ManyToManyField(
+        LocalOperacional,
+        related_name="documentos_tecnicos",
+        blank=True,
+        verbose_name="Locais",
+        help_text="Os locais do prédio cobertos por esta prancha.",
+    )
+    equipamentos = models.ManyToManyField(
+        Equipamento,
+        related_name="documentos_tecnicos",
+        blank=True,
+        verbose_name="Equipamentos",
+        help_text="Os equipamentos cobertos por esta prancha.",
+    )
+
     objects = DocumentoOperacionalQuerySet.as_manager()
 
     class Meta:
@@ -1543,6 +1608,12 @@ class DocumentoOperacional(models.Model):
         self.numero_referencia = _texto(self.numero_referencia)
         self.emissor = _texto(self.emissor)
         self.observacao = _texto_longo(self.observacao)
+        self.revisao = _texto(self.revisao)
+        self.prancha = _texto(self.prancha)
+        self.ficha = _texto_longo(self.ficha)
+        # O texto lido de um PDF pode trazer CPF; ele sai mascarado como em
+        # qualquer texto livre do Eithra.
+        self.texto_extraido = _sem_cpf(self.texto_extraido)
         super().save(*args, **kwargs)
 
     def clean(self):
@@ -1568,6 +1639,11 @@ class DocumentoOperacional(models.Model):
         if tipo is not None and tipo.exige_validade and self.data_validade is None:
             erros["data_validade"] = (
                 f"Um documento do tipo «{tipo.nome}» precisa ter data de validade."
+            )
+
+        if len(_texto_longo(self.ficha)) > MAXIMO_DA_FICHA:
+            erros["ficha"] = (
+                f"A ficha deve ter no máximo {MAXIMO_DA_FICHA} caracteres."
             )
 
         if erros:
@@ -1897,6 +1973,145 @@ class DocumentoGarantia(models.Model):
             getattr(self, "documento", None) and self.documento.condominio_id,
             "A garantia escolhida não é deste condomínio.",
         )
+        if erros:
+            raise ValidationError(erros)
+
+
+class VinculoDocumentoTecnico(models.Model):
+    """Um documento técnico ligado a uma demanda, manutenção ou projeto.
+
+    A prancha da G2 responde à dúvida de quem abriu a demanda do hidrante: este
+    vínculo é a ponte. Cada vínculo vale exatamente um alvo — a mesma prancha
+    ligada à demanda e ao projeto são dois vínculos. Diferente das ligações por
+    local e equipamento, que são M2M no documento, esta liga o documento a um
+    fato operacional concreto.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    documento = models.ForeignKey(
+        DocumentoOperacional,
+        on_delete=models.CASCADE,
+        related_name="vinculos_tecnicos",
+        verbose_name="Documento",
+    )
+    demanda = models.ForeignKey(
+        Demanda,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="documentos_tecnicos",
+        verbose_name="Demanda",
+    )
+    manutencao = models.ForeignKey(
+        Manutencao,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="documentos_tecnicos",
+        verbose_name="Manutenção",
+    )
+    projeto = models.ForeignKey(
+        "Projeto",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="documentos_tecnicos",
+        verbose_name="Projeto",
+    )
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="vinculos_tecnicos_criados",
+        verbose_name="Ligado por",
+    )
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Vínculo de documento técnico"
+        verbose_name_plural = "Vínculos de documentos técnicos"
+        ordering = ["-criado_em"]
+        constraints = [
+            # Exatamente um alvo: o vínculo diz a que este documento responde,
+            # e responde a uma coisa só.
+            models.CheckConstraint(
+                name="vinculo_tecnico_um_alvo",
+                check=(
+                    Q(
+                        demanda__isnull=False,
+                        manutencao__isnull=True,
+                        projeto__isnull=True,
+                    )
+                    | Q(
+                        demanda__isnull=True,
+                        manutencao__isnull=False,
+                        projeto__isnull=True,
+                    )
+                    | Q(
+                        demanda__isnull=True,
+                        manutencao__isnull=True,
+                        projeto__isnull=False,
+                    )
+                ),
+            ),
+            # O mesmo documento não se liga duas vezes ao mesmo alvo. Cada
+            # alvo tem a sua unicidade; o NULL dos outros dois não colide.
+            models.UniqueConstraint(
+                fields=["documento", "demanda"],
+                name="vinculo_tecnico_demanda_unico",
+            ),
+            models.UniqueConstraint(
+                fields=["documento", "manutencao"],
+                name="vinculo_tecnico_manutencao_unico",
+            ),
+            models.UniqueConstraint(
+                fields=["documento", "projeto"],
+                name="vinculo_tecnico_projeto_unico",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.documento} · {self.alvo}"
+
+    @property
+    def alvo(self):
+        """A que este vínculo se liga: a demanda, a manutenção ou o projeto."""
+        return self.demanda or self.manutencao or self.projeto
+
+    @property
+    def tipo_alvo(self) -> str:
+        """O nome do tipo de alvo, para a tela e para os rótulos."""
+        if self.demanda_id:
+            return "demanda"
+        if self.manutencao_id:
+            return "manutencao"
+        if self.projeto_id:
+            return "projeto"
+        return ""
+
+    def clean(self):
+        """Recusa um vínculo com zero, dois ou mais alvos, ou de outra casa."""
+        erros = {}
+        campos = [
+            campo
+            for campo in ("demanda", "manutencao", "projeto")
+            if getattr(self, f"{campo}_id", None)
+        ]
+        if len(campos) != 1:
+            erros["demanda"] = (
+                "Ligue o documento a exatamente uma demanda, manutenção ou projeto."
+            )
+
+        condominio_id = (
+            getattr(self, "documento", None) and self.documento.condominio_id
+        )
+        for campo in campos:
+            _recusa_outro_condominio(
+                erros,
+                campo,
+                getattr(self, campo),
+                condominio_id,
+                "O alvo escolhido não é deste condomínio.",
+            )
         if erros:
             raise ValidationError(erros)
 

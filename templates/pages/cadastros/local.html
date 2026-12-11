@@ -212,6 +212,14 @@
     {% endif %}
   </section>
 
+  {# As pranchas do acervo que respondem por este lugar. #}
+  {% if documentos_tecnicos %}
+    <section class="eithra-detail-section">
+      <h2 class="h6 mb-2">Documentos técnicos</h2>
+      {% include "pages/governanca/_documentos_tecnicos.html" %}
+    </section>
+  {% endif %}
+
   {# O que o lugar é, por último: a ficha não é a porta de entrada. #}
   {% if memoria.local.pares %}
     <section class="eithra-detail-section">

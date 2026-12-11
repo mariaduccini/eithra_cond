@@ -76,6 +76,7 @@ from .models import (
     PropostaFornecedor,
     TipoContrato,
     TipoDocumento,
+    VinculoDocumentoTecnico,
 )
 
 
@@ -704,6 +705,169 @@ def definir_ativo_documento(*, documento: DocumentoOperacional, ativo: bool):
     documento.ativo = bool(ativo)
     documento.save(update_fields=["ativo", "atualizado_em"])
     return documento
+
+
+# -- Acervo técnico -------------------------------------------------------------
+#
+# A prancha é um documento como qualquer outro; o que a distingue é a disciplina
+# e o que ela cobre. Registrar uma prancha é dizer a que locais e equipamentos
+# ela se aplica e, quando for o caso, qual revisão ela substitui — a antiga não
+# é apagada, continua acessível pelo seu link.
+
+# Um acervo tem um tipo só: a prancha não escolhe tipo, o domínio dá o dela.
+NOME_DO_TIPO_DO_ACERVO = "Prancha técnica"
+
+
+def _tipo_do_acervo(condominio, criado_por) -> TipoDocumento:
+    """O tipo de documento das pranchas deste condomínio, criado na primeira vez.
+
+    Ter um tipo só para as pranchas mantém o acervo coeso e tira da tela uma
+    escolha que não é da gestão: quem registra uma planta não decide o tipo, o
+    acervo decide. Uma prancha não vence por si, então o tipo não exige validade.
+    """
+    tipo = TipoDocumento.objects.do_condominio(condominio).filter(
+        nome=NOME_DO_TIPO_DO_ACERVO
+    ).first()
+    if tipo is not None:
+        return tipo
+    tipo = TipoDocumento(
+        condominio=condominio,
+        nome=NOME_DO_TIPO_DO_ACERVO,
+        exige_validade=False,
+        criado_por=criado_por,
+    )
+    _validar(tipo)
+    tipo.save()
+    return tipo
+
+
+@transaction.atomic
+def criar_prancha(
+    *,
+    condominio,
+    criado_por,
+    dados: dict,
+    locais=(),
+    equipamentos=(),
+    substitui=None,
+) -> DocumentoOperacional:
+    """Registra uma prancha do acervo e as ligações que a situam."""
+    _exigir_condominio(condominio)
+    _exigir_autor(criado_por)
+    locais = _conferir_mesmo_condominio(
+        locais, condominio.pk, "Um dos locais escolhidos não é deste condomínio."
+    )
+    equipamentos = _conferir_mesmo_condominio(
+        equipamentos, condominio.pk, "Um dos equipamentos escolhidos não é deste condomínio."
+    )
+
+    documento = DocumentoOperacional(
+        condominio=condominio,
+        criado_por=criado_por,
+        tipo_documento=_tipo_do_acervo(condominio, criado_por),
+        **dados,
+    )
+    _validar(documento)
+    documento.save()
+
+    if locais:
+        documento.locais.set(locais)
+    if equipamentos:
+        documento.equipamentos.set(equipamentos)
+
+    _apontar_substituicao(
+        documento=documento, substitui=substitui, condominio=condominio
+    )
+    return documento
+
+
+@transaction.atomic
+def editar_prancha(
+    *,
+    documento: DocumentoOperacional,
+    dados: dict,
+    locais=None,
+    equipamentos=None,
+    substitui=None,
+) -> DocumentoOperacional:
+    """Corrige a prancha e as ligações dela."""
+    documento = _aplicar(documento, dados)
+
+    if locais is not None:
+        documento.locais.set(
+            _conferir_mesmo_condominio(
+                locais,
+                documento.condominio_id,
+                "Um dos locais escolhidos não é deste condomínio.",
+            )
+        )
+    if equipamentos is not None:
+        documento.equipamentos.set(
+            _conferir_mesmo_condominio(
+                equipamentos,
+                documento.condominio_id,
+                "Um dos equipamentos escolhidos não é deste condomínio.",
+            )
+        )
+
+    _apontar_substituicao(
+        documento=documento, substitui=substitui, condominio=documento.condominio
+    )
+    return documento
+
+
+def _apontar_substituicao(*, documento, substitui, condominio) -> None:
+    """Faz a revisão antiga apontar para a nova, sem apagá-la.
+
+    A revisão substituída continua existindo e continua acessível pelo próprio
+    link — ela apenas sai da lista principal, atrás de "ver revisões antigas".
+    """
+    if substitui is None:
+        return
+    if substitui.pk == documento.pk:
+        raise ErroDeGovernanca("Uma prancha não substitui a si mesma.")
+    if substitui.condominio_id != condominio.pk:
+        raise ErroDeGovernanca("A prancha substituída não é deste condomínio.")
+    if substitui.disciplina != documento.disciplina:
+        raise ErroDeGovernanca("A prancha substituída é de outra disciplina.")
+    substitui.substituido_por = documento
+    substitui.save(update_fields=["substituido_por", "atualizado_em"])
+
+
+@transaction.atomic
+def ligar_documento_tecnico(
+    *, documento: DocumentoOperacional, criado_por, demanda=None, manutencao=None, projeto=None
+) -> VinculoDocumentoTecnico:
+    """Liga um documento técnico a uma demanda, manutenção ou projeto.
+
+    O vínculo diz a que fato este documento responde — é o que faz a prancha do
+    hidrante aparecer na demanda do hidrante. Vale exatamente um alvo.
+    """
+    _exigir_autor(criado_por)
+    vinculo = VinculoDocumentoTecnico(
+        documento=documento,
+        demanda=demanda,
+        manutencao=manutencao,
+        projeto=projeto,
+        criado_por=criado_por,
+    )
+    _validar(vinculo)
+    vinculo.save()
+    return vinculo
+
+
+@transaction.atomic
+def remover_documento_tecnico(
+    *, documento: DocumentoOperacional, demanda=None, manutencao=None, projeto=None
+) -> int:
+    """Remove a ligação de um documento com um fato — nunca o documento nem o fato."""
+    removidos, _ = VinculoDocumentoTecnico.objects.filter(
+        documento=documento,
+        demanda=demanda,
+        manutencao=manutencao,
+        projeto=projeto,
+    ).delete()
+    return removidos
 
 
 # -- Projetos -------------------------------------------------------------------

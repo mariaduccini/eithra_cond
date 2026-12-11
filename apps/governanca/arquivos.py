@@ -177,4 +177,24 @@ def anexar_arquivo(*, documento, arquivo, usuario) -> ArquivoDocumento:
     registro.storage_bucket = provider.bucket
     registro.save()
 
+    _guardar_texto_do_acervo(documento=bloqueado, conteudo=conteudo, mime=mime)
+
     return registro
+
+
+def _guardar_texto_do_acervo(*, documento, conteudo: bytes, mime: str) -> None:
+    """Lê o PDF de uma prancha e guarda o texto, quando o documento é do acervo.
+
+    Só documentos com disciplina rendem texto: num documento comum o conteúdo
+    não alimenta consulta nenhuma. A leitura nunca impede o anexo — o arquivo já
+    está guardado quando isto roda, e o que não se lê simplesmente fica vazio.
+    """
+    if not documento.disciplina:
+        return
+    from . import acervo
+
+    texto = acervo.texto_do_acervo(conteudo=conteudo, mime_type=mime)
+    if not texto:
+        return
+    documento.texto_extraido = texto
+    documento.save(update_fields=["texto_extraido", "atualizado_em"])

@@ -264,6 +264,12 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
             if registro is not None:
                 registro["_atencao"] = True
 
+    # 7) O acervo técnico do prédio: as pranchas ligadas a cada local. Uma
+    #    prancha que cobre vários lugares aparece em cada um deles.
+    documentos_por_local = _documentos_por_local(condominio)
+    for chave, registro in locais_por_id.items():
+        registro["documentos_tecnicos"] = documentos_por_local.get(chave, [])
+
     for chave in NIVEIS:
         nivel = niveis[chave]
         if nivel.pop("_urgente"):
@@ -368,6 +374,27 @@ def _registro_avulso(nivel, local_id) -> dict:
     }
     nivel["locais"].append(registro)
     return registro
+
+
+def _documentos_por_local(condominio) -> dict:
+    """As pranchas do acervo por local, prontas para a lista do painel.
+
+    Uma consulta só, como o resto do prédio: o documento pode cobrir vários
+    locais, e por isso o mesmo desenho entra na lista de cada um deles.
+    """
+    from apps.governanca import acervo
+
+    por_local = {}
+    documentos = (
+        acervo.do_acervo()
+        .filter(condominio=condominio)
+        .prefetch_related("locais", "arquivos")
+    )
+    for documento in documentos:
+        linha = acervo.linha_do_bloco(documento)
+        for local in documento.locais.all():
+            por_local.setdefault(local.pk, []).append(linha)
+    return por_local
 
 
 def _url_de_criacao(view, condominio, locais) -> str:

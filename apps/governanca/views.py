@@ -25,7 +25,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -43,9 +43,11 @@ from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
 from apps.demandas.constants import StatusDemanda
 from apps.demandas.models import Demanda
+from apps.manutencoes.models import Manutencao
 from apps.balancos.normalizadores import chave_de_comparacao, sem_acento
 
 from . import (
+    acervo,
     arquivos,
     assembleia,
     atas,
@@ -82,6 +84,7 @@ from .forms import (
     DocumentoForm,
     GarantiaForm,
     ItemAtaForm,
+    PranchaForm,
     ProjetoForm,
     ProjetoItemForm,
     TipoContratoForm,
@@ -105,14 +108,18 @@ from .models import (
     TipoContrato,
     TipoDocumento,
     UnidadeEmAtraso,
+    VinculoDocumentoTecnico,
     _sem_cpf,
 )
 from .permissoes import (
+    condominios_do_acervo,
     condominios_para_operar,
     condominios_para_ver,
     pode_editar_atas,
+    pode_gerenciar_acervo,
     pode_gerenciar_tipos,
     pode_operar,
+    pode_ver_acervo,
     pode_ver_governanca,
 )
 from .vencimentos import agrupar_por_faixa, coletar_vencimentos
@@ -735,6 +742,8 @@ def _render_documentos(
     item_edicao=None,
     item_arquivos=None,
     erro_arquivo="",
+    formulario_prancha=None,
+    item_prancha=None,
     modal=None,
     status=200,
 ):
@@ -742,6 +751,7 @@ def _render_documentos(
     base = _base_da_pagina(request)
     atual = base["condominio_atual"]
     pode_operar_aqui = pode_operar(request.user, atual)
+    pode_gerenciar_aqui = pode_gerenciar_acervo(request.user, atual)
 
     # O Inspetor manda abrir o cadastro já com o tipo do achado escolhido
     # (?abrir=criar&tipo=...); a tela comum continua abrindo sem nada.
@@ -769,9 +779,27 @@ def _render_documentos(
     elif modal is None:
         modal = "arquivos"
 
+    # A prancha do acervo tem o seu próprio formulário curto: abre pelo botão
+    # "Nova prancha" (?abrir=prancha) ou pelo lápis de uma linha (editar).
+    if modal is None and request.GET.get("abrir") == "prancha":
+        modal = "prancha"
+    if item_prancha is None and pode_gerenciar_aqui:
+        item_prancha = _item_pedido(
+            request, DocumentoOperacional, base["condominios"], abrir="editar-prancha"
+        )
+    if item_prancha is None:
+        if modal == "editar-prancha":
+            modal = None
+    elif modal is None:
+        modal = "editar-prancha"
+
     pagina_documentos = paginar_do_pedido(
         _documentos_do_condominio(atual, base["termo"]), request.GET
     )
+
+    aba = request.GET.get("aba") or "documentos"
+    disciplina = (request.GET.get("disciplina") or "").strip()
+    prancha_criacao = formulario_prancha or PranchaForm(condominio=atual)
 
     contexto = {
         **base,
@@ -795,8 +823,322 @@ def _render_documentos(
         "limite_de_arquivo": arquivos.limite_legivel(),
         "erro_arquivo": erro_arquivo,
         "modal_aberto": modal,
+        # -- Acervo técnico --
+        "aba": aba,
+        "pode_gerenciar_acervo": pode_gerenciar_aqui,
+        "acervo_grupos": _grupos_do_acervo(atual, termo=base["termo"], disciplina=disciplina),
+        "acervo_disciplinas": _chips_de_disciplina(atual, disciplina),
+        "disciplina_filtrada": disciplina,
+        "formulario_prancha": prancha_criacao,
+        "formulario_prancha_edicao": (
+            PranchaForm(instance=item_prancha, condominio=atual) if item_prancha else None
+        ),
+        "item_prancha": item_prancha,
+        "atalhos_do_acervo": prancha_criacao.atalhos_de_repetir(),
     }
     return render(request, "pages/governanca/documentos.html", contexto, status=status)
+
+
+# -- Acervo técnico -------------------------------------------------------------
+
+
+def _grupos_do_acervo(condominio, *, termo="", disciplina="") -> list[dict]:
+    """O acervo em grupos: por disciplina e, dentro, pela ordem do prédio."""
+    consulta = acervo.do_acervo().filter(condominio=condominio)
+    if disciplina:
+        consulta = consulta.filter(disciplina=disciplina)
+    if termo:
+        consulta = consulta.filter(
+            Q(titulo__icontains=termo) | Q(ficha__icontains=termo)
+        )
+
+    documentos = list(
+        consulta.select_related("tipo_documento", "substituido_por").prefetch_related(
+            "locais", "arquivos"
+        )
+    )
+    por_disciplina = {}
+    for documento in documentos:
+        por_disciplina.setdefault(documento.disciplina, []).append(documento)
+
+    return [
+        {
+            "valor": valor,
+            "rotulo": acervo.rotulo_da_disciplina(valor),
+            "icone": acervo.icone_da_disciplina(valor),
+            "contagem": len(por_disciplina[valor]),
+            "locais": _locais_do_grupo(por_disciplina[valor]),
+        }
+        for valor in acervo.disciplinas_na_ordem(por_disciplina)
+    ]
+
+
+def _locais_do_grupo(documentos) -> list[dict]:
+    """Dentro de uma disciplina, os documentos agrupados pela ordem do prédio."""
+    por_local = {}
+    for documento in documentos:
+        local = acervo.local_principal(documento)
+        chave = local.pk if local else None
+        bloco = por_local.setdefault(chave, {"local": local, "atuais": [], "antigas": []})
+        destino = "antigas" if documento.substituido_por_id else "atuais"
+        bloco[destino].append(documento)
+
+    ordem = {
+        chave: (acervo.SEM_LOCAL if chave is None else acervo.ordem_do_local(bloco["local"]))
+        for chave, bloco in por_local.items()
+    }
+
+    grupos = []
+    for chave in sorted(por_local, key=lambda c: ordem[c]):
+        bloco = por_local[chave]
+        grupos.append(
+            {
+                "local": bloco["local"].nome if bloco["local"] else "",
+                "linhas": [_linha_do_acervo(doc) for doc in _por_prancha(bloco["atuais"])],
+                "antigas": [_linha_do_acervo(doc) for doc in _por_prancha(bloco["antigas"])],
+            }
+        )
+    return grupos
+
+
+def _por_prancha(documentos):
+    """Nas linhas, a ordem é a da prancha; sem número, a do título."""
+    return sorted(documentos, key=lambda doc: (doc.prancha or "~", doc.titulo or ""))
+
+
+def _linha_do_acervo(documento) -> dict:
+    """Uma linha do acervo: o que ela é, onde se aplica e como abrir o desenho."""
+    return {
+        "pk": documento.pk,
+        "titulo": documento.titulo,
+        "prancha": documento.prancha,
+        "revisao": documento.revisao,
+        "ficha": documento.ficha,
+        "locais": [local.nome for local in documento.locais.all()],
+        "tem_arquivo": bool(documento.arquivos.all()),
+        "inativo": not documento.ativo,
+    }
+
+
+def _chips_de_disciplina(condominio, selecionada="") -> list[dict]:
+    """Os filtros por disciplina, com a contagem do que há em cada uma."""
+    contagens = {}
+    for valor in acervo.do_acervo().filter(condominio=condominio).values_list(
+        "disciplina", flat=True
+    ):
+        contagens[valor] = contagens.get(valor, 0) + 1
+
+    return [
+        {
+            "valor": valor,
+            "rotulo": acervo.rotulo_da_disciplina(valor),
+            "icone": acervo.icone_da_disciplina(valor),
+            "contagem": contagens[valor],
+            "ativo": valor == selecionada,
+        }
+        for valor in acervo.disciplinas_na_ordem(contagens)
+    ]
+
+
+def _condominio_para_gerenciar_acervo(request):
+    """O condomínio cujo acervo esta pessoa mantém agora, ou a recusa devida."""
+    visualizaveis = _condominios_para_ver(request)
+    atual = _condominio_atual(request, visualizaveis)
+    if not pode_gerenciar_acervo(request.user, atual):
+        raise PermissionDenied("Esta pessoa não mantém o acervo técnico deste condomínio.")
+    return atual
+
+
+def _destino_do_acervo(condominio) -> str:
+    """Volta para a aba do acervo, preservando o condomínio em vista."""
+    return f"{_destino('governanca:documentos', condominio)}&aba=acervo"
+
+
+@login_required
+@require_POST
+def criar_prancha(request):
+    """Registra uma prancha do acervo e as ligações que a situam."""
+    atual = _condominio_para_gerenciar_acervo(request)
+    formulario = PranchaForm(request.POST, condominio=atual)
+    if not formulario.is_valid():
+        return _render_documentos(
+            request,
+            aba="acervo",
+            formulario_prancha=formulario,
+            modal="prancha",
+            status=400,
+        )
+
+    dados = formulario.cleaned_data
+    try:
+        services.criar_prancha(
+            condominio=atual,
+            criado_por=request.user,
+            dados=_campos_do_modelo(DocumentoOperacional, dados),
+            locais=dados.get("locais", ()),
+            equipamentos=dados.get("equipamentos", ()),
+            substitui=dados.get("substitui"),
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return _render_documentos(
+            request,
+            aba="acervo",
+            formulario_prancha=formulario,
+            modal="prancha",
+            status=400,
+        )
+
+    messages.success(request, "Prancha registrada.")
+    return redirect(_destino_do_acervo(atual))
+
+
+@login_required
+@require_POST
+def editar_prancha(request, pk):
+    """Corrige uma prancha do acervo e as ligações dela."""
+    atual = _condominio_para_gerenciar_acervo(request)
+    documento = _obter_ou_404(DocumentoOperacional.objects.filter(condominio=atual), pk)
+    formulario = PranchaForm(request.POST, instance=documento, condominio=atual)
+    if not formulario.is_valid():
+        return _render_documentos(
+            request,
+            aba="acervo",
+            item_prancha=documento,
+            modal="editar-prancha",
+            status=400,
+        )
+
+    dados = formulario.cleaned_data
+    try:
+        services.editar_prancha(
+            documento=documento,
+            dados=_campos_do_modelo(DocumentoOperacional, dados),
+            locais=dados.get("locais", ()),
+            equipamentos=dados.get("equipamentos", ()),
+            substitui=dados.get("substitui"),
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return _render_documentos(
+            request,
+            aba="acervo",
+            item_prancha=documento,
+            modal="editar-prancha",
+            status=400,
+        )
+
+    messages.success(request, "Prancha atualizada.")
+    return redirect(_destino_do_acervo(atual))
+
+
+@login_required
+def abrir_documento_tecnico(request, pk):
+    """Abre o arquivo de uma prancha, com um acesso curto e conferido.
+
+    Quem enxerga o acervo — a gestão e o operacional — abre o desenho pelo seu
+    próprio link. O morador nunca chega aqui.
+    """
+    condominios = condominios_do_usuario(request.user)
+    if not condominios.exists():
+        raise Http404("Nenhum condomínio disponível.")
+    documento = _obter_ou_404(
+        DocumentoOperacional.objects.filter(condominio__in=condominios), pk
+    )
+    if not pode_ver_acervo(request.user, documento.condominio):
+        raise PermissionDenied("Esta pessoa não enxerga o acervo técnico deste condomínio.")
+
+    registro = documento.arquivos.order_by("enviado_em").first()
+    if registro is None or not registro.storage_key:
+        raise Http404("Esta prancha ainda não tem arquivo para abrir.")
+
+    try:
+        acesso = arquivos.acesso_temporario(registro)
+    except (ErroDeStorage, ImproperlyConfigured):
+        raise Http404("O arquivo desta prancha não está acessível agora.") from None
+    return redirect(acesso)
+
+
+@login_required
+@require_POST
+def ligar_documento_tecnico(request, pk):
+    """Liga uma prancha a uma demanda, manutenção ou projeto."""
+    vinculado = _condominio_do_alvo_tecnico(request)
+    if not pode_gerenciar_acervo(request.user, vinculado):
+        raise PermissionDenied("Esta pessoa não mantém o acervo técnico deste condomínio.")
+
+    documento = _obter_ou_404(
+        DocumentoOperacional.objects.filter(condominio=vinculado), pk
+    )
+    alvo = _alvo_tecnico_do_pedido(request, vinculado)
+    try:
+        services.ligar_documento_tecnico(
+            documento=documento, criado_por=request.user, **alvo
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+
+    return redirect(_destino_do_fato(request, vinculado))
+
+
+@login_required
+@require_POST
+def remover_documento_tecnico(request, pk):
+    """Desfaz a ligação de uma prancha com uma demanda, manutenção ou projeto."""
+    vinculado = _condominio_do_alvo_tecnico(request)
+    if not pode_gerenciar_acervo(request.user, vinculado):
+        raise PermissionDenied("Esta pessoa não mantém o acervo técnico deste condomínio.")
+
+    documento = _obter_ou_404(
+        DocumentoOperacional.objects.filter(condominio=vinculado), pk
+    )
+    alvo = _alvo_tecnico_do_pedido(request, vinculado)
+    services.remover_documento_tecnico(documento=documento, **alvo)
+    return redirect(_destino_do_fato(request, vinculado))
+
+
+def _condominio_do_alvo_tecnico(request):
+    """O condomínio do fato que está recebendo o vínculo técnico.
+
+    O pedido diz a que fato a prancha se liga — uma demanda, uma manutenção ou
+    um projeto —, e é esse fato que define o condomínio: o vínculo mora nele.
+    """
+    tipo = request.POST.get("alvo", "")
+    pk = request.POST.get("alvo_id", "")
+    if not _eh_uuid(pk):
+        raise Http404("Fato não encontrado.")
+
+    visualizaveis = condominios_do_usuario(request.user)
+    if not visualizaveis.exists():
+        raise Http404("Nenhum condomínio disponível.")
+
+    modelos = {"demanda": Demanda, "manutencao": Manutencao, "projeto": Projeto}
+    modelo = modelos.get(tipo)
+    if modelo is None:
+        raise Http404("Fato não encontrado.")
+    objeto = _obter_ou_404(modelo.objects.filter(condominio__in=visualizaveis), pk)
+    return objeto.condominio
+
+
+def _alvo_tecnico_do_pedido(request, condominio) -> dict:
+    """O alvo do vínculo, resolvido no condomínio — nunca aceito pelo navegador."""
+    tipo = request.POST.get("alvo", "")
+    pk = request.POST.get("alvo_id", "")
+    if tipo == "demanda":
+        return {"demanda": _obter_ou_404(Demanda.objects.filter(condominio=condominio), pk)}
+    if tipo == "manutencao":
+        return {"manutencao": _obter_ou_404(Manutencao.objects.filter(condominio=condominio), pk)}
+    if tipo == "projeto":
+        return {"projeto": _obter_ou_404(Projeto.objects.filter(condominio=condominio), pk)}
+    raise Http404("Fato não encontrado.")
+
+
+def _destino_do_fato(request, condominio) -> str:
+    """Volta para a tela de onde a ligação foi pedida, quando ela a informou."""
+    destino = request.POST.get("voltar") or ""
+    if destino.startswith("/"):
+        return destino
+    return _destino("governanca:documentos", condominio)
 
 
 # -- Tipos de documento ---------------------------------------------------------
@@ -1584,6 +1926,21 @@ def _render_projeto(request, visiveis, alvo):
         .ativos()
         .exclude(pk=alvo.pk),
         "voz_disponivel": audio.disponivel(),
+        # As pranchas do acervo ligadas a este projeto e as que a disciplina das
+        # etapas sugere. Vem da Governança por leitura, sem vínculo novo aqui.
+        **acervo.bloco_do_fato(
+            condominio=alvo.condominio,
+            documentos=acervo.documentos_do_projeto(alvo),
+            ligados_ids=[
+                vinculo.documento_id
+                for vinculo in acervo.vinculos_do_fato(projeto=alvo)
+            ],
+            texto=" ".join(alvo.itens.values_list("nome", flat=True)),
+            alvo_tipo="projeto",
+            alvo_id=alvo.pk,
+            voltar=request.get_full_path(),
+            pode_ligar=pode_gerenciar_acervo(request.user, alvo.condominio),
+        ),
     }
     return render(request, "pages/governanca/projeto.html", contexto)
 

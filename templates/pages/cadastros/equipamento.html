@@ -272,6 +272,14 @@
     </section>
   {% endif %}
 
+  {% comment %} As pranchas do acervo: as do próprio ativo e as do lugar onde ele está. {% endcomment %}
+  {% if documentos_tecnicos %}
+    <section class="eithra-detail-section">
+      <h2 class="h6 mb-2">Documentos técnicos</h2>
+      {% include "pages/governanca/_documentos_tecnicos.html" %}
+    </section>
+  {% endif %}
+
   {% comment %} As últimas provas anexadas às manutenções deste ativo. A foto continua onde
      foi tirada — a memória só aponta para lá. {% endcomment %}
   {% if memoria.evidencias %}

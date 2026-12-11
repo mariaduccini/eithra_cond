@@ -46,6 +46,8 @@ from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
 from apps.estoque.permissoes import pode_criar_compra, pode_ver_estoque
 from apps.estoque.services import material_da_demanda
+from apps.governanca import acervo
+from apps.governanca.permissoes import pode_gerenciar_acervo, pode_ver_acervo
 from apps.manutencoes.permissoes import pode_criar_manutencao
 
 from . import movimentacao, rascunhos
@@ -2136,6 +2138,26 @@ def _render_detalhe(
         # Governança por consulta, sem criar vínculo novo aqui.
         "contexto_governanca": contexto_de_governanca(
             demanda=demanda, usuario=request.user
+        ),
+        # As pranchas do prédio que respondem por esta demanda: as ligadas ao
+        # local e ao equipamento dela, o vínculo explícito e até três sugestões
+        # pela disciplina do relato. Operacional abre o PDF; só a gestão liga.
+        **(
+            acervo.bloco_do_fato(
+                condominio=demanda.condominio,
+                documentos=acervo.documentos_da_demanda(demanda),
+                ligados_ids=[
+                    vinculo.documento_id
+                    for vinculo in acervo.vinculos_do_fato(demanda=demanda)
+                ],
+                texto=f"{demanda.titulo} {demanda.descricao}",
+                alvo_tipo="demanda",
+                alvo_id=demanda.pk,
+                voltar=request.get_full_path(),
+                pode_ligar=pode_gerenciar_acervo(request.user, demanda.condominio),
+            )
+            if pode_ver_acervo(request.user, demanda.condominio)
+            else {}
         ),
         # As propostas de fornecedor desta demanda: o que chegou em arquivo, o
         # que a leitura por regras conferiu e o toque de escolher uma. Vem da

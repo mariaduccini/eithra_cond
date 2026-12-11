@@ -42,3 +42,22 @@ dentro do nível — o que muda é só a moldura em volta.
     {% endfor %}
   </ul>
 {% endif %}
+
+{% if local.documentos_tecnicos %}
+  <p class="eithra-predio-rotulo">Documentos técnicos</p>
+  <ul class="eithra-predio-lista">
+    {% for documento in local.documentos_tecnicos %}
+      <li>
+        {{ documento.titulo }}{% if documento.prancha %} · {{ documento.prancha }}{% endif %}{% if documento.revisao %} · {{ documento.revisao }}{% endif %}
+        {% if documento.tem_arquivo %}
+          <a
+            href="{% url 'governanca:abrir_documento_tecnico' documento.pk %}"
+            target="_blank"
+            rel="noopener"
+            title="Abrir PDF"
+            aria-label="Abrir o PDF de {{ documento.titulo }}"><i class="bx bx-file" aria-hidden="true"></i></a>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% endif %}

@@ -1,0 +1,50 @@
+{% comment %}
+Uma linha do acervo técnico: o título, a numeração da prancha, a revisão, os
+locais que a prancha cobre e os atalhos para abrir o desenho e corrigir a ficha.
+
+Quem inclui passa ``linha`` — o dicionário montado pela tela —, e nada mais: o
+link de corrigir só aparece para quem mantém o acervo, e o de abrir o PDF só
+quando a prancha tem arquivo.
+{% endcomment %}
+<li class="eithra-linha{% if linha.inativo %} text-body-secondary{% endif %}">
+  <div class="eithra-linha-corpo">
+    <div class="eithra-linha-nome">
+      {{ linha.titulo }}
+      {% if linha.prancha %}<span class="badge bg-label-primary ms-1">Prancha {{ linha.prancha }}</span>{% endif %}
+      {% if linha.revisao %}<span class="badge bg-label-secondary ms-1">{{ linha.revisao }}</span>{% endif %}
+      {% if linha.inativo %}<span class="badge bg-label-secondary ms-1">Inativa</span>{% endif %}
+    </div>
+    {% if linha.locais %}
+      <div class="eithra-linha-contexto d-flex flex-wrap gap-1 mt-1">
+        {% for local in linha.locais %}
+          <span class="badge bg-label-secondary">{{ local }}</span>
+        {% endfor %}
+      </div>
+    {% endif %}
+    {% if linha.ficha %}
+      <div class="eithra-linha-contexto eithra-duas-linhas mt-1">{{ linha.ficha }}</div>
+    {% endif %}
+  </div>
+  <div class="eithra-linha-acao d-flex align-items-center gap-1">
+    {% if pode_gerenciar_acervo %}
+      <a
+        class="btn btn-icon btn-text-secondary rounded-pill"
+        href="?condominio={{ condominio_atual.pk }}&aba=acervo&abrir=editar-prancha&item={{ linha.pk }}"
+        title="Editar prancha"
+        aria-label="Editar a prancha {{ linha.titulo }}">
+        <i class="bx bx-edit" aria-hidden="true"></i>
+      </a>
+    {% endif %}
+    {% if linha.tem_arquivo %}
+      <a
+        class="btn btn-icon btn-text-secondary rounded-pill"
+        href="{% url 'governanca:abrir_documento_tecnico' linha.pk %}"
+        target="_blank"
+        rel="noopener"
+        title="Abrir PDF"
+        aria-label="Abrir o PDF de {{ linha.titulo }}">
+        <i class="bx bx-file" aria-hidden="true"></i>
+      </a>
+    {% endif %}
+  </div>
+</li>

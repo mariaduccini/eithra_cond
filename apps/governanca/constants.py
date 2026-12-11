@@ -428,3 +428,114 @@ COTAS_DA_MULTA = {
 # A obra sem autorização que comprometa a estrutura pesa mais que qualquer
 # gravidade: cinco cotas.
 COTAS_OBRA_SEM_AUTORIZACAO = Decimal("5")
+
+
+# -- Acervo técnico -------------------------------------------------------------
+#
+# As pranchas e os projetos do prédio: incêndio, elétrica, hidrossanitária,
+# arquitetura, estrutura e o SPDA. Um documento continua sendo um documento do
+# condomínio como qualquer outro; o que o torna peça do acervo é a disciplina.
+# Sem disciplina, ele é o documento comum e não disputa a aba técnica.
+
+
+class DisciplinaTecnica(models.TextChoices):
+    """A que ramo da engenharia a peça do acervo pertence."""
+
+    ARQUITETURA = "arquitetura", "Arquitetura"
+    ESTRUTURA = "estrutura", "Estrutura"
+    ELETRICA = "eletrica", "Elétrica"
+    HIDROSSANITARIA = "hidrossanitaria", "Hidrossanitária"
+    INCENDIO = "incendio", "Incêndio (PPCI)"
+    SPDA = "spda", "SPDA"
+    GAS = "gas", "Gás"
+    TELEFONIA_DADOS = "telefonia_dados", "Telefonia e dados"
+    ELEVADORES = "elevadores", "Elevadores"
+    FACHADA = "fachada", "Fachada"
+    OUTRA = "outra", "Outra"
+
+
+# A ordem em que as disciplinas aparecem na tela. Declarada de uma vez para que
+# a lista de filtros e os cabeçalhos dos grupos não divirjam.
+DISCIPLINAS_TECNICAS = tuple(DisciplinaTecnica.values)
+
+# Como cada disciplina aparece: o ícone do chip e do cabeçalho do grupo.
+ICONE_DA_DISCIPLINA = {
+    DisciplinaTecnica.ARQUITETURA: "bx-buildings",
+    DisciplinaTecnica.ESTRUTURA: "bx-grid-alt",
+    DisciplinaTecnica.ELETRICA: "bx-bolt-circle",
+    DisciplinaTecnica.HIDROSSANITARIA: "bx-water",
+    DisciplinaTecnica.INCENDIO: "bx-fire",
+    DisciplinaTecnica.SPDA: "bx-cloud-lightning",
+    DisciplinaTecnica.GAS: "bx-gas-pump",
+    DisciplinaTecnica.TELEFONIA_DADOS: "bx-wifi",
+    DisciplinaTecnica.ELEVADORES: "bx-move-vertical",
+    DisciplinaTecnica.FACHADA: "bx-home",
+    DisciplinaTecnica.OUTRA: "bx-file-blank",
+}
+
+# O tamanho da ficha escrita por pessoa: uma prancha de CAD quase não tem texto
+# legível, então o que ela mostra cabe numa ficha curta.
+MAXIMO_DA_FICHA = 1500
+
+# As palavras que, no texto de uma demanda ou manutenção, dizem de que
+# disciplina é o problema. É vocabulário operacional — sustenta a sugestão
+# "Sugeridos", e nunca decide sozinha: quem liga o documento é a pessoa. O texto
+# é comparado sem acento e sem caixa, com palavra inteira.
+PALAVRAS_POR_DISCIPLINA = (
+    (
+        DisciplinaTecnica.INCENDIO,
+        (
+            "hidrante",
+            "extintor",
+            "alarme",
+            "detector",
+            "porta corta-fogo",
+            "corta-fogo",
+            "sprinkler",
+            "avcb",
+            "iluminação de emergência",
+        ),
+    ),
+    (
+        DisciplinaTecnica.SPDA,
+        ("para-raios", "para raios", "spda", "aterramento", "descarga"),
+    ),
+    (
+        DisciplinaTecnica.ELETRICA,
+        (
+            "quadro",
+            "disjuntor",
+            "tomada",
+            "fiação",
+            "energia",
+            "gerador",
+            "subestação",
+        ),
+    ),
+    (
+        DisciplinaTecnica.HIDROSSANITARIA,
+        (
+            "vazamento",
+            "água",
+            "esgoto",
+            "bomba",
+            "recalque",
+            "caixa d'água",
+            "ralo",
+            "entupimento",
+        ),
+    ),
+    (
+        DisciplinaTecnica.FACHADA,
+        ("infiltração", "fachada", "pastilha", "rachadura"),
+    ),
+    (
+        DisciplinaTecnica.ESTRUTURA,
+        ("rachadura", "trinca", "estrutura"),
+    ),
+    (DisciplinaTecnica.GAS, ("gás",)),
+    (
+        DisciplinaTecnica.TELEFONIA_DADOS,
+        ("interfone", "telefone", "internet", "cabo"),
+    ),
+)

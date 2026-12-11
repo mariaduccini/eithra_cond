@@ -26,12 +26,13 @@ from django.db.models import Q
 
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.condominios.models import AcessoUsuarioCondominio
+from apps.demandas.derivacao import locais_do_relato
 from apps.demandas.models import Demanda
 from apps.estoque.models import ItemCompra
 from apps.manutencoes.models import Manutencao
 from apps.rotinas.models import RotinaRecorrente
 
-from .constants import PeriodicidadeCobranca
+from .constants import MAXIMO_DA_FICHA, DisciplinaTecnica, PeriodicidadeCobranca
 from .models import (
     Ata,
     ContratoFornecedor,
@@ -492,6 +493,122 @@ class DocumentoForm(forms.ModelForm):
             self.initial["contratos"] = ids_contratos
             self.initial["equipamentos"] = ids_equipamentos
             self.initial["garantias"] = ids_garantias
+
+
+class _SelectComDisciplina(forms.Select):
+    """A lista de revisões que sabe a disciplina de cada opção.
+
+    Serve para a tela esconder as pranchas de outra disciplina enquanto a gestão
+    escolhe qual revisão esta substitui — a mesma disciplina é regra do domínio,
+    e a lista não pode oferecer o que ele vai recusar.
+    """
+
+    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
+        opcao = super().create_option(
+            name, value, label, selected, index, subindex, attrs
+        )
+        documento = getattr(value, "instance", None)
+        if documento is not None:
+            opcao["attrs"]["data-disciplina"] = documento.disciplina
+        return opcao
+
+
+class PranchaForm(forms.ModelForm):
+    """A ficha curta de uma prancha do acervo técnico.
+
+    A prancha é um documento como qualquer outro; este formulário registra o que
+    a torna peça do acervo — a disciplina, a numeração no jogo, a ficha que
+    substitui o desenho ilegível — e o que ela cobre: os locais e os
+    equipamentos. O tipo do documento não aparece aqui: é decidido pelo domínio,
+    porque um acervo tem um tipo só.
+    """
+
+    locais = forms.ModelMultipleChoiceField(
+        label="Locais",
+        queryset=LocalOperacional.objects.none(),
+        required=False,
+        widget=forms.SelectMultiple(attrs={**MULTIPLA, "data-eithra-filtra": ""}),
+    )
+    equipamentos = forms.ModelMultipleChoiceField(
+        label="Equipamentos",
+        queryset=Equipamento.objects.none(),
+        required=False,
+        widget=forms.SelectMultiple(attrs={**MULTIPLA, "data-eithra-filtra": ""}),
+    )
+    substitui = forms.ModelChoiceField(
+        label="Substitui a revisão",
+        queryset=DocumentoOperacional.objects.none(),
+        required=False,
+        widget=_SelectComDisciplina(attrs=SELECAO),
+    )
+
+    class Meta:
+        model = DocumentoOperacional
+        fields = ("titulo", "disciplina", "prancha", "revisao", "ficha")
+        widgets = {
+            "titulo": forms.TextInput(
+                attrs={**TEXTO, "autocomplete": "off", "placeholder": "Ex.: PPCI — prancha de incêndio"}
+            ),
+            "disciplina": forms.RadioSelect,
+            "prancha": forms.TextInput(
+                attrs={**TEXTO, "autocomplete": "off", "placeholder": "05/15"}
+            ),
+            "revisao": forms.TextInput(
+                attrs={**TEXTO, "autocomplete": "off", "placeholder": "R01"}
+            ),
+            "ficha": forms.Textarea(
+                attrs={
+                    **TEXTO,
+                    "rows": 4,
+                    "maxlength": MAXIMO_DA_FICHA,
+                    "placeholder": "O que esta prancha mostra, em poucas linhas",
+                }
+            ),
+        }
+
+    def __init__(self, *args, condominio=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._condominio = condominio
+        documento = self.instance
+
+        self.fields["locais"].queryset = _escolhiveis(
+            LocalOperacional,
+            condominio,
+            list(documento.locais.values_list("pk", flat=True)) if documento.pk else (),
+        )
+        self.fields["equipamentos"].queryset = _escolhiveis(
+            Equipamento,
+            condominio,
+            list(documento.equipamentos.values_list("pk", flat=True)) if documento.pk else (),
+        )
+        self.fields["substitui"].queryset = (
+            _do_condominio(DocumentoOperacional, condominio)
+            .exclude(disciplina="")
+            .exclude(pk=documento.pk if documento.pk else None)
+            .order_by("prancha", "titulo")
+        )
+        self.fields["substitui"].empty_label = "Não substitui nenhuma"
+
+    def atalhos_de_repetir(self):
+        """Os atalhos que marcam vários andares ou garagens de uma vez.
+
+        É a mesma leitura do relato da demanda e o mesmo atalho do cadastro de
+        equipamento: só entra o que existe neste condomínio.
+        """
+
+        def chaves(texto):
+            return [
+                str(local.pk)
+                for local in locais_do_relato(texto, self._condominio)
+                if isinstance(local, LocalOperacional)
+            ]
+
+        atalhos = [
+            {"rotulo": "1º ao 8º", "chaves": chaves("andares 1º ao 8º")},
+            {"rotulo": "9º ao 16º", "chaves": chaves("andares 9º ao 16º")},
+            {"rotulo": "Todas as garagens", "chaves": chaves("todas as garagens")},
+        ]
+        return [atalho for atalho in atalhos if atalho["chaves"]]
 
 
 class ProjetoForm(forms.ModelForm):

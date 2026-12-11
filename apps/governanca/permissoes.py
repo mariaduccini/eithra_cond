@@ -161,3 +161,47 @@ def pode_editar_atas(usuario, condominio) -> bool:
         return False
 
     return condominios_para_gerenciar(usuario).filter(pk=condominio.pk).exists()
+
+
+# -- Acervo técnico -------------------------------------------------------------
+#
+# As pranchas e os projetos do prédio são mantidos pela gestão: quem responde
+# pelo condomínio e a supervisão — os mesmos que já operam contratos, garantias
+# e documentos. O operacional abre a prancha ligada a uma demanda, mas não liga
+# nem remove; o morador nunca a enxerga.
+
+PAPEIS_QUE_GERENCIAM_ACERVO = PAPEIS_QUE_OPERAM
+
+# Quem enxerga uma prancha ligada a um fato e pode abrir o arquivo: a gestão do
+# acervo e o operacional. O operacional lê e abre o PDF, sem ligar nem remover —
+# por isso esta lista é mais larga que a de quem gerencia.
+PAPEIS_QUE_VEEM_ACERVO = PAPEIS_QUE_GERENCIAM_ACERVO | {Papel.OPERACIONAL}
+
+
+def condominios_do_acervo(usuario) -> QuerySet[Condominio]:
+    """Condomínios cujo acervo técnico a pessoa mantém."""
+    return _com_papel(usuario, PAPEIS_QUE_GERENCIAM_ACERVO)
+
+
+def pode_gerenciar_acervo(usuario, condominio) -> bool:
+    """Diz se a pessoa pode cadastrar pranchas e ligar ou remover documentos técnicos.
+
+    É a gestão do acervo — administradora, síndica, supervisão e conselho. Sem
+    certeza, a resposta é negar.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+
+    return condominios_do_acervo(usuario).filter(pk=condominio.pk).exists()
+
+
+def pode_ver_acervo(usuario, condominio) -> bool:
+    """Diz se a pessoa pode abrir as pranchas ligadas a um fato deste condomínio.
+
+    Quem vê abrir o arquivo: a gestão do acervo e o operacional. O morador não
+    enxerga a prancha técnica. Sem certeza, a resposta é negar.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+
+    return _com_papel(usuario, PAPEIS_QUE_VEEM_ACERVO).filter(pk=condominio.pk).exists()

@@ -164,6 +164,16 @@ urlpatterns = [
     path("documentos/", views.documentos, name="documentos"),
     path("documentos/registrar/", views.criar_documento, name="criar_documento"),
     path(
+        "documentos/pranchas/registrar/",
+        views.criar_prancha,
+        name="criar_prancha",
+    ),
+    path(
+        "documentos/pranchas/<uuid:pk>/editar/",
+        views.editar_prancha,
+        name="editar_prancha",
+    ),
+    path(
         "documentos/ler-validade/",
         views.ler_validade_arquivo,
         name="ler_validade_arquivo",
@@ -177,6 +187,21 @@ urlpatterns = [
         "documentos/<uuid:pk>/alternar/",
         views.alternar_documento,
         name="alternar_documento",
+    ),
+    path(
+        "documentos/<uuid:pk>/abrir/",
+        views.abrir_documento_tecnico,
+        name="abrir_documento_tecnico",
+    ),
+    path(
+        "documentos/<uuid:pk>/ligar/",
+        views.ligar_documento_tecnico,
+        name="ligar_documento_tecnico",
+    ),
+    path(
+        "documentos/<uuid:pk>/desligar/",
+        views.remover_documento_tecnico,
+        name="remover_documento_tecnico",
     ),
     path(
         "documentos/<uuid:pk>/arquivos/",

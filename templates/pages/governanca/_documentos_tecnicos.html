@@ -1,0 +1,88 @@
+{% comment %}
+O bloco "Documentos técnicos" de uma tela: as pranchas que respondem por este
+registro e, para a gestão, até três sugestões pela disciplina do texto. Quem lê
+pelo local ou pelo equipamento só abre o desenho; o que foi ligado à mão pode
+ser desligado. O título da seção vem de quem inclui este bloco.
+
+Espera no contexto: documentos_tecnicos, documentos_sugeridos,
+pode_ligar_acervo, acervo_alvo_tipo, acervo_alvo_id e acervo_voltar — montados
+por ``acervo.bloco_tecnico``.
+{% endcomment %}
+<ul class="eithra-lista">
+  {% for linha in documentos_tecnicos %}
+    <li class="eithra-linha">
+      <div class="eithra-linha-corpo">
+        <div class="eithra-linha-nome">
+          {{ linha.titulo }}
+          {% if linha.prancha %}<span class="badge bg-label-primary ms-1">Prancha {{ linha.prancha }}</span>{% endif %}
+          {% if linha.revisao %}<span class="badge bg-label-secondary ms-1">{{ linha.revisao }}</span>{% endif %}
+        </div>
+      </div>
+      <div class="eithra-linha-acao d-flex align-items-center gap-1">
+        {% if linha.tem_arquivo %}
+          <a
+            class="eithra-acao-icone"
+            href="{% url 'governanca:abrir_documento_tecnico' linha.pk %}"
+            target="_blank"
+            rel="noopener"
+            title="Abrir PDF"
+            aria-label="Abrir o PDF de {{ linha.titulo }}">
+            <i class="bx bx-file" aria-hidden="true"></i>
+          </a>
+        {% endif %}
+        {% if pode_ligar_acervo and linha.ligado %}
+          <form method="post" action="{% url 'governanca:remover_documento_tecnico' linha.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="alvo" value="{{ acervo_alvo_tipo }}">
+            <input type="hidden" name="alvo_id" value="{{ acervo_alvo_id }}">
+            <input type="hidden" name="voltar" value="{{ acervo_voltar }}">
+            <button type="submit" class="eithra-acao-icone" title="Desligar documento" aria-label="Desligar o documento {{ linha.titulo }}">
+              <i class="bx bx-x" aria-hidden="true"></i>
+            </button>
+          </form>
+        {% endif %}
+      </div>
+    </li>
+  {% endfor %}
+</ul>
+
+{% if documentos_sugeridos %}
+  <h3 class="h6 text-body-secondary mt-3 mb-2">Sugeridos</h3>
+  <ul class="eithra-lista">
+    {% for linha in documentos_sugeridos %}
+      <li class="eithra-linha">
+        <div class="eithra-linha-corpo">
+          <div class="eithra-linha-nome">
+            {{ linha.titulo }}
+            {% if linha.prancha %}<span class="badge bg-label-primary ms-1">Prancha {{ linha.prancha }}</span>{% endif %}
+            {% if linha.revisao %}<span class="badge bg-label-secondary ms-1">{{ linha.revisao }}</span>{% endif %}
+          </div>
+        </div>
+        <div class="eithra-linha-acao d-flex align-items-center gap-1">
+          {% if linha.tem_arquivo %}
+            <a
+              class="eithra-acao-icone"
+              href="{% url 'governanca:abrir_documento_tecnico' linha.pk %}"
+              target="_blank"
+              rel="noopener"
+              title="Abrir PDF"
+              aria-label="Abrir o PDF de {{ linha.titulo }}">
+              <i class="bx bx-file" aria-hidden="true"></i>
+            </a>
+          {% endif %}
+          {% if pode_ligar_acervo %}
+            <form method="post" action="{% url 'governanca:ligar_documento_tecnico' linha.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="alvo" value="{{ acervo_alvo_tipo }}">
+              <input type="hidden" name="alvo_id" value="{{ acervo_alvo_id }}">
+              <input type="hidden" name="voltar" value="{{ acervo_voltar }}">
+              <button type="submit" class="eithra-acao-icone" title="Ligar documento" aria-label="Ligar o documento {{ linha.titulo }}">
+                <i class="bx bx-link" aria-hidden="true"></i>
+              </button>
+            </form>
+          {% endif %}
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+{% endif %}
