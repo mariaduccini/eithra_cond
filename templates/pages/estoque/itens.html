@@ -85,6 +85,9 @@
                   {% if item.critico %}
                     <span class="badge bg-label-warning ms-1">Crítico</span>
                   {% endif %}
+                  {% if item.definir_minimo %}
+                    <span class="badge bg-label-warning ms-1">definir mínimo</span>
+                  {% endif %}
                   {% if item.categoria %}
                     <div class="text-body-secondary small">{{ item.categoria }}</div>
                   {% endif %}
@@ -120,6 +123,7 @@
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
               {% if item.critico %}<span class="badge bg-label-warning">Crítico</span>{% endif %}
+              {% if item.definir_minimo %}<span class="badge bg-label-warning">definir mínimo</span>{% endif %}
               {% if item.categoria %}<span class="text-body-secondary small">{{ item.categoria }}</span>{% endif %}
             </div>
           </a>

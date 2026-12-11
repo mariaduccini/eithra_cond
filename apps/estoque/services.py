@@ -677,6 +677,39 @@ def selecionar_item_extraido(*, documento, indice, item):
 
 
 @transaction.atomic
+def marcar_item_como_despesa(*, documento, indice):
+    """Troca o caso da proposta para "despesa": sem item, sem entrada.
+
+    É o terceiro toque do chip, ao lado de "mesmo" e "novo". O valor continua na
+    compra: na confirmação vira uma linha de uso imediato — nada é criado no
+    catálogo nem movimenta o estoque.
+    """
+    compra = Compra.objects.select_for_update().get(pk=documento.compra_id)
+    documento = DocumentoCompra.objects.select_for_update().get(
+        pk=documento.pk,
+        compra_id=compra.pk,
+    )
+    if not compra.pode_editar:
+        raise ErroDeEstoque("Uma compra confirmada não pode mudar.")
+
+    dados = dict(documento.dados_extraidos or {})
+    itens = list(dados.get("itens", []))
+    try:
+        proposta = dict(itens[int(indice)])
+    except (ValueError, TypeError, IndexError):
+        raise ErroDeEstoque("O item extraído não está mais disponível.") from None
+    # A linha deixa de propor item — novo ou existente — e passa a ser despesa.
+    proposta["caso"] = "despesa"
+    proposta.pop("item_estoque_sugerido", None)
+    proposta.pop("minimo_pendente", None)
+    itens[int(indice)] = proposta
+    dados["itens"] = itens
+    documento.dados_extraidos = dados
+    documento.save(update_fields=["dados_extraidos"])
+    return documento
+
+
+@transaction.atomic
 def cadastrar_item_extraido(
     *, documento, indice, criado_por, nome=None, categoria_texto=None
 ):

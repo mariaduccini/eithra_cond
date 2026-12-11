@@ -9,6 +9,7 @@ documento vencido pede renovação; as ocorrências da mesma rotina viram uma li
 só; e a decisão abre a lista, à frente dos atrasos.
 """
 from datetime import timedelta
+from decimal import Decimal
 
 from django.test import TestCase
 from django.utils import timezone
@@ -20,6 +21,7 @@ from apps.demandas.constants import (
     StatusDemanda,
 )
 from apps.demandas.models import Demanda
+from apps.estoque.tests.apoio import criar_item_estoque
 from apps.governanca.tests.apoio import criar_documento
 from apps.manutencoes.constants import StatusManutencao, TipoManutencao
 from apps.manutencoes.models import Manutencao
@@ -161,3 +163,34 @@ class OrdemTests(BaseDoPrecisaTests):
         )
         titulos = [linha["titulo"] for linha in self.lista()]
         self.assertLess(titulos.index("Atraso antigo"), titulos.index("Atraso recente"))
+
+
+class ItemSemMinimoTests(BaseDoPrecisaTests):
+    """O item que nasceu sem mínimo entra no painel pedindo a definição."""
+
+    def _item(self, nome="Flocgel 1 kg"):
+        return criar_item_estoque(self.condominio, self.gestao, nome=nome)
+
+    def _linhas_do_estoque(self):
+        return [linha for linha in self.lista() if linha["tipo"] == "Estoque"]
+
+    def test_item_sem_minimo_vira_uma_linha_com_definir(self):
+        self._item()
+        self._item(nome="Cloro granulado")
+
+        linhas = self._linhas_do_estoque()
+        self.assertEqual(len(linhas), 1)
+        self.assertEqual(linhas[0]["titulo"], "2 itens sem estoque mínimo")
+        self.assertEqual(linhas[0]["acao"], "Definir")
+        self.assertEqual(linhas[0]["tom"], "warning")
+        self.assertIn("sem_minimo", linhas[0]["url"])
+
+    def test_sem_minimo_pendente_nao_gera_linha(self):
+        self.assertEqual(self._linhas_do_estoque(), [])
+
+    def test_definir_o_minimo_tira_a_linha(self):
+        item = self._item()
+        item.estoque_minimo = Decimal("2")
+        item.save(update_fields=["estoque_minimo"])
+
+        self.assertEqual(self._linhas_do_estoque(), [])

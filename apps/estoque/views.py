@@ -23,7 +23,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Prefetch
 from django.db.models.functions import Lower
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -105,6 +105,7 @@ from .services import (
     editar_item_compra,
     historico_de_reposicao,
     incluir_item_extraido,
+    marcar_item_como_despesa,
     marcar_reembolso_compra,
     marcar_reembolso_realizado,
     registrar_material_do_trabalho,
@@ -896,6 +897,41 @@ def selecionar_item_extraido_view(request, pk, documento_pk, indice):
         messages.error(request, str(erro))
     else:
         messages.success(request, "Item existente selecionado.")
+    return redirect("compras:detalhe", pk=compra.pk)
+
+
+@login_required
+@require_POST
+def escolher_caso_extraido_view(request, pk, documento_pk, indice):
+    """O seletor de caso de uma linha sugerida: mesmo, novo ou despesa.
+
+    "Despesa" grava o caso na proposta — o valor fica na compra e nada é criado
+    no catálogo nem movimenta o estoque. "Novo" cadastra o item e o vincula (o
+    mesmo mecanismo de sempre). "Mesmo" aponta para a escolha do item existente,
+    que continua logo abaixo, no documento.
+    """
+    compra = _compra_para_editar(request, pk)
+    documento = _documento_da_compra(compra, documento_pk)
+    caso = (request.POST.get("caso") or "").strip()
+    try:
+        if caso == "despesa":
+            marcar_item_como_despesa(documento=documento, indice=indice)
+            messages.success(request, "Linha marcada como despesa.")
+        elif caso == "novo":
+            if not pode_gerenciar_itens(request.user, compra.condominio):
+                raise PermissionDenied(
+                    "Você não pode cadastrar itens neste condomínio."
+                )
+            item = cadastrar_item_extraido(
+                documento=documento,
+                indice=indice,
+                criado_por=request.user,
+            )
+            messages.success(request, f"Item «{item.nome}» cadastrado e vinculado.")
+        else:
+            messages.info(request, "Escolha o item existente no documento abaixo.")
+    except ErroDeEstoque as erro:
+        messages.error(request, str(erro))
     return redirect("compras:detalhe", pk=compra.pk)
 
 
@@ -1988,6 +2024,7 @@ def _documentos_para_tela(compra):
 def _itens_filtrados(condominios, filtros):
     """Aplica os filtros essenciais e devolve os itens com o saldo anotado."""
     queryset = ItemEstoque.objects.filter(condominio__in=condominios).com_saldo()
+    ordenacao = ["nome"]
 
     if filtros.is_valid():
         dados = filtros.cleaned_data
@@ -2003,13 +2040,34 @@ def _itens_filtrados(condominios, filtros):
             queryset = queryset.zerados()
         elif situacao == "criticos":
             queryset = queryset.criticos()
+        elif situacao == "sem_minimo":
+            queryset = queryset.sem_minimo()
+            # O crítico ainda sem mínimo é o que mais pede decisão: fica no topo.
+            ordenacao = ["-item_critico", "nome"]
 
-    return queryset.filter(ativo=True).order_by("nome")
+    return queryset.filter(ativo=True).order_by(*ordenacao)
 
 
 def _compras_filtradas(condominios, filtros):
-    """Aplica os filtros essenciais e devolve as compras com o total anotado."""
-    queryset = Compra.objects.filter(condominio__in=condominios).com_total()
+    """Aplica os filtros essenciais e devolve as compras com o total anotado.
+
+    Fornecedor, condomínio, itens e documentos vêm já carregados: o título de
+    cada linha usa a leitura guardada e o resumo usa o primeiro item, e nenhum
+    dos dois pode virar uma consulta por compra na lista.
+    """
+    queryset = (
+        Compra.objects.filter(condominio__in=condominios)
+        .com_total()
+        .select_related("fornecedor", "condominio")
+        .prefetch_related(
+            Prefetch(
+                "documentos",
+                queryset=DocumentoCompra.objects.order_by("-criado_em"),
+                to_attr="documentos_ordenados",
+            ),
+            "itens",
+        )
+    )
 
     if filtros.is_valid():
         dados = filtros.cleaned_data
@@ -2238,6 +2296,9 @@ def _item_para_linha(item) -> dict:
         else "",
         "situacao_tom": TOM_POR_SALDO.get(item.situacao_do_saldo, "secondary"),
         "critico": item.item_critico,
+        # Item ativo que ainda nasceu sem mínimo: a etiqueta amarela avisa que a
+        # gestão precisa definir.
+        "definir_minimo": item.ativo and not item.estoque_minimo,
         "unidade": item.get_unidade_display(),
         "ativo": item.ativo,
     }
@@ -2318,48 +2379,58 @@ def _resumo_da_compra(compra) -> str:
     """O que a compra é, em uma linha: fornecedor, primeiro item ou observação."""
     if compra.fornecedor_id:
         return compra.fornecedor.nome_razao_social
-    item = compra.itens.first()
-    if item is not None:
-        return item.descricao
+    itens = list(compra.itens.all())
+    if itens:
+        return itens[0].descricao
     observacao = (compra.observacao or "").strip()
     if observacao:
         return observacao
     return "Rascunho sem dados"
 
 
-def _titulo_da_compra(compra) -> str:
+def _leitura_guardada(compra) -> dict:
+    """A leitura mais recente da compra, sem consultar de novo quando já veio.
+
+    A lista carrega os documentos num prefetch (``documentos_ordenados``). Onde
+    não há prefetch — a página da compra —, a busca é a de sempre.
+    """
+    documentos = getattr(compra, "documentos_ordenados", None)
+    if documentos is None:
+        documentos = list(compra.documentos.order_by("-criado_em"))
+    documento = documentos[0] if documentos else None
+    return dict((documento.dados_extraidos or {}) if documento else {})
+
+
+def _titulo_da_compra(compra, total=None) -> str:
     """O título da compra em uma linha: quem, quanto e quando.
 
     Enquanto é rascunho, vale o que a nota leu: o título mostra fornecedor,
     total e data lidos em vez de "Compra de Sem data" — a tela não parece vazia
     depois de uma leitura que já achou esses dados. Sem leitura, ele fica só
-    "Compra · sem data".
+    "Compra · sem data". Nada aqui consulta por linha: os dados vêm da própria
+    compra (já com fornecedor carregado) e da leitura guardada.
     """
-    sugestoes = (
-        _sugestoes_da_compra(compra)
-        if compra.status == StatusCompra.RASCUNHO
-        else {}
-    )
-    fornecedor = (
-        (compra.fornecedor.nome_razao_social if compra.fornecedor_id else "")
-        or sugestoes.get("fornecedor")
-        or "Compra"
-    )
-    total_calculado = compra.total_calculado()
-    total = (
-        _dinheiro(total_calculado)
-        if total_calculado
-        else (sugestoes.get("total_formatado") or "")
-    )
-    data = (
-        compra.data_compra.strftime("%d/%m/%Y")
-        if compra.data_compra
-        else (_data_da_leitura(sugestoes.get("data_compra")) or "sem data")
-    )
-    partes = [fornecedor]
+    fornecedor = compra.fornecedor.nome_razao_social if compra.fornecedor_id else ""
+    if total is None:
+        total = getattr(compra, "total", None)
+    if total is None:
+        total = compra.total_calculado()
+    total = _dinheiro(total) if total else ""
+    data = compra.data_compra.strftime("%d/%m/%Y") if compra.data_compra else ""
+
+    if compra.status == StatusCompra.RASCUNHO and not (fornecedor and total and data):
+        leitura = _leitura_guardada(compra)
+        fornecedor = fornecedor or str(leitura.get("fornecedor") or "").strip()
+        if not total:
+            bruto = leitura.get("valor_total")
+            if bruto not in (None, ""):
+                total = _dinheiro(Decimal(str(bruto)))
+        data = data or _data_da_leitura(leitura.get("data_compra"))
+
+    partes = [fornecedor or "Compra"]
     if total:
         partes.append(total)
-    partes.append(data)
+    partes.append(data or "sem data")
     return " · ".join(partes)
 
 
@@ -2372,7 +2443,7 @@ def _compra_para_linha(compra, usuario=None) -> dict:
         "pk": compra.pk,
         "data": _data_por_extenso(compra.data_compra),
         "resumo": _resumo_da_compra(compra),
-        "titulo": _titulo_da_compra(compra),
+        "titulo": _titulo_da_compra(compra, total),
         "condominio": compra.condominio.nome,
         "fornecedor": (
             compra.fornecedor.nome_razao_social if compra.fornecedor else "Sem fornecedor"

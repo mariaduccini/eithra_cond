@@ -43,6 +43,7 @@ FILTROS_DE_ITEM = (
     ("abaixo", "Abaixo do mínimo"),
     ("zerados", "Zerados"),
     ("criticos", "Itens críticos"),
+    ("sem_minimo", "Sem mínimo"),
 )
 
 

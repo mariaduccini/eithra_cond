@@ -47,6 +47,11 @@ urlpatterns = [
         name="cadastrar_item_extraido",
     ),
     path(
+        "<uuid:pk>/documentos/<uuid:documento_pk>/itens/<int:indice>/caso/",
+        views.escolher_caso_extraido_view,
+        name="escolher_caso_extraido",
+    ),
+    path(
         "<uuid:pk>/documentos/<uuid:documento_pk>/itens/<int:indice>/adicionar/",
         views.incluir_item_extraido_view,
         name="incluir_item_extraido",

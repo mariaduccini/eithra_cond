@@ -127,6 +127,14 @@ class ItemEstoqueQuerySet(models.QuerySet):
         """Sem nada disponível — o mínimo não importa quando não há saldo."""
         return self.com_saldo().filter(saldo__lte=0)
 
+    def sem_minimo(self):
+        """Ativos sem mínimo definido — a pendência que a etiqueta avisa.
+
+        O item nasce com mínimo zero e só ganha número quando a gestão decide.
+        Enquanto isso, ele fica visível aqui para não se perder.
+        """
+        return self.filter(estoque_minimo=ZERO)
+
     def buscar(self, termo):
         """Itens cujo nome, descrição ou categoria contém o termo."""
         termo = (termo or "").strip()

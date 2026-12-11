@@ -271,7 +271,25 @@
                         <td>
                           <span class="fw-medium">{{ item.descricao|default:"Item sem descrição" }}</span>
                           <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
-                            {% if item.caso %}
+                            {% if item.revisar %}
+                              <span class="badge bg-label-warning">Confira esta linha</span>
+                            {% elif pode_editar and sugestoes_compra.documento and item.caso_codigo %}
+                              <form
+                                method="post"
+                                class="m-0"
+                                action="{% url 'compras:escolher_caso_extraido' compra.pk sugestoes_compra.documento.pk item.indice %}"
+                                data-eithra-filtros>
+                                {% csrf_token %}
+                                <select
+                                  name="caso"
+                                  class="form-select form-select-sm w-auto"
+                                  aria-label="Caso da linha sugerida">
+                                  <option value="mesmo" {% if item.caso_codigo == 'mesmo' %}selected{% endif %}>É o mesmo que…</option>
+                                  <option value="novo" {% if item.caso_codigo == 'novo' %}selected{% endif %}>Cadastrar item novo</option>
+                                  <option value="despesa" {% if item.caso_codigo == 'despesa' %}selected{% endif %}>Sem item (despesa)</option>
+                                </select>
+                              </form>
+                            {% elif item.caso %}
                               <span class="badge bg-label-{{ item.caso_tom }}">{{ item.caso }}</span>
                             {% endif %}
                             {% if item.minimo_pendente %}

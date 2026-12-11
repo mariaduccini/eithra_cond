@@ -1015,16 +1015,43 @@ def _conferencia(itens: list[dict], acrescimos: list[dict], desconto: str, total
     }
 
 
-def mascarar_texto(texto: str) -> str:
-    """O texto guardado e mostrado sem CPF e sem o bloco do destinatário.
+# Contato da pessoa física no documento. O telefone sai por marcador, nunca por
+# inteiro: é dado de quem comprou, não do fornecedor — e o fornecedor é
+# identificado pelo CNPJ, que continua visível.
+_RE_TELEFONE = re.compile(
+    r"(?<![\d])"
+    r"(?:\+?55[\s.\-]?)?"
+    r"(?:\(?\d{2}\)?[\s.\-]?)?"
+    r"\d{4,5}[\s.\-]?\d{4}"
+    r"(?![\d])"
+)
+_RE_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+# Em recibo, o nome de quem recebeu vem depois de um rótulo em frase ("Recebi
+# de", "pago por") ou de rótulo com dois-pontos ("cliente:", "comprador:",
+# "nome:"). Os dois-pontos são exigidos em "nome" para "NOME FANTASIA" das notas
+# não virar nome de pessoa. A captura vai até a vírgula ou o fim da linha.
+_RE_ROTULO_DE_NOME = re.compile(
+    r"(\b(?:receb(?:i|emos)\s+de|pago\s+por)\b|cliente\s*:|comprador\s*:|nome\s*:)"
+    r"[ \t]*([^\n,]+)",
+    re.IGNORECASE,
+)
 
-    A máscara de CPF é a mesma que o sistema já usa nos comprovantes. O bloco
-    DESTINATÁRIO/REMETENTE — nome e endereço de quem comprou — é a seção inteira
-    entre ele e o começo dos dados do produto, e sai por inteiro.
+
+def mascarar_texto(texto: str) -> str:
+    """O texto guardado e mostrado sem os dados pessoais de quem comprou.
+
+    A máscara de CPF é a mesma que o sistema já usa nos comprovantes. Além dela,
+    telefone, e-mail e o nome que segue um rótulo de recibo saem por marcador,
+    e o bloco DESTINATÁRIO/REMETENTE — nome e endereço de quem comprou — sai por
+    inteiro. O CNPJ fica: é do fornecedor, não da pessoa. Como o texto mascarado
+    é o mesmo que segue para a reserva com IA, nada disso chega ao modelo.
     """
     from apps.balancos.comprovantes import mascarar_cpf
 
     texto = mascarar_cpf(texto or "")
+    texto = _RE_EMAIL.sub("[e-mail]", texto)
+    texto = _RE_TELEFONE.sub("[telefone]", texto)
+    texto = _RE_ROTULO_DE_NOME.sub(r"\1 [nome]", texto)
     linhas = texto.splitlines()
     resultado = []
     dentro = False

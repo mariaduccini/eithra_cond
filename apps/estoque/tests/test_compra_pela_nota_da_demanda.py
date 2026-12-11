@@ -13,11 +13,14 @@ from decimal import Decimal
 import re
 from unittest.mock import patch
 
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from apps.balancos.tests.apoio import StorageDeMentira, pdf_textual
 from apps.condominios.constants import Papel
+from apps.condominios.models import Condominio
 from apps.estoque.constants import (
     DestinoDoItem,
     StatusCompra,
@@ -25,7 +28,8 @@ from apps.estoque.constants import (
     TipoMovimentacaoEstoque,
     UnidadeMedida,
 )
-from apps.estoque.leitura_compra import _propostas, processar_texto
+from apps.estoque.leitura_compra import _linhas_por_ia, _propostas, processar_texto
+from apps.estoque.forms import FiltroDeComprasForm
 from apps.estoque.models import (
     Compra,
     DocumentoCompra,
@@ -47,6 +51,7 @@ from apps.estoque.tests.apoio import (
     criar_pessoa,
     criar_vinculo,
 )
+from apps.estoque.views import _compra_para_linha, _compras_filtradas
 from apps.demandas.services import criar_demanda
 from apps.manutencoes.services import criar_manutencao
 
@@ -703,3 +708,154 @@ class LeituraGenericaTests(BaseDaCompraPelaNota):
             resposta.context["sugestoes_compra"]["resumo"], "1 novo · 1 despesa"
         )
         self.assertContains(resposta, "1 novo · 1 despesa")
+
+
+class AjustesDo48g(BaseDaCompraPelaNota):
+    """Os ajustes do 48g: contato fora da IA, mínimo pendente e despesa em 1 toque."""
+
+    RECIBO = (
+        "RECIBO DE PAGAMENTO\n"
+        "Recebi de Maria da Silva, CPF 123.456.789-09, tel (71) 99999-0000, "
+        "maria@x.com a quantia de R$ 350,00"
+    )
+    NOTA_FLOCGEL = "\n".join(
+        [
+            "FORNECEDOR: Casa das Bombas Ltda",
+            "CNPJ: 11.222.333/0001-81",
+            "DATA DA EMISSAO 08/12/2026",
+            "FLOCGEL 1KG HIDROALL 1 UN 60,00 60,00",
+            "VALOR TOTAL DA NOTA: R$ 60,00",
+        ]
+    )
+
+    # -- 1. privacidade antes da IA -----------------------------------------
+
+    def test_mascara_contato_no_texto_guardado(self):
+        texto = processar_texto(self.RECIBO)["texto_mascarado"]
+
+        for proibido in ("Maria", "123.456.789-09", "99999", "maria@x.com"):
+            self.assertNotIn(proibido, texto)
+        self.assertIn("[nome]", texto)
+        self.assertIn("[telefone]", texto)
+        self.assertIn("[e-mail]", texto)
+
+    def test_o_payload_da_ia_vai_sem_contato(self):
+        """O texto que a IA recebe é o já mascarado: sem nome, telefone, e-mail nem CPF."""
+        texto_mascarado = processar_texto(self.RECIBO)["texto_mascarado"]
+
+        with patch("apps.core.llm.disponivel", return_value=True), patch(
+            "apps.core.llm.pedir_json", return_value={}
+        ) as ia:
+            _linhas_por_ia(texto_mascarado, "350.00")
+
+        self.assertTrue(ia.called)
+        pedido = ia.call_args.kwargs["pedido"]
+        for proibido in ("Maria", "99999", "maria@x.com", "123.456.789-09"):
+            self.assertNotIn(proibido, pedido)
+        self.assertIn("[nome]", pedido)
+        self.assertIn("[telefone]", pedido)
+        self.assertIn("[e-mail]", pedido)
+
+    # -- 2. o mínimo pendente fica visível ----------------------------------
+
+    def _confirmar_flocgel(self):
+        compra, _documento = self._compra_com_documento(self.NOTA_FLOCGEL)
+        confirmar_compra(compra=compra, usuario=self.gestao)
+        return ItemEstoque.objects.get(nome="Flocgel 1 kg")
+
+    def test_item_novo_sem_minimo_entra_no_filtro_e_sai_ao_definir(self):
+        item = self._confirmar_flocgel()
+        self.assertEqual(item.estoque_minimo, Decimal("0"))
+
+        resposta = self.client.get(reverse("estoque:itens"), {"situacao": "sem_minimo"})
+        self.assertContains(resposta, "Flocgel 1 kg")
+        self.assertContains(resposta, "definir mínimo")
+
+        item.estoque_minimo = Decimal("2")
+        item.save(update_fields=["estoque_minimo"])
+
+        resposta = self.client.get(reverse("estoque:itens"), {"situacao": "sem_minimo"})
+        self.assertNotContains(resposta, "Flocgel 1 kg")
+
+    def test_item_sem_minimo_aparece_primeiro_entre_os_criticos(self):
+        comum = criar_item_estoque(self.condominio, self.gestao, nome="Vassoura")
+        critico = criar_item_estoque(
+            self.condominio,
+            self.gestao,
+            nome="Extintor",
+            estoque_minimo=Decimal("0"),
+            item_critico=True,
+        )
+
+        resposta = self.client.get(reverse("estoque:itens"), {"situacao": "sem_minimo"})
+        html = resposta.content.decode()
+
+        self.assertLess(html.index(critico.nome), html.index(comum.nome))
+
+    # -- 3. trocar a linha para despesa em 1 toque --------------------------
+
+    def test_trocar_para_despesa_nao_cria_item_nem_entrada(self):
+        compra, documento = self._compra_com_documento(self.NOTA_FLOCGEL)
+        self.assertEqual(documento.dados_extraidos["itens"][0]["caso"], "novo")
+
+        resposta = self.client.post(
+            reverse(
+                "compras:escolher_caso_extraido",
+                args=[compra.pk, documento.pk, 0],
+            ),
+            {"caso": "despesa"},
+        )
+        self.assertEqual(resposta.status_code, 302)
+
+        documento.refresh_from_db()
+        self.assertEqual(documento.dados_extraidos["itens"][0]["caso"], "despesa")
+
+        confirmar_compra(compra=compra, usuario=self.gestao)
+
+        self.assertEqual(ItemEstoque.objects.count(), 0)
+        self.assertEqual(
+            MovimentacaoEstoque.objects.filter(
+                tipo=TipoMovimentacaoEstoque.ENTRADA_COMPRA
+            ).count(),
+            0,
+        )
+        linha = compra.itens.get()
+        self.assertEqual(linha.valor_total, Decimal("60.00"))
+        self.assertIsNone(linha.item_estoque_id)
+        self.assertEqual(linha.destino, DestinoDoItem.USO_IMEDIATO)
+
+    # -- 4. o título da compra não consulta por linha -----------------------
+
+    def test_titulo_da_listagem_nao_consulta_por_compra(self):
+        """Dez rascunhos custam o mesmo que dois: o título não consulta por linha.
+
+        Mede a montagem das linhas sobre o queryset da listagem (já com o
+        prefetch de documentos e itens). As permissões por linha ficam de fora
+        porque dependem de quem olha — aqui o foco é o título.
+        """
+        condominios = Condominio.objects.filter(pk=self.condominio.pk)
+
+        def _criar_rascunho():
+            criar_compra_com_documento(
+                condominio=self.condominio,
+                criado_por=self.gestao,
+                arquivo=pdf_textual(NOTA),
+                tipo_documento=TipoDocumentoCompra.NOTA_FISCAL,
+            )
+
+        def _queries_das_linhas():
+            compras = list(_compras_filtradas(condominios, FiltroDeComprasForm()))
+            with CaptureQueriesContext(connection) as capturadas:
+                for compra in compras:
+                    _compra_para_linha(compra)
+            return len(capturadas.captured_queries)
+
+        for _ in range(2):
+            _criar_rascunho()
+        com_2 = _queries_das_linhas()
+
+        for _ in range(8):
+            _criar_rascunho()
+        com_10 = _queries_das_linhas()
+
+        self.assertEqual(com_2, com_10)

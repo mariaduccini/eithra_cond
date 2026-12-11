@@ -29,6 +29,7 @@ from django.urls import reverse
 from apps.demandas.constants import AguardandoTipo
 from apps.demandas.excecoes import obter_excecoes_de_demandas
 from apps.demandas.models import Demanda
+from apps.estoque.models import ItemEstoque
 from apps.governanca.vencimentos import vencimentos_proximos
 from apps.manutencoes.atencao import TipoAtencao, obter_atencoes_de_manutencoes
 from apps.rotinas.constants import SITUACOES_PENDENTES
@@ -40,9 +41,10 @@ from apps.rotinas.models import ExecucaoRotina
 PRIORIDADE_DA_ACAO = {
     "Decidir": 0,
     "Cobrar": 1,
-    "Concluir": 2,
-    "Renovar": 3,
-    "Fazer": 4,
+    "Definir": 2,
+    "Concluir": 3,
+    "Renovar": 4,
+    "Fazer": 5,
 }
 
 # A cor da etiqueta de cada ação. É desenho, não regra: acompanha a leitura da
@@ -50,6 +52,7 @@ PRIORIDADE_DA_ACAO = {
 TOM_DA_ACAO = {
     "Decidir": "danger",
     "Cobrar": "warning",
+    "Definir": "warning",
     "Concluir": "info",
     "Renovar": "primary",
     "Fazer": "secondary",
@@ -78,6 +81,7 @@ def precisa_de_voce(usuario, condominio, hoje):
         *_das_demandas_do_dia(condominio, hoje),
         *_das_manutencoes(usuario, condominio, hoje),
         *_das_rotinas(condominio, hoje),
+        *_dos_itens_sem_minimo(condominio),
     ]
     return _unificar(linhas)
 
@@ -255,6 +259,34 @@ def _das_rotinas(condominio, hoje):
             )
         )
     return linhas
+
+
+def _dos_itens_sem_minimo(condominio):
+    """Os itens ativos que ainda não têm mínimo definido, em uma linha só.
+
+    É a pendência que a lista do estoque marca com a etiqueta amarela: o item
+    nasce sem mínimo, criado pela compra, e a gestão precisa definir. A linha
+    aparece apenas quando há pelo menos um — nada de linha zerada no painel.
+    """
+    quantidade = (
+        ItemEstoque.objects.do_condominio(condominio).ativos().sem_minimo().count()
+    )
+    if not quantidade:
+        return []
+    rotulo = "item" if quantidade == 1 else "itens"
+    return [
+        _linha(
+            tipo="Estoque",
+            pk=condominio.pk,
+            titulo=f"{quantidade} {rotulo} sem estoque mínimo",
+            local="Estoque",
+            quando="definir mínimo para acompanhar o saldo",
+            atrasado=False,
+            acao="Definir",
+            url=reverse("estoque:itens") + "?situacao=sem_minimo",
+            dias=0,
+        )
+    ]
 
 
 def _pk_do_destino(destino):
