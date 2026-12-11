@@ -20,6 +20,7 @@ urlpatterns = [
     path("itens/<uuid:pk>/alternar/", views.alternar_item, name="alternar_item"),
     # Material junto do trabalho: os chips do modal de conclusão e a retirada rápida.
     path("material/", views.material_do_trabalho, name="material_do_trabalho"),
+    path("material/abertos/", views.abertos_do_local_view, name="abertos_do_local"),
     path("historico-do-item/", views.historico_do_item, name="historico_do_item"),
     path("retirada-rapida/", views.retirar_rapido, name="retirar_rapido"),
     path("retirada-rapida/transcrever/", views.transcrever_retirada, name="transcrever"),

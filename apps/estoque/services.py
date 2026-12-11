@@ -269,6 +269,8 @@ def _criar_movimento(
     ocorrencia=None,
     demanda=None,
     local=None,
+    retirado_por=None,
+    retirado_por_texto: str = "",
 ) -> MovimentacaoEstoque:
     """Grava um movimento já validado. Não decide saldo: só registra o fato."""
     movimento = MovimentacaoEstoque(
@@ -283,6 +285,8 @@ def _criar_movimento(
         local=local,
         motivo=_texto(motivo),
         usuario=usuario,
+        retirado_por=retirado_por,
+        retirado_por_texto=_texto(retirado_por_texto),
     )
     _validar(movimento)
     movimento.save()
@@ -1470,6 +1474,8 @@ def registrar_saida_do_trabalho(
     ocorrencia=None,
     demanda=None,
     local=None,
+    retirado_por=None,
+    retirado_por_texto: str = "",
 ) -> MovimentacaoEstoque:
     """Registra a saída de material ligada ao registro que a consumiu.
 
@@ -1495,6 +1501,8 @@ def registrar_saida_do_trabalho(
         ocorrencia=ocorrencia,
         demanda=demanda,
         local=local,
+        retirado_por=retirado_por,
+        retirado_por_texto=retirado_por_texto,
     )
 
 
@@ -1509,6 +1517,8 @@ def registrar_material_do_trabalho(
     ocorrencia=None,
     demanda=None,
     local=None,
+    retirado_por=None,
+    retirado_por_texto: str = "",
 ) -> tuple[list, bool]:
     """Registra todas as saídas marcadas e diz se alguma zerou o saldo.
 
@@ -1534,6 +1544,8 @@ def registrar_material_do_trabalho(
                 ocorrencia=ocorrencia,
                 demanda=demanda,
                 local=local,
+                retirado_por=retirado_por,
+                retirado_por_texto=retirado_por_texto,
             )
         )
         if saldo_do_item(item) < 0:
@@ -1593,6 +1605,112 @@ def ultimo_local_do_usuario(usuario, condominio):
         .first()
     )
     return movimento.local if movimento else None
+
+
+def locais_mais_usados(condominio, limite=5):
+    """Os locais de onde mais se retirou material nos últimos 90 dias.
+
+    Sem histórico, cai na lista dos lugares que a operação usa de fato — G1..G4,
+    Playground e as Torres. É a ordem dos chips: o mais usado primeiro.
+    """
+    from apps.cadastros.models import LocalOperacional
+
+    corte = timezone.now() - timedelta(days=JANELA_DOS_MAIS_USADOS)
+    ids = (
+        MovimentacaoEstoque.objects.do_condominio(condominio)
+        .filter(tipo__in=TIPOS_DE_SAIDA, criado_em__gte=corte, local__isnull=False)
+        .values("local")
+        .annotate(n=Count("id"))
+        .order_by("-n")
+        .values_list("local", flat=True)[:limite]
+    )
+    ids = list(ids)
+    locais = list(LocalOperacional.objects.filter(pk__in=ids, ativo=True))
+    if ids:
+        locais.sort(key=lambda local: ids.index(local.pk))
+    if not locais:
+        locais = list(
+            LocalOperacional.objects.filter(
+                condominio=condominio,
+                ativo=True,
+                nome__iregex=r"^(G[1-4]\b|Playground$|Torre)",
+            ).order_by("nome")[:limite]
+        )
+    return locais
+
+
+def equipe_do_condominio(condominio):
+    """Quem da equipe pode ter pegado material: supervisão e operacional."""
+    from apps.condominios.constants import Papel
+    from apps.condominios.models import AcessoUsuarioCondominio
+
+    return [
+        acesso.usuario
+        for acesso in AcessoUsuarioCondominio.objects.filter(
+            condominio=condominio,
+            ativo=True,
+            papel__in=[Papel.SUPERVISORA, Papel.OPERACIONAL],
+        )
+        .select_related("usuario")
+        .order_by("usuario__full_name")
+    ]
+
+
+def abertos_do_local(condominio, local, limite=3):
+    """Demandas e serviços abertos daquele local (e do nível pai pelo nome)."""
+    from apps.demandas.models import Demanda
+    from apps.manutencoes.models import Manutencao
+
+    prefixo = local.nome.split(" · ")[0]
+    demandas = list(
+        Demanda.objects.filter(condominio=condominio)
+        .abertas()
+        .filter(local__nome__istartswith=prefixo)
+        .order_by("-criado_em")[:limite]
+    )
+    servicos = list(
+        Manutencao.objects.filter(
+            condominio=condominio, local__nome__istartswith=prefixo
+        )
+        .exclude(status__in=["concluida", "cancelada"])
+        .order_by("-criado_em")[:limite]
+    )
+    saida = [{"tipo": "demanda", "pk": str(d.pk), "titulo": d.titulo} for d in demandas]
+    saida += [
+        {"tipo": "manutencao", "pk": str(m.pk), "titulo": m.titulo} for m in servicos
+    ]
+    return saida[:limite]
+
+
+def pessoa_no_texto(texto, equipe):
+    """«quem levou foi o Gerusio» → o usuário da equipe cujo primeiro nome aparece."""
+    alvo = _sem_acento(texto)
+    for usuario in equipe:
+        nome = _sem_acento(usuario.full_name or usuario.email or "")
+        if len(nome) >= 3 and re.search(rf"\b{re.escape(nome.split()[0])}\b", alvo):
+            return usuario
+    return None
+
+
+def local_no_texto(texto, locais_do_condominio):
+    """«para a G4» → o local cujo nome (ou sigla G1..G4) aparece no relato."""
+    alvo = _sem_acento(texto)
+    casado = re.search(r"\bg\s?([1-4])\b", alvo)
+    if casado:
+        candidatos = [
+            local
+            for local in locais_do_condominio
+            if _sem_acento(local.nome).startswith(f"g{casado.group(1)}")
+        ]
+        if candidatos:
+            return min(candidatos, key=lambda local: len(local.nome))
+    for local in sorted(locais_do_condominio, key=lambda item: -len(item.nome)):
+        if (
+            len(local.nome) >= 5
+            and _sem_acento(local.nome.split(" · ")[-1]) in alvo
+        ):
+            return local
+    return None
 
 
 # -- Reposição: o que foi feito com a compra anterior --------------------------

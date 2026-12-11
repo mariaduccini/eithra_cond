@@ -457,6 +457,25 @@ class MovimentacaoEstoque(models.Model):
         verbose_name="Registrado por",
         help_text="Quem registrou o movimento. Preservado para rastreabilidade.",
     )
+    # Quem registrou e quem pegou podem ser pessoas diferentes: o porteiro
+    # anota o que saiu, mas quem levou foi outra pessoa. Os dois campos abaixo
+    # guardam quem levou material — da equipe, ou um terceiro sem acesso.
+    retirado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="retiradas_de_estoque",
+        verbose_name="Quem pegou",
+        help_text="Quem pegou material, quando foi alguém da equipe.",
+    )
+    retirado_por_texto = models.CharField(
+        "Quem pegou (terceiro)",
+        max_length=80,
+        blank=True,
+        default="",
+        help_text="Quem pegou material, quando não tem acesso ao sistema.",
+    )
     criado_em = models.DateTimeField("Quando", auto_now_add=True)
 
     objects = MovimentacaoEstoqueQuerySet.as_manager()
@@ -493,6 +512,7 @@ class MovimentacaoEstoque(models.Model):
     def save(self, *args, **kwargs):
         """Guarda o movimento já normalizado."""
         self.motivo = _texto(self.motivo)
+        self.retirado_por_texto = _texto(self.retirado_por_texto)
         super().save(*args, **kwargs)
 
     def clean(self):

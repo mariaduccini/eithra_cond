@@ -88,6 +88,7 @@ from .permissoes import (
 from .services import (
     ErroDeEstoque,
     MOTIVO_DA_RETIRADA_RAPIDA,
+    abertos_do_local,
     adicionar_item_compra,
     adicionar_documento_compra,
     cancelar_compra,
@@ -103,11 +104,15 @@ from .services import (
     editar_compra,
     editar_item,
     editar_item_compra,
+    equipe_do_condominio,
     historico_de_reposicao,
     incluir_item_extraido,
+    local_no_texto,
+    locais_mais_usados,
     marcar_item_como_despesa,
     marcar_reembolso_compra,
     marcar_reembolso_realizado,
+    pessoa_no_texto,
     registrar_material_do_trabalho,
     registrar_movimentacao,
     registrar_saida_do_trabalho,
@@ -352,19 +357,58 @@ def material_do_trabalho(request):
         .values_list("id", "nome")
     )
     ultimo = ultimo_local_do_usuario(request.user, condominio)
-    locais = (
-        LocalOperacional.objects.filter(condominio=condominio, ativo=True)
-        .order_by(Lower("nome"))
-        .values_list("id", "nome")
+    todos_os_locais = list(
+        LocalOperacional.objects.filter(condominio=condominio, ativo=True).order_by(
+            Lower("nome")
+        )
     )
+    equipe = equipe_do_condominio(condominio)
+    local_sugerido = local_no_texto(texto, todos_os_locais)
+    pessoa_sugerida = pessoa_no_texto(texto, equipe)
     return JsonResponse(
         {
             "chips": chips_de_material(condominio, texto=texto),
             "itens": [{"pk": str(pk), "nome": nome} for pk, nome in itens],
-            "locais": [{"pk": str(pk), "nome": nome} for pk, nome in locais],
+            "locais": [{"pk": str(local.pk), "nome": local.nome} for local in todos_os_locais],
+            "locais_chips": [
+                {"pk": str(local.pk), "nome": local.nome}
+                for local in locais_mais_usados(condominio)
+            ],
+            "equipe": [
+                {"pk": usuario.pk, "nome": usuario.full_name or usuario.email}
+                for usuario in equipe
+            ],
+            "eu": request.user.pk,
             "ultimo_local": str(ultimo.pk) if ultimo else "",
+            "local_sugerido": str(local_sugerido.pk) if local_sugerido else "",
+            "pessoa_sugerida": str(pessoa_sugerida.pk) if pessoa_sugerida else "",
         }
     )
+
+
+@login_required
+def abertos_do_local_view(request):
+    """O que está aberto naquele local, para ligar a retirada a um serviço.
+
+    A tela pergunta depois de escolher o destino. A resposta só olha o
+    condomínio que a pessoa alcança e o local do mesmo condomínio: nada aqui
+    confia no identificador trazido pelo navegador.
+    """
+    condominio = _condominio_pedido(request)
+    if condominio is None or not pode_ver_estoque(request.user, condominio):
+        raise PermissionDenied("Esta pessoa não consulta o estoque deste condomínio.")
+
+    chave = request.GET.get("local", "")
+    local = (
+        LocalOperacional.objects.filter(
+            pk=chave, condominio=condominio, ativo=True
+        ).first()
+        if chave
+        else None
+    )
+    if local is None:
+        return JsonResponse({"abertos": []})
+    return JsonResponse({"abertos": abertos_do_local(condominio, local)})
 
 
 @login_required
@@ -417,6 +461,10 @@ def retirar_rapido(request):
     para qual serviço. Diferente da retirada de gestão, aqui a saída **não**
     exige saldo — o material já saiu, e negá-lo apagaria o fato. Se o saldo
     ficar negativo, a contagem corrige depois.
+
+    Quem registra e quem pegou podem ser pessoas diferentes: na portaria, quem
+    anota é o porteiro, mas quem levou foi outra pessoa — por isso o recado de
+    quem pegou é obrigatório lá. Fora dela, o padrão é a própria pessoa.
     """
     condominio = _condominio_pedido(request)
     if condominio is None or not pode_ver_estoque(request.user, condominio):
@@ -425,13 +473,18 @@ def retirar_rapido(request):
     local = None
     chave_local = request.POST.get("local", "")
     if chave_local:
-        local = (
-            LocalOperacional.objects.filter(
-                pk=chave_local, condominio=condominio, ativo=True
-            ).first()
-            if chave_local
-            else None
-        )
+        local = LocalOperacional.objects.filter(
+            pk=chave_local, condominio=condominio, ativo=True
+        ).first()
+
+    retirado_por, retirado_por_texto = _quem_pegou(request, condominio)
+    if _e_porteiro(request.user, condominio) and not retirado_por and not retirado_por_texto:
+        messages.error(request, "Diga quem pegou o material.")
+        return redirect(_volta_da_retirada(request))
+    if not retirado_por and not retirado_por_texto:
+        retirado_por = request.user
+
+    demanda, manutencao = _vinculo_da_retirada(request, condominio)
 
     movimentos, negativo = registrar_material_do_trabalho(
         condominio=condominio,
@@ -440,6 +493,10 @@ def retirar_rapido(request):
         tipo=TipoMovimentacaoEstoque.SAIDA_USO,
         motivo=MOTIVO_DA_RETIRADA_RAPIDA,
         local=local,
+        demanda=demanda,
+        manutencao=manutencao,
+        retirado_por=retirado_por,
+        retirado_por_texto=retirado_por_texto,
     )
 
     if not movimentos:
@@ -449,9 +506,94 @@ def retirar_rapido(request):
             request, "Retirada registrada. Estoque ficou negativo, confira na contagem."
         )
     else:
-        messages.success(request, "Retirada registrada.")
+        messages.success(
+            request,
+            _recado_da_retirada(
+                movimentos, local, retirado_por, retirado_por_texto, demanda, manutencao
+            ),
+        )
 
     return redirect(_volta_da_retirada(request))
+
+
+def _e_porteiro(usuario, condominio) -> bool:
+    """Diz se a pessoa é da portaria neste condomínio agora."""
+    from apps.condominios.constants import Papel
+    from apps.condominios.models import AcessoUsuarioCondominio
+
+    return AcessoUsuarioCondominio.objects.filter(
+        usuario=usuario, condominio=condominio, ativo=True, papel=Papel.PORTEIRO
+    ).exists()
+
+
+def _quem_pegou(request, condominio):
+    """(usuário, texto) de quem pegou o material, validados contra a equipe.
+
+    O identificador vem do navegador: só é aceito se for o próprio pedinte ou
+    alguém da equipe do condomínio. O resto é ignorado — vale o que o backend
+    sustenta, nunca o que a tela mandou.
+    """
+    chave = (request.POST.get("retirado_por") or "").strip()
+    retirado_por = None
+    if chave.isdigit():
+        if int(chave) == request.user.pk:
+            retirado_por = request.user
+        else:
+            retirado_por = next(
+                (u for u in equipe_do_condominio(condominio) if u.pk == int(chave)), None
+            )
+    texto = " ".join((request.POST.get("retirado_por_texto") or "").split())[:80]
+    return retirado_por, texto
+
+
+def _vinculo_da_retirada(request, condominio):
+    """(demanda, manutenção) a que a retirada se liga, quando a tela mandou.
+
+    O vínculo chega como "demanda:<pk>" ou "manutencao:<pk>". Só vale se for do
+    mesmo condomínio e ainda estiver aberto; qualquer outra coisa é ignorada.
+    """
+    vinculo = (request.POST.get("vinculo") or "").strip()
+    tipo, _, chave = vinculo.partition(":")
+    if not chave:
+        return None, None
+    try:
+        if tipo == "demanda":
+            return (
+                Demanda.objects.filter(pk=chave, condominio=condominio)
+                .abertas()
+                .first(),
+                None,
+            )
+        if tipo == "manutencao":
+            manutencao = (
+                Manutencao.objects.filter(pk=chave, condominio=condominio, ativo=True)
+                .exclude(status__in=["concluida", "cancelada"])
+                .first()
+            )
+            return None, manutencao
+    except (ValidationError, ValueError, TypeError):
+        return None, None
+    return None, None
+
+
+def _recado_da_retirada(movimentos, local, retirado_por, retirado_por_texto, demanda, manutencao):
+    """O recado do que ficou gravado: itens, local, quem pegou e a que se liga."""
+    quantos = len(movimentos)
+    partes = [f"{quantos} {'itens' if quantos > 1 else 'item'}"]
+    if local:
+        partes.append(local.nome)
+    if retirado_por is not None:
+        partes.append(retirado_por.full_name or retirado_por.email)
+    elif retirado_por_texto:
+        partes.append(retirado_por_texto)
+    titulo = ""
+    if demanda is not None:
+        titulo = demanda.titulo
+    elif manutencao is not None:
+        titulo = manutencao.titulo
+    if titulo:
+        partes.append(f"ligada a {titulo}")
+    return " · ".join(partes)
 
 
 def _volta_da_retirada(request):

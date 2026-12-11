@@ -27,7 +27,7 @@
         {% if pode_retirar_material %}
           {% comment %}O ícone "Peguei do estoque" fica junto das ações do topo:
           a retirada sem trabalho atrelado, num passo, sem sair do painel.{% endcomment %}
-          {% include "pages/estoque/_retirada_rapida.html" with retirada_condominio=condominio_atual %}
+          {% include "pages/estoque/_retirada_rapida.html" with retirada_condominio=condominio_atual retirada_portaria=True %}
         {% endif %}
         {% if pode_ver_passagens %}
           {% comment %}O histórico das passagens é leitura de quem responde
