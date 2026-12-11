@@ -34,6 +34,12 @@ PAPEIS_QUE_OPERAM = frozenset({Papel.OPERACIONAL})
 # Quem enxerga o módulo. Portaria e morador não entram nesta fase.
 PAPEIS_QUE_VEEM = PAPEIS_QUE_CRIAM | PAPEIS_QUE_OPERAM
 
+# Quem chega até o acionamento: quem já convive com a demanda e a portaria, que
+# aciona só na emergência — o que a permissão por demanda decide. É este o
+# recorte que resolve a demanda no backend, para o morador não descobrir que ela
+# existe.
+PAPEIS_QUE_ACIONAM = PAPEIS_QUE_VEEM | {Papel.PORTEIRO}
+
 # Situações que quem não responde pelo condomínio alcança. Concluir fica com a
 # supervisão, a síndica e a administradora — por isso não entra aqui, nem quando
 # a operação é a responsável.
@@ -132,6 +138,44 @@ def pode_ver_demanda(usuario, demanda) -> bool:
         return False
 
     return condominios_para_ver(usuario).filter(pk=condominio.pk).exists()
+
+
+def condominios_para_acionar(usuario) -> QuerySet[Condominio]:
+    """Condomínios em que a pessoa pode acionar um fornecedor agora.
+
+    Inclui a portaria, que só alcança a emergência — o recorte por demanda fica
+    em ``pode_acionar``. O morador fica de fora: quem só pede não descobre que a
+    demanda existe por este caminho.
+    """
+    return _com_papel(usuario, PAPEIS_QUE_ACIONAM)
+
+
+def pode_acionar(usuario, demanda) -> bool:
+    """Diz se a pessoa pode acionar o fornecedor desta demanda agora.
+
+    Quem responde pelo condomínio, a supervisão e a portaria acionam — a
+    portaria só na emergência: fora dela, quem conta o que aconteceu não é quem
+    chama. Sem certeza, a resposta é negar.
+    """
+    if demanda is None or not getattr(demanda, "pk", None):
+        return False
+
+    papeis = _papeis_do_usuario(usuario, demanda.condominio)
+    if papeis & {Papel.SINDICA, Papel.ADMINISTRADORA, Papel.SUPERVISORA}:
+        return True
+    if Papel.PORTEIRO in papeis:
+        from .acionamento import emergencia
+
+        return emergencia(f"{demanda.titulo} {demanda.descricao}") is not None
+    return False
+
+
+def acionado_pela_portaria(usuario, demanda) -> bool:
+    """Diz se o acionamento é da portaria — é o que muda o texto do histórico."""
+    if demanda is None or not getattr(demanda, "pk", None):
+        return False
+
+    return Papel.PORTEIRO in _papeis_do_usuario(usuario, demanda.condominio)
 
 
 def _pode_gerenciar(usuario, condominio) -> bool:

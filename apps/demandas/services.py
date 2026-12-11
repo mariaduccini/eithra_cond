@@ -38,6 +38,8 @@ from .models import (
     PedidoAgrupado,
 )
 
+from . import acionamento
+
 # A descrição do evento cabe no histórico como uma frase curta. Observações
 # longas são cortadas aqui, e não na tela.
 LIMITE_DA_OBSERVACAO = 255
@@ -201,6 +203,11 @@ def criar_demanda(
 
     if visivel_para_morador is None:
         visivel_para_morador = area != AreaDemanda.ADMINISTRATIVA
+
+    # O relato de emergência não espera decisão: nasce urgente. É a mesma
+    # leitura que decide o acionamento, e não muda mais nada da demanda.
+    if acionamento.emergencia(f"{titulo} {descricao}"):
+        prioridade = PrioridadeDemanda.URGENTE
 
     demanda = Demanda.objects.create(
         condominio=condominio,
@@ -824,6 +831,28 @@ def registrar_observacao(
         TipoEventoDemanda.OBSERVACAO,
         texto,
         novos={"conclusao": True} if conclusao else None,
+    )
+
+
+@transaction.atomic
+def registrar_protocolo(*, demanda: Demanda, usuario, protocolo: str):
+    """Guarda o número que o fornecedor deu ao chamado e o registra no histórico.
+
+    O protocolo não é a observação: ele é um dado da demanda que passa a existir
+    depois do acionamento. Gravá-lo e contá-lo são o mesmo ato — a memória da
+    demanda não pode discordar do campo que a tela mostra.
+    """
+    protocolo = _texto(protocolo)
+    if not protocolo:
+        return None
+
+    demanda.protocolo_fornecedor = protocolo[:60]
+    demanda.save(update_fields=["protocolo_fornecedor", "atualizado_em"])
+    return _registrar(
+        demanda,
+        usuario,
+        TipoEventoDemanda.OBSERVACAO,
+        f"Protocolo do fornecedor: {protocolo}",
     )
 
 

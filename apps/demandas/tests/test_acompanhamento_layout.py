@@ -81,7 +81,7 @@ class ModalDeAcompanhamentoTests(TestCase):
         self.assertEqual(janela.count("col-12 col-lg-6"), 8)
         # O respiro entre os campos vem do vão da grade, não de margem em cada um.
         self.assertNotIn("mb-6", janela)
-        self.assertEqual(janela.count("mb-0"), 10)
+        self.assertEqual(janela.count("mb-0"), 11)
 
     def test_a_janela_nao_cria_card_interno(self):
         janela = self._janela()

@@ -63,6 +63,11 @@ TOM_DA_ACAO = {
 # — quem espera a própria decisão não cobra de si.
 AGUARDANDO_TERCEIRO = frozenset({AguardandoTipo.FORNECEDOR, AguardandoTipo.TERCEIRO})
 
+# O começo da frase que a portaria escreve ao acionar o fornecedor. É a marca
+# que faz a demanda subir para a gestão: quem responde pelo prédio precisa saber
+# que a portaria já chamou alguém e que o caso espera uma decisão dele.
+ACIONAMENTO_DA_PORTARIA = "Portaria acionou"
+
 
 def precisa_de_voce(usuario, condominio, hoje):
     """A lista única de "Precisa de você" de um condomínio, já junta e ordenada.
@@ -76,6 +81,9 @@ def precisa_de_voce(usuario, condominio, hoje):
         return []
 
     linhas = [
+        # O acionamento da portaria vem primeiro: é o fato mais recente da
+        # demanda, e vence o empate com a exceção pela mesma ação "Decidir".
+        *_dos_acionamentos_da_portaria(condominio, hoje),
         *_dos_vencimentos_vencidos(condominio, hoje),
         *_das_excecoes(usuario, condominio, hoje),
         *_das_demandas_do_dia(condominio, hoje),
@@ -182,6 +190,41 @@ def _das_demandas_do_dia(condominio, hoje):
                 acao="Cobrar" if cobrar else "Fazer",
                 url=reverse("demandas:detalhe", args=[demanda.pk]),
                 dias=dias,
+            )
+        )
+    return linhas
+
+
+def _dos_acionamentos_da_portaria(condominio, hoje):
+    """As demandas que a portaria acionou e ainda esperam uma decisão da gestão.
+
+    O acionamento da portaria é a última coisa que se sabe da demanda: é o
+    momento em que a gestão precisa assumir o caso. A linha vive enquanto o
+    evento da portaria for o mais recente — qualquer novidade depois dele é a
+    própria gestão andando, e a cobrança desaparece sozinha.
+    """
+    demandas = (
+        Demanda.objects.filter(condominio=condominio, ativo=True)
+        .abertas()
+        .select_related("local")
+        .prefetch_related("historico")
+    )
+    linhas = []
+    for demanda in demandas:
+        ultimo = next(iter(demanda.historico.all()), None)
+        if ultimo is None or not ultimo.descricao.startswith(ACIONAMENTO_DA_PORTARIA):
+            continue
+        linhas.append(
+            _linha(
+                tipo="Demanda",
+                pk=demanda.pk,
+                titulo=f"{ultimo.descricao} — {demanda.titulo}",
+                local=demanda.local_para_exibir,
+                quando="hoje",
+                atrasado=False,
+                acao="Decidir",
+                url=reverse("demandas:detalhe", args=[demanda.pk]),
+                dias=0,
             )
         )
     return linhas

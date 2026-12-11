@@ -378,6 +378,13 @@ class Demanda(models.Model):
         "ação, não o prazo de solução: vencê-la não é o mesmo que descumprir o "
         "prazo formal da demanda.",
     )
+    protocolo_fornecedor = models.CharField(
+        "Protocolo do fornecedor",
+        max_length=60,
+        blank=True,
+        default="",
+        help_text="O número que o fornecedor deu ao chamado, quando houver.",
+    )
     previsao = models.DateField(
         "Previsão",
         null=True,

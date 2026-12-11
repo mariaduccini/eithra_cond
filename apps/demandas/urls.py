@@ -50,6 +50,10 @@ urlpatterns = [
     ),
     path("<uuid:pk>/responsavel/", views.mudar_responsavel, name="mudar_responsavel"),
     path("<uuid:pk>/observar/", views.observar, name="observar"),
+    # O acionamento do fornecedor: o sistema prepara o link, mas só é um ato
+    # quando alguém toca. O canal escolhido chega junto; o histórico é escrito
+    # na mesma chamada, e o navegador só abre o link depois da confirmação.
+    path("<uuid:pk>/acionar/", views.acionar, name="acionar"),
     path("<uuid:pk>/acompanhamento/", views.acompanhar, name="acompanhar"),
     # A pré-visualização da gestão: cria o acompanhamento do morador quando ele
     # ainda não existe e leva à página pública, para a gestão ver o que o morador

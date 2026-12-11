@@ -15,6 +15,47 @@
   recente sobre a demanda.{% endcomment %}
   {% include "components/_frase_resumo.html" with frase=frase frase_alerta=frase_alerta %}
 
+  {% comment %}Acionar o fornecedor no mesmo gesto do registro. O sistema prepara
+  os links; só é um ato quando alguém toca — o clique grava o histórico (fetch) e
+  só então abre o canal escolhido.{% endcomment %}
+  {% if acionar.pode %}
+    <section class="eithra-doc-secao eithra-acionar" data-eithra-acionar>
+      <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+        <h2 class="eithra-aviso-titulo mb-0">
+          <i class="bx bx-phone-call me-1" aria-hidden="true"></i>Acionar o fornecedor
+          {% if acionar.emergencia %}
+            <span class="badge text-bg-danger ms-2">{{ acionar.emergencia.0 }}</span>
+          {% endif %}
+        </h2>
+        <div class="d-flex flex-wrap gap-2">
+          {% for a in acionar.acoes %}
+            {% if acionar.emergencia and forloop.first %}
+              <a href="#" class="btn eithra-btn-primario" data-acionar-meio="{{ a.meio }}" data-href="{{ a.href }}" title="{{ a.rotulo }}">
+                <i class="bx {{ a.icone }} me-1" aria-hidden="true"></i>{{ a.rotulo }}
+              </a>
+            {% else %}
+              <a href="#" class="eithra-acao-icone" data-acionar-meio="{{ a.meio }}" data-href="{{ a.href }}" title="{{ a.rotulo }}" aria-label="{{ a.rotulo }}">
+                <i class="bx {{ a.icone }}" aria-hidden="true"></i>
+              </a>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+      {% if not acionar.fornecedor %}
+        <p class="small text-body-secondary mt-2 mb-0">
+          Quem atende? <a href="{% url 'cadastros:fornecedores' %}">Escolha o fornecedor responsável</a>.
+        </p>
+      {% elif acionar.sem_contato %}
+        <p class="small text-body-secondary mt-2 mb-0">
+          Cadastre o WhatsApp de chamado da {{ acionar.fornecedor }}.
+          {% if acionar.pode_editar_cadastros %}
+            <a href="{% url 'cadastros:fornecedores' %}?abrir=editar&amp;item={{ acionar.fornecedor.pk }}">Abrir o cadastro</a>
+          {% endif %}
+        </p>
+      {% endif %}
+    </section>
+  {% endif %}
+
   {% comment %}Quantos moradores pediram pela mesma coisa. Só a gestão vê esta
   lista: juntar pedidos não pode expor o nome de um morador a outro.{% endcomment %}
   {% if pedidos_agrupados %}
@@ -683,6 +724,9 @@
                   <p class="eithra-ditar-recado" data-eithra-ditar-recado hidden aria-live="polite"></p>
                 {% endif %}
                 <p class="form-text mt-2 mb-0">Descreva de forma simples o que foi feito, identificado ou qualquer novidade sobre esta demanda.</p>
+                <div class="mt-3">
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_observacao.protocolo_fornecedor classe="mb-0" %}
+                </div>
               {% endif %}
 
               <div class="row g-3 mt-1">
@@ -780,6 +824,7 @@
             {% if situacao_escolhida %}<input type="hidden" name="situacao" value="{{ situacao_escolhida }}">{% endif %}
             {% if formulario_status.fields.acao.choices %}{{ formulario_status.acao.as_hidden }}{% endif %}
             {% if pode_observar %}{{ formulario_observacao.texto.as_hidden }}{% endif %}
+            {% if pode_observar %}{{ formulario_observacao.protocolo_fornecedor.as_hidden }}{% endif %}
             {% if pode_observar %}
               {% for campo in formulario_acompanhamento %}
                 <input type="hidden" name="{{ campo.html_name }}" value="{{ campo.value|default_if_none:'' }}">
@@ -1332,6 +1377,35 @@
 
 {% block scripts %}
   {{ block.super }}
+  {% comment %}O acionamento só vale quando alguém toca: o clique grava o
+  histórico no servidor e só então abre o canal escolhido. Se o registro
+  falhar, nada abre — o ato e a memória andam juntos.{% endcomment %}
+  {% if acionar.pode %}
+    <script>
+      (function () {
+        document.querySelectorAll("[data-acionar-meio]").forEach(function (botao) {
+          botao.addEventListener("click", function (evento) {
+            evento.preventDefault();
+            var dados = new FormData();
+            dados.append("meio", botao.dataset.acionarMeio);
+            dados.append("csrfmiddlewaretoken", "{{ csrf_token }}");
+            fetch("{{ acionar.url }}", {
+              method: "POST",
+              body: dados,
+              headers: { "X-CSRFToken": "{{ csrf_token }}" },
+            })
+              .then(function (resposta) {
+                if (!resposta.ok) {
+                  return;
+                }
+                window.open(botao.dataset.href, "_blank");
+              })
+              .catch(function () {});
+          });
+        });
+      })();
+    </script>
+  {% endif %}
   {% comment %}O "Copiar texto" do painel de aviso: quem não tem WhatsApp
   autorizado leva o texto para colar onde quiser. É só leitura para a área de
   transferência — nada é registrado nem enviado.{% endcomment %}

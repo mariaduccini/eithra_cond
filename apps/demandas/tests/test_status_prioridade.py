@@ -24,7 +24,9 @@ from apps.demandas.services import alterar_status, criar_demanda
 from apps.demandas.tests.apoio import criar_condominio, criar_pessoa, criar_vinculo
 
 # Dois relatos com peso previsível: um pede atenção, o outro não tem pressa.
-RELATO_URGENTE = "cheiro de gás na casa de máquinas, risco de explosão"
+# O relato urgente sustenta "Crítica" pelo risco declarado sem ser emergência —
+# a emergência tem leitura própria e força o peso antes de qualquer escolha.
+RELATO_URGENTE = "risco de explosão no quadro de energia da guarita"
 RELATO_SEM_PRESSA = "comprar lâmpadas para o corredor do bloco B, sem pressa"
 
 

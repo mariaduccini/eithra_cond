@@ -667,6 +667,8 @@ class FornecedorForm(forms.ModelForm):
             "documento",
             "email",
             "telefone",
+            "whatsapp_chamado",
+            "telefone_24h",
             "contato",
             "observacao",
             "indicado_para_moradores",
@@ -694,6 +696,12 @@ class FornecedorForm(forms.ModelForm):
             ),
             "email": forms.EmailInput(attrs={**TEXTO, "autocomplete": "off"}),
             "telefone": forms.TextInput(
+                attrs={**TEXTO, "placeholder": "(00) 00000-0000", "autocomplete": "off"}
+            ),
+            "whatsapp_chamado": forms.TextInput(
+                attrs={**TEXTO, "placeholder": "(00) 00000-0000", "autocomplete": "off"}
+            ),
+            "telefone_24h": forms.TextInput(
                 attrs={**TEXTO, "placeholder": "(00) 00000-0000", "autocomplete": "off"}
             ),
             "contato": forms.TextInput(attrs={**TEXTO, "autocomplete": "off"}),

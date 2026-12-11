@@ -167,6 +167,9 @@
           <div class="modal-body">
             {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.nome_razao_social %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.telefone %}
+            <h3 class="h6 mb-2 mt-3">Como acionar</h3>
+            {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.whatsapp_chamado %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.telefone_24h %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_fornecedor.especialidades %}
 
             <a
@@ -244,6 +247,9 @@
             <div class="modal-body">
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.nome_razao_social %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.telefone %}
+              <h3 class="h6 mb-2 mt-3">Como acionar</h3>
+              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.whatsapp_chamado %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.telefone_24h %}
               {% include "pages/cadastros/_campo.html" with campo=formulario_edicao.especialidades %}
 
               <a

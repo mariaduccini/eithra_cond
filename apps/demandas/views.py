@@ -36,6 +36,7 @@ from django.views.decorators.http import require_POST
 from apps.balancos import vinculos
 from apps.balancos.permissoes import pode_corrigir_balanco
 from apps.cadastros.models import Fornecedor
+from apps.cadastros.permissoes import pode_gerenciar_cadastros
 from apps.comunicacao.constants import OrigemComunicado, PublicoComunicado, TomDoSelo
 from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.comunicacao.services import criar_comunicacao, precisa_avisar_normalizacao
@@ -62,7 +63,7 @@ from apps.governanca import acervo
 from apps.governanca.permissoes import pode_gerenciar_acervo, pode_ver_acervo
 from apps.manutencoes.permissoes import pode_criar_manutencao
 
-from . import movimentacao, rascunhos
+from . import acionamento, movimentacao, rascunhos
 from .constants import (
     AguardandoTipo,
     AreaDemanda,
@@ -118,9 +119,12 @@ from .models import (
     peso_da_prioridade,
 )
 from .permissoes import (
+    acionado_pela_portaria,
+    condominios_para_acionar,
     condominios_para_criar,
     condominios_para_gerenciar,
     condominios_para_ver,
+    pode_acionar,
     pode_adicionar_observacao,
     pode_alterar_status,
     pode_editar_demanda,
@@ -142,6 +146,7 @@ from .services import (
     registrar_comunicado,
     registrar_evidencia_anexada,
     registrar_observacao,
+    registrar_protocolo,
 )
 
 # Tom de cada situação e prioridade no badge. Discreto: nada de cor agressiva,
@@ -675,6 +680,9 @@ def atualizar(request, pk):
         demanda=demanda,
     )
     texto = " ".join((request.POST.get("texto") or "").split())
+    # O protocolo do fornecedor é um dado da demanda, não do relato: quando vem
+    # preenchido, grava no campo e entra no histórico junto com a novidade.
+    protocolo = " ".join((request.POST.get("protocolo_fornecedor") or "").split())
     # O texto que o morador vai ler é do aviso, e não do relato: são campos
     # separados, e o relato interno nunca é reaproveitado como aviso ao morador.
     texto_para_morador = " ".join(
@@ -960,6 +968,14 @@ def atualizar(request, pk):
                     # sem encerrar: a marca é o que a supervisão lê depois como
                     # "pronta para concluir".
                     conclusao=leitura.conclusao,
+                )
+            if protocolo:
+                # O número do chamado no fornecedor, quando a gestão o recebeu.
+                # Grava o campo e conta no histórico na mesma transação.
+                registrar_protocolo(
+                    demanda=demanda,
+                    usuario=request.user,
+                    protocolo=protocolo,
                 )
             # O relato também pode dizer por quem a demanda passa a esperar, o
             # que vem depois e o que deixou de travar. Só o que ele sustenta é
@@ -1627,12 +1643,38 @@ def observar(request, pk):
             usuario=request.user,
             texto=formulario.cleaned_data["texto"],
         )
+        registrar_protocolo(
+            demanda=demanda,
+            usuario=request.user,
+            protocolo=formulario.cleaned_data.get("protocolo_fornecedor") or "",
+        )
     except ErroDeDemanda as erro:
         messages.error(request, str(erro))
         return redirect("demandas:detalhe", pk=demanda.pk)
 
     messages.success(request, "Observação registrada.")
     return redirect("demandas:detalhe", pk=demanda.pk)
+
+
+@login_required
+@require_POST
+def acionar(request, pk):
+    """Aciona o fornecedor responsável e registra o ato no histórico.
+
+    O sistema prepara o link; o acionamento só existe quando alguém toca. Quem
+    decide o direito é ``pode_acionar`` — a portaria chega só na emergência. A
+    resposta é curta porque o navegador ainda vai abrir o canal escolhido.
+    """
+    demanda = _demanda_para_acionar(request, pk)
+    meio = (request.POST.get("meio") or "").strip()
+    acionamento.registrar_acionamento(
+        demanda=demanda,
+        usuario=request.user,
+        fornecedor=acionamento.fornecedor_responsavel(demanda),
+        meio=meio,
+        pela_portaria=acionado_pela_portaria(request.user, demanda),
+    )
+    return JsonResponse({"ok": True})
 
 
 @login_required
@@ -2005,6 +2047,56 @@ def _demanda_para_editar(request, pk):
     return demanda
 
 
+def _demanda_para_acionar(request, pk):
+    """Resolve a demanda para quem alcança o acionamento, ou 404.
+
+    O recorte é mais largo que o de ver: a portaria aciona na emergência, e
+    precisa chegar até a demanda. O morador fica de fora e recebe o mesmo 404 de
+    sempre — quem só pede não descobre que a demanda existe.
+    """
+    condominios = condominios_para_acionar(request.user)
+    if not condominios.exists():
+        raise Http404("Nenhuma demanda disponível.")
+    demanda = get_object_or_404(
+        Demanda.objects.select_related("condominio", "equipamento", "local").filter(
+            condominio__in=condominios
+        ),
+        pk=pk,
+    )
+    if not pode_acionar(request.user, demanda):
+        raise PermissionDenied(
+            "Esta pessoa não pode acionar o fornecedor desta demanda."
+        )
+    return demanda
+
+
+def _acionar_para_tela(request, demanda):
+    """Os links do acionamento e o que a faixa do detalhe precisa saber.
+
+    A leitura é a mesma que o serviço usa, para a tela nunca oferecer um canal
+    que o registro não reconhece. Nada aqui decide: só prepara.
+    """
+    fornecedor = acionamento.fornecedor_responsavel(demanda)
+    return {
+        "pode": pode_acionar(request.user, demanda),
+        "fornecedor": fornecedor,
+        "acoes": acionamento.acoes(demanda, fornecedor),
+        "emergencia": acionamento.emergencia(f"{demanda.titulo} {demanda.descricao}"),
+        "sem_contato": bool(
+            fornecedor
+            and not (
+                fornecedor.telefone_24h
+                or fornecedor.whatsapp_chamado
+                or fornecedor.email
+            )
+        ),
+        "pode_editar_cadastros": pode_gerenciar_cadastros(
+            request.user, demanda.condominio
+        ),
+        "url": reverse("demandas:acionar", args=[demanda.pk]),
+    }
+
+
 def _demanda_para_mudar_status(request, pk):
     """Resolve a demanda e exige, no backend, o direito de mover a situação."""
     demanda = _demanda_autorizada(request, pk)
@@ -2309,6 +2401,10 @@ def _render_detalhe(
         # que a leitura por regras conferiu e o toque de escolher uma. Vem da
         # Governança e só aparece para quem responde por lá.
         "propostas": _propostas_da_demanda(request, demanda),
+        # O acionamento do fornecedor: quem responde por este lugar, os canais
+        # prontos e a emergência lida do relato. A faixa só aparece para quem
+        # pode acionar.
+        "acionar": _acionar_para_tela(request, demanda),
         "relacionadas": _relacionadas_para_tela(demanda, manutencao),
         # Quem mais pediu por esta demanda, quando outros relatos foram juntados
         # a ela. É leitura da gestão: o morador nunca vê o nome dos outros.

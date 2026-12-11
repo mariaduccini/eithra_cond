@@ -991,6 +991,21 @@ class ObservacaoDaDemandaForm(forms.Form):
             }
         ),
     )
+    # O protocolo é opcional e não é o relato: é o número que o fornecedor deu
+    # ao chamado. Guardá-lo aqui poupa a segunda anotação e deixa a cobrança
+    # com o que ela precisa para ser feita.
+    protocolo_fornecedor = forms.CharField(
+        label="Protocolo do fornecedor",
+        max_length=60,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "autocomplete": "off",
+                "placeholder": "Número do chamado no fornecedor",
+            }
+        ),
+    )
 
     def clean_texto(self):
         texto = " ".join(self.cleaned_data["texto"].split())

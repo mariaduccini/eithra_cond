@@ -790,6 +790,24 @@ class Fornecedor(models.Model):
         default="",
         help_text="Com quem se fala no dia a dia, quando não é o próprio fornecedor.",
     )
+    # Como acionar: o canal do chamado e o telefone que atende fora do horário.
+    # São campos próprios, e não uma cópia do telefone interno nem do que o
+    # morador vê — o número que atende a emergência não é o mesmo que o da
+    # ficha pública.
+    whatsapp_chamado = models.CharField(
+        "WhatsApp de chamado",
+        max_length=20,
+        blank=True,
+        default="",
+        help_text="Guardado só com os dígitos.",
+    )
+    telefone_24h = models.CharField(
+        "Telefone 24h",
+        max_length=20,
+        blank=True,
+        default="",
+        help_text="Guardado só com os dígitos. O número que atende fora do horário.",
+    )
     observacao = models.TextField(
         "Observação",
         blank=True,
@@ -909,6 +927,8 @@ class Fornecedor(models.Model):
         self.contato = _texto(self.contato)
         self.documento = somente_digitos(self.documento)
         self.telefone = somente_digitos(self.telefone)
+        self.whatsapp_chamado = somente_digitos(self.whatsapp_chamado)
+        self.telefone_24h = somente_digitos(self.telefone_24h)
         self.email = (self.email or "").strip().lower()
         self.observacao = _texto_longo(self.observacao)
         self.telefone_publico = somente_digitos(self.telefone_publico)
