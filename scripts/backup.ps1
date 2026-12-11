@@ -28,6 +28,8 @@ $ErrorActionPreference = 'Stop'
 $raizProjeto = Split-Path -Parent $PSScriptRoot
 $arquivoAmbiente = Join-Path $raizProjeto '.env.local'
 $pastaMedia = Join-Path $raizProjeto 'media'
+# O Python do projeto e o da venv: o do Windows nao tem Django instalado.
+$python = Join-Path $raizProjeto '.venv\Scripts\python.exe'
 
 # Onde os pacotes ficam guardados. EITHRA_BACKUP_DESTINO, quando declarada em
 # .env.local, escolhe outro lugar (ex.: um HD externo); sem ela, vale
@@ -261,16 +263,24 @@ try {
     Gravar-Log ("Backup criptografado concluido com sucesso: $arquivoZip ({0:N0} bytes)." -f (Get-Item -LiteralPath $arquivoZip).Length)
 
     # (g) Limpeza de rascunhos de compra que nunca viraram nada. Falha aqui nao
-    # derruba o backup: a limpeza e acessoria, o zip ja esta gravado.
-    try {
-        Push-Location $raizProjeto
+    # derruba o backup: a limpeza e acessoria, o zip ja esta gravado. O comando
+    # roda com o Python da venv: o do Windows nao tem Django instalado.
+    if (-not (Test-Path -LiteralPath $python)) {
+        Gravar-Log "Python da venv nao encontrado em $python; a limpeza de rascunhos vazios foi ignorada." 'AVISO'
+    } else {
         try {
-            $saidaLimpeza = & python manage.py limpar_rascunhos_vazios 2>&1
-        } finally { Pop-Location }
-        Gravar-Log ("Limpeza de rascunhos vazios: {0}" -f (($saidaLimpeza | Out-String).Trim()))
-    }
-    catch {
-        Gravar-Log ("Falha ao limpar rascunhos vazios: {0}" -f $_.Exception.Message) 'ERRO'
+            Push-Location $raizProjeto
+            try {
+                $saidaLimpeza = & $python manage.py limpar_rascunhos_vazios 2>&1
+            } finally { Pop-Location }
+            Gravar-Log ("Limpeza de rascunhos vazios: {0}" -f (($saidaLimpeza | Out-String).Trim()))
+        }
+        catch {
+            # O log guarda o erro inteiro — a primeira linha do traceback costuma
+            # ser so o aviso; o que explica vem depois.
+            $detalhe = ($_ | Out-String).Trim()
+            Gravar-Log ("Falha ao limpar rascunhos vazios: {0}" -f $detalhe) 'ERRO'
+        }
     }
 }
 catch {
