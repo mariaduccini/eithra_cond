@@ -1460,6 +1460,22 @@ def _sugestoes_da_compra(compra) -> dict:
     sugestoes["itens_pendentes"] = sum(
         1 for proposta in sugestoes["itens"] if not proposta.get("item_compra_id")
     )
+    # Cada linha lida ganha o "caso" dela: repõe um item do estoque, é item novo
+    # ou pede conferência. O chip diz isso à gestão na própria grade de itens.
+    catalogo = {
+        str(item.pk): item
+        for item in ItemEstoque.objects.do_condominio(compra.condominio).ativos()
+    }
+    for proposta in sugestoes["itens"]:
+        escolhido = catalogo.get(str(proposta.get("item_estoque_sugerido") or ""))
+        if proposta.get("revisar"):
+            caso, tom = "Confira esta linha", "warning"
+        elif escolhido is not None:
+            caso, tom = f"Repõe {escolhido.nome}", "success"
+        else:
+            caso, tom = "Item novo", "secondary"
+        proposta["caso"] = caso
+        proposta["caso_tom"] = tom
 
     cnpj = "".join(
         caractere for caractere in str(sugestoes["cnpj"]) if caractere.isdigit()
@@ -2124,6 +2140,18 @@ def _data_por_extenso(valor) -> str:
     return valor.strftime("%d/%m/%Y") if valor else "Sem data"
 
 
+def _data_da_leitura(valor) -> str:
+    """A data lida da nota (texto ISO ou date) como dd/mm/aaaa; vazio se ilegível."""
+    if not valor:
+        return ""
+    if isinstance(valor, date):
+        return valor.strftime("%d/%m/%Y")
+    try:
+        return date.fromisoformat(str(valor)).strftime("%d/%m/%Y")
+    except ValueError:
+        return ""
+
+
 def _momento_por_extenso(momento) -> str:
     """O momento como a gestÃ£o o lÃª: hoje, ontem ou a data, com a hora."""
     if momento is None:
@@ -2246,6 +2274,42 @@ def _resumo_da_compra(compra) -> str:
     return "Rascunho sem dados"
 
 
+def _titulo_da_compra(compra) -> str:
+    """O título da compra em uma linha: quem, quanto e quando.
+
+    Enquanto é rascunho, vale o que a nota leu: o título mostra fornecedor,
+    total e data lidos em vez de "Compra de Sem data" — a tela não parece vazia
+    depois de uma leitura que já achou esses dados. Sem leitura, ele fica só
+    "Compra · sem data".
+    """
+    sugestoes = (
+        _sugestoes_da_compra(compra)
+        if compra.status == StatusCompra.RASCUNHO
+        else {}
+    )
+    fornecedor = (
+        (compra.fornecedor.nome_razao_social if compra.fornecedor_id else "")
+        or sugestoes.get("fornecedor")
+        or "Compra"
+    )
+    total_calculado = compra.total_calculado()
+    total = (
+        _dinheiro(total_calculado)
+        if total_calculado
+        else (sugestoes.get("total_formatado") or "")
+    )
+    data = (
+        compra.data_compra.strftime("%d/%m/%Y")
+        if compra.data_compra
+        else (_data_da_leitura(sugestoes.get("data_compra")) or "sem data")
+    )
+    partes = [fornecedor]
+    if total:
+        partes.append(total)
+    partes.append(data)
+    return " · ".join(partes)
+
+
 def _compra_para_linha(compra, usuario=None) -> dict:
     """A compra como a linha da lista precisa dela."""
     total = getattr(compra, "total", None)
@@ -2255,6 +2319,7 @@ def _compra_para_linha(compra, usuario=None) -> dict:
         "pk": compra.pk,
         "data": _data_por_extenso(compra.data_compra),
         "resumo": _resumo_da_compra(compra),
+        "titulo": _titulo_da_compra(compra),
         "condominio": compra.condominio.nome,
         "fornecedor": (
             compra.fornecedor.nome_razao_social if compra.fornecedor else "Sem fornecedor"

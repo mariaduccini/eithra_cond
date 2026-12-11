@@ -23,6 +23,7 @@ from apps.estoque.models import Compra, DocumentoCompra
 from apps.estoque.services import (
     adicionar_item_compra,
     configurar_reembolso_compra,
+    criar_compra,
 )
 from apps.estoque.tests.apoio import (
     criar_condominio,
@@ -313,3 +314,66 @@ class ConfirmacaoComSugestoesTests(BaseDaCompraPelaNota):
         self.assertNotContains(resposta, "id_comprada_por_outra_pessoa")
         self.assertNotContains(resposta, "id_precisa_reembolso")
         self.assertNotContains(resposta, "data-reembolso-pessoa")
+
+
+class TelaDoRascunhoTests(BaseDaCompraPelaNota):
+    """O rascunho mostra o que a nota leu, em vez de parecer vazio."""
+
+    NOTA_COMPLETA = "\n".join(
+        [
+            "FORNECEDOR: Casa das Bombas Ltda",
+            "CNPJ: 11.222.333/0001-81",
+            "DATA DA COMPRA: 15/11/2026",
+            "VALOR TOTAL DA NOTA: R$ 541,00",
+        ]
+    )
+    NOTA_COM_ITEM = "\n".join(
+        [
+            "FORNECEDOR: Casa das Bombas Ltda",
+            "CNPJ: 11.222.333/0001-81",
+            "VALOR TOTAL DA NOTA: R$ 12,50",
+            "ITEM: Lampada LED | QTD: 2 | VALOR UNITARIO: 6,25 | TOTAL: 12,50",
+        ]
+    )
+
+    def _detalhe(self, compra):
+        return self.client.get(reverse("compras:detalhe", args=[compra.pk]))
+
+    def _compra_pela_nota(self, texto):
+        demanda = self._demanda()
+        self._postar(demanda, pdf_textual(texto))
+        return Compra.objects.get()
+
+    def test_o_titulo_do_rascunho_traz_o_que_a_nota_leu(self):
+        compra = self._compra_pela_nota(self.NOTA_COMPLETA)
+
+        resposta = self._detalhe(compra)
+
+        self.assertContains(
+            resposta, "Casa das Bombas Ltda · R$ 541,00 · 15/11/2026"
+        )
+        self.assertContains(resposta, "Rascunho")
+        self.assertNotContains(resposta, "Sem data")
+
+    def test_os_itens_sugeridos_aparecem_na_grade(self):
+        compra = self._compra_pela_nota(self.NOTA_COM_ITEM)
+
+        resposta = self._detalhe(compra)
+
+        self.assertContains(resposta, "Lampada LED")
+        self.assertContains(resposta, "sugerido pela nota")
+        self.assertContains(resposta, "Item novo")
+        self.assertNotContains(resposta, "Nenhum item ainda")
+
+    def test_sem_leitura_o_titulo_e_o_vazio_continuam(self):
+        compra = criar_compra(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            data_compra=None,
+            numero_documento="NF-1",
+        )
+
+        resposta = self._detalhe(compra)
+
+        self.assertContains(resposta, "Compra · sem data")
+        self.assertContains(resposta, "Nenhum item ainda")

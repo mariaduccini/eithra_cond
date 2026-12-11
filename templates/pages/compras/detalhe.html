@@ -5,7 +5,7 @@
    Enquanto é rascunho, as linhas podem ser montadas; ao confirmar, a compra
    passa a valer e movimenta o estoque. Confirmar e cancelar são decisões. #}
 
-{% block title %}Compra de {{ compra.data }} · Eithra{% endblock %}
+{% block title %}{{ compra.titulo }} · Eithra{% endblock %}
 
 {% block content %}
   <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-4">
@@ -15,13 +15,10 @@
         class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-1">
         <i class="bx bx-chevron-left" aria-hidden="true"></i> Compras
       </a>
-      <h1 class="h4 mb-1">Compra de {{ compra.data }}</h1>
+      <h1 class="h4 mb-1">{{ compra.titulo }}</h1>
       <div class="d-flex flex-wrap align-items-center gap-2">
         <span class="badge bg-label-{{ compra.status_tom }}">{{ compra.status }}</span>
         <span class="text-body-secondary small">{{ compra.condominio }}</span>
-        {% if compra.fornecedor %}
-          <span class="text-body-secondary small">· {{ compra.fornecedor }}</span>
-        {% endif %}
       </div>
     </div>
 
@@ -32,7 +29,7 @@
           class="btn btn-primary"
           data-bs-toggle="modal"
           data-bs-target="#confirmar-compra">
-          <i class="bx bx-check-circle me-1" aria-hidden="true"></i> Confirmar compra
+          <i class="bx bx-check-circle me-1" aria-hidden="true"></i> Conferir e confirmar
         </button>
       {% endif %}
       {% if pode_editar %}
@@ -49,10 +46,12 @@
       {% if pode_cancelar %}
         <button
           type="button"
-          class="btn btn-label-danger"
+          class="btn btn-icon btn-text-danger rounded-pill"
           data-bs-toggle="modal"
-          data-bs-target="#cancelar-compra">
-          Cancelar compra
+          data-bs-target="#cancelar-compra"
+          title="Cancelar compra"
+          aria-label="Cancelar compra">
+          <i class="bx bx-x" aria-hidden="true"></i>
         </button>
       {% endif %}
     </div>
@@ -271,6 +270,12 @@
                       <tr>
                         <td>
                           <span class="fw-medium">{{ item.descricao|default:"Item sem descrição" }}</span>
+                          <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                            {% if item.caso %}
+                              <span class="badge bg-label-{{ item.caso_tom }}">{{ item.caso }}</span>
+                            {% endif %}
+                            <span class="eithra-lido-arquivo">sugerido pela nota</span>
+                          </div>
                           {% if item.ja_incluido %}
                             <div class="text-body-secondary small">Já incluído na compra</div>
                           {% endif %}
@@ -294,61 +299,95 @@
 
   {% if documentos_compra or pode_editar %}
     <section class="card mt-4">
-      <div class="card-header">
+      <div class="card-body py-3">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-          <div>
-            <h2 class="h5 mb-1">Documento e leitura da compra</h2>
-            <p class="text-body-secondary small mb-0">
-              Escolha o arquivo ou tire uma foto: o envio e a leitura começam sozinhos.
-              As sugestões ficam guardadas e separadas dos dados confirmados da compra.
-            </p>
-          </div>
-          {% if pode_editar %}
-            <form
-              method="post"
-              enctype="multipart/form-data"
-              action="{% url 'compras:adicionar_documento' compra.pk %}"
-              data-upload-documento
-              class="d-flex flex-wrap align-items-center gap-2">
-              {% csrf_token %}
-              {{ formulario_documento.condominio }}
-              {{ formulario_documento.tipo_documento }}
-              <input
-                type="file"
-                name="arquivo"
-                id="id_arquivo"
-                class="visually-hidden"
-                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                required>
-              <label
-                class="btn btn-label-primary btn-sm mb-0"
-                for="id_arquivo"
-                data-captura="imagem">
-                <i class="bx bx-camera me-1" aria-hidden="true"></i> Tirar foto
-              </label>
-              <label
-                class="btn btn-label-secondary btn-sm mb-0"
-                for="id_arquivo"
-                data-captura="arquivo">
-                <i class="bx bx-upload me-1" aria-hidden="true"></i> Escolher arquivo
-              </label>
-              <noscript>
-                <button type="submit" class="btn btn-label-primary btn-sm">
-                  Anexar PDF ou imagem
-                </button>
-              </noscript>
-            </form>
+          <button
+            type="button"
+            class="btn btn-text-secondary p-0 text-start d-flex flex-wrap align-items-center gap-2"
+            data-bs-toggle="collapse"
+            data-bs-target="#leitura-da-compra"
+            aria-expanded="false"
+            aria-controls="leitura-da-compra">
+            <i class="bx bx-chevron-right" aria-hidden="true"></i>
+            <span class="fw-medium">Documento e leitura da compra</span>
+            {% if documentos_compra %}
+              <span class="text-body-secondary small">
+                {{ documentos_compra.0.registro.get_tipo_documento_display }} ·
+                {{ documentos_compra.0.registro.get_status_leitura_display }} em
+                {{ documentos_compra.0.registro.criado_em|date:"d/m H:i" }}
+              </span>
+            {% endif %}
+          </button>
+          {% if documentos_compra %}
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <a
+                href="{% url 'compras:baixar_documento' compra.pk documentos_compra.0.registro.pk %}"
+                class="btn btn-sm btn-text-secondary">
+                <i class="bx bx-download" aria-hidden="true"></i> Abrir
+              </a>
+              {% if pode_editar %}
+                <form
+                  method="post"
+                  action="{% url 'compras:reprocessar_documento' compra.pk documentos_compra.0.registro.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-text-secondary">
+                    <i class="bx bx-refresh" aria-hidden="true"></i> processar de novo
+                  </button>
+                </form>
+              {% endif %}
+            </div>
           {% endif %}
         </div>
-        {% if pode_editar %}
-          <div
-            class="small text-body-secondary mt-2"
-            data-upload-status
-            hidden
-            role="status"
-            aria-live="polite"></div>
-        {% endif %}
-      </div>
+
+        <div class="collapse" id="leitura-da-compra">
+          {% if pode_editar %}
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mt-3">
+              <p class="text-body-secondary small mb-0">
+                Escolha o arquivo ou tire uma foto: o envio e a leitura começam sozinhos.
+                As sugestões ficam guardadas e separadas dos dados confirmados da compra.
+              </p>
+              <form
+                method="post"
+                enctype="multipart/form-data"
+                action="{% url 'compras:adicionar_documento' compra.pk %}"
+                data-upload-documento
+                class="d-flex flex-wrap align-items-center gap-2">
+                {% csrf_token %}
+                {{ formulario_documento.condominio }}
+                {{ formulario_documento.tipo_documento }}
+                <input
+                  type="file"
+                  name="arquivo"
+                  id="id_arquivo"
+                  class="visually-hidden"
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                  required>
+                <label
+                  class="btn btn-label-primary btn-sm mb-0"
+                  for="id_arquivo"
+                  data-captura="imagem">
+                  <i class="bx bx-camera me-1" aria-hidden="true"></i> Tirar foto
+                </label>
+                <label
+                  class="btn btn-label-secondary btn-sm mb-0"
+                  for="id_arquivo"
+                  data-captura="arquivo">
+                  <i class="bx bx-upload me-1" aria-hidden="true"></i> Escolher arquivo
+                </label>
+                <noscript>
+                  <button type="submit" class="btn btn-label-primary btn-sm">
+                    Anexar PDF ou imagem
+                  </button>
+                </noscript>
+              </form>
+            </div>
+            <div
+              class="small text-body-secondary mt-2"
+              data-upload-status
+              hidden
+              role="status"
+              aria-live="polite"></div>
+          {% endif %}
 
       {% for documento in documentos_compra %}
         <div class="card-body border-top">
@@ -386,7 +425,7 @@
             <p class="small text-body-secondary">{{ documento.sugestoes.procedencia }}</p>
           {% endif %}
 
-          {% if documento.sugestoes.aviso_itens %}
+          {% if documento.sugestoes.aviso_itens and not sugestoes_compra.itens %}
             <div class="alert alert-warning py-2" role="status">{{ documento.sugestoes.aviso_itens }}</div>
           {% endif %}
 
@@ -531,6 +570,8 @@
           {% endif %}
         </div>
       {% endfor %}
+      </div>
+      </div>
     </section>
   {% endif %}
 
