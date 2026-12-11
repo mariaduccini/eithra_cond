@@ -188,9 +188,64 @@
                   <span class="badge bg-label-{{ linha.situacao_tom }}">{{ linha.situacao }}</span>
                 </td>
                 <td class="text-end text-nowrap">
-                  {% if linha.acoes %}
-                    <div class="dropdown">
-                      {% include "pages/rotinas/acoes.html" with alvo=linha pontos=1 %}
+                  {% comment %}As ações do dia a dia são ícones sem borda, no padrão das
+                  demandas: o que resolve a linha sem sair dela fica à vista. O
+                  menu de três pontos guarda só o que é raro — editar e adiantar
+                  orçamentos. Quando a linha está vencida, a ação principal
+                  aparece com texto, para não passar despercebida.{% endcomment %}
+                  {% for acao in linha.acoes %}
+                    {% if not acao.menu %}
+                      {% if acao.post %}
+                        <form method="post" action="{{ acao.url }}" class="d-inline">
+                          {% csrf_token %}
+                          {% if acao.principal %}
+                            <button type="submit" class="btn btn-sm btn-label-danger" title="{{ acao.label }}">{{ acao.label }}</button>
+                          {% else %}
+                            <button type="submit" class="eithra-acao-icone" title="{{ acao.label }}" aria-label="{{ acao.label }}">
+                              <i class="bx {{ acao.icon }}" aria-hidden="true"></i>
+                            </button>
+                          {% endif %}
+                        </form>
+                      {% elif acao.principal %}
+                        <a href="{{ acao.url }}" class="btn btn-sm btn-label-danger">{{ acao.label }}</a>
+                      {% else %}
+                        <a href="{{ acao.url }}" class="eithra-acao-icone" title="{{ acao.label }}" aria-label="{{ acao.label }}">
+                          <i class="bx {{ acao.icon }}" aria-hidden="true"></i>
+                        </a>
+                      {% endif %}
+                    {% endif %}
+                  {% endfor %}
+                  {% if linha.tem_menu %}
+                    <div class="dropdown d-inline-block">
+                      <button
+                        type="button"
+                        class="btn btn-icon btn-text-secondary rounded-pill"
+                        data-bs-toggle="dropdown"
+                        data-bs-boundary="viewport"
+                        aria-expanded="false"
+                        aria-label="Mais ações para {{ linha.titulo }}">
+                        <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                      </button>
+                      <ul class="dropdown-menu dropdown-menu-end">
+                        {% for acao in linha.acoes %}
+                          {% if acao.menu %}
+                            <li>
+                              {% if acao.post %}
+                                <form method="post" action="{{ acao.url }}">
+                                  {% csrf_token %}
+                                  <button type="submit" class="dropdown-item">
+                                    <i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}
+                                  </button>
+                                </form>
+                              {% else %}
+                                <a class="dropdown-item" href="{{ acao.url }}">
+                                  <i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}
+                                </a>
+                              {% endif %}
+                            </li>
+                          {% endif %}
+                        {% endfor %}
+                      </ul>
                     </div>
                   {% endif %}
                 </td>
@@ -219,11 +274,63 @@
               <span class="text-body-secondary small">
                 Próxima: {{ linha.proxima }}{% if mostrar_condominio %} · {{ linha.condominio }}{% endif %}
               </span>
-              {% if linha.acoes %}
-                <div class="dropdown">
-                  {% include "pages/rotinas/acoes.html" with alvo=linha %}
-                </div>
-              {% endif %}
+              <div class="d-flex align-items-center gap-1">
+                {% for acao in linha.acoes %}
+                  {% if not acao.menu %}
+                    {% if acao.post %}
+                      <form method="post" action="{{ acao.url }}" class="d-inline">
+                        {% csrf_token %}
+                        {% if acao.principal %}
+                          <button type="submit" class="btn btn-sm btn-label-danger" title="{{ acao.label }}">{{ acao.label }}</button>
+                        {% else %}
+                          <button type="submit" class="eithra-acao-icone" title="{{ acao.label }}" aria-label="{{ acao.label }}">
+                            <i class="bx {{ acao.icon }}" aria-hidden="true"></i>
+                          </button>
+                        {% endif %}
+                      </form>
+                    {% elif acao.principal %}
+                      <a href="{{ acao.url }}" class="btn btn-sm btn-label-danger">{{ acao.label }}</a>
+                    {% else %}
+                      <a href="{{ acao.url }}" class="eithra-acao-icone" title="{{ acao.label }}" aria-label="{{ acao.label }}">
+                        <i class="bx {{ acao.icon }}" aria-hidden="true"></i>
+                      </a>
+                    {% endif %}
+                  {% endif %}
+                {% endfor %}
+                {% if linha.tem_menu %}
+                  <div class="dropdown">
+                    <button
+                      type="button"
+                      class="btn btn-icon btn-text-secondary rounded-pill"
+                      data-bs-toggle="dropdown"
+                      data-bs-boundary="viewport"
+                      aria-expanded="false"
+                      aria-label="Mais ações para {{ linha.titulo }}">
+                      <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                      {% for acao in linha.acoes %}
+                        {% if acao.menu %}
+                          <li>
+                            {% if acao.post %}
+                              <form method="post" action="{{ acao.url }}">
+                                {% csrf_token %}
+                                <button type="submit" class="dropdown-item">
+                                  <i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}
+                                </button>
+                              </form>
+                            {% else %}
+                              <a class="dropdown-item" href="{{ acao.url }}">
+                                <i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}
+                              </a>
+                            {% endif %}
+                          </li>
+                        {% endif %}
+                      {% endfor %}
+                    </ul>
+                  </div>
+                {% endif %}
+              </div>
             </div>
           </div>
         {% endfor %}
@@ -239,6 +346,38 @@
       {% include "components/paginacao.html" with page_obj=pagina_rotinas %}
     </div>
   </div>
+
+  {% if plano_em_edicao and formulario_plano %}
+    {% comment %}Editar o plano sem sair da lista: o formulário abre aqui mesmo,
+    no mesmo modal da tela dos planos, e volta para cá ao salvar. O endereço que
+    abriu a edição sai do caminho, para o filtro da lista não se perder.{% endcomment %}
+    <div
+      class="modal fade show"
+      id="editar-plano-na-lista"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="editar-plano-na-lista-titulo"
+      aria-hidden="false"
+      style="display: block; background-color: rgba(0, 0, 0, 0.5);">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" method="post" action="{% url 'manutencoes:editar_plano' plano_em_edicao.pk %}" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="volta" value="{{ volta_da_listagem }}">
+          <div class="modal-header">
+            <h5 class="modal-title" id="editar-plano-na-lista-titulo">Editar plano preventivo</h5>
+            <a class="btn-close" href="{{ volta_da_listagem }}" aria-label="Fechar"></a>
+          </div>
+          <div class="modal-body">
+            {% include "pages/manutencoes/_campos_do_plano.html" with formulario=formulario_plano prefixo="repete-plano-rotinas" %}
+          </div>
+          <div class="modal-footer">
+            <a class="btn btn-label-secondary" href="{{ volta_da_listagem }}">Cancelar</a>
+            <button type="submit" class="btn btn-primary">Salvar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% endif %}
 
   {% if pode_criar and formulario_rotina %}
     {% comment %}A porta é uma só: quem chega clica em "Nova atividade" e escolhe o

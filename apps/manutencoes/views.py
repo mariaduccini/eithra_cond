@@ -38,6 +38,7 @@ from apps.balancos.permissoes import pode_corrigir_balanco
 from apps.cadastros import foto_referencia
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.comunicacao.constants import TomDoSelo
+from apps.condominios.acesso import condominios_do_usuario
 from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.comunicacao.services import precisa_avisar_normalizacao
 from apps.core import audio
@@ -969,15 +970,34 @@ def criar_plano(request):
     return redirect("rotinas:listagem")
 
 
+def _volta_para_a_lista(volta, plano) -> str:
+    """A lista de atividades programadas com o plano de novo aberto para edição.
+
+    O formulário volta para onde a pessoa estava — e reabre a edição do mesmo
+    plano, para os erros caírem ao lado dos campos, sem trocar de tela.
+    """
+    separador = "&" if "?" in volta else "?"
+    return f"{volta}{separador}abrir=editar_plano&item={plano.pk}"
+
+
 @login_required
 @require_POST
 def editar_plano(request, pk):
     """Atualiza a regra da preventiva. Só quem responde pelo condomínio edita."""
     plano = _plano_para_editar(request, pk)
+    # A edição pode vir da própria lista de atividades programadas: nesse caso a
+    # pessoa nunca sai da tela, e o formulário volta para onde ela estava.
+    volta = request.POST.get("volta", "")
+    de_rotinas = volta.startswith("/rotinas/")
     formulario = PlanoPreventivoForm(
         request.POST, condominio=plano.condominio, plano=plano
     )
     if not formulario.is_valid():
+        if de_rotinas:
+            for erros in formulario.errors.values():
+                for erro in erros:
+                    messages.error(request, erro)
+            return redirect(_volta_para_a_lista(volta, plano))
         return _render_planos(
             request,
             _condominios_para_ver(request),
@@ -1007,6 +1027,8 @@ def editar_plano(request, pk):
             )
     except ErroDeManutencao as erro:
         messages.error(request, str(erro))
+        if de_rotinas:
+            return redirect(_volta_para_a_lista(volta, plano))
         return _render_planos(
             request,
             _condominios_para_ver(request),
@@ -1017,6 +1039,8 @@ def editar_plano(request, pk):
         )
 
     messages.success(request, "Plano preventivo atualizado.")
+    if de_rotinas:
+        return redirect(volta)
     return redirect("manutencoes:planos")
 
 
@@ -1033,6 +1057,41 @@ def pedir_orcamentos_do_plano(request, pk):
     return redirect(
         reverse("manutencoes:detalhe", args=[ocorrencia.pk]) + "#orcamentos"
     )
+
+
+@login_required
+@require_POST
+def avisar_moradores_do_plano(request, pk):
+    """Leva a ocorrência do plano para a tela do comunicado.
+
+    Avisar moradores é escrever comunicado: a porta é a mesma de quem cria
+    comunicado, e a decisão fica no backend. O plano é resolvido entre os
+    condomínios em que a pessoa tem vínculo — quem só tem vínculo operacional
+    conhece a existência, mas não escreve aos moradores, e é recusado com 403.
+    A ocorrência aberta mais antiga é a vez em campo; sem ela, o comunicado
+    nasce da próxima vez, gerada na hora.
+    """
+    plano = _obter_ou_404(
+        PlanoPreventivo.objects.select_related("condominio").filter(
+            condominio__in=condominios_do_usuario(request.user)
+        ),
+        pk,
+    )
+    if not pode_criar_comunicacao(request.user, plano.condominio):
+        raise PermissionDenied(
+            "Esta pessoa não escreve comunicado neste condomínio."
+        )
+
+    ocorrencia = (
+        Manutencao.objects.filter(plano_preventivo=plano)
+        .abertas()
+        .order_by("competencia_preventiva")
+        .first()
+    )
+    if ocorrencia is None:
+        ocorrencia = ocorrencia_para_orcamentos(plano=plano, usuario=request.user)
+
+    return redirect(reverse("comunicacao:criar") + f"?manutencao={ocorrencia.pk}")
 
 
 def _aplicar_modelo_escolhido(*, plano, dados, usuario) -> None:
@@ -1988,6 +2047,12 @@ def _base_da_listagem(request, condominios, filtros):
     # lista dele poder ser aberta direto da lista de demandas.
     if request.GET.get("sem_demanda") == "1":
         queryset = queryset.filter(demanda_origem__isnull=True)
+
+    # Ver as ocorrências de um plano: a lista abre recortada pelo plano
+    # preventivo, vinda da lista de atividades programadas.
+    plano_pedido = request.GET.get("plano")
+    if plano_pedido and _eh_uuid(plano_pedido):
+        queryset = queryset.filter(plano_preventivo_id=plano_pedido)
 
     return queryset
 

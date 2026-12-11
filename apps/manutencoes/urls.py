@@ -23,6 +23,11 @@ urlpatterns = [
         views.pedir_orcamentos_do_plano,
         name="pedir_orcamentos_do_plano",
     ),
+    path(
+        "planos/<uuid:pk>/avisar-moradores/",
+        views.avisar_moradores_do_plano,
+        name="avisar_moradores_do_plano",
+    ),
     # A biblioteca de modelos de conferência vive dentro das preventivas: é uma
     # configuração estrutural do condomínio, não um módulo próprio.
     path(

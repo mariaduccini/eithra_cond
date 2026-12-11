@@ -28,16 +28,21 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
+from apps.comunicacao.permissoes import (
+    condominios_para_criar as condominios_para_comunicar,
+)
 from apps.core import audio
 from apps.core.detalhe import destaque_da_linha
 from apps.core.filtros import quantos_filtros, tem_filtros
 from apps.core.paginacao import paginar_do_pedido
 from apps.estoque.permissoes import pode_ver_estoque
 from apps.estoque.services import material_da_ocorrencia
-from apps.manutencoes.models import PlanoPreventivo
+from apps.manutencoes.forms import PlanoPreventivoForm
+from apps.manutencoes.models import Manutencao, PlanoPreventivo
 from apps.manutencoes.permissoes import (
     condominios_para_criar as condominios_para_criar_plano,
 )
+from apps.manutencoes.views import _iniciais_do_plano, _plano_pedido_para_editar
 
 from .biblioteca import (
     ErroDeBiblioteca,
@@ -961,6 +966,19 @@ def _cadastros_ativos_entre(modelo, condominios):
     return modelo.objects.filter(condominio__in=condominios, ativo=True)
 
 
+def _volta_da_listagem(request) -> str:
+    """A lista como a pessoa a abriu, sem o pedido de edição do plano.
+
+    Serve ao formulário do plano, que volta para cá ao salvar: o que estava
+    filtrado continua filtrado, e o parâmetro que abriu o modal sai do caminho.
+    """
+    parametros = request.GET.copy()
+    parametros.pop("abrir", None)
+    parametros.pop("item", None)
+    consulta = parametros.urlencode()
+    return f"{request.path}?{consulta}" if consulta else request.path
+
+
 def _render_listagem(request, condominios, *, formulario=None, modal=None, status=200):
     """Monta a lista única de atividades programadas.
 
@@ -986,6 +1004,20 @@ def _render_listagem(request, condominios, *, formulario=None, modal=None, statu
     if formulario is None and pode_criar:
         formulario = RotinaForm(condominios=pode_criar_condominios)
 
+    # Editar o plano sem sair da lista: quando o endereço pede a edição de um
+    # plano que a pessoa pode editar, o formulário abre aqui mesmo, no modal.
+    # O que ela não pode editar simplesmente não abre — a lista aparece inteira.
+    plano_em_edicao = None
+    formulario_plano = None
+    if request.GET.get("abrir") == "editar_plano":
+        plano_em_edicao = _plano_pedido_para_editar(request)
+        if plano_em_edicao is not None:
+            formulario_plano = PlanoPreventivoForm(
+                condominio=plano_em_edicao.condominio,
+                plano=plano_em_edicao,
+                initial=_iniciais_do_plano(plano_em_edicao),
+            )
+
     contexto = {
         "rotinas": list(pagina_rotinas),
         "pagina_rotinas": pagina_rotinas,
@@ -998,6 +1030,9 @@ def _render_listagem(request, condominios, *, formulario=None, modal=None, statu
         "modal_aberto": modal,
         "mostrar_condominio": condominios.count() > 1,
         "resumo_da_rotina": RESUMO_DA_ROTINA,
+        "plano_em_edicao": plano_em_edicao,
+        "formulario_plano": formulario_plano,
+        "volta_da_listagem": _volta_da_listagem(request),
         # A origem vem do formulário já limpo: é a mesma leitura que recortou a
         # lista, para o chip aceso nunca discordar do que está na tela.
         "origem_escolhida": (
@@ -1747,7 +1782,13 @@ def _acoes_da_rotina(rotina, usuario):
     acoes = []
     if pode_editar_rotina(usuario, rotina):
         acoes.append(
-            {"label": "Editar", "icon": "bx-pencil", "url": f"{destino}?abrir=editar", "post": False}
+            {
+                "label": "Editar",
+                "icon": "bx-pencil",
+                "url": f"{destino}?abrir=editar",
+                "post": False,
+                "menu": True,
+            }
         )
     if pode_gerar_execucao(usuario, rotina):
         acoes.append(
@@ -1765,6 +1806,7 @@ def _acoes_da_rotina(rotina, usuario):
                 "icon": "bx-block" if rotina.ativo else "bx-check-circle",
                 "url": reverse("rotinas:alternar_ativo", args=[rotina.pk]),
                 "post": True,
+                "menu": True,
             }
         )
     return acoes
@@ -1773,6 +1815,7 @@ def _acoes_da_rotina(rotina, usuario):
 def _rotina_para_tela(rotina, usuario=None) -> dict:
     """A rotina como a linha da lista precisa dela."""
     situacao, tom = _situacao_da_rotina(rotina)
+    acoes = _acoes_da_rotina(rotina, usuario)
     return {
         "pk": rotina.pk,
         "titulo": rotina.titulo,
@@ -1787,7 +1830,8 @@ def _rotina_para_tela(rotina, usuario=None) -> dict:
         "situacao_tom": tom,
         "ativo": rotina.ativo,
         "destaque": destaque_da_linha(tom, encerrada=not rotina.ativo),
-        "acoes": _acoes_da_rotina(rotina, usuario),
+        "acoes": acoes,
+        "tem_menu": any(acao.get("menu") for acao in acoes),
         # O que a lista única precisa além da linha da rotina: a origem, o
         # endereço que abre a ficha e as chaves que só a ordenação usa.
         "tipo_chave": "rotina",
@@ -1836,26 +1880,114 @@ def _situacao_do_plano(plano):
 
 
 def _acoes_do_plano(plano, usuario) -> list[dict]:
-    """As ações da linha do plano — hoje, só abrir a edição onde ela vive."""
+    """As ações da linha do plano na lista única.
+
+    O plano era só "Editar", e a edição vivia na tela dos planos. Agora a linha
+    resolve o que é do dia a dia sem sair dela: registrar o serviço feito, ver as
+    ocorrências do plano, avisar os moradores e adiantar os orçamentos. Editar a
+    regra abre o modal aqui mesmo. Quem não responde pelo condomínio não vê ação
+    nenhuma — o menu pode esconder o que não serve.
+    """
     if usuario is None:
         return []
     if not condominios_para_criar_plano(usuario).filter(
         pk=plano.condominio_id
     ).exists():
         return []
-    return [
+
+    vencido = bool(
+        plano.ativo
+        and plano.proxima_data_prevista
+        and plano.proxima_data_prevista < timezone.localdate()
+    )
+    ocorrencia = (
+        Manutencao.objects.filter(plano_preventivo=plano)
+        .abertas()
+        .order_by("competencia_preventiva")
+        .first()
+    )
+
+    acoes: list[dict] = []
+
+    # Registrar o serviço feito: a ocorrência aberta mais antiga é a vez em
+    # campo. Sem ocorrência aberta e com o plano vencido, o que falta é gerar a
+    # vez — a mesma rota do "Pedir orçamentos". Nada vencido, nada a fazer agora.
+    if ocorrencia is not None:
+        acoes.append(
+            {
+                "label": "Registrar feito",
+                "icon": "bx-check-circle",
+                "url": f"{reverse('manutencoes:detalhe', args=[ocorrencia.pk])}"
+                "?abrir=execucao",
+                "post": False,
+                "principal": vencido,
+            }
+        )
+    elif vencido:
+        acoes.append(
+            {
+                "label": "Gerar e registrar",
+                "icon": "bx-check-circle",
+                "url": reverse(
+                    "manutencoes:pedir_orcamentos_do_plano", args=[plano.pk]
+                ),
+                "post": True,
+                "principal": True,
+            }
+        )
+
+    acoes.append(
+        {
+            "label": "Ver ocorrências",
+            "icon": "bx-history",
+            "url": f"{reverse('manutencoes:listagem')}?plano={plano.pk}",
+            "post": False,
+        }
+    )
+
+    # Avisar moradores: o comunicado nasce da ocorrência do plano, com a
+    # sugestão de texto pronta. Só quem pode escrever comunicado vê o megafone.
+    if condominios_para_comunicar(usuario).filter(pk=plano.condominio_id).exists():
+        acoes.append(
+            {
+                "label": "Avisar moradores",
+                "icon": "bx-bullhorn",
+                "url": reverse(
+                    "manutencoes:avisar_moradores_do_plano", args=[plano.pk]
+                ),
+                "post": True,
+            }
+        )
+
+    # As do menu: editar a regra sem sair da lista e adiantar os orçamentos.
+    acoes.append(
         {
             "label": "Editar",
             "icon": "bx-pencil",
-            "url": f"{reverse('manutencoes:planos')}?abrir=editar&item={plano.pk}",
+            "url": f"{reverse('rotinas:listagem')}?abrir=editar_plano&item={plano.pk}",
             "post": False,
+            "menu": True,
         }
-    ]
+    )
+    if not plano.fornecedor_id and plano.ativo:
+        acoes.append(
+            {
+                "label": "Pedir orçamentos",
+                "icon": "bx-receipt",
+                "url": reverse(
+                    "manutencoes:pedir_orcamentos_do_plano", args=[plano.pk]
+                ),
+                "post": True,
+                "menu": True,
+            }
+        )
+    return acoes
 
 
 def _plano_para_a_lista(plano, usuario=None) -> dict:
     """O plano como a linha da lista única precisa dele."""
     situacao, tom = _situacao_do_plano(plano)
+    acoes = _acoes_do_plano(plano, usuario)
     return {
         "pk": plano.pk,
         "titulo": plano.titulo,
@@ -1870,10 +2002,12 @@ def _plano_para_a_lista(plano, usuario=None) -> dict:
         "situacao_tom": tom,
         "ativo": plano.ativo,
         "destaque": destaque_da_linha(tom, encerrada=not plano.ativo),
-        "acoes": _acoes_do_plano(plano, usuario),
+        "acoes": acoes,
+        "tem_menu": any(acao.get("menu") for acao in acoes),
         "tipo_chave": "plano",
         "origem_rotulo": "Manutenção de equipamento",
-        "url": f"{reverse('manutencoes:planos')}?abrir=editar&item={plano.pk}",
+        # A linha inteira leva à edição do plano, na própria lista.
+        "url": f"{reverse('rotinas:listagem')}?abrir=editar_plano&item={plano.pk}",
         "parece_repetida": False,
         "parecida_com": "",
         "equipamento_id": plano.equipamento_id,

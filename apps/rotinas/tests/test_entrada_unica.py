@@ -140,14 +140,16 @@ class ListaUnificadaTests(BaseDaEntradaUnica):
 
         self.assertEqual(linhas[0]["titulo"], "Plano vencido")
 
-    def test_plano_abre_a_edicao_onde_ela_vive(self):
+    def test_plano_abre_a_edicao_na_propria_lista(self):
         plano = self._plano()
 
         _, linhas = self._linhas(origem="manutencao")
 
+        # A edição da regra não tira mais a pessoa da lista: o mesmo endereço
+        # abre o modal aqui, e a linha leva para ele.
         self.assertEqual(
             linhas[0]["url"],
-            f"{reverse('manutencoes:planos')}?abrir=editar&item={plano.pk}",
+            f"{reverse('rotinas:listagem')}?abrir=editar_plano&item={plano.pk}",
         )
 
 
