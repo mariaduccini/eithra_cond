@@ -33,6 +33,13 @@ urlpatterns = [
     path("<uuid:pk>/sugerir-plano/", views.sugerir_para_plano, name="sugerir_plano"),
     path("<uuid:pk>/atualizar/", views.atualizar, name="atualizar"),
     path("<uuid:pk>/concluir/", views.concluir, name="concluir"),
+    # Registrar, da própria demanda, a compra que ela pediu: a nota é a entrada.
+    # Escreve, e por isso chega por POST.
+    path(
+        "<uuid:pk>/registrar-compra/",
+        views.registrar_compra,
+        name="registrar_compra",
+    ),
     path("<uuid:pk>/situacao/", views.mudar_status, name="mudar_status"),
     # O andamento de um lugar da demanda: o ícone que percorre pendente, feito
     # e não precisou. É um POST porque move o estado de um alvo.

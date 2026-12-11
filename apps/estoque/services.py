@@ -493,12 +493,29 @@ def _lembrar_compra_na_demanda(compra: Compra, usuario) -> None:
 
 
 @transaction.atomic
-def criar_compra_com_documento(*, condominio, criado_por, arquivo, tipo_documento):
-    """Cria o rascunho e seu documento juntos, sem deixar compra incompleta."""
+def criar_compra_com_documento(
+    *,
+    condominio,
+    criado_por,
+    arquivo,
+    tipo_documento,
+    demanda_origem=None,
+    manutencao_origem=None,
+    observacao: str = "",
+):
+    """Cria o rascunho e seu documento juntos, sem deixar compra incompleta.
+
+    Quando a nota chega de uma demanda ou de uma manutenção, a compra já nasce
+    sabendo de onde veio: a origem, o vínculo e a observação entram no mesmo
+    passo. A leitura do documento não decide nada disso — ela só sugere.
+    """
     compra = criar_compra(
         condominio=condominio,
         criado_por=criado_por,
         data_compra=None,
+        observacao=observacao,
+        manutencao_origem=manutencao_origem,
+        demanda_origem=demanda_origem,
         tem_documento=True,
     )
     documento = adicionar_documento_compra(

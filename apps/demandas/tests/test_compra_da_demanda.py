@@ -99,7 +99,7 @@ class ConcluirERegistrarTests(BaseDaCompraDaDemanda):
         self.assertEqual(resposta.status_code, 302)
         self.assertEqual(
             resposta.url,
-            f"{reverse('compras:listagem')}?abrir=manual&demanda={demanda.pk}",
+            f"{reverse('demandas:detalhe', args=[demanda.pk])}?abrir=compra",
         )
         demanda.refresh_from_db()
         self.assertEqual(demanda.status, StatusDemanda.CONCLUIDA)

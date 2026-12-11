@@ -1,0 +1,217 @@
+"""A compra que a demanda registra começando pela nota.
+
+O atalho "Registrar compra" da demanda abre um modal curto no próprio detalhe: a
+entrada é o arquivo. Com nota, o mesmo serviço de importação da tela de compras
+guarda o arquivo, roda a leitura local e leva à conferência — a compra já nasce
+ligada à demanda. Sem nota, bastam valor e fornecedor. Em nenhum dos caminhos a
+tela pergunta Documento, Observação nem Manutenção de origem: a data é hoje, a
+observação é o título da demanda e a manutenção ligada vem sozinha. Nenhum dado
+real entra aqui.
+"""
+from datetime import date
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.test import TestCase
+from django.urls import reverse
+
+from apps.balancos.tests.apoio import StorageDeMentira, pdf_textual
+from apps.condominios.constants import Papel
+from apps.estoque.constants import StatusCompra
+from apps.estoque.models import Compra, DocumentoCompra
+from apps.estoque.tests.apoio import (
+    criar_condominio,
+    criar_fornecedor,
+    criar_pessoa,
+    criar_vinculo,
+)
+from apps.demandas.services import criar_demanda
+from apps.manutencoes.services import criar_manutencao
+
+NOTA = "\n".join(
+    [
+        "FORNECEDOR: Casa das Bombas Ltda",
+        "CNPJ: 11.222.333/0001-81",
+        "VALOR TOTAL DA NOTA: R$ 541,00",
+    ]
+)
+
+
+class BaseDaCompraPelaNota(TestCase):
+    """Uma gestão ligada ao condomínio, uma demanda e o storage de mentira."""
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+        self.client.force_login(self.gestao)
+        self.storage = StorageDeMentira("documentos-compras")
+        patcher = patch(
+            "apps.estoque.services._provedor_documentos_compra",
+            return_value=self.storage,
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _demanda(self, **campos):
+        base = {
+            "condominio": self.condominio,
+            "criado_por": self.gestao,
+            "titulo": "Comprar lâmpadas para o corredor",
+        }
+        base.update(campos)
+        return criar_demanda(**base)
+
+    def _abrir_detalhe(self, demanda):
+        return self.client.get(reverse("demandas:detalhe", args=[demanda.pk]))
+
+    def _postar(self, demanda, arquivo, **extra):
+        dados = {}
+        if arquivo is not None:
+            dados["arquivo"] = arquivo
+        dados.update(extra)
+        return self.client.post(
+            reverse("demandas:registrar_compra", args=[demanda.pk]), dados
+        )
+
+
+class ModalCurtoDaDemandaTests(BaseDaCompraPelaNota):
+    """O detalhe da demanda começa pela nota: arquivo à vista, formulário atrás."""
+
+    def test_o_detalhe_traz_o_modal_com_area_de_arquivo(self):
+        demanda = self._demanda()
+
+        resposta = self._abrir_detalhe(demanda)
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, 'type="file"')
+        self.assertContains(resposta, 'name="arquivo"')
+        self.assertContains(
+            resposta, reverse("demandas:registrar_compra", args=[demanda.pk])
+        )
+        self.assertContains(resposta, "Não tenho nota")
+        self.assertContains(resposta, "Paguei no meu cartão (reembolso)")
+
+    def test_o_modal_nao_pergunta_documento_observacao_nem_manutencao(self):
+        demanda = self._demanda()
+
+        resposta = self._abrir_detalhe(demanda)
+
+        self.assertNotContains(resposta, "id_numero_documento")
+        self.assertNotContains(resposta, "id_observacao")
+        self.assertNotContains(resposta, "id_manutencao_origem")
+        self.assertNotContains(resposta, "Manutenção de origem")
+
+
+class NotaDaDemandaTests(BaseDaCompraPelaNota):
+    """Com a nota, a compra nasce ligada e a leitura leva à conferência."""
+
+    def test_a_nota_guarda_a_compra_ligada_e_leva_a_conferencia(self):
+        demanda = self._demanda()
+
+        resposta = self._postar(demanda, pdf_textual(NOTA))
+
+        self.assertEqual(resposta.status_code, 302)
+        compra = Compra.objects.get()
+        self.assertEqual(resposta.url, reverse("compras:detalhe", args=[compra.pk]))
+        self.assertEqual(compra.demanda_origem_id, demanda.pk)
+        self.assertEqual(compra.status, StatusCompra.RASCUNHO)
+        documento = DocumentoCompra.objects.get(compra=compra)
+        self.assertIn(documento.storage_key, self.storage.objetos)
+
+    def test_a_observacao_e_o_titulo_e_a_manutencao_vem_sozinha(self):
+        demanda = self._demanda(titulo="Comprar lâmpadas para o corredor")
+        manutencao = criar_manutencao(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="Trocar a fiação do corredor",
+            demanda_origem=demanda,
+        )
+
+        self._postar(demanda, pdf_textual(NOTA))
+
+        compra = Compra.objects.get()
+        self.assertEqual(compra.observacao, "Comprar lâmpadas para o corredor")
+        self.assertEqual(compra.manutencao_origem_id, manutencao.pk)
+
+    def test_o_detalhe_da_demanda_mostra_a_compra_registrada(self):
+        demanda = self._demanda()
+
+        self._postar(demanda, pdf_textual(NOTA))
+        compra = Compra.objects.get()
+
+        resposta = self._abrir_detalhe(demanda)
+        self.assertContains(resposta, "Compra registrada")
+        self.assertContains(resposta, reverse("compras:detalhe", args=[compra.pk]))
+
+
+class SemNotaDaDemandaTests(BaseDaCompraPelaNota):
+    """Sem nota, bastam valor e fornecedor — a compra continua ligada à demanda."""
+
+    def test_sem_nota_cria_a_compra_ligada_com_a_linha_do_valor(self):
+        demanda = self._demanda()
+        fornecedor = criar_fornecedor(self.condominio, "Elétrica Central")
+
+        resposta = self._postar(
+            demanda,
+            None,
+            **{
+                "condominio": str(self.condominio.pk),
+                "data_compra": date.today().isoformat(),
+                "valor_total": "89,90",
+                "fornecedor": str(fornecedor.pk),
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 302)
+        compra = Compra.objects.get()
+        self.assertEqual(compra.demanda_origem_id, demanda.pk)
+        self.assertEqual(compra.fornecedor_id, fornecedor.pk)
+        self.assertEqual(compra.observacao, demanda.titulo)
+        self.assertEqual(compra.itens.get().valor_total, Decimal("89.90"))
+
+    def test_sem_nota_pago_no_cartao_registra_reembolso(self):
+        demanda = self._demanda()
+
+        self._postar(
+            demanda,
+            None,
+            **{
+                "condominio": str(self.condominio.pk),
+                "data_compra": date.today().isoformat(),
+                "valor_total": "89,90",
+                "pago_no_meu_cartao": "on",
+            },
+        )
+
+        compra = Compra.objects.get()
+        self.assertTrue(compra.precisa_reembolso)
+        self.assertEqual(compra.reembolso_para, self.gestao)
+
+
+class PermissaoDaCompraPelaNotaTests(BaseDaCompraPelaNota):
+    """A operação vê a demanda, mas não abre compra por ela."""
+
+    def _operacional(self):
+        operacional = criar_pessoa("operacional@exemplo.test", "Operacional")
+        criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
+        return operacional
+
+    def test_quem_nao_pode_registrar_compra_nao_ve_o_atalho(self):
+        demanda = self._demanda()
+        self.client.force_login(self._operacional())
+
+        resposta = self._abrir_detalhe(demanda)
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertNotContains(resposta, 'name="arquivo"')
+        self.assertNotContains(resposta, "Não tenho nota")
+
+    def test_quem_nao_pode_registrar_compra_recebe_403(self):
+        demanda = self._demanda()
+        self.client.force_login(self._operacional())
+
+        resposta = self._postar(demanda, pdf_textual(NOTA))
+
+        self.assertEqual(resposta.status_code, 403)
+        self.assertEqual(Compra.objects.count(), 0)

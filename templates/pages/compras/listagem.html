@@ -350,8 +350,10 @@
           </div>
 
           <div class="modal-body">
-            {% comment %}O essencial à vista: valor, data e fornecedor. A origem vem
-            como etiqueta, não como campo; o resto fica em "Mais detalhes".{% endcomment %}
+            {% comment %}A entrada é a nota: quem chega pela Compra anexa o
+            arquivo aqui mesmo. Os campos manuais continuam existindo para quem
+            não tem nota — ficam atrás do link. A origem vem como etiqueta, não
+            como campo.{% endcomment %}
             {% if formulario_compra.condominio.is_hidden %}
               {{ formulario_compra.condominio }}
             {% else %}
@@ -368,61 +370,79 @@
               </div>
             {% endif %}
 
-            <div class="row g-3 mb-3">
-              <div class="col-6">
-                <label class="form-label" for="{{ formulario_compra.valor_total.id_for_label }}">{{ formulario_compra.valor_total.label }}</label>
-                {{ formulario_compra.valor_total }}
-                {% for erro in formulario_compra.valor_total.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
-              </div>
-              <div class="col-6">
-                <label class="form-label" for="{{ formulario_compra.data_compra.id_for_label }}">Data</label>
-                {{ formulario_compra.data_compra }}
-                {% for erro in formulario_compra.data_compra.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
-              </div>
+            <div class="border border-dashed rounded p-4 text-center">
+              <i class="bx bx-cloud-upload display-5 text-primary" aria-hidden="true"></i>
+              <label class="form-label d-block mt-2" for="id_arquivo_compra">Foto ou PDF da nota/cupom/recibo</label>
+              <input
+                type="file"
+                name="arquivo"
+                id="id_arquivo_compra"
+                class="form-control"
+                accept="image/*,application/pdf"
+                capture>
+              <div class="form-text">A leitura preenche valor, data e fornecedor — você confere antes de confirmar.</div>
             </div>
 
-            <div class="mb-3">
-              <label class="form-label" for="{{ formulario_compra.fornecedor.id_for_label }}">{{ formulario_compra.fornecedor.label }}</label>
-              {{ formulario_compra.fornecedor }}
-              {% if fornecedores_frequentes %}
-                <div class="d-flex flex-wrap gap-1 mt-2">
-                  {% for fornecedor in fornecedores_frequentes %}
-                    <button type="button" class="eithra-falta-chip eithra-chip-escolha" data-eithra-fornecedor="{{ fornecedor.pk }}" data-eithra-alvo="{{ formulario_compra.fornecedor.id_for_label }}">{{ fornecedor }}</button>
-                  {% endfor %}
-                </div>
-              {% endif %}
-              {% for erro in formulario_compra.fornecedor.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
-            </div>
-
-            <div class="form-check form-switch mb-3">
-              {{ formulario_compra.pago_no_meu_cartao }}
-              <label class="form-check-label" for="{{ formulario_compra.pago_no_meu_cartao.id_for_label }}">{{ formulario_compra.pago_no_meu_cartao.label }}</label>
-            </div>
-
-            <a class="small text-decoration-none d-inline-block" data-bs-toggle="collapse" href="#mais-detalhes-compra" role="button" aria-expanded="false" aria-controls="mais-detalhes-compra">
-              <i class="bx bx-chevron-right" aria-hidden="true"></i>Mais detalhes <span class="text-body-secondary">(nota, manutenção, observação)</span>
+            <a class="small text-decoration-none d-inline-block mt-3" data-bs-toggle="collapse" href="#sem-nota-compra" role="button" aria-expanded="false" aria-controls="sem-nota-compra">
+              <i class="bx bx-chevron-right" aria-hidden="true"></i>Não tenho nota <span class="text-body-secondary">(informar valor e fornecedor)</span>
             </a>
-            <div class="collapse mt-3{% if formulario_compra.numero_documento.errors or formulario_compra.observacao.errors %} show{% endif %}" id="mais-detalhes-compra">
-              <div class="mb-3">
-                <label class="form-label" for="{{ formulario_compra.numero_documento.id_for_label }}">{{ formulario_compra.numero_documento.label }}</label>
-                {{ formulario_compra.numero_documento }}
-                {% for erro in formulario_compra.numero_documento.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
-              </div>
-              <div class="mb-3">
-                <label class="form-label" for="{{ formulario_compra.manutencao_origem.id_for_label }}">{{ formulario_compra.manutencao_origem.label }}</label>
-                {{ formulario_compra.manutencao_origem }}
-              </div>
-              {% if origem_da_compra %}
-                {{ formulario_compra.demanda_origem.as_hidden }}
-              {% else %}
-                <div class="mb-3">
-                  <label class="form-label" for="{{ formulario_compra.demanda_origem.id_for_label }}">{{ formulario_compra.demanda_origem.label }}</label>
-                  {{ formulario_compra.demanda_origem }}
+            <div class="collapse mt-3" id="sem-nota-compra">
+              <div class="row g-3 mb-3">
+                <div class="col-6">
+                  <label class="form-label" for="{{ formulario_compra.valor_total.id_for_label }}">{{ formulario_compra.valor_total.label }}</label>
+                  {{ formulario_compra.valor_total }}
+                  {% for erro in formulario_compra.valor_total.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
                 </div>
-              {% endif %}
-              <div class="mb-0">
-                <label class="form-label" for="{{ formulario_compra.observacao.id_for_label }}">{{ formulario_compra.observacao.label }}</label>
-                {{ formulario_compra.observacao }}
+                <div class="col-6">
+                  <label class="form-label" for="{{ formulario_compra.data_compra.id_for_label }}">Data</label>
+                  {{ formulario_compra.data_compra }}
+                  {% for erro in formulario_compra.data_compra.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
+                </div>
+              </div>
+
+              <div class="mb-3">
+                <label class="form-label" for="{{ formulario_compra.fornecedor.id_for_label }}">{{ formulario_compra.fornecedor.label }}</label>
+                {{ formulario_compra.fornecedor }}
+                {% if fornecedores_frequentes %}
+                  <div class="d-flex flex-wrap gap-1 mt-2">
+                    {% for fornecedor in fornecedores_frequentes %}
+                      <button type="button" class="eithra-falta-chip eithra-chip-escolha" data-eithra-fornecedor="{{ fornecedor.pk }}" data-eithra-alvo="{{ formulario_compra.fornecedor.id_for_label }}">{{ fornecedor }}</button>
+                    {% endfor %}
+                  </div>
+                {% endif %}
+                {% for erro in formulario_compra.fornecedor.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
+              </div>
+
+              <div class="form-check form-switch mb-3">
+                {{ formulario_compra.pago_no_meu_cartao }}
+                <label class="form-check-label" for="{{ formulario_compra.pago_no_meu_cartao.id_for_label }}">{{ formulario_compra.pago_no_meu_cartao.label }}</label>
+              </div>
+
+              <a class="small text-decoration-none d-inline-block" data-bs-toggle="collapse" href="#mais-detalhes-compra" role="button" aria-expanded="false" aria-controls="mais-detalhes-compra">
+                <i class="bx bx-chevron-right" aria-hidden="true"></i>Mais detalhes <span class="text-body-secondary">(documento, manutenção, observação)</span>
+              </a>
+              <div class="collapse mt-3{% if formulario_compra.numero_documento.errors or formulario_compra.observacao.errors %} show{% endif %}" id="mais-detalhes-compra">
+                <div class="mb-3">
+                  <label class="form-label" for="{{ formulario_compra.numero_documento.id_for_label }}">{{ formulario_compra.numero_documento.label }}</label>
+                  {{ formulario_compra.numero_documento }}
+                  {% for erro in formulario_compra.numero_documento.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
+                </div>
+                <div class="mb-3">
+                  <label class="form-label" for="{{ formulario_compra.manutencao_origem.id_for_label }}">{{ formulario_compra.manutencao_origem.label }}</label>
+                  {{ formulario_compra.manutencao_origem }}
+                </div>
+                {% if origem_da_compra %}
+                  {{ formulario_compra.demanda_origem.as_hidden }}
+                {% else %}
+                  <div class="mb-3">
+                    <label class="form-label" for="{{ formulario_compra.demanda_origem.id_for_label }}">{{ formulario_compra.demanda_origem.label }}</label>
+                    {{ formulario_compra.demanda_origem }}
+                  </div>
+                {% endif %}
+                <div class="mb-0">
+                  <label class="form-label" for="{{ formulario_compra.observacao.id_for_label }}">{{ formulario_compra.observacao.label }}</label>
+                  {{ formulario_compra.observacao }}
+                </div>
               </div>
             </div>
           </div>

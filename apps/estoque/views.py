@@ -49,6 +49,7 @@ from .constants import (
     StatusLeituraDocumentoCompra,
     StatusCompra,
     StatusReembolso,
+    TipoDocumentoCompra,
     TipoMovimentacaoEstoque,
 )
 from .forms import (
@@ -618,8 +619,12 @@ def criar_compra_view(request):
 
     arquivo = request.FILES.get("arquivo")
     if arquivo is not None:
+        # O mesmo modal pode chegar sem escolher o tipo (o arquivo vem primeiro,
+        # no topo): sem ele, a nota é tratada como nota fiscal, que é o padrão.
+        dados_post = request.POST.copy()
+        dados_post.setdefault("tipo_documento", TipoDocumentoCompra.NOTA_FISCAL)
         formulario_importacao = ImportarCompraForm(
-            request.POST,
+            dados_post,
             request.FILES,
             condominios=condominios,
         )
@@ -628,12 +633,18 @@ def criar_compra_view(request):
                 request, condominios, formulario=formulario_importacao, status=400
             )
         dados = formulario_importacao.cleaned_data
+        demanda_origem, manutencao_origem = _origem_informada(
+            request, dados["condominio"]
+        )
         try:
             compra, _documento = criar_compra_com_documento(
                 condominio=dados["condominio"],
                 criado_por=request.user,
                 arquivo=arquivo,
                 tipo_documento=dados["tipo_documento"],
+                demanda_origem=demanda_origem,
+                manutencao_origem=manutencao_origem,
+                observacao=(request.POST.get("observacao") or "").strip(),
             )
         except (ErroDeEstoque, ErroDeStorage, ImproperlyConfigured) as erro:
             messages.error(request, str(erro))
@@ -1598,6 +1609,29 @@ def _iniciais_compra_da_origem(request):
             campo: alvo.pk,
         }
     return None
+
+
+def _origem_informada(request, condominio):
+    """A demanda e a manutenção de origem ditas no POST, presas ao condomínio.
+
+    Isto é o par do ``_iniciais_compra_da_origem`` para quem chega por POST: o
+    mesmo modal manual já leva a origem em campos escondidos, e a nota anexada
+    no topo não pode perder esse vínculo. Qualquer alvo que não seja deste
+    condomínio é ignorado.
+    """
+    return (
+        _alvo_do_post(Demanda, request.POST.get("demanda_origem"), condominio),
+        _alvo_do_post(Manutencao, request.POST.get("manutencao_origem"), condominio),
+    )
+
+
+def _alvo_do_post(modelo, valor, condominio):
+    """O registro do condomínio apontado por um id vindo do POST, ou nada."""
+    try:
+        chave = uuid.UUID(str(valor))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return modelo.objects.filter(pk=chave, condominio=condominio).first()
 
 
 def _render_compras(request, condominios, *, formulario=None, modal=None, status=200):

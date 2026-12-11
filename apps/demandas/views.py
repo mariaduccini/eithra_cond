@@ -16,7 +16,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Case, F, IntegerField, Q, Value, When
+from django.db.models import Case, Count, F, IntegerField, Q, Value, When
 from django.http import Http404, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
@@ -35,6 +35,7 @@ from django.views.decorators.http import require_POST
 
 from apps.balancos import vinculos
 from apps.balancos.permissoes import pode_corrigir_balanco
+from apps.cadastros.models import Fornecedor
 from apps.comunicacao.constants import OrigemComunicado, PublicoComunicado, TomDoSelo
 from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.comunicacao.services import criar_comunicacao, precisa_avisar_normalizacao
@@ -46,8 +47,17 @@ from apps.core.arquivos import formatar_tamanho
 from apps.core.filtros import tem_filtros
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.storage import ErroDeStorage
+from apps.estoque.constants import DestinoDoItem, TipoDocumentoCompra
+from apps.estoque.forms import CompraForm
 from apps.estoque.permissoes import pode_criar_compra, pode_ver_estoque
-from apps.estoque.services import material_da_demanda
+from apps.estoque.services import (
+    ErroDeEstoque,
+    adicionar_item_compra,
+    configurar_reembolso_compra,
+    criar_compra,
+    criar_compra_com_documento,
+    material_da_demanda,
+)
 from apps.governanca import acervo
 from apps.governanca.permissoes import pode_gerenciar_acervo, pode_ver_acervo
 from apps.manutencoes.permissoes import pode_criar_manutencao
@@ -1397,13 +1407,111 @@ def concluir(request, pk):
     )
     if negativo:
         messages.warning(request, "Estoque ficou negativo, confira na contagem.")
-    # "Registrar compra agora" conclui e já abre o formulário de compra da
-    # demanda. Quem não pediu isso segue para o histórico, como sempre.
+    # "Registrar compra agora" conclui e já abre o modal curto de compra da
+    # demanda, no próprio detalhe. Quem não pediu isso segue para o histórico,
+    # como sempre.
     if request.POST.get("registrar_compra"):
         return redirect(
-            f"{reverse('compras:listagem')}?abrir=manual&demanda={demanda.pk}"
+            f"{reverse('demandas:detalhe', args=[demanda.pk])}?abrir=compra"
         )
     return redirect(f"{reverse('demandas:detalhe', args=[demanda.pk])}?aba=historico")
+
+
+@login_required
+@require_POST
+def registrar_compra(request, pk):
+    """Registra, da própria demanda, a compra que ela pediu.
+
+    A nota é a entrada: quem tem o papel na mão fotografa ou anexa, e a leitura
+    local preenche o que ela conseguir — a compra nasce em conferência, e nada é
+    confirmado sozinho. Sem nota, bastam o valor e o fornecedor. Em qualquer dos
+    caminhos a compra nasce ligada a esta demanda, e a confirmação já abre com o
+    que a leitura identificou.
+    """
+    demanda = _demanda_autorizada(request, pk)
+    if not pode_criar_compra(request.user, demanda.condominio):
+        raise PermissionDenied(
+            "Esta pessoa não pode registrar compras neste condomínio."
+        )
+
+    arquivo = request.FILES.get("arquivo")
+    if arquivo is not None:
+        try:
+            compra, _documento = criar_compra_com_documento(
+                condominio=demanda.condominio,
+                criado_por=request.user,
+                arquivo=arquivo,
+                tipo_documento=TipoDocumentoCompra.NOTA_FISCAL,
+                demanda_origem=demanda,
+                manutencao_origem=_manutencao_da_demanda(demanda),
+                observacao=demanda.titulo,
+            )
+        except (ErroDeEstoque, ErroDeStorage, ImproperlyConfigured) as erro:
+            messages.error(request, str(erro))
+            return redirect(
+                f"{reverse('demandas:detalhe', args=[demanda.pk])}?abrir=compra"
+            )
+        messages.success(
+            request,
+            "Nota guardada. Confira o que a leitura identificou antes de confirmar.",
+        )
+        return redirect("compras:detalhe", pk=compra.pk)
+
+    formulario = CompraForm(request.POST, condominio=demanda.condominio)
+    if not formulario.is_valid():
+        return _render_detalhe(
+            request, demanda, formulario_compra=formulario, modal="compra", status=400
+        )
+
+    dados = formulario.cleaned_data
+    try:
+        compra = criar_compra(
+            condominio=demanda.condominio,
+            criado_por=request.user,
+            data_compra=dados["data_compra"],
+            fornecedor=dados["fornecedor"],
+            forma_pagamento=dados["forma_pagamento"],
+            numero_documento=dados["numero_documento"],
+            observacao=dados["observacao"] or demanda.titulo,
+            manutencao_origem=(
+                dados["manutencao_origem"] or _manutencao_da_demanda(demanda)
+            ),
+            demanda_origem=demanda,
+        )
+    except ErroDeEstoque as erro:
+        messages.error(request, str(erro))
+        return _render_detalhe(
+            request, demanda, formulario_compra=formulario, modal="compra", status=400
+        )
+
+    # Valor dito no modal: a compra nasce com uma linha só, de uso imediato, que
+    # pode ser detalhada depois. Pago no cartão de quem registrou: entra direto
+    # no controle de reembolso pendente.
+    try:
+        if dados.get("valor_total"):
+            adicionar_item_compra(
+                compra=compra,
+                descricao=(dados["observacao"] or demanda.titulo or "Compra")[:200],
+                quantidade=1,
+                valor_unitario=dados["valor_total"],
+                destino=DestinoDoItem.USO_IMEDIATO,
+            )
+        if dados.get("pago_no_meu_cartao"):
+            configurar_reembolso_compra(
+                compra=compra,
+                comprada_por_outra_pessoa=True,
+                precisa_reembolso=True,
+                reembolso_para=request.user,
+                valor_reembolso=dados.get("valor_total"),
+                observacao_reembolso="Pago no cartão de quem registrou.",
+            )
+    except ErroDeEstoque as erro:
+        messages.warning(request, f"Compra aberta, mas falta um ajuste: {erro}")
+
+    messages.success(
+        request, "Compra registrada. Confira e confirme quando tiver a nota."
+    )
+    return redirect("compras:detalhe", pk=compra.pk)
 
 
 def _registrar_material(request, demanda):
@@ -2051,6 +2159,7 @@ def _render_detalhe(
     formulario_evidencia=None,
     formulario_acompanhamento=None,
     formulario_conclusao=None,
+    formulario_compra=None,
     modal=None,
     aba=None,
     etapa_atualizacao="informacoes",
@@ -2073,6 +2182,9 @@ def _render_detalhe(
     # O sinal de "pronta para concluir": a operação já deu o trabalho por feito.
     pronta_para_concluir = pode_concluir and _pronta_para_concluir(demanda)
     manutencao = _manutencao_da_demanda(demanda)
+    # Registrar a compra que a demanda pediu: quem pode abrir compra no
+    # condomínio enxerga o atalho e o modal curto, no próprio detalhe.
+    pode_registrar_compra = pode_criar_compra(request.user, demanda.condominio)
     aba_atual = _aba_da_demanda(aba)
     historico = _historico_para_tela(demanda)
 
@@ -2086,6 +2198,8 @@ def _render_detalhe(
         modal == "atualizar" and not (permitidos or pode_observar)
     ) or (
         modal == "sugerir" and not pode_editar
+    ) or (
+        modal == "compra" and not pode_registrar_compra
     ):
         modal = None
 
@@ -2223,6 +2337,26 @@ def _render_detalhe(
             pode_concluir
             and _demanda_e_de_compra(demanda)
             and not demanda.compras.exists()
+        ),
+        # O modal curto de registrar compra, que começa pela nota. Só existe
+        # para quem pode abrir compra no condomínio; a data já vem de hoje e a
+        # observação é o título da demanda — nenhum dos dois aparece na tela.
+        "pode_registrar_compra": pode_registrar_compra,
+        "formulario_compra": (
+            formulario_compra
+            or CompraForm(
+                condominio=demanda.condominio,
+                initial={"data_compra": timezone.localdate()},
+            )
+        )
+        if pode_registrar_compra
+        else None,
+        # Os fornecedores que mais aparecem nas compras do condomínio: um toque
+        # para escolher quando a nota não chega.
+        "fornecedores_sugeridos": (
+            _fornecedores_sugeridos_da_demanda(demanda)
+            if pode_registrar_compra
+            else []
         ),
         # O caminho direto para o morador que pediu: um ícone de WhatsApp que
         # abre a conversa com a mensagem já escrita. Só existe quando há a quem
@@ -2930,6 +3064,21 @@ def _juntar_pedido_a_demanda(request, formulario, alvo_pk):
     return alvo
 
 
+def _fornecedores_sugeridos_da_demanda(demanda):
+    """Os fornecedores que mais aparecem nas compras do condomínio.
+
+    No modal curto da compra sem nota, eles viram chips de um toque: quem já
+    comprou daquele fornecedor não precisa procurá-lo na lista.
+    """
+    return list(
+        Fornecedor.objects.filter(
+            condominio=demanda.condominio, ativo=True, compras__isnull=False
+        )
+        .annotate(vezes=Count("compras"))
+        .order_by("-vezes", "nome_razao_social")[:3]
+    )
+
+
 def _manutencao_da_demanda(demanda):
     """A manutenção em andamento gerada por esta demanda, se houver alguma.
 
@@ -3011,15 +3160,15 @@ def _mais_acoes_da_demanda(demanda, usuario, permitidos, manutencao):
             }
         )
 
-    # Registrar a compra que a demanda pediu: o formulário de compra abre já com
-    # o condomínio, a observação e a demanda de origem preenchidos. Aparece para
-    # quem pode abrir compra no condomínio, logo depois de criar manutenção.
+    # Registrar a compra que a demanda pediu: o modal curto abre no próprio
+    # detalhe, começando pela nota. Aparece para quem pode abrir compra no
+    # condomínio, logo depois de criar manutenção.
     if pode_criar_compra(usuario, demanda.condominio):
         acoes.append(
             {
                 "label": "Registrar compra",
                 "icon": "bx-cart",
-                "url": f"{reverse('compras:listagem')}?abrir=manual&demanda={demanda.pk}",
+                "url": f"{destino}?abrir=compra",
             }
         )
 

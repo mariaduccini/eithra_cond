@@ -1039,6 +1039,97 @@
     </div>
   {% endif %}
 
+  {% if pode_registrar_compra %}
+    {% comment %}Registrar a compra que a demanda pediu, sem sair da demanda: a
+    entrada é a nota. Quem tem o papel na mão fotografa ou anexa e a leitura
+    preenche o resto na conferência; quem não tem nota diz só o valor e o
+    fornecedor. A data é hoje e a observação é o título da demanda — nenhuma das
+    duas aparece aqui.{% endcomment %}
+    <div
+      class="modal fade{% if modal_aberto == 'compra' %} show eithra-modal-reaberto{% endif %}"
+      id="registrar-compra-demanda"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="registrar-compra-demanda-titulo"
+      aria-hidden="{% if modal_aberto == 'compra' %}false{% else %}true{% endif %}">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg eithra-modal-operacional">
+        <form class="modal-content" method="post" enctype="multipart/form-data" action="{% url 'demandas:registrar_compra' demanda.pk %}" novalidate>
+          {% csrf_token %}
+          <div class="modal-header">
+            <div>
+              <h5 class="modal-title" id="registrar-compra-demanda-titulo">Registrar compra</h5>
+              <div class="eithra-modal-identidade">Para a demanda: {{ demanda.assunto_curto }}</div>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            {{ formulario_compra.condominio }}
+            {{ formulario_compra.data_compra.as_hidden }}
+
+            <div class="border border-dashed rounded p-4 text-center">
+              <i class="bx bx-cloud-upload display-5 text-primary" aria-hidden="true"></i>
+              <label class="form-label d-block mt-2" for="id_arquivo_compra_demanda">Foto ou PDF da nota/cupom/recibo</label>
+              <input
+                type="file"
+                name="arquivo"
+                id="id_arquivo_compra_demanda"
+                class="form-control"
+                accept="image/*,application/pdf"
+                capture>
+              <div class="form-text">A leitura preenche valor, data e fornecedor — você confere antes de confirmar.</div>
+            </div>
+
+            <div class="form-check form-switch mt-3">
+              {{ formulario_compra.pago_no_meu_cartao }}
+              <label class="form-check-label" for="{{ formulario_compra.pago_no_meu_cartao.id_for_label }}">{{ formulario_compra.pago_no_meu_cartao.label }}</label>
+            </div>
+
+            <a class="small text-decoration-none d-inline-block mt-3" data-bs-toggle="collapse" href="#compra-sem-nota" role="button" aria-expanded="false" aria-controls="compra-sem-nota">
+              <i class="bx bx-chevron-right" aria-hidden="true"></i>Não tenho nota <span class="text-body-secondary">(valor e fornecedor)</span>
+            </a>
+            <div class="collapse mt-3{% if formulario_compra.valor_total.errors or formulario_compra.fornecedor.errors %} show{% endif %}" id="compra-sem-nota">
+              <div class="row g-3">
+                <div class="col-12 col-md-6">
+                  <label class="form-label" for="{{ formulario_compra.valor_total.id_for_label }}">{{ formulario_compra.valor_total.label }}</label>
+                  {{ formulario_compra.valor_total }}
+                  {% for erro in formulario_compra.valor_total.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-6">
+                  <label class="form-label" for="{{ formulario_compra.fornecedor.id_for_label }}">{{ formulario_compra.fornecedor.label }}</label>
+                  {{ formulario_compra.fornecedor }}
+                  {% for erro in formulario_compra.fornecedor.errors %}<div class="text-danger small mt-1">{{ erro }}</div>{% endfor %}
+                </div>
+              </div>
+              {% if fornecedores_sugeridos %}
+                <div class="d-flex flex-wrap gap-1 mt-2">
+                  {% for fornecedor in fornecedores_sugeridos %}
+                    <button type="button" class="eithra-falta-chip eithra-chip-escolha" data-eithra-fornecedor="{{ fornecedor.pk }}" data-eithra-alvo="{{ formulario_compra.fornecedor.id_for_label }}">{{ fornecedor }}</button>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn eithra-btn-secundario" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn eithra-btn-primario">Registrar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <script>
+      // Fornecedor sugerido: um toque escolhe no campo, dentro deste modal.
+      document.querySelectorAll("#registrar-compra-demanda [data-eithra-fornecedor]").forEach(function (chip) {
+        chip.addEventListener("click", function () {
+          var campo = document.getElementById(chip.getAttribute("data-eithra-alvo"));
+          if (campo) {
+            campo.value = chip.getAttribute("data-eithra-fornecedor");
+            campo.dispatchEvent(new Event("change"));
+          }
+        });
+      });
+    </script>
+  {% endif %}
+
   {% comment %}A janela de evidência é a porta de quem só quer guardar a prova: ela não
   pergunta situação nem relato, e o que ela guarda fica preso a uma movimentação
   do próprio histórico. É a mesma família das demais janelas operacionais da
