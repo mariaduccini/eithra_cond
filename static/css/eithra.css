@@ -2090,7 +2090,7 @@
 }
 
 .eithra-operational-table .eithra-col-local {
-  inline-size: 10%;
+  inline-size: 7%;
 }
 
 /* Prioridade e prazo não podem se encostar: o badge precisa do seu rótulo
@@ -2117,11 +2117,31 @@
   inline-size: 14%;
 }
 
-/* A coluna de ações reúne o ícone de concluir e o menu de três pontos: largura
-   fixa, sem depender do texto da linha, dimensionada para os dois controles
-   lado a lado. */
+/* A coluna de ações reúne três controles lado a lado — concluir, contar
+   novidade e o menu de três pontos —, e por isso tem largura fixa, medida pela
+   soma real deles, e não pelo texto da linha. Fixa à direita (`sticky`), ela
+   não sai da tela quando a tabela rola de lado: o ⋮ fica sempre à vista, sem
+   arrastar a barra horizontal. O fundo é opaco — o mesmo da linha —, para nada
+   aparecer por baixo dela ao rolar. */
 .eithra-operational-table .eithra-col-acoes {
-  inline-size: 6.5rem;
+  inline-size: 8.75rem;
+  white-space: nowrap;
+  position: sticky;
+  inset-inline-end: 0;
+  background-color: var(--bs-card-bg, #fff);
+  z-index: 2;
+}
+
+/* Nas linhas em destaque o tema tinge a célula com uma cor translúcida; na
+   coluna fixa o mesmo tingimento vira opaco, para o conteúdo que rola por
+   baixo não transparecer. O realce do mouse continua por conta do box-shadow
+   do tema, que pinta por cima deste fundo. */
+.eithra-operational-table .eithra-linha-destaque--danger .eithra-col-acoes {
+  background-color: color-mix(
+    in srgb,
+    var(--bs-danger, #ff3e1d) 4%,
+    var(--bs-card-bg, #fff)
+  );
 }
 
 /* A caixa de seleção do lote: estreita e centrada, presente em todas as linhas
