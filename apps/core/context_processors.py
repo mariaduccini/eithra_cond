@@ -13,7 +13,7 @@ menos um filho visível, e o destaque da tela aberta sobe do filho para o grupo.
 
 Cada item de topo pertence a uma ``secao`` — o agrupamento pela pergunta de
 quem abre o sistema ("o que fazer hoje", "o prédio", "os materiais"...). Painel
-e Meu dia não têm seção: abrem o menu. O título da seção é escrito uma vez, antes
+não tem seção: abre o menu. O título da seção é escrito uma vez, antes
 do primeiro item visível dela, e uma seção sem ninguém à vista não aparece.
 
 Além do menu, este módulo responde à outra pergunta do shell: **em qual
@@ -29,7 +29,6 @@ from apps.cadastros.permissoes import pode_ver_cadastros_em_algum
 from apps.comunicacao.permissoes import pode_ver_comunicacao_em_algum
 from apps.comunidade.permissoes import pode_ver_comunidade_em_algum
 from apps.condominios import logo
-from apps.core.meu_dia import pode_ver_meu_dia
 from apps.core.pergunte import pode_perguntar
 from apps.demandas.permissoes import pode_ver_alguma_demanda
 from apps.estoque.permissoes import (
@@ -53,17 +52,6 @@ NAVIGATION = [
         "label": "Painel",
         "view_name": "core:home",
         "icon": "bx-home",
-        "secao": None,
-    },
-    {
-        # O que a pessoa precisa fazer hoje, antes de tudo: é a pergunta que a
-        # operação faz ao abrir o sistema. Só quem conduz o dia a enxerga — a
-        # supervisão e quem executa. A gestão continua pelo painel e pela
-        # decisão; o morador não entra aqui. O menu não autoriza: a view decide.
-        "label": "Meu dia",
-        "view_name": "core:meu_dia",
-        "icon": "bx-sun",
-        "visivel_para": pode_ver_meu_dia,
         "secao": None,
     },
     # -- DIA A DIA ------------------------------------------------------------

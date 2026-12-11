@@ -1,11 +1,11 @@
-"""Perfil operacional enxuto: só Painel, Meu dia e Demandas.
+"""Perfil operacional enxuto: só Painel, Demandas e o acervo técnico no prédio.
 
 A síndica decidiu (10/12/2026): o papel OPERACIONAL passa a ver no menu apenas
-Painel, Meu dia e Demandas. Em Demandas ele vê, inclui (registra nova demanda,
-com microfone) e atualiza (conta novidade, com foto e voz, e move a situação
-entre Aberta, Em andamento e Aguardando). Não conclui — nem a demanda de que é
-responsável —, não cancela, não edita o conteúdo, não atribui responsável e não
-gera manutenção, compra ou comunicado.
+Painel, Demandas e o acervo técnico no prédio. Em Demandas ele vê, inclui
+(registra nova demanda, com microfone) e atualiza (conta novidade, com foto e
+voz, e move a situação entre Aberta, Em andamento e Aguardando). Não conclui —
+nem a demanda de que é responsável —, não cancela, não edita o conteúdo, não
+atribui responsável e não gera manutenção, compra ou comunicado.
 
 Rotinas, Manutenções, Comunicação e Estoque saem do perfil dele por inteiro: o
 menu some e a URL direta é recusada. O "Meu dia" passa a ter só demandas. Quem
@@ -58,12 +58,12 @@ class BaseDoPerfilOperacional(TestCase):
 
 
 class MenuDoOperacionalTests(BaseDoPerfilOperacional):
-    """O menu do OPERACIONAL tem exatamente três itens."""
+    """O menu do OPERACIONAL tem exatamente os itens que ele executa."""
 
-    def test_menu_tem_exatamente_painel_meu_dia_e_demandas(self):
+    def test_menu_tem_exatamente_os_itens_do_perfil(self):
         self.assertEqual(
             self._rotulos_do_menu(self.operador),
-            ["Painel", "Meu dia", "Demandas"],
+            ["Painel", "Demandas", "Acervo técnico"],
         )
 
     def test_modulos_fora_do_perfil_nao_aparecem_no_menu(self):

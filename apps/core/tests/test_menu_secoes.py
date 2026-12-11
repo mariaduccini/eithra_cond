@@ -135,3 +135,33 @@ class AcervoTecnicoNoPredioTests(TestCase):
         navegacao = _por_label(_navegacao(self.sindica, "governanca:documentos"))
         self.assertFalse(navegacao["Acervo técnico"]["ativo"])
         self.assertTrue(navegacao["Contratos e garantias"]["ativo"])
+
+
+class MeuDiaForaDoMenuTests(TestCase):
+    """A tela "Meu dia" continua existindo, mas saiu do menu.
+
+    Quem abria o sistema pela lista não a encontra mais ali — nem a síndica,
+    que teria acesso, nem a operação. A tela segue acessível pelo endereço.
+    """
+
+    def setUp(self):
+        self.condominio = criar_condominio()
+        self.sindica = User.objects.create_user(
+            email="sindica@exemplo.test",
+            password="senha-forte-123",
+            full_name="Síndica",
+        )
+        criar_vinculo(self.sindica, self.condominio, papel=Papel.SINDICA)
+        self.operacao = User.objects.create_user(
+            email="operacao@exemplo.test",
+            password="senha-forte-123",
+            full_name="Operação",
+        )
+        criar_vinculo(self.operacao, self.condominio, papel=Papel.OPERACIONAL)
+
+    def test_sindica_e_operacional_nao_tem_meu_dia_no_menu(self):
+        for usuario in (self.sindica, self.operacao):
+            with self.subTest(pessoa=usuario.full_name):
+                labels = [item["label"] for item in _navegacao(usuario)]
+                self.assertNotIn("Meu dia", labels)
+
