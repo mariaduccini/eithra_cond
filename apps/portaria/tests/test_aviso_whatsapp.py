@@ -154,7 +154,7 @@ class RegistroDoAvisoTests(BaseDoAviso):
 
         item = next(
             linha
-            for linha in resposta.context["aqui_agora"]
+            for linha in resposta.context["na_portaria"]
             if linha["pk"] == acesso.pk
         )
         self.assertNotEqual(item["avisado_em"], "")

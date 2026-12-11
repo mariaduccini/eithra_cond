@@ -177,6 +177,59 @@ def guardar_foto(*, acesso, arquivo) -> None:
         raise
 
 
+def guardar_foto_da_retirada(*, acesso, arquivo) -> None:
+    """Guarda a foto de uma retirada, presa ao acesso que já existe.
+
+    Mesma régua da foto da chegada — conteúdo real, bucket privado, sempre
+    opcional —, com chave própria para não sobrescrever a foto de quando a
+    encomenda chegou.
+    """
+    if not arquivo:
+        return
+
+    conteudo, mime, extensao = validar_foto(arquivo)
+    conteudo = marcar_evidencia(
+        conteudo,
+        mime_type=mime,
+        condominio=getattr(acesso.condominio, "nome", ""),
+        registrado_em=acesso.saida_em or acesso.entrada_em,
+        autor=_autor_do_acesso(acesso),
+        referencia=acesso.nome,
+    )
+    # "retirada-" distingue o objeto do da chegada: a chave da chegada é o
+    # próprio id do acesso, e sem o prefixo a segunda foto sobrescreveria a
+    # primeira.
+    chave = f"portaria/{acesso.condominio_id}/retirada-{acesso.pk}.{extensao}"
+
+    try:
+        provider = provedor_das_fotos()
+        provider.enviar(key=chave, conteudo=conteudo, content_type=mime)
+    except (ErroDeStorage, ImproperlyConfigured) as erro:
+        raise ErroDeFoto(
+            "Não foi possível guardar a foto da retirada. Tente novamente."
+        ) from erro
+
+    acesso.retirada_foto_storage_provider = provider.nome
+    acesso.retirada_foto_storage_bucket = provider.bucket
+    acesso.retirada_foto_storage_key = chave
+    acesso.retirada_foto_mime_type = mime
+    acesso.retirada_foto_tamanho_bytes = len(conteudo)
+
+    try:
+        acesso.save(
+            update_fields=[
+                "retirada_foto_storage_provider",
+                "retirada_foto_storage_bucket",
+                "retirada_foto_storage_key",
+                "retirada_foto_mime_type",
+                "retirada_foto_tamanho_bytes",
+            ]
+        )
+    except Exception:
+        _desfazer_envio(provider, chave)
+        raise
+
+
 def _autor_do_acesso(acesso) -> str:
     """Quem registrou a chegada, pelo nome — a mesma autoria que o banco guarda.
 
@@ -216,6 +269,7 @@ __all__ = [
     "ErroDeFoto",
     "acesso_temporario",
     "guardar_foto",
+    "guardar_foto_da_retirada",
     "limite_da_foto",
     "montar_chave",
     "provedor_das_fotos",

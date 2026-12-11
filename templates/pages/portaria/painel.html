@@ -140,19 +140,29 @@
           <ul class="eithra-lista">
             {% for acesso in historico %}
               <li class="eithra-linha">
-                <span class="eithra-avatar" aria-hidden="true">{{ acesso.iniciais }}</span>
-                <div class="eithra-linha-corpo">
-                  <div class="eithra-linha-nome eithra-duas-linhas">{{ acesso.nome_para_exibir }}</div>
-                  <div class="eithra-linha-contexto">{{ acesso.get_tipo_acesso_display }} · {{ acesso.destino_para_exibir }}</div>
-                  <div class="eithra-linha-contexto">
-                    {{ acesso.entrada_humana|capfirst }} · {{ acesso.saida_humana }}
-                    {% if acesso.autorizador_humano %} · {{ acesso.autorizador_humano }}{% endif %}
-                    {% if acesso.meio_humano %} · {{ acesso.meio_humano }}{% endif %}
+                {% if acesso.e_encomenda %}
+                  <span class="eithra-avatar" aria-hidden="true"><i class="bx bx-package" aria-hidden="true"></i></span>
+                  <div class="eithra-linha-corpo">
+                    <div class="eithra-linha-nome eithra-duas-linhas">Encomenda {{ acesso.empresa|default:acesso.get_tipo_acesso_display }}</div>
+                    <div class="eithra-linha-contexto">
+                      {{ acesso.destino_para_exibir }} · chegou {{ acesso.entrada_em|date:"d/m H:i" }} · entregue {{ acesso.saida_em|date:"d/m H:i" }}{% if acesso.quem_retirou_para_exibir %} a {{ acesso.quem_retirou_para_exibir }}{% endif %}
+                    </div>
                   </div>
-                  {% if acesso.saida_avisada %}
-                    <div class="eithra-linha-contexto eithra-portaria-legenda">Saída avisada às {{ acesso.saida_avisada }}</div>
-                  {% endif %}
-                </div>
+                {% else %}
+                  <span class="eithra-avatar" aria-hidden="true">{{ acesso.iniciais }}</span>
+                  <div class="eithra-linha-corpo">
+                    <div class="eithra-linha-nome eithra-duas-linhas">{{ acesso.nome_para_exibir }}</div>
+                    <div class="eithra-linha-contexto">{{ acesso.get_tipo_acesso_display }} · {{ acesso.destino_para_exibir }}</div>
+                    <div class="eithra-linha-contexto">
+                      {{ acesso.entrada_humana|capfirst }} · {{ acesso.saida_humana }}
+                      {% if acesso.autorizador_humano %} · {{ acesso.autorizador_humano }}{% endif %}
+                      {% if acesso.meio_humano %} · {{ acesso.meio_humano }}{% endif %}
+                    </div>
+                    {% if acesso.saida_avisada %}
+                      <div class="eithra-linha-contexto eithra-portaria-legenda">Saída avisada às {{ acesso.saida_avisada }}</div>
+                    {% endif %}
+                  </div>
+                {% endif %}
               </li>
             {% endfor %}
           </ul>
@@ -479,6 +489,98 @@
           </ul>
         {% else %}
           <p class="eithra-portaria-vazio">Nenhuma chegada prevista.</p>
+        {% endif %}
+      </section>
+
+      {% comment %}
+        A encomenda não é presença de gente: o entregador não sobe, ela fica na
+        portaria até o morador buscar. Por isso tem bloco próprio — e o morador
+        só sai daqui quando alguém a leva, com o registro de quem retirou.
+      {% endcomment %}
+      <section class="eithra-portaria-superficie-interna">
+        <div class="eithra-portaria-cabecalho-secao">
+          <h2 class="eithra-portaria-secao-titulo-grande mb-0">
+            <i class="bx bx-package eithra-portaria-secao-icone" aria-hidden="true"></i>Na portaria
+          </h2>
+          <a class="eithra-portaria-link" href="{% querystring aba='historico' page=None de=None ate=None %}">
+            <i class="bx bx-history" aria-hidden="true"></i>Ver histórico
+          </a>
+        </div>
+
+        <form method="get" class="eithra-portaria-filtros" role="search">
+          {% if condominio_atual %}
+            <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+          {% endif %}
+          <div class="eithra-busca">
+            <label class="visually-hidden" for="busca-encomenda">Buscar encomenda</label>
+            <i class="bx bx-search eithra-busca-icone" aria-hidden="true"></i>
+            <input
+              type="search"
+              class="form-control"
+              id="busca-encomenda"
+              name="encomenda"
+              value="{{ busca_encomenda }}"
+              placeholder="Buscar por apartamento ou morador"
+              autocomplete="off">
+          </div>
+          <button type="submit" class="btn btn-sm btn-label-secondary">
+            <i class="bx bx-search" aria-hidden="true"></i>Buscar
+          </button>
+          {% if entregar_todas %}
+            <a class="btn btn-sm btn-label-primary" href="{% querystring entregar_todas=entregar_todas.pk entregar=None %}">
+              <i class="bx bx-package" aria-hidden="true"></i>Entregar todas da {{ entregar_todas.rotulo }}
+            </a>
+          {% endif %}
+        </form>
+
+        {% if na_portaria %}
+          <ul class="eithra-lista eithra-portaria-lista">
+            {% for item in na_portaria %}
+              <li class="eithra-linha eithra-portaria-linha">
+                <span class="eithra-avatar" aria-hidden="true"><i class="bx bx-package" aria-hidden="true"></i></span>
+                <div class="eithra-linha-corpo">
+                  <div class="eithra-linha-nome">{{ item.apartamento }}{% if item.morador %} · {{ item.morador }}{% endif %}</div>
+                  <div class="eithra-linha-contexto">
+                    {{ item.transportadora }} · {{ item.ha_quanto }}
+                    {% if item.lembrete %}<span class="eithra-portaria-turno-anterior">{{ item.lembrete.rotulo }}</span>{% endif %}
+                  </div>
+                </div>
+                {% if item.avisos %}
+                  <span class="eithra-portaria-aviso" data-eithra-aviso-bloco>
+                    <span class="eithra-portaria-aviso-rotulo">{% if item.lembrete %}Avisar de novo{% else %}Avisar{% endif %}</span>
+                    {% for aviso in item.avisos %}
+                      <button
+                        type="button"
+                        class="eithra-acao-icone"
+                        data-eithra-avisar
+                        data-url="{% url 'portaria:registrar_aviso' item.pk %}"
+                        data-acesso="{{ item.pk }}"
+                        data-pessoa="{{ aviso.pessoa_id }}"
+                        data-whatsapp="{{ aviso.link }}"
+                        title="Avisar {{ aviso.primeiro_nome }}"
+                        aria-label="Avisar {{ aviso.primeiro_nome }} pelo WhatsApp">
+                        <i class="bx bxl-whatsapp" aria-hidden="true"></i>
+                      </button>
+                    {% endfor %}
+                  </span>
+                {% endif %}
+                {% if item.avisado_em %}
+                  <span class="eithra-portaria-avisado">Avisado às {{ item.avisado_em }}</span>
+                {% elif item.avisos %}
+                  <span class="eithra-portaria-legenda">Não avisado</span>
+                {% elif item.sem_whatsapp %}
+                  <span class="eithra-portaria-legenda">Sem WhatsApp autorizado nesta unidade</span>
+                {% endif %}
+                <div class="eithra-linha-acao">
+                  <a href="{{ item.entrega_url }}" class="btn btn-sm btn-label-primary">
+                    <i class="bx bx-check" aria-hidden="true"></i>Entregue
+                  </a>
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="eithra-portaria-vazio">Nenhuma encomenda na portaria.</p>
         {% endif %}
       </section>
 
@@ -1431,6 +1533,73 @@
       </form>
     </div>
   </div>
+
+  {% comment %}
+    Entregue: quem levou a encomenda e quem a entregou. O morador da unidade
+    aparece por toque — o próprio ou outro — e quem não é morador escreve o
+    nome. A hora é a do registro, e a foto da retirada é opcional.
+  {% endcomment %}
+  {% if item_retirada %}
+    <div
+      class="modal fade{% if modal_aberto == 'entregue' %} show eithra-modal-reaberto{% endif %}"
+      id="entregue-encomenda"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="entregue-encomenda-titulo"
+      aria-hidden="{% if modal_aberto == 'entregue' %}false{% else %}true{% endif %}">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable eithra-portaria-modal">
+        <form class="modal-content" method="post" enctype="multipart/form-data" action="{% url 'portaria:entregar' %}" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+          {% for acesso in item_retirada.acessos %}
+            <input type="hidden" name="acessos" value="{{ acesso.pk }}">
+          {% endfor %}
+          <div class="modal-header">
+            <div>
+              <h5 class="modal-title" id="entregue-encomenda-titulo">Entregue</h5>
+              <p class="eithra-portaria-legenda mb-0">
+                {% if item_retirada.quantas == 1 %}
+                  Encomenda do apto {{ item_retirada.apartamento }}
+                {% else %}
+                  {{ item_retirada.quantas }} encomendas do apto {{ item_retirada.apartamento }}
+                {% endif %}
+              </p>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <h6 class="eithra-portaria-secao-titulo-grande mb-2">Quem retirou?</h6>
+            <div class="eithra-opcoes-cards" data-eithra-retirada-por>
+              {% for morador in item_retirada.moradores %}
+                <label class="eithra-opcao-card{% if forloop.first %} is-selected{% endif %}">
+                  <input type="radio" name="retirada_por_pessoa" value="{{ morador.pk }}" class="form-check-input"{% if forloop.first %} checked{% endif %}>
+                  <span>{{ morador.nome }}</span>
+                </label>
+              {% endfor %}
+              <label class="eithra-opcao-card">
+                <input type="radio" name="retirada_por_pessoa" value="" class="form-check-input">
+                <span>Outra pessoa</span>
+              </label>
+            </div>
+            <div class="mt-3">
+              <label class="form-label" for="retirada-por-nome">Nome de quem retirou</label>
+              <input type="text" class="form-control" id="retirada-por-nome" name="retirada_por_nome" placeholder="Se não for um morador da unidade" autocomplete="off">
+            </div>
+            <div class="mt-3">
+              <label class="form-label" for="retirada-foto">Foto da retirada (opcional)</label>
+              <input type="file" class="form-control" id="retirada-foto" name="foto" accept="image/*" capture="environment">
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">
+              <i class="bx bx-check" aria-hidden="true"></i>Confirmar retirada
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% endif %}
 
   {{ empresas_conhecidas|json_script:"empresas-conhecidas" }}
   {{ moradores_por_unidade|json_script:"moradores-por-unidade" }}

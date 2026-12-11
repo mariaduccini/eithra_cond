@@ -35,6 +35,7 @@ urlpatterns = [
     ),
     path("esperados/<uuid:pk>/chegou/", views.chegou, name="chegou"),
     path("acessos/<uuid:pk>/saiu/", views.saiu, name="saiu"),
+    path("acessos/entregar/", views.entregar, name="entregar"),
     path("acessos/<uuid:pk>/avisado/", views.registrar_aviso, name="registrar_aviso"),
     path(
         "acessos/aviso/",

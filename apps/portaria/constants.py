@@ -36,14 +36,23 @@ TIPOS_DE_ENTREGA = frozenset(
 # nada do que um nome inventado.
 TRANSPORTADORA_CORREIOS = "Correios"
 TRANSPORTADORA_OUTRA = "Outra"
+# O delivery é a entrega que não espera: comida e remédio. É por isso que ele
+# tem prazo próprio no lembrete, e não o prazo da encomenda comum.
+TRANSPORTADORA_DELIVERY = "iFood/Delivery"
 TRANSPORTADORAS_DE_ENTREGA = (
     (TRANSPORTADORA_CORREIOS, TRANSPORTADORA_CORREIOS),
     ("Mercado Livre", "Mercado Livre"),
     ("Amazon", "Amazon"),
     ("Shopee", "Shopee"),
-    ("iFood/Delivery", "iFood/Delivery"),
+    (TRANSPORTADORA_DELIVERY, TRANSPORTADORA_DELIVERY),
     (TRANSPORTADORA_OUTRA, TRANSPORTADORA_OUTRA),
 )
+
+# O prazo da portaria para insistir com o morador. Três dias é o que a
+# encomenda pode esperar antes de virar cobrança; o delivery é outra coisa —
+# meia hora já é encomenda que devia ter descido.
+DIAS_DE_LEMBRETE_DA_ENCOMENDA = 3
+MINUTOS_DE_LEMBRETE_DO_DELIVERY = 30
 
 
 class NaturezaObjetoCorreios(models.TextChoices):

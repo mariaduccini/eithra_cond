@@ -20,6 +20,7 @@ from .constants import (
     NaturezaObjetoCorreios,
     OrigemPortaria,
     StatusAutorizacaoPortaria,
+    TIPOS_DE_ENTREGA,
     TipoAcessoPortaria,
 )
 
@@ -461,6 +462,39 @@ class AcessoPortaria(models.Model):
         null=True,
         blank=True,
     )
+    # Quem retirou a encomenda não é "a saída": a encomenda não andou sozinha,
+    # alguém a levou. Por isso a retirada guarda os dois lados — quem levou
+    # (pessoa conhecida ou nome escrito à mão) e quem entregou (o usuário do
+    # turno, em ``saida_registrada_por``). Vale só para entrega; presença de
+    # gente continua sendo só entrada e saída.
+    retirada_por_pessoa = models.ForeignKey(
+        Pessoa,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="retiradas_de_encomenda",
+        verbose_name="Quem retirou",
+    )
+    retirada_por_nome = models.CharField(
+        "Nome de quem retirou", max_length=180, blank=True, default=""
+    )
+    # Foto opcional da retirada, no mesmo armazenamento privado da foto da
+    # chegada. Referência do objeto — nunca URL pública nem arquivo local.
+    retirada_foto_storage_provider = models.CharField(
+        "Provedor da foto da retirada", max_length=50, blank=True, default=""
+    )
+    retirada_foto_storage_bucket = models.CharField(
+        "Local da foto da retirada", max_length=150, blank=True, default=""
+    )
+    retirada_foto_storage_key = models.CharField(
+        "Referência da foto da retirada", max_length=500, blank=True, default=""
+    )
+    retirada_foto_mime_type = models.CharField(
+        "Tipo da foto da retirada", max_length=120, blank=True, default=""
+    )
+    retirada_foto_tamanho_bytes = models.PositiveBigIntegerField(
+        "Tamanho da foto da retirada", default=0
+    )
     criado_em = models.DateTimeField("Criado em", auto_now_add=True)
     atualizado_em = models.DateTimeField("Atualizado em", auto_now=True)
 
@@ -550,6 +584,16 @@ class AcessoPortaria(models.Model):
     @property
     def esta_dentro(self) -> bool:
         return self.saida_em is None
+
+    @property
+    def e_encomenda(self) -> bool:
+        """A encomenda é a entrega que espera na portaria — não uma pessoa."""
+        return self.tipo_acesso in TIPOS_DE_ENTREGA
+
+    @property
+    def quem_retirou_para_exibir(self) -> str:
+        """Quem levou a encomenda: a pessoa conhecida ou o nome escrito."""
+        return _nome_da_pessoa(self.retirada_por_pessoa) or self.retirada_por_nome
 
 
 class HistoricoAcessoPortaria(models.Model):

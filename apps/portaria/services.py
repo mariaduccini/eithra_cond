@@ -313,6 +313,47 @@ def registrar_saida(*, acesso: AcessoPortaria, usuario) -> AcessoPortaria:
     return acesso
 
 
+@transaction.atomic
+def registrar_retirada(
+    *, acesso: AcessoPortaria, usuario, retirada_por_pessoa=None, retirada_por_nome=""
+) -> AcessoPortaria:
+    """Fecha a encomenda com quem a levou e quem a entregou.
+
+    A retirada é a saída da encomenda, e é por isso que ela usa ``saida_em``:
+    o ciclo do registro é o mesmo — nasce na portaria e encerra quando deixa de
+    estar lá. O que a retirada acrescenta é o outro lado: quem veio buscar, que
+    pode ser o próprio morador (cidade Pessoa) ou alguém sem cadastro (nome
+    escrito). Quem entregou é o usuário do turno, em ``saida_registrada_por``.
+    """
+    if acesso.saida_em is not None:
+        raise ErroDePortaria("Esta encomenda já foi entregue.")
+
+    nome = " ".join((retirada_por_nome or "").split())
+    if retirada_por_pessoa is None and not nome:
+        raise ErroDePortaria("Informe quem retirou a encomenda.")
+    if (
+        retirada_por_pessoa is not None
+        and getattr(retirada_por_pessoa, "condominio_id", None) != acesso.condominio_id
+    ):
+        raise ErroDePortaria("Quem retirou não é deste condomínio.")
+
+    acesso.saida_em = timezone.localtime()
+    acesso.saida_registrada_por = usuario
+    acesso.retirada_por_pessoa = retirada_por_pessoa
+    acesso.retirada_por_nome = nome
+    _validar(acesso)
+    acesso.save(
+        update_fields=[
+            "saida_em",
+            "saida_registrada_por",
+            "retirada_por_pessoa",
+            "retirada_por_nome",
+            "atualizado_em",
+        ]
+    )
+    return acesso
+
+
 def registrar_aviso_whatsapp(
     *, acesso: AcessoPortaria, usuario, nome: str
 ) -> HistoricoAcessoPortaria:
@@ -390,6 +431,18 @@ def _item_do_resumo(texto: str, detalhe: str, url: str = "") -> dict:
     return {"texto": texto, "detalhe": detalhe, "url": url}
 
 
+def ha_quantos_dias(entrada, agora) -> str:
+    """Há quantos dias a encomenda está na portaria, como quem entrega o turno diz."""
+    dias = (
+        timezone.localtime(agora).date() - timezone.localtime(entrada).date()
+    ).days
+    if dias <= 0:
+        return "chegou hoje"
+    if dias == 1:
+        return "há 1 dia"
+    return f"há {dias} dias"
+
+
 def resumo_do_turno(condominio, inicio, agora=None) -> dict:
     """O retrato do turno para quem vai entregá-lo.
 
@@ -414,7 +467,8 @@ def resumo_do_turno(condominio, inicio, agora=None) -> dict:
             texto=acesso.empresa or acesso.nome_para_exibir,
             detalhe=(
                 f"{acesso.get_tipo_acesso_display()} · "
-                f"{acesso.destino_para_exibir}"
+                f"{acesso.destino_para_exibir} · "
+                f"{ha_quantos_dias(acesso.entrada_em, agora)}"
             ),
             url=_link_da_busca(condominio, acesso.nome_para_exibir),
         )

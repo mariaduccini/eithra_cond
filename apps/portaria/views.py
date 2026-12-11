@@ -34,10 +34,13 @@ from apps.manutencoes.constants import TipoManutencao
 from . import etiqueta, interpretacao, numero_falado
 from . import avisos
 from .constants import (
+    DIAS_DE_LEMBRETE_DA_ENCOMENDA,
     HORA_DE_ABERTURA,
     HORA_DE_FECHAMENTO,
+    MINUTOS_DE_LEMBRETE_DO_DELIVERY,
     TIPOS_DE_ENTREGA,
     TRANSPORTADORA_CORREIOS,
+    TRANSPORTADORA_DELIVERY,
     TRANSPORTADORA_OUTRA,
     TRANSPORTADORAS_DE_ENTREGA,
     ContextoAcessoPortaria,
@@ -54,7 +57,12 @@ from .forms import (
     ChegadaNaoPrevistaForm,
     VerificarAutorizacaoForm,
 )
-from .fotos import ErroDeFoto, guardar_foto, validar_foto
+from .fotos import (
+    ErroDeFoto,
+    guardar_foto,
+    guardar_foto_da_retirada,
+    validar_foto,
+)
 from .models import (
     AcessoPortaria,
     AutorizacaoPortaria,
@@ -70,6 +78,7 @@ from .services import (
     ErroDePortaria,
     empresas_conhecidas,
     entregar_turno,
+    ha_quantos_dias,
     inicio_do_resumo,
     passagem_pendente,
     receber_turno,
@@ -78,6 +87,7 @@ from .services import (
     registrar_chegada,
     registrar_chegada_com_resultado,
     registrar_esperado,
+    registrar_retirada,
     registrar_saida,
     resumo_do_turno,
     verificar_autorizacao,
@@ -451,6 +461,64 @@ def saiu(request, pk):
             }
         )
     messages.success(request, recado)
+    return redirect(_destino("portaria:painel", condominio))
+
+
+@login_required
+@require_POST
+def entregar(request):
+    """Fecha a encomenda com quem retirou e quem entregou.
+
+    "Entregue" é da encomenda, não da pessoa: quem levou é registrado por toque
+    (o próprio morador ou outro da unidade) ou por nome escrito à mão, e quem
+    entregou é o usuário do turno. Uma encomenda ou todas as de um apartamento
+    chegam aqui pelo mesmo caminho, com a mesma confirmação.
+    """
+    condominio = _condominio_para_operar(request)
+    ids = [valor for valor in request.POST.getlist("acessos") if _eh_uuid(valor)]
+    if not ids:
+        messages.error(request, "Escolha a encomenda a entregar.")
+        return redirect(_destino("portaria:painel", condominio))
+
+    pessoa = None
+    pessoa_id = (request.POST.get("retirada_por_pessoa") or "").strip()
+    if pessoa_id:
+        pessoa = Pessoa.objects.filter(pk=pessoa_id, condominio=condominio).first()
+        if pessoa is None:
+            messages.error(request, "Quem retirou não é deste condomínio.")
+            return redirect(_destino("portaria:painel", condominio))
+    nome = (request.POST.get("retirada_por_nome") or "").strip()
+
+    # A foto é uma evidência da retirada; em várias de uma vez, uma só serve.
+    arquivo = request.FILES.get("foto") if len(ids) == 1 else None
+    entregues = []
+    for acesso in AcessoPortaria.objects.do_condominio(condominio).filter(pk__in=ids):
+        if not acesso.e_encomenda or acesso.saida_em is not None:
+            continue
+        try:
+            registrar_retirada(
+                acesso=acesso,
+                usuario=request.user,
+                retirada_por_pessoa=pessoa,
+                retirada_por_nome=nome,
+            )
+        except ErroDePortaria as erro:
+            messages.error(request, str(erro))
+            return redirect(_destino("portaria:painel", condominio))
+        try:
+            guardar_foto_da_retirada(acesso=acesso, arquivo=arquivo)
+        except ErroDeFoto as erro:
+            messages.warning(request, str(erro))
+        entregues.append(acesso)
+
+    if not entregues:
+        messages.error(request, "Nenhuma encomenda em aberto para entregar.")
+        return redirect(_destino("portaria:painel", condominio))
+    quem = str(pessoa) if pessoa is not None else nome
+    if len(entregues) == 1:
+        messages.success(request, f"Encomenda entregue a {quem}.")
+    else:
+        messages.success(request, f"{len(entregues)} encomendas entregues a {quem}.")
     return redirect(_destino("portaria:painel", condominio))
 
 
@@ -1646,6 +1714,13 @@ def _render_painel(
         item_verificacao = _autorizacao_em_verificacao(request, atual)
         if item_verificacao is not None:
             modal = "verificar"
+    # O toque "Entregue" abre o modal pelo pedido da tela (``?entregar``), com a
+    # encomenda a fechar ou todas as de um apartamento já no contexto.
+    item_retirada = None
+    if modal is None:
+        item_retirada = _item_da_retirada(request, atual)
+        if item_retirada is not None:
+            modal = "entregue"
     # Enquanto a leitura espera uma resposta, o campo volta vazio e pergunta:
     # é a própria pergunta que ocupa o lugar do relato, sem histórico.
     campo_do_relato = relato
@@ -1673,6 +1748,7 @@ def _render_painel(
             else None
         ),
         "item_verificacao": item_verificacao,
+        "item_retirada": item_retirada,
         "autorizador_unidade": _unidade_escolhida(formulario_chegada, atual),
         "autorizador_unidade_esperado": _unidade_escolhida(formulario_esperado, atual),
         "empresas_conhecidas": empresas_conhecidas(atual),
@@ -1740,7 +1816,9 @@ def _render_painel(
     if base["aba"] == "historico":
         contexto.update(_historico(request, atual))
     else:
-        contexto.update(_painel_operacional(atual, base["agora"]))
+        contexto.update(
+            _painel_operacional(atual, base["agora"], request.GET.get("encomenda"))
+        )
     return render(request, "pages/portaria/painel.html", contexto, status=status)
 
 
@@ -1876,14 +1954,15 @@ def _areas_comuns(condominio):
     ]
 
 
-def _painel_operacional(condominio, agora):
-    """O que a portaria decide agora: quem chega e quem sai.
+def _painel_operacional(condominio, agora, termo_encomenda=""):
+    """O que a portaria decide agora: quem chega, o que espera e quem sai.
 
-    São duas decisões, e cada uma tem seu lugar: "Chegando" reúne quem ainda
-    não entrou e oferece o toque que registra a entrada; "Aqui agora" reúne a
-    presença aberta e oferece o toque que registra a saída. Nada mais compete
-    com isso — quem procura alguém usa a busca, e o que já aconteceu é assunto
-    do histórico.
+    São três decisões, cada uma com seu lugar: "Chegando" reúne quem ainda não
+    entrou e oferece o toque que registra a entrada; "Na portaria" reúne as
+    encomendas que esperam o morador buscar; "Aqui agora" reúne a presença
+    aberta e oferece o toque que registra a saída. Nada mais compete com isso —
+    quem procura alguém usa a busca, e o que já aconteceu é assunto do
+    histórico.
     """
     autorizacoes = _autorizacoes_operacionais(condominio, agora)
     acessos_abertos = list(_acessos_operacionais(condominio).order_by("-entrada_em"))
@@ -1893,8 +1972,21 @@ def _painel_operacional(condominio, agora):
         _linha_de_autorizacao(autorizacao, agora) for autorizacao in autorizacoes
     ]
     avisados = _avisos_registrados(acessos_abertos)
+
+    # A encomenda não é presença de gente: ela espera na portaria até alguém
+    # buscá-la, e por isso tem bloco próprio em vez de dividir espaço com quem
+    # entrou e ainda está dentro. O contador de "Aqui agora" também não a conta.
+    encomendas = [acesso for acesso in acessos_abertos if acesso.e_encomenda]
+    presencas = [acesso for acesso in acessos_abertos if not acesso.e_encomenda]
+    moradores = _moradores_por_unidade(condominio)
+
+    busca = _busca_de_encomendas(condominio, termo_encomenda, encomendas, moradores)
+    na_portaria = [
+        _linha_da_encomenda(acesso, avisados.get(acesso.pk, ""), agora, moradores)
+        for acesso in busca["ativas"]
+    ]
     aqui_agora = []
-    for acesso in acessos_abertos:
+    for acesso in presencas:
         # Quem entrou antes do turno de hoje continua dentro: a lista de saída
         # precisa saber disso para a presença antiga não passar por chegada.
         _descrever_presenca(acesso, agora, inicio_do_turno)
@@ -1905,16 +1997,25 @@ def _painel_operacional(condominio, agora):
     ).count()
     return {
         "chegando": chegando,
+        "na_portaria": na_portaria,
         "aqui_agora": aqui_agora,
-        # Indicador é leitura de relance, não painel: os três números cabem em
-        # blocos compactos, com ícone e cor de apoio, sem disputar espaço com a
-        # operação. Chegando e Aqui agora usam o teal estrutural; Hoje fica no
-        # lilás de detalhe, como nas referências.
+        "busca_encomenda": busca["termo"],
+        "entregar_todas": busca["unidade"],
+        # Indicador é leitura de relance, não painel: os números cabem em blocos
+        # compactos, com ícone e cor de apoio, sem disputar espaço com a
+        # operação. Chegando, Na portaria e Aqui agora usam o teal estrutural;
+        # Hoje fica no lilás de detalhe, como nas referências.
         "resumo": [
             {
                 "rotulo": "Chegando",
                 "valor": len(chegando),
                 "icone": "bx-user-plus",
+                "tom": "teal",
+            },
+            {
+                "rotulo": "Na portaria",
+                "valor": len(na_portaria),
+                "icone": "bx-package",
                 "tom": "teal",
             },
             {
@@ -1930,6 +2031,152 @@ def _painel_operacional(condominio, agora):
                 "tom": "lilas",
             },
         ],
+    }
+
+
+def _busca_de_encomendas(condominio, termo, abertas, moradores):
+    """O que a busca do bloco "Na portaria" devolve.
+
+    Sem termo, devolve todas as encomendas abertas. Com termo, filtra por
+    apartamento, morador ou transportadora e, quando tudo o que sobrou é de uma
+    unidade só, oferece o atalho para entregar todas as dela de uma vez.
+    """
+    termo = (termo or "").strip()
+    if not termo:
+        return {"termo": "", "ativas": abertas, "unidade": None}
+    filtradas = [
+        acesso
+        for acesso in abertas
+        if _encomenda_combina(acesso, termo, moradores)
+    ]
+    unidades = {acesso.unidade_id for acesso in filtradas}
+    unidade = None
+    if len(unidades) == 1 and filtradas:
+        referencia = filtradas[0]
+        unidade = {
+            "pk": str(referencia.unidade_id),
+            "rotulo": referencia.destino_para_exibir,
+            "quantas": len(filtradas),
+        }
+    return {"termo": termo, "ativas": filtradas, "unidade": unidade}
+
+
+def _encomenda_combina(acesso, termo, moradores):
+    """O termo aparece no apartamento, num morador ou na transportadora."""
+    unidade = acesso.unidade if acesso.unidade_id else None
+    nomes = [morador["nome"] for morador in moradores.get(str(acesso.unidade_id), [])]
+    alvo = " ".join(
+        [
+            unidade.identificador if unidade else "",
+            unidade.rotulo if unidade else "",
+            " ".join(nomes),
+            acesso.empresa or "",
+        ]
+    )
+    return termo.casefold() in alvo.casefold()
+
+
+def _linha_da_encomenda(acesso, avisado_em, agora, moradores):
+    """Como a encomenda aparece no bloco "Na portaria".
+
+    Diz o essencial de quem espera: o apartamento que a recebe, o morador, a
+    transportadora, há quanto tempo está lá e se o morador já foi avisado. O
+    aviso por WhatsApp é o mesmo; o lembrete só troca o recado quando a espera
+    passa do prazo.
+    """
+    avisos_da_linha, sem_whatsapp = _avisos_da_entrega(acesso)
+    nomes = [
+        morador["nome"]
+        for morador in moradores.get(str(acesso.unidade_id), [])
+    ]
+    lembrete = _lembrete_da_encomenda(acesso, agora)
+    if lembrete is not None:
+        # Passado o prazo, o toque de aviso é o de lembrete: o morador já foi
+        # avisado uma vez, e a segunda mensagem cobra a retirada.
+        avisos_da_linha, sem_whatsapp = _avisos_da_entrega(acesso, lembrete=True)
+    return {
+        "kind": "encomenda",
+        "pk": acesso.pk,
+        "apartamento": acesso.destino_para_exibir,
+        "morador": " · ".join(nomes),
+        "transportadora": acesso.empresa or acesso.get_tipo_acesso_display(),
+        "ha_quanto": _ha_quanto(acesso.entrada_em, agora),
+        "avisado_em": avisado_em,
+        "avisos": avisos_da_linha,
+        "sem_whatsapp": sem_whatsapp,
+        "lembrete": lembrete,
+        "entrega_url": _url_da_entrega(acesso.pk),
+    }
+
+
+def _url_da_entrega(acesso_id) -> str:
+    return f"{reverse('portaria:painel')}?entregar={acesso_id}"
+
+
+def _lembrete_da_encomenda(acesso, agora):
+    """O chip âmbar do que passou do prazo, ou nada quando ainda está no tempo."""
+    minutos = _minutos_desde(acesso.entrada_em, agora)
+    if _e_delivery_rapido(acesso):
+        if minutos < MINUTOS_DE_LEMBRETE_DO_DELIVERY:
+            return None
+        return {"rotulo": f"{MINUTOS_DE_LEMBRETE_DO_DELIVERY} min"}
+    if minutos < DIAS_DE_LEMBRETE_DA_ENCOMENDA * 24 * 60:
+        return None
+    return {"rotulo": f"{DIAS_DE_LEMBRETE_DA_ENCOMENDA} dias"}
+
+
+def _e_delivery_rapido(acesso) -> bool:
+    """A encomenda que não espera: o delivery, com prazo próprio no lembrete."""
+    return (
+        (acesso.empresa or "").strip().casefold()
+        == TRANSPORTADORA_DELIVERY.casefold()
+    )
+
+
+def _minutos_desde(momento, agora) -> int:
+    return int((agora - timezone.localtime(momento)).total_seconds() // 60)
+
+
+def _item_da_retirada(request, condominio):
+    """A encomenda — ou as de uma unidade — que o modal "Entregue" vai fechar.
+
+    Uma encomenda abre o modal por ``?entregar=<pk>``; o atalho do apartamento
+    abre o mesmo modal por ``?entregar_todas=<unidade>``, com todas as abertas
+    dela de uma vez. Em qualquer caso, os moradores da unidade viajam com o item
+    para o modal oferecer os nomes, e não um campo em branco.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return None
+    encomendas = [
+        acesso
+        for acesso in _acessos_operacionais(condominio)
+        if acesso.e_encomenda
+    ]
+    unidade_id = (request.GET.get("entregar_todas") or "").strip()
+    if _eh_uuid(unidade_id):
+        escolhidas = [
+            acesso for acesso in encomendas if str(acesso.unidade_id) == unidade_id
+        ]
+    else:
+        pk = (request.GET.get("entregar") or "").strip()
+        escolhidas = [
+            acesso for acesso in encomendas if str(acesso.pk) == pk
+        ]
+    if not escolhidas:
+        return None
+    moradores = _moradores_por_unidade(condominio)
+    return {
+        "acessos": [
+            {
+                "pk": str(acesso.pk),
+                "apartamento": acesso.destino_para_exibir,
+                "transportadora": acesso.empresa or acesso.get_tipo_acesso_display(),
+            }
+            for acesso in escolhidas
+        ],
+        "apartamento": escolhidas[0].destino_para_exibir,
+        "moradores": moradores.get(str(escolhidas[0].unidade_id), []),
+        "quantas": len(escolhidas),
     }
 
 
@@ -2137,19 +2384,42 @@ def _link_do_aviso(acesso, pessoa) -> str:
     return f"https://wa.me/55{pessoa.whatsapp}?text={texto}"
 
 
-def _avisos_da_entrega(acesso):
-    """O que a linha da entrega oferece: quem avisar e se ninguém pode receber."""
+def _mensagem_do_lembrete(acesso, pessoa) -> str:
+    """O recado de quem espera demais: a encomenda ainda está na portaria."""
+    primeiro = _primeiro_nome(str(pessoa))
+    data = timezone.localtime(acesso.entrada_em).strftime("%d/%m")
+    transportadora = (acesso.empresa or "encomenda").strip()
+    texto = (
+        f"📦 Olá, {primeiro}! Sua encomenda da {transportadora} está na portaria "
+        f"desde {data}."
+    )
+    return f"{texto} Portaria {acesso.condominio.nome}."
+
+
+def _link_do_lembrete(acesso, pessoa) -> str:
+    """O mesmo wa.me, com o recado de lembrete no texto."""
+    texto = quote(_mensagem_do_lembrete(acesso, pessoa), safe="")
+    return f"https://wa.me/55{pessoa.whatsapp}?text={texto}"
+
+
+def _avisos_da_entrega(acesso, lembrete=False):
+    """O que a linha da entrega oferece: quem avisar e se ninguém pode receber.
+
+    Com ``lembrete=True``, o recado deixa de ser o da chegada e vira o de quem
+    espera demais — o morador já foi avisado uma vez.
+    """
     if acesso.tipo_acesso not in TIPOS_DE_ENTREGA:
         return [], False
     pessoas = _moradores_a_avisar(acesso)
     if not pessoas:
         return [], bool(acesso.unidade_id)
+    montar_link = _link_do_lembrete if lembrete else _link_do_aviso
     avisos = [
         {
             "pessoa_id": str(pessoa.pk),
             "nome": str(pessoa),
             "primeiro_nome": _primeiro_nome(str(pessoa)),
-            "link": _link_do_aviso(acesso, pessoa),
+            "link": montar_link(acesso, pessoa),
         }
         for pessoa in pessoas
     ]
