@@ -18,6 +18,12 @@ from apps.core import rede
 from apps.demandas.constants import StatusDemanda
 from apps.demandas.models import Demanda
 from apps.demandas.tests.apoio import criar_condominio, criar_pessoa, criar_vinculo
+from apps.governanca.constants import DisciplinaTecnica
+from apps.governanca.tests.apoio import (
+    criar_documento,
+    criar_local_do,
+    criar_tipo_documento,
+)
 from apps.manutencoes.constants import StatusManutencao
 from apps.manutencoes.models import Manutencao
 
@@ -247,5 +253,101 @@ class ChaveDaRedeTests(BaseDaRedeTests):
         self.client.force_login(operacional)
 
         resposta = self.client.get(reverse("core:predio"))
+
+        self.assertEqual(resposta.status_code, 403)
+
+
+class PainelDoNoTests(BaseDaRedeTests):
+    """O painel de um nó: os achados e as três perguntas fixas, sem IA."""
+
+    def painel(self, usuario, no_id):
+        self.client.force_login(usuario)
+        return self.client.get(
+            reverse("core:predio"),
+            {"formato": "json", "visao": "rede", "no": no_id, "painel": "1"},
+        )
+
+    def test_painel_do_equipamento_traz_achados_e_perguntas(self):
+        equipamento = self.equipamento("Bomba de recalque")
+        for numero in range(4):
+            self.demanda(f"Chamado {numero}", equipamento=equipamento)
+
+        with mock.patch("apps.governanca.importacao.ia_ligada", return_value=False):
+            resposta = self.painel(self.gestao, f"equipamento:{equipamento.pk}")
+
+        self.assertEqual(resposta.status_code, 200)
+        dados = resposta.json()
+        self.assertEqual(dados["no"]["id"], f"equipamento:{equipamento.pk}")
+        self.assertIn("4 chamados em 90 dias", [a["texto"] for a in dados["achados"]])
+        self.assertEqual(len(dados["perguntas"]), 3)
+
+
+class PerguntaDaRedeTests(BaseDaRedeTests):
+    """A resposta da pergunta em JSON, com os locais que a tela vai acender."""
+
+    def setUp(self):
+        super().setUp()
+        self.playground = criar_local_do(
+            self.condominio, self.gestao, nome="Playground"
+        )
+        tipo = criar_tipo_documento(self.condominio)
+        self.ppci = criar_documento(
+            self.condominio,
+            self.gestao,
+            titulo="PPCI 08/15 · Playground",
+            tipo_documento=tipo,
+            disciplina=DisciplinaTecnica.INCENDIO,
+            prancha="08/15",
+            ficha="PPCI · prancha 08/15, playground.",
+            texto_extraido="Legenda: CENTRAL DE ALARME junto à guarita, acionador manual.",
+        )
+        self.ppci.locais.set([self.playground])
+
+    def test_pergunta_devolve_locais_ids(self):
+        self.client.force_login(self.gestao)
+
+        with mock.patch("apps.governanca.importacao.ia_ligada", return_value=False):
+            resposta = self.client.get(
+                reverse("core:predio"),
+                {
+                    "formato": "json",
+                    "visao": "pergunta",
+                    "pergunta": "central de alarme",
+                },
+            )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertIn(str(self.playground.pk), resposta.json()["locais_ids"])
+
+
+class OperacionalNaRedeTests(BaseDaRedeTests):
+    """Quem opera o prédio não vê o JSON: nem o painel, nem a pergunta."""
+
+    def setUp(self):
+        super().setUp()
+        self.operacional = criar_pessoa("operacional@exemplo.test", "Operação")
+        criar_vinculo(self.operacional, self.condominio, papel=Papel.OPERACIONAL)
+        self.client.force_login(self.operacional)
+
+    def test_painel_recebe_403(self):
+        equipamento = self.equipamento("Bomba de recalque")
+
+        resposta = self.client.get(
+            reverse("core:predio"),
+            {
+                "formato": "json",
+                "visao": "rede",
+                "no": f"equipamento:{equipamento.pk}",
+                "painel": "1",
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 403)
+
+    def test_pergunta_recebe_403(self):
+        resposta = self.client.get(
+            reverse("core:predio"),
+            {"formato": "json", "visao": "pergunta", "pergunta": "central de alarme"},
+        )
 
         self.assertEqual(resposta.status_code, 403)

@@ -8,7 +8,7 @@ agrupadas, nunca recalculadas; as demandas em aberto, lidas pelo próprio domín
 identificou e não pôde seguir sozinha. Não existe caixa de entrada paralela, nem
 menu de e-mail.
 """
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
@@ -441,13 +441,12 @@ def _saudacao_do_dia() -> str:
 PAPEIS_QUE_OPERAM = frozenset({Papel.OPERACIONAL})
 
 
-def _rede_em_json(request):
-    """A rede viva do prédio em JSON, só para quem responde pelo condomínio.
+def _condominio_do_json(request):
+    """O condomínio em vista para o JSON, ou o erro certo para quem não responde por ele.
 
-    Os nós e as ligações saem prontos de ``apps.core.rede``, montados das
-    ligações que já existem. Sem papel de gestão, quem opera o prédio recebe
-    403 — sabe que a tela existe e não pode vê-la — e o morador recebe 404: a
-    rede não é assunto dele, e o sistema não confirma que ela existe.
+    Sem papel de gestão, quem opera o prédio recebe 403 — sabe que a tela existe
+    e não pode vê-la — e o morador recebe 404: a rede não é assunto dele, e o
+    sistema não confirma que ela existe.
     """
     condominios = list(condominios_com_papel(request.user, PAPEIS_DA_PERGUNTA))
     condominio = _condominio_da_home(request, condominios)
@@ -455,6 +454,11 @@ def _rede_em_json(request):
         if condominios_com_papel(request.user, PAPEIS_QUE_OPERAM).exists():
             raise PermissionDenied("Esta pessoa não pode ver a rede do prédio.")
         raise Http404("A rede do prédio não está disponível.")
+    return condominio
+
+
+def _rede_em_json(request, condominio):
+    """A rede viva do prédio em JSON: os nós e as ligações prontos de ``core.rede``."""
 
     def _inteiro(valor, padrao):
         try:
@@ -474,6 +478,59 @@ def _rede_em_json(request):
     return JsonResponse(dados)
 
 
+def _gasto_em_doze_meses(condominio, no_id):
+    """O que se gastou com um equipamento ou local nos últimos doze meses."""
+    tipo, _, pk = no_id.partition(":")
+    if tipo not in ("equipamento", "local") or not pk:
+        return Decimal("0")
+    from apps.manutencoes.models import Manutencao
+
+    limite = timezone.now() - timedelta(days=365)
+    filtro = {"equipamento_id": pk} if tipo == "equipamento" else {"local_id": pk}
+    total = (
+        Manutencao.objects.filter(
+            condominio=condominio, custo_real__isnull=False, **filtro
+        )
+        .filter(Q(data_conclusao__gte=limite) | Q(data_conclusao__isnull=True, criado_em__gte=limite))
+        .aggregate(soma=Sum("custo_real"))["soma"]
+    )
+    return total or Decimal("0")
+
+
+def _painel_do_no(condominio, no_id):
+    """O painel de um nó: o que ele é, os números e o que se pode perguntar."""
+    dados = rede.grafo(condominio, foco=no_id, profundidade=1)
+    no = next((item for item in dados["nos"] if item["id"] == no_id), None)
+    if no is None:
+        raise Http404("Este ponto não está na rede do prédio.")
+    vizinhos = [item for item in dados["nos"] if item["id"] != no_id]
+    achados = rede.achados(condominio, no_id)
+    numeros = {
+        "servicos": sum(1 for item in vizinhos if item["tipo"] == "servico"),
+        "demandas_abertas": sum(
+            1 for item in vizinhos if item["tipo"] == "demanda" and item["aberto"]
+        ),
+        "documentos": sum(1 for item in vizinhos if item["tipo"] == "documento"),
+        "gasto_12m": pergunte_servico._moeda(_gasto_em_doze_meses(condominio, no_id)),
+    }
+    return JsonResponse(
+        {
+            "no": no,
+            "achados": achados,
+            "perguntas": rede.perguntas_sugeridas(no, vizinhos, achados),
+            "numeros": numeros,
+        }
+    )
+
+
+def _pergunta_em_json(request, condominio):
+    """A resposta da pergunta em JSON, com as fontes e o que a tela vai acender."""
+    pergunta = (request.GET.get("pergunta") or "").strip()
+    resultado = pergunte_servico.escolher(pergunta, condominio)
+    pergunte_servico.registrar_escolha(pergunta, resultado, condominio)
+    return JsonResponse(resultado)
+
+
 @login_required
 def predio(request):
     """O prédio visto por dentro, com o estado vivo de cada nível.
@@ -485,8 +542,15 @@ def predio(request):
     O status de cada nível e o que há dentro dele vêm prontos de
     ``apps.core.predio``: a tela não recalcula nada, só desenha.
     """
-    if request.GET.get("formato") == "json" and request.GET.get("visao") == "rede":
-        return _rede_em_json(request)
+    if request.GET.get("formato") == "json":
+        visao = request.GET.get("visao") or ""
+        if visao == "rede":
+            condominio_do_json = _condominio_do_json(request)
+            if request.GET.get("painel") == "1" and request.GET.get("no"):
+                return _painel_do_no(condominio_do_json, request.GET["no"])
+            return _rede_em_json(request, condominio_do_json)
+        if visao == "pergunta":
+            return _pergunta_em_json(request, _condominio_do_json(request))
 
     condominios = list(condominios_para_ver(request.user))
     condominio = _condominio_da_home(request, condominios)

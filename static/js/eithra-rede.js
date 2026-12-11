@@ -4,8 +4,10 @@
    equipamento, um fornecedor, uma demanda, um serviço, um plano, um documento,
    uma obra ou um material; cada ligação é o que já existe entre eles, com peso
    pela repetição. O tamanho do nó e a grossura do fio contam esse peso; o que
-   está aberto pulsa. Nada aqui decide quem pode ver a rede: quem não pode não
-   recebe o JSON, e nem o quadro.
+   está aberto pulsa. Clicar num nó aprofunda a rede nele e abre o painel; a
+   trilha no alto volta a qualquer passo. Quando a pergunta chega, a rede acende
+   em onda o que a resposta toca. Nada aqui decide quem pode ver a rede: quem não
+   pode não recebe o JSON, e nem o quadro.
    ---------------------------------------------------------------------------- */
 (function () {
   "use strict";
@@ -13,6 +15,10 @@
   var CHAVE_DA_VISTA = "eithra-predio-vista";
   var PESO_DO_ROTULO = 6;
   var INTERVALO_DO_SINAL = 1200;
+  var PASSOS_DA_ONDA = 3;
+  var ESPERA_DA_ONDA = 450;
+  var COR_DO_SINAL = "#cfe8ff";
+  var COR_DA_ONDA = "#ff9ecb";
 
   var CORES = {
     local: "#5DCAA5",
@@ -46,12 +52,18 @@
 
   /* A rede: liga o desenho ao servidor e devolve o que a chave da tela usa. */
   function montarRede(raiz) {
-    var url = raiz.getAttribute("data-url") || "";
+    var base = raiz.getAttribute("data-url") || "";
     var quadro = raiz.querySelector(".eithra-rede-quadro");
     var svg = d3.select(raiz.querySelector(".eithra-rede-svg"));
     var aviso = raiz.querySelector("[data-eithra-rede-ocultos]");
     var botaoCentro = raiz.querySelector("[data-eithra-rede-centro]");
     var painelDoNo = raiz.querySelector("[data-eithra-rede-no]");
+    var trilha = raiz.querySelector("[data-eithra-rede-trilha]");
+    var formPergunta = raiz.querySelector("[data-eithra-rede-pergunte]");
+    var campoPergunta = raiz.querySelector("[data-eithra-rede-pergunta-campo]");
+    var respostaEl = raiz.querySelector("[data-eithra-rede-resposta]");
+    var respostaFrase = raiz.querySelector("[data-eithra-rede-resposta-frase]");
+    var respostaFontes = raiz.querySelector("[data-eithra-rede-resposta-fontes]");
     var semMovimento = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     var filtros = { tipos: [], nivel: "", abertos: false };
@@ -63,6 +75,14 @@
     var noGrupo = null;
     var camadaSinais = null;
     var relogio = null;
+
+    var mapaNos = {};        /* id -> objeto do nó, com a posição que já tinha */
+    var ligacoesVistas = {}; /* chave do par -> já desenhada alguma vez */
+    var ultimasLigacoes = []; /* as ligações desenhadas agora, para a onda */
+    var pilha = [];           /* os focos por onde se passou, sem o "Prédio" */
+    var focoAtual = null;
+    var origemDaCarga = null; /* de onde os nós novos nascem */
+    var relogioDaOnda = null;
 
     function raio(no) {
       return 5 + Math.min(10, Math.sqrt(Number(no.peso) || 0) * 1.5);
@@ -78,9 +98,18 @@
       );
     }
 
-    function endereco() {
-      var partes = filtros.tipos.map(function (tipo) {
-        return "tipo=" + encodeURIComponent(tipo);
+    function juntar(partes) {
+      return base + (base.indexOf("?") >= 0 ? "&" : "?") + partes.join("&");
+    }
+
+    function enderecoRede() {
+      var partes = ["formato=json", "visao=rede"];
+      if (focoAtual) {
+        partes.push("foco=" + encodeURIComponent(focoAtual));
+        partes.push("prof=1");
+      }
+      filtros.tipos.forEach(function (tipo) {
+        partes.push("tipo=" + encodeURIComponent(tipo));
       });
       if (filtros.nivel) {
         partes.push("nivel=" + encodeURIComponent(filtros.nivel));
@@ -88,10 +117,21 @@
       if (filtros.abertos) {
         partes.push("abertos=1");
       }
-      if (!partes.length) {
-        return url;
-      }
-      return url + (url.indexOf("?") >= 0 ? "&" : "?") + partes.join("&");
+      return juntar(partes);
+    }
+
+    function enderecoPainel(id) {
+      return juntar([
+        "formato=json", "visao=rede",
+        "no=" + encodeURIComponent(id), "painel=1"
+      ]);
+    }
+
+    function enderecoPergunta(texto) {
+      return juntar([
+        "formato=json", "visao=pergunta",
+        "pergunta=" + encodeURIComponent(texto)
+      ]);
     }
 
     function medir() {
@@ -132,46 +172,161 @@
       });
     }
 
+    /* O painel do nó: o rótulo e o tipo agora; os números depois, do servidor. */
     function mostrarNo(d) {
       if (!painelDoNo) {
         return;
       }
       painelDoNo.querySelector("[data-eithra-rede-no-rotulo]").textContent = d.rotulo;
       painelDoNo.querySelector("[data-eithra-rede-no-tipo]").textContent =
-        (ROTULOS[d.tipo] || d.tipo) + (d.aberto ? " · em aberto" : "");
-      var abrir = painelDoNo.querySelector("[data-eithra-rede-no-abrir]");
-      if (d.url) {
-        abrir.setAttribute("href", d.url);
-        abrir.hidden = false;
-      } else {
-        abrir.removeAttribute("href");
-        abrir.hidden = true;
-      }
+        ROTULOS[d.tipo] || d.tipo;
+      painelDoNo.querySelector("[data-eithra-rede-no-situacao]").textContent =
+        d.aberto ? "Em aberto" : "Em dia";
       painelDoNo.hidden = false;
       marcar(d);
     }
 
-    function desenhar(dados) {
-      var nos = dados.nos || [];
-      nos.forEach(function (no) {
-        no.peso = Number(no.peso) || 0;
+    function limparPainel() {
+      var numeros = painelDoNo.querySelector("[data-eithra-rede-no-numeros]");
+      var achados = painelDoNo.querySelector("[data-eithra-rede-no-achados]");
+      var perguntas = painelDoNo.querySelector("[data-eithra-rede-no-perguntas]");
+      var chips = painelDoNo.querySelector("[data-eithra-rede-no-chips]");
+      numeros.hidden = true;
+      numeros.innerHTML = "";
+      achados.hidden = true;
+      achados.innerHTML = "";
+      perguntas.hidden = true;
+      chips.innerHTML = "";
+    }
+
+    function linhaDeNumero(rotulo, valor) {
+      var li = document.createElement("li");
+      var nome = document.createElement("span");
+      nome.className = "eithra-rede-no-numero-rotulo";
+      nome.textContent = rotulo;
+      var numero = document.createElement("strong");
+      numero.className = "eithra-rede-no-numero-valor";
+      numero.textContent = valor;
+      li.appendChild(nome);
+      li.appendChild(numero);
+      return li;
+    }
+
+    function pintarPainel(dados) {
+      if (!painelDoNo || !dados || !dados.no) {
+        return;
+      }
+      mostrarNo(dados.no);
+      var numeros = dados.numeros || {};
+      var lista = painelDoNo.querySelector("[data-eithra-rede-no-numeros]");
+      lista.innerHTML = "";
+      lista.appendChild(linhaDeNumero("Serviços", String(numeros.servicos || 0)));
+      lista.appendChild(linhaDeNumero("Gasto em 12 meses", numeros.gasto_12m || "R$ 0,00"));
+      lista.appendChild(linhaDeNumero("Demandas abertas", String(numeros.demandas_abertas || 0)));
+      lista.appendChild(linhaDeNumero("Documentos", String(numeros.documentos || 0)));
+      lista.hidden = false;
+
+      var achadosEl = painelDoNo.querySelector("[data-eithra-rede-no-achados]");
+      achadosEl.innerHTML = "";
+      (dados.achados || []).forEach(function (achado) {
+        var item = document.createElement("div");
+        item.className = "eithra-rede-no-achado";
+        var texto = document.createElement("p");
+        texto.className = "mb-1";
+        texto.textContent = achado.texto;
+        item.appendChild(texto);
+        if (achado.url) {
+          var acao = document.createElement("a");
+          acao.className = "eithra-rede-no-achado-acao";
+          acao.href = achado.url;
+          acao.textContent = achado.acao || "Ver";
+          item.appendChild(acao);
+        }
+        achadosEl.appendChild(item);
       });
+      achadosEl.hidden = !(dados.achados || []).length;
+
+      var perguntasEl = painelDoNo.querySelector("[data-eithra-rede-no-perguntas]");
+      var chips = painelDoNo.querySelector("[data-eithra-rede-no-chips]");
+      chips.innerHTML = "";
+      (dados.perguntas || []).forEach(function (texto) {
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "eithra-rede-chip eithra-rede-no-chip";
+        chip.textContent = texto;
+        chip.addEventListener("click", function () {
+          perguntar(texto);
+        });
+        chips.appendChild(chip);
+      });
+      perguntasEl.hidden = !(dados.perguntas || []).length;
+    }
+
+    function carregarPainel(id) {
+      if (!painelDoNo) {
+        return;
+      }
+      limparPainel();
+      d3.json(enderecoPainel(id))
+        .then(function (dados) {
+          if (dados) {
+            pintarPainel(dados);
+          }
+        })
+        .catch(function () {
+          /* sem os números, o painel fica com o que já mostrou */
+        });
+    }
+
+    /* Desenha o que veio. Os nós que já estavam guardam a posição; os novos
+       nascem onde estava o nó que foi clicado e crescem até o tamanho normal. */
+    function desenhar(dados) {
+      var medida = medir();
+      var orig = origemDaCarga;
+      origemDaCarga = null;
+
+      var nos = (dados.nos || []).map(function (bruto) {
+        bruto.peso = Number(bruto.peso) || 0;
+        var existente = mapaNos[bruto.id];
+        if (existente) {
+          existente.rotulo = bruto.rotulo;
+          existente.tipo = bruto.tipo;
+          existente.nivel = bruto.nivel;
+          existente.aberto = bruto.aberto;
+          existente.url = bruto.url;
+          existente.peso = bruto.peso;
+          existente.novo = false;
+          return existente;
+        }
+        var criado = bruto;
+        criado.x = orig ? orig.x : medida.largura / 2 + (Math.random() - 0.5) * 80;
+        criado.y = orig ? orig.y : medida.altura / 2 + (Math.random() - 0.5) * 80;
+        criado.novo = true;
+        mapaNos[criado.id] = criado;
+        return criado;
+      });
+
       var porId = {};
       nos.forEach(function (no) {
         porId[no.id] = no;
       });
-      var ligacoes = (dados.ligacoes || [])
-        .filter(function (l) {
-          return porId[l.de] && porId[l.para];
-        })
-        .map(function (l) {
-          return {
-            source: l.de,
-            target: l.para,
-            tipo: l.tipo,
-            peso: Number(l.peso) || 1
-          };
-        });
+
+      ultimasLigacoes = (dados.ligacoes || []).filter(function (l) {
+        return porId[l.de] && porId[l.para];
+      });
+
+      var ligacoes = ultimasLigacoes.map(function (l) {
+        var chave = l.de + "|" + l.para;
+        var nova = !ligacoesVistas[chave];
+        ligacoesVistas[chave] = true;
+        return {
+          source: l.de,
+          target: l.para,
+          tipo: l.tipo,
+          peso: Number(l.peso) || 1,
+          nova: nova
+        };
+      });
 
       if (aviso) {
         aviso.hidden = !dados.ocultos;
@@ -181,7 +336,6 @@
         botaoCentro.hidden = false;
       }
 
-      var medida = medir();
       svg.attr("viewBox", [0, 0, medida.largura, medida.altura]);
       svg.selectAll("*").remove();
 
@@ -221,7 +375,9 @@
 
       ligacao = camadaLigacoes
         .selectAll("path")
-        .data(ligacoes)
+        .data(ligacoes, function (l) {
+          return l.source.id + "|" + l.target.id;
+        })
         .join("path")
         .attr("class", "eithra-rede-ligacao")
         .attr("fill", "none")
@@ -229,6 +385,15 @@
         .attr("stroke-width", function (d) {
           return 0.6 + Math.min(4, d.peso * 0.5);
         });
+
+      ligacao
+        .filter(function (l) {
+          return l.nova;
+        })
+        .style("opacity", 0)
+        .transition()
+        .duration(500)
+        .style("opacity", 1);
 
       noGrupo = camadaNos
         .selectAll("g")
@@ -252,13 +417,23 @@
           return cor(d.tipo);
         });
 
-      noGrupo
+      var bolas = noGrupo
         .append("circle")
         .attr("class", "eithra-rede-bola")
-        .attr("r", raio)
+        .attr("r", function (d) {
+          return d.novo ? 0 : raio(d);
+        })
         .attr("fill", function (d) {
           return cor(d.tipo);
         });
+
+      bolas
+        .filter(function (d) {
+          return d.novo;
+        })
+        .transition()
+        .duration(500)
+        .attr("r", raio);
 
       noGrupo
         .append("text")
@@ -286,7 +461,7 @@
         })
         .on("click", function (evento, d) {
           evento.stopPropagation();
-          mostrarNo(d);
+          aprofundar(d);
         })
         .on("dblclick", function (evento, d) {
           evento.stopPropagation();
@@ -308,7 +483,283 @@
           painelDoNo.hidden = true;
         }
         marcar(null);
+        limparOnda();
       });
+    }
+
+    /* A trilha: "Prédio › G4 › Bombas de recalque". Cada passo volta ao seu foco. */
+    function desenharTrilha() {
+      if (!trilha) {
+        return;
+      }
+      trilha.innerHTML = "";
+      var passos = [{ id: "", rotulo: "Prédio" }].concat(pilha);
+      passos.forEach(function (passo, indice) {
+        var li = document.createElement("li");
+        var botao = document.createElement("button");
+        botao.type = "button";
+        botao.className = "eithra-rede-trilha-passo";
+        botao.textContent = passo.rotulo;
+        if (indice === passos.length - 1) {
+          botao.setAttribute("aria-current", "true");
+        } else {
+          botao.addEventListener("click", function () {
+            voltarPara(indice);
+          });
+        }
+        li.appendChild(botao);
+        trilha.appendChild(li);
+      });
+      trilha.hidden = pilha.length === 0;
+    }
+
+    function irPara(pilhaNova) {
+      pilha = pilhaNova;
+      focoAtual = pilha.length ? pilha[pilha.length - 1].id : null;
+      var anterior = focoAtual ? mapaNos[focoAtual] : null;
+      origemDaCarga = anterior ? { x: anterior.x, y: anterior.y } : null;
+      limparOnda();
+      desenharTrilha();
+      carregar();
+    }
+
+    function aprofundar(no) {
+      if (pilha.length && pilha[pilha.length - 1].id === no.id) {
+        carregarPainel(no.id);
+        return;
+      }
+      irPara(pilha.concat([{ id: no.id, rotulo: no.rotulo }]));
+      carregarPainel(no.id);
+      centralizar(no.id);
+    }
+
+    function voltarPara(indice) {
+      irPara(indice <= 0 ? [] : pilha.slice(0, indice));
+    }
+
+    /* O nó clicado desliza para o centro do quadro. */
+    function centralizar(id) {
+      var no = mapaNos[id];
+      if (!no || !zoom) {
+        return;
+      }
+      var medida = medir();
+      var escala = d3.zoomTransform(svg.node()).k || 1;
+      var destino = d3.zoomIdentity
+        .translate(medida.largura / 2, medida.altura / 2)
+        .scale(escala)
+        .translate(-no.x, -no.y);
+      svg.transition().duration(600).call(zoom.transform, destino);
+    }
+
+    /* O ponto que percorre uma ligação, como se algo passasse por ela. */
+    function sinalNoCaminho(elemento, corDoPonto) {
+      var total = 0;
+      try {
+        total = elemento.getTotalLength();
+      } catch (erro) {
+        total = 0;
+      }
+      if (!total) {
+        return;
+      }
+      var ponto = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      ponto.setAttribute("class", "eithra-rede-sinal");
+      ponto.setAttribute("r", 2);
+      ponto.setAttribute("fill", corDoPonto);
+      camadaSinais.node().appendChild(ponto);
+      elemento.classList.add("eithra-rede-ligacao-ativa");
+      var inicio = window.performance ? window.performance.now() : Date.now();
+      function passo(agora) {
+        var t = Math.min(1, (agora - inicio) / 1100);
+        var pontoNoFio = elemento.getPointAtLength(t * total);
+        ponto.setAttribute("cx", pontoNoFio.x);
+        ponto.setAttribute("cy", pontoNoFio.y);
+        ponto.setAttribute("opacity", String(0.9 * (1 - t)));
+        if (t < 1) {
+          window.requestAnimationFrame(passo);
+        } else {
+          if (ponto.parentNode) {
+            ponto.parentNode.removeChild(ponto);
+          }
+          elemento.classList.remove("eithra-rede-ligacao-ativa");
+        }
+      }
+      window.requestAnimationFrame(passo);
+    }
+
+    function sinalizar() {
+      if (semMovimento || !ligacao || !camadaSinais) {
+        return;
+      }
+      var caminhos = ligacao.nodes();
+      if (!caminhos.length) {
+        return;
+      }
+      d3.shuffle(d3.range(caminhos.length))
+        .slice(0, 6)
+        .forEach(function (indice) {
+          sinalNoCaminho(caminhos[indice], COR_DO_SINAL);
+        });
+    }
+
+    /* A onda da pergunta: acende o que a resposta toca, passo a passo. */
+    function vizinhosDasLigacoes() {
+      var vizinhos = {};
+      ultimasLigacoes.forEach(function (l) {
+        (vizinhos[l.de] = vizinhos[l.de] || []).push(l.para);
+        (vizinhos[l.para] = vizinhos[l.para] || []).push(l.de);
+      });
+      return vizinhos;
+    }
+
+    function acenderPor(conjunto) {
+      if (!noGrupo) {
+        return;
+      }
+      noGrupo.classed("aceso", function (d) {
+        return !!conjunto[d.id];
+      });
+      noGrupo.classed("esmaecido", function (d) {
+        return !conjunto[d.id];
+      });
+      if (!ligacao) {
+        return;
+      }
+      ligacao.classed("acesa", function (l) {
+        return !!conjunto[l.source.id] && !!conjunto[l.target.id];
+      });
+    }
+
+    function mostrarResposta(dados) {
+      if (!respostaEl) {
+        return;
+      }
+      respostaFrase.textContent = dados.resposta || "";
+      respostaFontes.innerHTML = "";
+      (dados.fontes || []).forEach(function (fonte) {
+        var li = document.createElement("li");
+        var link = document.createElement("a");
+        link.href = fonte.url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = fonte.texto;
+        li.appendChild(link);
+        respostaFontes.appendChild(li);
+      });
+      respostaEl.hidden = false;
+    }
+
+    function limparOnda() {
+      if (relogioDaOnda) {
+        window.clearTimeout(relogioDaOnda);
+        relogioDaOnda = null;
+      }
+      if (noGrupo) {
+        noGrupo.classed("aceso", false).classed("esmaecido", false);
+      }
+      if (ligacao) {
+        ligacao.classed("acesa", false);
+      }
+      if (respostaEl) {
+        respostaEl.hidden = true;
+      }
+    }
+
+    function onda(dados) {
+      limparOnda();
+      if (!dados) {
+        return;
+      }
+
+      var alvos = {};
+      (dados.locais_ids || []).forEach(function (id) {
+        alvos["local:" + id] = true;
+      });
+      var urlsDasFontes = {};
+      (dados.fontes || []).forEach(function (fonte) {
+        if (fonte.url) {
+          urlsDasFontes[fonte.url] = true;
+        }
+      });
+      Object.keys(mapaNos).forEach(function (id) {
+        var no = mapaNos[id];
+        if (no.url && urlsDasFontes[no.url]) {
+          alvos[id] = true;
+        }
+      });
+
+      var raizes = Object.keys(alvos).filter(function (id) {
+        return mapaNos[id];
+      });
+      if (!raizes.length) {
+        mostrarResposta(dados);
+        return;
+      }
+      raizes.sort(function (a, b) {
+        return (mapaNos[b].peso || 0) - (mapaNos[a].peso || 0);
+      });
+
+      if (semMovimento) {
+        var tudo = {};
+        raizes.forEach(function (id) {
+          tudo[id] = true;
+        });
+        acenderPor(tudo);
+        mostrarResposta(dados);
+        return;
+      }
+
+      var vizinhos = vizinhosDasLigacoes();
+      var visitados = {};
+      var fronteira = raizes.slice();
+      var passo = 0;
+
+      function avanca() {
+        relogioDaOnda = null;
+        if (passo > PASSOS_DA_ONDA || !fronteira.length) {
+          mostrarResposta(dados);
+          return;
+        }
+        var proxima = [];
+        fronteira.forEach(function (id) {
+          if (visitados[id]) {
+            return;
+          }
+          visitados[id] = true;
+          (vizinhos[id] || []).forEach(function (v) {
+            proxima.push(v);
+          });
+        });
+        acenderPor(visitados);
+        fronteira = proxima;
+        passo += 1;
+        relogioDaOnda = window.setTimeout(avanca, ESPERA_DA_ONDA);
+      }
+      avanca();
+    }
+
+    function perguntar(texto) {
+      var pergunta = (texto || "").trim();
+      if (!pergunta) {
+        return;
+      }
+      limparOnda();
+      if (respostaEl) {
+        respostaFrase.textContent = "Procurando…";
+        respostaFontes.innerHTML = "";
+        respostaEl.hidden = false;
+      }
+      d3.json(enderecoPergunta(pergunta))
+        .then(function (dados) {
+          onda(dados);
+        })
+        .catch(function () {
+          mostrarResposta({
+            resposta: "Não foi possível responder agora.",
+            fontes: []
+          });
+        });
     }
 
     function reenquadrar() {
@@ -330,61 +781,11 @@
       sim.alpha(0.3).restart();
     }
 
-    /* O sinal: um ponto de 2px percorre a ligação, como se algo passasse por ela. */
-    function sinalizar() {
-      if (semMovimento || !ligacao || !camadaSinais) {
-        return;
-      }
-      var caminhos = ligacao.nodes();
-      if (!caminhos.length) {
-        return;
-      }
-      d3.shuffle(
-        d3.range(caminhos.length)
-      )
-        .slice(0, 6)
-        .forEach(function (indice) {
-          var elemento = caminhos[indice];
-          var total = 0;
-          try {
-            total = elemento.getTotalLength();
-          } catch (erro) {
-            total = 0;
-          }
-          if (!total) {
-            return;
-          }
-          var ponto = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-          ponto.setAttribute("class", "eithra-rede-sinal");
-          ponto.setAttribute("r", 2);
-          ponto.setAttribute("fill", "#cfe8ff");
-          camadaSinais.node().appendChild(ponto);
-          elemento.classList.add("eithra-rede-ligacao-ativa");
-          var inicio = window.performance ? window.performance.now() : Date.now();
-          function passo(agora) {
-            var t = Math.min(1, (agora - inicio) / 1100);
-            var pontoNoFio = elemento.getPointAtLength(t * total);
-            ponto.setAttribute("cx", pontoNoFio.x);
-            ponto.setAttribute("cy", pontoNoFio.y);
-            ponto.setAttribute("opacity", String(0.9 * (1 - t)));
-            if (t < 1) {
-              window.requestAnimationFrame(passo);
-            } else {
-              if (ponto.parentNode) {
-                ponto.parentNode.removeChild(ponto);
-              }
-              elemento.classList.remove("eithra-rede-ligacao-ativa");
-            }
-          }
-          window.requestAnimationFrame(passo);
-        });
-    }
-
     function carregar() {
       if (!aberto) {
         return;
       }
-      d3.json(endereco())
+      d3.json(enderecoRede())
         .then(function (dados) {
           if (dados) {
             desenhar(dados);
@@ -438,6 +839,31 @@
 
     if (botaoCentro) {
       botaoCentro.addEventListener("click", reenquadrar);
+    }
+
+    if (formPergunta) {
+      formPergunta.addEventListener("submit", function (evento) {
+        evento.preventDefault();
+        if (campoPergunta) {
+          perguntar(campoPergunta.value);
+        }
+      });
+    }
+
+    /* O campo "Pergunte ao prédio" do painel do nível, quando a Rede está aberta,
+       responde na própria rede em vez de recarregar a página. */
+    var formDoPainel = document.querySelector(".eithra-pergunte-form");
+    if (formDoPainel && formDoPainel !== formPergunta) {
+      formDoPainel.addEventListener("submit", function (evento) {
+        if (!aberto) {
+          return;
+        }
+        evento.preventDefault();
+        var campo = formDoPainel.querySelector('[name="pergunta"]');
+        if (campo) {
+          perguntar(campo.value);
+        }
+      });
     }
 
     var fechar = painelDoNo ? painelDoNo.querySelector("[data-eithra-rede-no-fechar]") : null;

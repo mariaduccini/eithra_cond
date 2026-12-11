@@ -3,8 +3,28 @@
    são o que já existe entre eles. O quadro é escuro para o grafo aparecer; o
    resto da tela segue o Eithra. Os nós e as ligações chegam prontos do
    servidor, em JSON: esta tela não monta nada. #}
-<div class="eithra-rede" data-url="{% url 'core:predio' %}?formato=json&amp;visao=rede">
+<div class="eithra-rede" data-url="{% url 'core:predio' %}">
+  <form class="eithra-rede-pergunte" data-eithra-rede-pergunte role="search">
+    <i class="bx bx-search eithra-rede-pergunte-icone" aria-hidden="true"></i>
+    <label class="visually-hidden" for="rede-pergunta">Sua pergunta</label>
+    <input
+      type="search"
+      id="rede-pergunta"
+      class="form-control"
+      data-eithra-rede-pergunta-campo
+      placeholder="Onde fica a central de alarme?"
+      autocomplete="off">
+    <button type="submit" class="btn btn-primary btn-sm eithra-rede-pergunte-enviar">Perguntar</button>
+  </form>
+
   <div class="eithra-rede-quadro">
+    <ol class="eithra-rede-trilha" data-eithra-rede-trilha hidden aria-label="Onde você está na rede"></ol>
+
+    <div class="eithra-rede-resposta" data-eithra-rede-resposta hidden aria-live="polite">
+      <p class="eithra-rede-resposta-frase" data-eithra-rede-resposta-frase></p>
+      <ul class="eithra-rede-resposta-fontes" data-eithra-rede-resposta-fontes></ul>
+    </div>
+
     <svg class="eithra-rede-svg" role="img" aria-label="Rede do prédio"></svg>
     <p class="eithra-rede-ocultos" data-eithra-rede-ocultos hidden aria-live="polite"></p>
     <button
@@ -22,7 +42,18 @@
         <i class="bx bx-x" aria-hidden="true"></i>
       </button>
       <h2 class="eithra-rede-no-rotulo h6 mb-1" data-eithra-rede-no-rotulo></h2>
-      <p class="eithra-rede-no-tipo text-body-secondary small mb-2" data-eithra-rede-no-tipo></p>
+      <p class="eithra-rede-no-tipo text-body-secondary small mb-1" data-eithra-rede-no-tipo></p>
+      <p class="eithra-rede-no-situacao small mb-2" data-eithra-rede-no-situacao></p>
+
+      <ul class="eithra-rede-no-numeros" data-eithra-rede-no-numeros hidden></ul>
+
+      <div class="eithra-rede-no-achados" data-eithra-rede-no-achados hidden></div>
+
+      <div class="eithra-rede-no-perguntas" data-eithra-rede-no-perguntas hidden>
+        <p class="eithra-rede-no-secao">Perguntas que você pode fazer</p>
+        <div class="eithra-rede-no-chips" data-eithra-rede-no-chips></div>
+      </div>
+
       <a class="eithra-rede-no-abrir" data-eithra-rede-no-abrir href="#" hidden>
         <i class="bx bx-link-external" aria-hidden="true"></i> Abrir
       </a>

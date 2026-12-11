@@ -7886,6 +7886,153 @@ a:not(.btn):not(.menu-link):hover {
   border-radius: 999px;
 }
 
+/* O campo "Pergunte ao prédio" da própria rede. */
+.eithra-rede-pergunte {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-block-end: .75rem;
+}
+.eithra-rede-pergunte-icone {
+  color: var(--eithra-texto-suave);
+  font-size: 1.125rem;
+}
+.eithra-rede-pergunte-enviar {
+  flex: 0 0 auto;
+}
+
+/* A trilha "Prédio › G4 › Bombas de recalque": cada passo volta ao seu foco. */
+.eithra-rede-trilha {
+  position: absolute;
+  inset-block-start: .75rem;
+  inset-inline-start: .75rem;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .125rem .375rem;
+  margin: 0;
+  padding: .25rem .625rem;
+  border-radius: 999px;
+  background: rgba(20, 20, 28, .7);
+  list-style: none;
+  font-size: .75rem;
+}
+.eithra-rede-trilha li + li::before {
+  content: "›";
+  margin-inline-end: .375rem;
+  color: rgba(233, 233, 242, .5);
+}
+.eithra-rede-trilha-passo {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #e9e9f2;
+  font-size: .75rem;
+}
+.eithra-rede-trilha-passo[aria-current="true"] {
+  color: #fff;
+  font-weight: 600;
+}
+
+/* O balão da resposta, no alto do quadro. */
+.eithra-rede-resposta {
+  position: absolute;
+  inset-block-start: .75rem;
+  inset-inline: 4rem .75rem;
+  z-index: 3;
+  padding: .625rem .875rem;
+  border-radius: .75rem;
+  background: rgba(20, 20, 28, .92);
+  box-shadow: 0 .25rem 1rem rgba(0, 0, 0, .35);
+}
+.eithra-rede-resposta-frase {
+  margin: 0;
+  color: #f4f4f8;
+  font-size: .875rem;
+}
+.eithra-rede-resposta-fontes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem;
+  margin: .5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.eithra-rede-resposta-fontes a {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .14);
+  padding: .125rem .625rem;
+  color: #e9e9f2;
+  font-size: .75rem;
+  text-decoration: none;
+}
+.eithra-rede-resposta-fontes a:hover {
+  background: rgba(255, 255, 255, .24);
+}
+
+/* Os números, os achados e as perguntas do painel do nó. */
+.eithra-rede-no-situacao {
+  color: var(--eithra-texto-suave);
+}
+.eithra-rede-no-numeros {
+  display: grid;
+  gap: .125rem;
+  margin: 0 0 .75rem;
+  padding: 0;
+  list-style: none;
+}
+.eithra-rede-no-numeros li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: .8125rem;
+}
+.eithra-rede-no-numero-rotulo {
+  color: var(--eithra-texto-suave);
+}
+.eithra-rede-no-achados {
+  display: grid;
+  gap: .5rem;
+  margin-block-end: .75rem;
+}
+.eithra-rede-no-achado {
+  font-size: .8125rem;
+}
+.eithra-rede-no-achado-acao {
+  font-size: .8125rem;
+}
+.eithra-rede-no-perguntas {
+  margin-block-start: .5rem;
+}
+.eithra-rede-no-secao {
+  margin: 0 0 .375rem;
+  color: var(--eithra-texto-suave);
+  font-size: .75rem;
+}
+.eithra-rede-no-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem;
+}
+.eithra-rede-no-chip {
+  text-align: start;
+}
+
+/* A onda da pergunta: o que a resposta toca acende, o resto esmaece. */
+.eithra-rede-ponto.aceso {
+  opacity: 1;
+}
+.eithra-rede-ponto.esmaecido {
+  opacity: .15;
+  transition: opacity 300ms ease;
+}
+.eithra-rede-ligacao.acesa {
+  stroke: var(--eithra-lilas-claro);
+}
+
 /* -- Projetos ----------------------------------------------------------------
    O detalhe do projeto é um documento, não uma pilha de cartões: as etapas se
    separam por uma linha, e cada entrega é uma linha que se corrige no lugar. */
