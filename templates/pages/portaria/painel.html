@@ -1019,6 +1019,15 @@
           </p>
           <p class="eithra-portaria-morador-sugerido" data-eithra-morador-sugerido hidden aria-live="polite"></p>
 
+          {% comment %}
+            Quando o nome lido casa com mais de um morador, o Eithra não escolhe:
+            as opções aparecem aqui e o porteiro toca em quem recebe.
+          {% endcomment %}
+          <div class="eithra-etiqueta-opcoes mt-3" data-eithra-etiqueta-opcoes hidden>
+            <h6 class="eithra-portaria-secao-titulo-grande mb-2">É para:</h6>
+            <div class="eithra-mapa-chips" data-eithra-etiqueta-opcoes-chips></div>
+          </div>
+
           {% if estrutura_unidades %}
             <div class="eithra-mapa-unidades mt-3" data-eithra-mapa-unidade>
               {% for bloco in estrutura_unidades %}
@@ -1752,6 +1761,8 @@
       var recadoEtiqueta = formulario.querySelector("[data-eithra-etiqueta-recado]");
       var campoUnidade = formulario.querySelector("[name='unidade']");
       var moradorSugerido = formulario.querySelector("[data-eithra-morador-sugerido]");
+      var opcoesEtiqueta = formulario.querySelector("[data-eithra-etiqueta-opcoes]");
+      var opcoesChips = formulario.querySelector("[data-eithra-etiqueta-opcoes-chips]");
       var grupoTransportadora = formulario.querySelector("[data-eithra-transportadora]");
       var escolhidoNaTela = formulario.querySelector("[data-eithra-autorizador-escolhido]");
       var destinoNaTela = formulario.querySelector("[data-eithra-autorizador-destino]");
@@ -1798,6 +1809,36 @@
         var texto = (nome || "").trim();
         moradorSugerido.textContent = texto ? "Morador sugerido: " + texto : "";
         moradorSugerido.hidden = !texto;
+      }
+
+      // O nome lido casou com mais de um morador: em vez de adivinhar, mostra as
+      // pessoas em chips e deixa o porteiro tocar em quem recebe a encomenda. O
+      // toque preenche o destino como se o apartamento tivesse sido lido.
+      function mostrarOpcoes(lista) {
+        if (!opcoesEtiqueta || !opcoesChips) {
+          return;
+        }
+        opcoesChips.innerHTML = "";
+        var pessoas = lista || [];
+        if (!pessoas.length) {
+          opcoesEtiqueta.hidden = true;
+          return;
+        }
+        pessoas.forEach(function (pessoa) {
+          var botao = document.createElement("button");
+          botao.type = "button";
+          botao.className = "eithra-mapa-chip";
+          var nome = (pessoa.nome || "").trim();
+          var rotulo = (pessoa.unidade_rotulo || "").trim();
+          botao.textContent = rotulo ? nome + " · " + rotulo : nome;
+          botao.addEventListener("click", function () {
+            marcarUnidade(pessoa.unidade_id, pessoa.unidade_rotulo);
+            mostrarMoradorSugerido(pessoa.nome);
+            opcoesEtiqueta.hidden = true;
+          });
+          opcoesChips.appendChild(botao);
+        });
+        opcoesEtiqueta.hidden = false;
       }
 
       // A unidade lida vale como uma escolha: o mesmo campo escondido que a
@@ -1875,6 +1916,7 @@
             marcarUnidade(lido.unidade_id, lido.unidade_rotulo);
             selecionarTransportadora(lido.transportadora);
             mostrarMoradorSugerido(lido.nome);
+            mostrarOpcoes(lido.opcoes);
             mostrarRecado(null, lido);
           })
           .catch(function () {
@@ -1898,6 +1940,7 @@
             previaFoto.hidden = false;
           }
           limparRecado();
+          mostrarOpcoes(null);
           lerEtiqueta(arquivo);
         });
       }

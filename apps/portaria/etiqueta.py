@@ -50,16 +50,54 @@ TRANSPORTADORAS = (
     "J&T",
 )
 
+# As marcas que a etiqueta de triagem imprime antes de a encomenda chegar à
+# portaria. Nem toda marca é transportadora: "Hub_" com GAIOLA ou Parada é só
+# o centro de distribuição, e aí a transportadora fica vazia — melhor nada do
+# que um nome inventado.
+_MARCAS_DE_TRANSPORTADORA = (
+    (re.compile(r"(?i)\bspx\b|\bshopee\b"), "Shopee"),
+    (
+        re.compile(r"(?i)\bmercado\s*envios\b|\bmercado\s*livre\b|\bmlb\b"),
+        "Mercado Livre",
+    ),
+    (re.compile(r"(?i)\bsedex\b|\bpac\b|\b[a-z]{2}\d{9}br\b"), "Correios"),
+)
+
 # O número da unidade vem precedido de um rótulo. A alternância vai do mais
-# longo para o mais curto para "apartamento" não ser lido como "ap".
+# longo para o mais curto para "apartamento" não ser lido como "ap"; o
+# complemento entra porque a etiqueta de triagem escreve "Complemento: 1502"
+# onde a transportadora escreveria "Apto 1502".
 _RE_UNIDADE = re.compile(
-    r"(?i)\b(?:apartamento|apto|apt|unidade|unid|casa|ap)\b\.?\s*"
-    r"(?:n[º°o]?\.?|numero)?\s*[:#\-]?\s*(?P<numero>\d{1,5})"
+    r"(?i)\b(?:apartamento|apto|unidade|complemento|compl|comp|casa|apt|unid|ap)"
+    r"\b\.?\s*(?:n[º°o]?\.?|numero)?\s*[:#\-]?\s*(?P<numero>\d{1,5})"
+)
+# O rótulo colado no número, sem espaço: "AP1502", comum em etiqueta impressa.
+# Não há \b entre a letra e o dígito, então a regra de cima não o alcança.
+_RE_UNIDADE_COLADA = re.compile(
+    r"(?i)\b(?:apto|unidade|compl|comp|apt|unid|ap)\s*[:#\-]?\s*"
+    r"(?P<numero>\d{3,5})(?!\d)"
 )
 # Bloco ou torre, quando a etiqueta distingue prédios: "Bloco A", "Torre 2".
 _RE_BLOCO = re.compile(
     r"(?i)\b(?:bloco|torre|bl)\b\.?\s*[:#\-]?\s*(?P<bloco>[A-Za-z0-9]{1,6})"
 )
+# O que a etiqueta de triagem escreve depois do nome: a data da postagem, o
+# CEP, o código de rastreio e as palavras de logística. O nome acaba na
+# primeira delas.
+_PALAVRAS_DE_TRIAGEM = (
+    "corredor",
+    "gaiola",
+    "hub",
+    "parada",
+    "rota",
+    "lote",
+    "pacote",
+    "pacotes",
+)
+_RE_DATA = re.compile(r"\b\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}\b")
+_RE_CEP = re.compile(r"\b\d{5}-?\d{3}\b")
+_RE_CODIGO_BR = re.compile(r"(?i)\b[a-z]{2}\d{9}br\b")
+_RE_SO_DIGITOS = re.compile(r"^\d+$")
 # Rótulos que anunciam o destinatário; o valor é o que vem depois, na mesma
 # linha ou na linha seguinte.
 _ROTULOS_DE_DESTINATARIO = (
@@ -101,11 +139,47 @@ def _texto_da_foto(conteudo: bytes) -> str:
 
 def _numero_e_bloco(texto: str) -> tuple[str, str]:
     """O número da unidade e o bloco/torre, como estiverem escritos na etiqueta."""
-    achado_unidade = _RE_UNIDADE.search(texto or "")
+    achado_unidade = _RE_UNIDADE.search(texto or "") or _RE_UNIDADE_COLADA.search(
+        texto or ""
+    )
     achado_bloco = _RE_BLOCO.search(texto or "")
     numero = achado_unidade.group("numero") if achado_unidade else ""
     bloco = achado_bloco.group("bloco") if achado_bloco else ""
     return numero, bloco
+
+
+def _e_ruido_de_triagem(token: str) -> bool:
+    """O token que a etiqueta escreve depois do nome e que nome não é."""
+    plano = _normalizar(token)
+    if not plano:
+        return True
+    if _RE_SO_DIGITOS.match(plano):
+        return True
+    if _RE_DATA.search(plano) or _RE_CEP.search(plano) or _RE_CODIGO_BR.search(plano):
+        return True
+    return plano in _PALAVRAS_DE_TRIAGEM
+
+
+def _limpar_nome(valor: str) -> str:
+    """O nome entre o rótulo e o primeiro token que não é nome.
+
+    A etiqueta de triagem junta tudo na mesma linha — "Mara Femanda DuccImi
+    13/11/2026 B CORREDOR". O que é nome vem antes; da data em diante é
+    logística e não entra. Fica de 2 a 5 palavras.
+    """
+    palavras: list[str] = []
+    for token in re.split(r"\s+", (valor or "").strip()):
+        if not token:
+            continue
+        if _e_ruido_de_triagem(token):
+            break
+        limpo = token.strip(".,;:|-")
+        if len(limpo) < 2 or not limpo.isalpha():
+            break
+        palavras.append(limpo)
+        if len(palavras) == 5:
+            break
+    return " ".join(palavras)
 
 
 def _nome_do_destinatario(linhas: list[str]) -> str:
@@ -122,10 +196,10 @@ def _nome_do_destinatario(linhas: list[str]) -> str:
             )
             valor = (achado.group("valor") if achado else "").strip(" :#-|")
             if valor:
-                return valor
+                return _limpar_nome(valor)
             if indice + 1 < len(linhas):
-                return linhas[indice + 1]
-    return _linha_em_maiusculas(linhas)
+                return _limpar_nome(linhas[indice + 1])
+    return _limpar_nome(_linha_em_maiusculas(linhas))
 
 
 def _linha_em_maiusculas(linhas: list[str]) -> str:
@@ -148,8 +222,11 @@ def _linha_em_maiusculas(linhas: list[str]) -> str:
 
 
 def _transportadora(texto: str) -> str:
-    """A transportadora, quando uma das conhecidas aparece na etiqueta."""
+    """A transportadora: pelas marcas de triagem e, depois, pelos nomes conhecidos."""
     plano = _normalizar(texto)
+    for marca, nome in _MARCAS_DE_TRANSPORTADORA:
+        if marca.search(plano):
+            return nome
     for nome in TRANSPORTADORAS:
         if _normalizar(nome) in plano:
             return nome
@@ -188,31 +265,70 @@ def _casar_unidade(numero: str, bloco: str, condominio):
     return None
 
 
-def _casar_pessoa(nome: str, unidade, condominio):
-    """O morador cujo nome mais se parece com o destinatário lido."""
-    if not nome:
-        return None
+def _palavras_do_nome(nome: str) -> list[str]:
+    return [palavra for palavra in _normalizar(nome).split() if palavra]
+
+
+def _palavras_parecidas(lida: str, cadastrada: str) -> bool:
+    """A palavra lida e a do cadastro, apesar do erro do OCR."""
+    return difflib.SequenceMatcher(None, lida, cadastrada).ratio() >= LIMIAR_DE_NOME
+
+
+def _nomes_parecidos(lido: list[str], cadastrado: list[str]) -> bool:
+    """Casa quando o primeiro nome e o último sobrenome se parecem.
+
+    O OCR troca letras — "Mara Femanda DuccImi" por "Maria Fernanda Duccini" —,
+    então a comparação é palavra a palavra, tolerante. O que precisa estar certo
+    é o começo e o fim: sem o primeiro nome ou o último sobrenome, a sugestão
+    poderia mandar a encomenda para outra família.
+    """
+    if len(lido) < 2 or len(cadastrado) < 2:
+        return False
+    return _palavras_parecidas(lido[0], cadastrado[0]) and _palavras_parecidas(
+        lido[-1], cadastrado[-1]
+    )
+
+
+def _casar_pessoas(nome: str, unidade, condominio) -> list[dict]:
+    """Os moradores cujo nome se parece com o destinatário lido.
+
+    Devolve um item por vínculo ativo. Quando mais de um casa, quem escolhe é a
+    portaria — adivinhar entre dois homônimos é o caminho para a encomenda ir
+    para a unidade errada.
+    """
+    lido = _palavras_do_nome(nome)
+    if len(lido) < 2:
+        return []
     vinculos = (
         VinculoPessoaUnidade.objects.do_condominio(condominio)
         .vigentes()
         .filter(tipo_vinculo__in=TIPOS_DE_RESIDENTE)
-        .select_related("pessoa")
+        .select_related("pessoa", "unidade")
     )
     if unidade is not None:
         vinculos = vinculos.filter(unidade=unidade)
 
-    alvo = _normalizar(nome)
-    melhor, melhor_ratio = None, 0.0
+    achados: list[dict] = []
+    vistos: set[tuple[str, str]] = set()
     for vinculo in vinculos:
         pessoa = vinculo.pessoa
         if not pessoa.ativa:
             continue
-        ratio = difflib.SequenceMatcher(None, alvo, _normalizar(str(pessoa))).ratio()
-        if ratio > melhor_ratio:
-            melhor, melhor_ratio = pessoa, ratio
-    if melhor is not None and melhor_ratio >= LIMIAR_DE_NOME:
-        return melhor
-    return None
+        if not _nomes_parecidos(lido, _palavras_do_nome(str(pessoa))):
+            continue
+        chave = (str(pessoa.pk), str(vinculo.unidade_id))
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        achados.append(
+            {
+                "pessoa_id": str(pessoa.pk),
+                "nome": str(pessoa),
+                "unidade_id": str(vinculo.unidade_id),
+                "unidade_rotulo": vinculo.unidade.rotulo,
+            }
+        )
+    return achados
 
 
 def _contrato_vazio() -> dict:
@@ -223,6 +339,7 @@ def _contrato_vazio() -> dict:
         "nome": "",
         "transportadora": "",
         "confianca": "baixa",
+        "opcoes": [],
     }
 
 
@@ -230,8 +347,10 @@ def ler_etiqueta(conteudo: bytes, condominio) -> dict:
     """Lê a etiqueta e propõe unidade, morador e transportadora — sem gravar nada.
 
     Devolve sempre o mesmo contrato; o que não foi reconhecido volta vazio e a
-    confiança diz o quanto se pode confiar: alta quando unidade e morador foram
-    encontrados, média quando só um deles, baixa quando nada casou.
+    confiança diz o quanto se pode confiar: alta quando a etiqueta trouxe o
+    número da unidade e o morador, média quando só um dos dois pôde ser lido,
+    baixa quando nada casou. Quando o nome casa com mais de um morador, a
+    escolha não é feita: as opções voltam para o porteiro tocar.
     """
     texto = _texto_da_foto(conteudo)
     if not texto.strip():
@@ -240,21 +359,33 @@ def ler_etiqueta(conteudo: bytes, condominio) -> dict:
     numero, bloco = _numero_e_bloco(texto)
     unidade = _casar_unidade(numero, bloco, condominio)
     nome_lido = _nome_do_destinatario(_linhas(texto))
-    pessoa = _casar_pessoa(nome_lido, unidade, condominio)
+    pessoas = _casar_pessoas(nome_lido, unidade, condominio)
     transportadora = _transportadora(texto)
 
     dados = _contrato_vazio()
     dados["transportadora"] = transportadora
+
+    pessoa = None
+    if len(pessoas) == 1:
+        pessoa = pessoas[0]
+        if unidade is None and not numero and not bloco:
+            # A etiqueta não trouxe o número, mas o nome casa com um só vínculo:
+            # a unidade dele é a melhor resposta — ainda média, porque o
+            # apartamento não foi lido na etiqueta.
+            unidade = Unidade.objects.filter(pk=pessoa["unidade_id"]).first()
+    elif len(pessoas) > 1:
+        dados["opcoes"] = pessoas[:3]
+
     if unidade is not None:
         dados["unidade_id"] = str(unidade.pk)
         dados["unidade_rotulo"] = unidade.rotulo
     if pessoa is not None:
-        dados["pessoa_id"] = str(pessoa.pk)
-        dados["nome"] = str(pessoa)
+        dados["pessoa_id"] = pessoa["pessoa_id"]
+        dados["nome"] = pessoa["nome"]
     elif nome_lido:
         dados["nome"] = nome_lido
 
-    if unidade is not None and pessoa is not None:
+    if unidade is not None and pessoa is not None and numero:
         dados["confianca"] = "alta"
     elif unidade is not None or pessoa is not None:
         dados["confianca"] = "media"

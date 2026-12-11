@@ -65,11 +65,14 @@ class LeituraTests(BaseDaEtiqueta):
         self.assertEqual(dados["transportadora"], "Amazon")
         self.assertEqual(dados["confianca"], "alta")
 
-    def test_sem_unidade_mas_com_nome_fica_media(self):
+    def test_sem_numero_a_unidade_vem_do_morador_que_casou(self):
         with self._com_texto("DESTINATARIO: Maria Silva\nMAGALU"):
             dados = etiqueta.ler_etiqueta(b"foto", self.condominio)
 
-        self.assertEqual(dados["unidade_id"], "")
+        # Sem o número lido, o vínculo da única moradora que casou propõe a
+        # unidade — mas a confiança fica média: a etiqueta não disse o
+        # apartamento, quem disse foi o cadastro.
+        self.assertEqual(dados["unidade_id"], str(self.unidade.pk))
         self.assertEqual(dados["pessoa_id"], str(self.pessoa.pk))
         self.assertEqual(dados["transportadora"], "Magalu")
         self.assertEqual(dados["confianca"], "media")
