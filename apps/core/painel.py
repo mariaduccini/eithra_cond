@@ -255,7 +255,7 @@ def vem_ai(usuario, condominio, hoje, limite=6):
                 "titulo": aviso.titulo,
                 "contexto": "Aviso programado",
                 "url": reverse("comunicacao:detalhe", args=[aviso.pk]),
-                "icone": "bx-megaphone",
+                "icone": "bx-broadcast",
             }
         )
 

@@ -791,10 +791,16 @@ class MenuTests(TestCase):
 
     def test_grupo_governanca_traz_assembleia_atas_e_vencimentos(self):
         entrar_como(self.client, Papel.SINDICA, self.condominio)
-        grupo = next(item for item in self._menu() if item["label"] == "Governança")
+        # O antigo grupo "Governança" foi dividido em dois: o que a assembleia
+        # decide e o que o condomínio assumiu por escrito.
+        grupos = {item["label"]: item for item in self._menu()}
         self.assertEqual(
-            [filho["label"] for filho in grupo["filhos"]],
-            ["Assembleia", "Atas", "Vencimentos", "Contratos", "Garantias", "Documentos"],
+            [filho["label"] for filho in grupos["Assembleias e regras"]["filhos"]],
+            ["Assembleia", "Atas", "Regras do prédio", "Ocorrências"],
+        )
+        self.assertEqual(
+            [filho["label"] for filho in grupos["Contratos e garantias"]["filhos"]],
+            ["Contratos", "Garantias", "Vencimentos", "Documentos"],
         )
 
     def test_grupo_abre_na_lista_de_condominios(self):

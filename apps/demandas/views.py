@@ -3522,7 +3522,7 @@ def _mais_acoes_da_demanda(demanda, usuario, permitidos, manutencao):
         acoes.append(
             {
                 "label": "Gerar comunicado",
-                "icon": "bx-megaphone",
+                "icon": "bx-broadcast",
                 "url": f"{reverse('comunicacao:criar')}?demanda={demanda.pk}",
             }
         )

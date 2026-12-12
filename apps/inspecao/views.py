@@ -47,7 +47,7 @@ TOM_POR_GRAVIDADE = {
 
 # O ícone de cada sistema (ficha) na segunda linha de chips.
 ICONE_DA_FICHA = {
-    Ficha.INCENDIO: "bx-fire",
+    Ficha.INCENDIO: "bxs-flame",
     Ficha.PREDIAL: "bx-buildings",
     Ficha.SPDA: "bx-bolt-circle",
     Ficha.GAS: "bx-gas-pump",

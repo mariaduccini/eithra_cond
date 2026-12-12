@@ -130,7 +130,7 @@ Os campos antigos (modelo, orientação, local, data, público) ficam recolhidos
               {% include "pages/cadastros/_campo.html" with campo=formulario.texto_do_aviso classe="mb-2" %}
               <div class="d-flex justify-content-end">
                 <button type="submit" name="acao" value="montar" class="btn btn-label-primary" formnovalidate>
-                  <i class="bx bx-magic-wand me-1" aria-hidden="true"></i>
+                  <i class="bx bxs-magic-wand me-1" aria-hidden="true"></i>
                   {% if origem %}Montar de novo{% else %}Montar comunicado{% endif %}
                 </button>
               </div>
@@ -218,7 +218,7 @@ Os campos antigos (modelo, orientação, local, data, público) ficam recolhidos
               <h2 class="h6 mb-1">Antes de avisar</h2>
               <p class="text-body-secondary small mb-3">Esta demanda parece interna. Quer avisar os moradores mesmo assim?</p>
               <button type="submit" name="acao" value="montar-assim-mesmo" class="btn btn-label-primary" formnovalidate>
-                <i class="bx bx-magic-wand me-1" aria-hidden="true"></i> Montar assim mesmo
+                <i class="bx bxs-magic-wand me-1" aria-hidden="true"></i> Montar assim mesmo
               </button>
             {% else %}
               <h2 class="h6 mb-1">Prévia do comunicado</h2>

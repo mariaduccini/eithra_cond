@@ -1951,7 +1951,7 @@ def _acoes_do_plano(plano, usuario) -> list[dict]:
         acoes.append(
             {
                 "label": "Avisar moradores",
-                "icon": "bx-bullhorn",
+                "icon": "bx-broadcast",
                 "url": reverse(
                     "manutencoes:avisar_moradores_do_plano", args=[plano.pk]
                 ),
@@ -2126,7 +2126,7 @@ def _acoes_da_execucao(execucao, usuario) -> list[dict]:
     if pode_iniciar(usuario, execucao):
         acoes.append(acao("iniciar", "Iniciar", "bx-play-circle"))
     if pode_ignorar(usuario, execucao):
-        acoes.append(acao("ignorar", "Ignorar", "bx-slash-circle"))
+        acoes.append(acao("ignorar", "Ignorar", "bx-block"))
     if pode_cancelar_execucao(usuario, execucao):
         acoes.append(acao("cancelar", "Cancelar ocorrência", "bx-x-circle"))
     if pode_gerar_demanda(usuario, execucao) and not execucao.demanda_gerada_id:

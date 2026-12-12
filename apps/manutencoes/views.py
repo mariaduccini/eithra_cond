@@ -2354,7 +2354,7 @@ def _acoes_da_linha(manutencao, usuario):
         acoes.append(
             {
                 "label": "Gerar comunicado",
-                "icon": "bx-megaphone",
+                "icon": "bx-broadcast",
                 "url": f"{reverse('comunicacao:criar')}?manutencao={manutencao.pk}",
             }
         )
@@ -2654,7 +2654,7 @@ def _topo_da_manutencao(
             menu.append(
                 {
                     "tipo": "link",
-                    "icone": "bx-megaphone",
+                    "icone": "bx-broadcast",
                     "rotulo": "Gerar comunicado",
                     "url": f"{reverse('comunicacao:criar')}?manutencao={manutencao['pk']}",
                 }

@@ -54,7 +54,7 @@ ICONES_DE_AVISO = {
     TipoDeAvisoProgramado.FALTA_DE_AGUA: "bx-water",
     TipoDeAvisoProgramado.ELEVADOR: "bx-buildings",
     TipoDeAvisoProgramado.DEDETIZACAO: "bx-spray-can",
-    TipoDeAvisoProgramado.OBRA: "bx-hammer",
+    TipoDeAvisoProgramado.OBRA: "bxs-hard-hat",
     TipoDeAvisoProgramado.ENERGIA: "bx-bolt-circle",
     TipoDeAvisoProgramado.OUTRO: "bx-info-circle",
 }

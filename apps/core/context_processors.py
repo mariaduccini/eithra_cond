@@ -369,8 +369,8 @@ NAVIGATION = [
     {
         "label": "Comunicação",
         "view_name": "comunicacao:listagem",
-        # O ícone precisa existir na fonte do tema: ``bx-megaphone`` não está na
-        # versão vendorizada, e por isso o item aparecia sem ícone nenhum.
+        # O ícone precisa existir na fonte do tema — a versão vendorizada não
+        # traz todos os desenhos — e por isso o item aparecia sem ícone nenhum.
         "icon": "bx-broadcast",
         # Capacidade transversal: o comunicado nasce de uma demanda, de uma
         # manutenção ou de nada. Quem acompanha a comunicação em algum

@@ -87,7 +87,7 @@
     {% if painel_do_aviso.aberto %}
       <section class="eithra-doc-secao eithra-aviso" data-eithra-aviso>
         <div class="d-flex align-items-center justify-content-between gap-2">
-          <h2 class="eithra-aviso-titulo mb-0"><i class="bx bx-megaphone me-1" aria-hidden="true"></i>Avisar</h2>
+          <h2 class="eithra-aviso-titulo mb-0"><i class="bx bx-broadcast me-1" aria-hidden="true"></i>Avisar</h2>
           <a href="{% url 'demandas:detalhe' demanda.pk %}?aba={{ aba }}" class="eithra-acao-icone" title="Fechar" aria-label="Fechar o painel de aviso">
             <i class="bx bx-x" aria-hidden="true"></i>
           </a>
@@ -135,7 +135,7 @@
     {% else %}
       <div class="text-end">
         <a href="{{ painel_do_aviso.aviso_agora_url }}" class="eithra-acao-icone" title="Avisar agora" aria-label="Avisar agora">
-          <i class="bx bx-megaphone" aria-hidden="true"></i>
+          <i class="bx bx-broadcast" aria-hidden="true"></i>
         </a>
       </div>
     {% endif %}

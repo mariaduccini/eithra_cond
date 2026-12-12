@@ -464,7 +464,7 @@ ICONE_DA_DISCIPLINA = {
     DisciplinaTecnica.ESTRUTURA: "bx-grid-alt",
     DisciplinaTecnica.ELETRICA: "bx-bolt-circle",
     DisciplinaTecnica.HIDROSSANITARIA: "bx-water",
-    DisciplinaTecnica.INCENDIO: "bx-fire",
+    DisciplinaTecnica.INCENDIO: "bxs-flame",
     DisciplinaTecnica.SPDA: "bx-cloud-lightning",
     DisciplinaTecnica.GAS: "bx-gas-pump",
     DisciplinaTecnica.TELEFONIA_DADOS: "bx-wifi",
