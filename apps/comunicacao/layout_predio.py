@@ -127,7 +127,7 @@ def desenhar_png(comunicacao, *, logo_bytes: bytes | None = None, foto_bytes: by
         comunicacao, logo_bytes=logo_bytes, foto_bytes=foto_bytes, claro=False
     )
     destino = io.BytesIO()
-    imagem.save(destino, format="PNG", optimize=True)
+    imagem.save(destino, format="PNG")
     return destino.getvalue()
 
 
@@ -145,20 +145,41 @@ def desenhar_pdf(comunicacao, *, logo_bytes: bytes | None = None, foto_bytes: by
     return destino.getvalue()
 
 
+# -- O desenho (COM5) -----------------------------------------------------------
+#
+# Fiel aos modelos aprovados pela síndica: faixas curvas só nos cantos, logo
+# grande no topo, pílula de uma linha, ícone ilustrado do assunto, selo com a
+# cor do estado, caixa creme do tamanho do texto e rodapé centralizado. Nenhum
+# ornamento passa por cima de texto: o desenho reserva os cantos.
+
+RAIO_DO_CANTO = 215  # o raio externo das faixas curvas dos cantos
+ALTURA_DA_LOGO = 250
+CONTEUDO_X0 = MARGEM
+CONTEUDO_X1 = LARGURA - MARGEM
+
+# Ícones que o Boxicons não tem (ou tem mal) e que o prédio desenha à mão.
+GLIFOS_MELHORES = {
+    "academia": "",  # bx-run: a pessoa correndo, como na esteira
+    "piscina": "",  # bx-swim
+    "vento": "",  # bx-wind
+}
+GLIFO_CHECK = ""  # bx-check
+
+
 def desenhar_pagina(comunicacao, *, logo_bytes=None, foto_bytes=None, claro: bool = False):
     """Desenha a página inteira e devolve a imagem do Pillow, sem salvar nada."""
     paleta = cores_do_predio(condominio=comunicacao.condominio, claro=claro)
     imagem = Image.new("RGB", (LARGURA, ALTURA), _rgb(paleta["fundo"]))
     desenho = ImageDraw.Draw(imagem)
 
-    _desenhar_arcos(desenho, paleta)
+    _desenhar_cantos(imagem, paleta)
 
-    y = MARGEM
-    y = _desenhar_logo(imagem, y, logo_bytes) + 40
-    y = _desenhar_pilula_do_titulo(desenho, paleta, y) + 54
-    y = _desenhar_assunto(desenho, paleta, comunicacao, y) + 48
+    y = 64
+    y = _desenhar_logo(imagem, y, logo_bytes) + 34
+    y = _desenhar_pilula_do_titulo(desenho, paleta, y) + 56
+    y = _desenhar_assunto(imagem, desenho, paleta, comunicacao, y) + 56
 
-    y = _desenhar_blocos(imagem, desenho, paleta, comunicacao, y, foto_bytes)
+    _desenhar_blocos(imagem, desenho, paleta, comunicacao, y, foto_bytes)
     _desenhar_fechamento(desenho, paleta, comunicacao)
     _desenhar_rodape(desenho, paleta, comunicacao)
     return imagem
@@ -167,26 +188,29 @@ def desenhar_pagina(comunicacao, *, logo_bytes=None, foto_bytes=None, claro: boo
 # -- Peças do desenho -----------------------------------------------------------
 
 
-def _desenhar_arcos(desenho, paleta) -> None:
-    """As duas faixas curvas dos cantos — o único ornamento do fundo."""
-    raio = 560
-    espessura_clara = 54
-    espessura = 34
+def _desenhar_cantos(imagem, paleta) -> None:
+    """As duas faixas curvas, presas aos cantos e longe do texto.
 
-    # Canto superior esquerdo.
-    canto = (-raio, -raio, raio, raio)
-    desenho.arc(canto, start=0, end=90, fill=_rgb(paleta["claro"]), width=espessura_clara)
-    desenho.arc(canto, start=0, end=90, fill=_rgb(paleta["cheio"]), width=espessura)
+    Desenhadas em escala 4× e reduzidas, para a curva sair lisa.
+    """
+    escala = 4
+    lado = RAIO_DO_CANTO + 40
+    camada = Image.new("RGBA", (lado * escala, lado * escala), (0, 0, 0, 0))
+    d = ImageDraw.Draw(camada)
+    r = RAIO_DO_CANTO * escala
+    d.ellipse((-r, -r, r, r), outline=_rgb(paleta["cheio"]) + (255,), width=34 * escala)
+    r2 = (RAIO_DO_CANTO - 58) * escala
+    d.ellipse((-r2, -r2, r2, r2), outline=_rgb(paleta["claro"]) + (255,), width=13 * escala)
+    canto = camada.resize((lado, lado), Image.Resampling.LANCZOS)
 
-    # Canto inferior direito.
-    canto = (LARGURA - raio, ALTURA - raio, LARGURA + raio, ALTURA + raio)
-    desenho.arc(canto, start=180, end=270, fill=_rgb(paleta["claro"]), width=espessura_clara)
-    desenho.arc(canto, start=180, end=270, fill=_rgb(paleta["cheio"]), width=espessura)
+    imagem.paste(canto, (0, 0), canto)
+    oposto = canto.rotate(180)
+    imagem.paste(oposto, (LARGURA - lado, ALTURA - lado), oposto)
 
 
 def _desenhar_logo(imagem, y: int, logo_bytes) -> int:
-    """Centraliza a logo do condomínio no topo. Devolve a base do bloco."""
-    altura = 200
+    """Centraliza a logo do condomínio no topo, grande. Devolve a base do bloco."""
+    altura = ALTURA_DA_LOGO
     if not logo_bytes:
         return y + altura
     try:
@@ -195,8 +219,13 @@ def _desenhar_logo(imagem, y: int, logo_bytes) -> int:
     except (UnidentifiedImageError, OSError, ValueError):
         return y + altura
 
-    largura = LARGURA - 2 * MARGEM
-    destino_l, destino_a = _enquadrar(logo.width, logo.height, largura, altura)
+    # Corta a margem transparente, para a logo ocupar a altura de verdade.
+    caixa_util = logo.getbbox()
+    if caixa_util:
+        logo = logo.crop(caixa_util)
+
+    largura_max = LARGURA - 2 * (RAIO_DO_CANTO + 40)
+    destino_l, destino_a = _enquadrar(logo.width, logo.height, largura_max, altura)
     if not destino_l or not destino_a:
         return y + altura
 
@@ -208,128 +237,273 @@ def _desenhar_logo(imagem, y: int, logo_bytes) -> int:
 
 
 def _desenhar_pilula_do_titulo(desenho, paleta, y: int) -> int:
-    """A pílula "COMUNICADO AOS MORADORES": contorno âmbar, megafone e traço."""
-    altura = 148
-    caixa = (MARGEM, y, LARGURA - MARGEM, y + altura)
-    desenho.rounded_rectangle(caixa, radius=altura // 2, outline=_rgb(paleta["cheio"]), width=6)
-
-    icone = _fonte_icone(76)
-    x_icone = MARGEM + 56
+    """A pílula "COMUNICADO AOS MORADORES" numa linha, centralizada."""
+    fonte = _fonte_texto(40, PESO_TITULO)
+    texto = "COMUNICADO AOS MORADORES"
+    largura_texto = int(desenho.textlength(texto, font=fonte))
+    altura = 100
+    largura = 64 + 62 + 28 + 4 + 28 + largura_texto + 56
+    x = (LARGURA - largura) // 2
+    desenho.rounded_rectangle(
+        (x, y, x + largura, y + altura), radius=altura // 2, outline=_rgb(paleta["cheio"]), width=5
+    )
+    x_icone = x + 52
     desenho.text(
         (x_icone, y + altura // 2),
         glifo_do_icone("megafone"),
-        font=icone,
+        font=_fonte_icone(58),
         fill=_rgb(paleta["cheio"]),
         anchor="lm",
     )
-
-    x_traco = x_icone + 70
-    desenho.line(
-        [x_traco, y + 36, x_traco, y + altura - 36], fill=_rgb(paleta["cheio"]), width=5
-    )
-
-    fonte = _fonte_texto(44, PESO_TITULO)
-    x_texto = x_traco + 40
-    desenho.text((x_texto, y + 46), "COMUNICADO", font=fonte, fill=_rgb(paleta["texto"]), anchor="lm")
+    x_traco = x_icone + 62 + 24
+    desenho.line([x_traco, y + 26, x_traco, y + altura - 26], fill=_rgb(paleta["cheio"]), width=4)
     desenho.text(
-        (x_texto, y + altura - 46), "AOS MORADORES", font=fonte, fill=_rgb(paleta["texto"]), anchor="lm"
+        (x_traco + 28, y + altura // 2), texto, font=fonte, fill=_rgb(paleta["texto"]), anchor="lm"
     )
     return y + altura
 
 
-def _desenhar_assunto(desenho, paleta, comunicacao, y: int) -> int:
-    """O assunto: ícone, traço, título em branco e o selo abaixo."""
-    altura_icone = 150
-    x_icone = MARGEM
-    desenho.text(
-        (x_icone, y + altura_icone // 2),
-        glifo_do_icone(getattr(comunicacao, "icone_assunto", "")),
-        font=_fonte_icone(altura_icone),
-        fill=_rgb(paleta["cheio"]),
-        anchor="lm",
-    )
-
-    x_traco = MARGEM + altura_icone + 46
-    desenho.line([x_traco, y + 6, x_traco, y + altura_icone - 6], fill=_rgb(paleta["cheio"]), width=6)
-
-    x_texto = x_traco + 46
+def _desenhar_assunto(imagem, desenho, paleta, comunicacao, y: int) -> int:
+    """O assunto: ícone ilustrado, traço, título grande e o selo abaixo."""
+    lado_icone = 200
+    x_traco = MARGEM + lado_icone + 40
+    x_texto = x_traco + 44
     largura_texto = LARGURA - MARGEM - x_texto
 
-    fonte_titulo = _fonte_texto(62, PESO_TITULO)
     titulo = (comunicacao.titulo or "").upper()
-    base = _desenhar_texto(desenho, titulo, fonte_titulo, x_texto, y, largura_texto, _rgb(paleta["texto"]))
+    fonte, linhas = _melhor_fonte(
+        desenho, titulo, largura_texto, 3 * (92 + 16), PESO_TITULO, ideal=92, minimo=56
+    )
+    altura_linha = fonte.size + 10
+    altura_titulo = altura_linha * len(linhas)
 
     selo = (getattr(comunicacao, "selo", "") or "").strip()
+    altura_selo = 84 + 24 if selo else 0
+    altura_bloco = max(lado_icone, altura_titulo + altura_selo)
+
+    # O ícone fica centrado na altura do bloco, como nos modelos.
+    _desenhar_icone(
+        imagem,
+        desenho,
+        getattr(comunicacao, "icone_assunto", ""),
+        (MARGEM, y + (altura_bloco - lado_icone) // 2, lado_icone, lado_icone),
+        paleta["cheio"],
+    )
+    desenho.line([x_traco, y + 8, x_traco, y + altura_bloco - 8], fill=_rgb(paleta["cheio"]), width=6)
+
+    topo = y + (altura_bloco - altura_titulo - altura_selo) // 2
+    for i, linha in enumerate(linhas):
+        desenho.text((x_texto, topo + i * altura_linha), linha, font=fonte, fill=_rgb(paleta["texto"]))
     if selo:
-        base += 26
-        base = _desenhar_selo(desenho, paleta, selo, getattr(comunicacao, "tom_do_selo", ""), x_texto, base)
-    return max(base, y + altura_icone)
+        _desenhar_selo(
+            desenho, paleta, selo, getattr(comunicacao, "tom_do_selo", ""), x_texto, topo + altura_titulo + 24,
+            largura_max=largura_texto,
+        )
+    return y + altura_bloco
 
 
-def _desenhar_selo(desenho, paleta, selo: str, tom: str, x: int, y: int) -> int:
-    """Uma pílula preenchida com o selo, na cor do tom escolhido."""
+def _cor_do_tom(paleta, tom: str) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    """O fundo e a cor do texto de quem fala o estado (selo e ícone da caixa)."""
     if tom == TomDoSelo.RESOLVIDO:
-        fundo, cor = _rgb(paleta["verde"]), (255, 255, 255)
-        prefixo = glifo_do_icone("check") + "  "
-    elif tom == TomDoSelo.URGENTE:
-        fundo, cor = _rgb(paleta["vermelho"]), (255, 255, 255)
-        prefixo = ""
-    else:
-        fundo, cor = _rgb(paleta["cheio"]), _rgb(paleta["tinta"])
-        prefixo = ""
+        return _rgb(paleta["verde"]), (255, 255, 255)
+    if tom == TomDoSelo.URGENTE:
+        return _rgb(paleta["vermelho"]), (255, 255, 255)
+    return _rgb(paleta["cheio"]), _rgb(paleta["tinta"])
 
-    texto = prefixo + selo.upper()
-    fonte = _fonte_texto(38, PESO_TEXTO)
-    altura = 76
-    largura = int(desenho.textlength(texto, font=fonte)) + 64
-    desenho.rounded_rectangle(
-        [x, y, x + largura, y + altura], radius=altura // 2, fill=fundo
-    )
-    desenho.text(
-        (x + 32, y + altura // 2), texto, font=fonte, fill=cor, anchor="lm"
-    )
+
+def _desenhar_selo(desenho, paleta, selo: str, tom: str, x: int, y: int, *, largura_max: int = 760) -> int:
+    """A pílula do estado, na cor do tom: verde, âmbar ou vermelho."""
+    fundo, cor = _cor_do_tom(paleta, tom)
+    texto = selo.upper()
+    tamanho = 40
+    fonte = _fonte_texto(tamanho, PESO_TITULO)
+    prefixo = 56 if tom == TomDoSelo.RESOLVIDO else 0
+    while tamanho > 28 and desenho.textlength(texto, font=fonte) + 72 + prefixo > largura_max:
+        tamanho -= 2
+        fonte = _fonte_texto(tamanho, PESO_TITULO)
+    altura = 84
+    largura = int(desenho.textlength(texto, font=fonte)) + 72 + prefixo
+    desenho.rounded_rectangle([x, y, x + largura, y + altura], radius=altura // 2, fill=fundo)
+    x_texto = x + 36
+    if prefixo:
+        desenho.text((x_texto, y + altura // 2), GLIFO_CHECK, font=_fonte_icone(52), fill=cor, anchor="lm")
+        x_texto += prefixo
+    desenho.text((x_texto, y + altura // 2), texto, font=fonte, fill=cor, anchor="lm")
     return y + altura
+
+
+# -- Ícones ---------------------------------------------------------------------
+
+
+def _desenhar_icone(imagem, desenho, nome: str, caixa, cor: str) -> None:
+    """Desenha o ícone do catálogo na caixa (x, y, lado, lado).
+
+    Alguns ícones são ilustrados à mão (elevador com pessoas, balde e vassoura),
+    porque a fonte não tem nada parecido com os modelos. O resto sai da fonte.
+    """
+    nome = icone_do_catalogo(nome)
+    x, y, lado, _ = caixa
+    desenho_proprio = ICONES_DESENHADOS.get(nome)
+    if desenho_proprio:
+        escala = 4
+        camada = Image.new("RGBA", (1000, 1000), (0, 0, 0, 0))
+        desenho_proprio(ImageDraw.Draw(camada), _rgb(cor) + (255,))
+        camada = camada.resize((lado, lado), Image.Resampling.LANCZOS)
+        imagem.paste(camada, (x, y), camada)
+        return
+    glifo = GLIFOS_MELHORES.get(nome) or glifo_do_icone(nome)
+    desenho.text(
+        (x + lado // 2, y + lado // 2), glifo, font=_fonte_icone(int(lado * 0.92)), fill=_rgb(cor), anchor="mm"
+    )
+
+
+def _icone_elevador(d, cor) -> None:
+    """Cabine com duas pessoas e as setas de subir e descer (1000 × 1000)."""
+    d.polygon([(400, 120), (455, 30), (510, 120)], fill=cor)
+    d.polygon([(560, 30), (670, 30), (615, 120)], fill=cor)
+    d.rounded_rectangle((150, 170, 850, 975), radius=70, outline=cor, width=56)
+    d.ellipse((290, 330, 430, 470), fill=cor)
+    d.ellipse((570, 330, 710, 470), fill=cor)
+    d.rounded_rectangle((265, 500, 455, 880), radius=90, fill=cor)
+    d.rounded_rectangle((545, 500, 735, 880), radius=90, fill=cor)
+
+
+def _icone_balde(d, cor) -> None:
+    """Balde com alça e vassoura em pé, para limpeza (1000 × 1000)."""
+    d.arc((210, 300, 650, 760), start=200, end=340, fill=cor, width=40)
+    d.rounded_rectangle((150, 500, 710, 580), radius=36, fill=cor)
+    d.polygon([(190, 580), (670, 580), (610, 960), (250, 960)], fill=cor)
+    d.ellipse((330, 380, 420, 470), outline=cor, width=22)
+    d.ellipse((440, 330, 510, 400), outline=cor, width=20)
+    d.rounded_rectangle((810, 40, 860, 640), radius=25, fill=cor)
+    d.polygon([(730, 620), (940, 620), (985, 965), (690, 965)], fill=cor)
+
+
+ICONES_DESENHADOS = {
+    "elevador": _icone_elevador,
+    "balde": _icone_balde,
+    "limpeza": _icone_balde,
+}
+
+
+# -- Blocos ---------------------------------------------------------------------
 
 
 def _desenhar_blocos(imagem, desenho, paleta, comunicacao, y: int, foto_bytes) -> int:
-    """A mensagem principal e, quando existem, apoio, lista e nota.
+    """A mensagem e, quando existem, apoio, lista e nota.
 
-    Os blocos vazios não são desenhados: o que sobra de espaço é da mensagem, e
-    a fonte dela encolhe até o mínimo antes de a página se apertar.
+    Cada bloco tem a altura do próprio conteúdo — caixa meio vazia não existe.
+    O espaço que sobra é repartido entre os blocos (até um respiro máximo) e o
+    resto fica em volta do grupo, que assim fica centrado entre o assunto e o
+    fechamento.
     """
-    # A altura real de cada bloco é medida antes de desenhar. Assim a mensagem
-    # recebe exatamente o que sobra, e nenhum bloco empurra o fechamento para
-    # cima do texto de baixo: cada um reserva o seu tamanho de verdade.
-    altura_apoio = _altura_do_apoio(desenho, comunicacao)
-    altura_lista = _altura_da_lista(comunicacao)
-    altura_nota = _altura_da_nota(desenho, comunicacao)
     altura_fechamento = _altura_do_fechamento(desenho, comunicacao)
+    limite = FIM_DO_CONTEUDO - altura_fechamento - ESPACO_ENTRE_BLOCOS
+    disponivel = limite - y
 
-    reservado = ESPACO_ENTRE_BLOCOS  # respiro depois da mensagem
-    if altura_apoio:
-        reservado += altura_apoio + ESPACO_ENTRE_BLOCOS
-    if altura_lista:
-        reservado += altura_lista + ESPACO_ENTRE_BLOCOS
-    if altura_nota:
-        reservado += altura_nota
-    reservado += ESPACO_ENTRE_BLOCOS  # respiro antes do fechamento
+    outros = []
+    for nome, medir in (
+        ("apoio", lambda: _altura_do_apoio(desenho, comunicacao)),
+        ("lista", lambda: _altura_da_lista(comunicacao)),
+        ("nota", lambda: _altura_da_nota(desenho, comunicacao)),
+    ):
+        altura = medir()
+        if altura:
+            outros.append((nome, altura))
 
-    base_do_fechamento = FIM_DO_CONTEUDO - altura_fechamento
-    disponivel = base_do_fechamento - y - reservado
-    altura_mensagem = max(190, disponivel)
+    # A mensagem fica com o que sobra depois dos outros blocos: se não couber,
+    # a fonte dela encolhe — nunca invade o fechamento.
+    teto_da_mensagem = disponivel - sum(a for _, a in outros) - len(outros) * 24
+    alturas = [("mensagem", _altura_da_mensagem(desenho, comunicacao, foto_bytes, teto_da_mensagem))] + outros
 
-    y = _desenhar_mensagem(imagem, desenho, paleta, comunicacao, y, altura_mensagem, foto_bytes) + ESPACO_ENTRE_BLOCOS
+    ocupado = sum(a for _, a in alturas)
+    vaos = len(alturas) - 1
+    sobra = max(0, disponivel - ocupado)
+    respiro = ESPACO_ENTRE_BLOCOS
+    if vaos:
+        respiro = min(72, ESPACO_ENTRE_BLOCOS + max(0, sobra - 2 * ESPACO_ENTRE_BLOCOS) // (vaos + 2))
+    total = ocupado + vaos * respiro
+    if total > disponivel and vaos:
+        respiro = max(24, (disponivel - ocupado) // vaos)
+        total = ocupado + vaos * respiro
+    y += max(0, (disponivel - total) // 2)
 
-    if altura_apoio:
-        y = _desenhar_apoio(desenho, paleta, comunicacao, y) + ESPACO_ENTRE_BLOCOS
-    if altura_lista:
-        y = _desenhar_lista(desenho, paleta, comunicacao, y) + ESPACO_ENTRE_BLOCOS
-    if altura_nota:
-        y = _desenhar_nota(desenho, paleta, comunicacao, y)
+    for nome, altura in alturas:
+        if nome == "mensagem":
+            _desenhar_mensagem(imagem, desenho, paleta, comunicacao, y, altura, foto_bytes)
+        elif nome == "apoio":
+            _desenhar_apoio(desenho, paleta, comunicacao, y)
+        elif nome == "lista":
+            _desenhar_lista(imagem, desenho, paleta, comunicacao, y)
+        else:
+            _desenhar_nota(desenho, paleta, comunicacao, y)
+        y += altura + respiro
     return y
 
 
-# -- Medidas --------------------------------------------------------------------
+def _fonte_da_mensagem(desenho, comunicacao, tem_foto: bool, altura_max: int):
+    texto = (comunicacao.mensagem or "").strip()
+    largura = LARGURA - 2 * MARGEM - _recuo_da_mensagem(tem_foto) - 56
+    return _melhor_fonte(
+        desenho, texto, largura, min(520, altura_max - 110), PESO_TEXTO, ideal=56, minimo=TAMANHO_MINIMO
+    )
+
+
+def _recuo_da_mensagem(tem_foto: bool) -> int:
+    return 330 if tem_foto else 236
+
+
+def _altura_da_mensagem(desenho, comunicacao, foto_bytes, disponivel: int) -> int:
+    tem_foto = bool(foto_bytes)
+    fonte, linhas = _fonte_da_mensagem(desenho, comunicacao, tem_foto, disponivel)
+    altura = (fonte.size + 16) * len(linhas) + 110
+    return min(max(altura, 340 if tem_foto else 200), max(200, disponivel))
+
+
+def _desenhar_mensagem(imagem, desenho, paleta, comunicacao, y: int, altura: int, foto_bytes) -> int:
+    """A mensagem na caixa creme: selo redondo do estado (ou foto) e texto grande."""
+    tem_foto = bool(foto_bytes)
+    x = MARGEM
+    largura = LARGURA - 2 * MARGEM
+    recuo = _recuo_da_mensagem(tem_foto)
+    fonte, linhas = _fonte_da_mensagem(desenho, comunicacao, tem_foto, altura + 110)
+
+    caixa = (x, y, x + largura, y + altura)
+    if paleta["caixa"] == paleta["fundo"]:
+        desenho.rounded_rectangle(caixa, radius=48, fill=_rgb(paleta["caixa"]), outline=_rgb(paleta["contorno"]), width=3)
+    else:
+        desenho.rounded_rectangle(caixa, radius=48, fill=_rgb(paleta["caixa"]))
+
+    centro = y + altura // 2
+    if tem_foto:
+        _colar_foto(imagem, foto_bytes, (x + 30, y + 30, x + recuo - 40, y + altura - 30))
+    else:
+        _desenhar_selo_redondo(desenho, paleta, comunicacao, x + 44 + 70, centro, 70)
+        desenho.line([x + recuo - 34, y + 44, x + recuo - 34, y + altura - 44], fill=_rgb(paleta["claro"]), width=4)
+
+    altura_linha = fonte.size + 16
+    topo = centro - (altura_linha * len(linhas)) // 2 + 4
+    for i, linha in enumerate(linhas):
+        desenho.text((x + recuo, topo + i * altura_linha), linha, font=fonte, fill=_rgb(paleta["tinta"]))
+    return y + altura
+
+
+def _desenhar_selo_redondo(desenho, paleta, comunicacao, cx: int, cy: int, raio: int) -> None:
+    """O círculo do estado na caixa creme: verde ✓, âmbar !, vermelho !, ou o ícone escolhido."""
+    tom = getattr(comunicacao, "tom_do_selo", "")
+    fundo, _ = _cor_do_tom(paleta, tom)
+    nome = icone_do_catalogo(getattr(comunicacao, "icone_mensagem", ""))
+    desenho.ellipse((cx - raio, cy - raio, cx + raio, cy + raio), fill=fundo)
+    branco = (255, 255, 255)
+    if nome == "check" or tom == TomDoSelo.RESOLVIDO:
+        desenho.text((cx, cy + 2), GLIFO_CHECK, font=_fonte_icone(int(raio * 1.5)), fill=branco, anchor="mm")
+    elif nome in ("alerta", "aviso", "megafone"):
+        desenho.text((cx, cy + 4), "!", font=_fonte_texto(int(raio * 1.35), 900), fill=branco, anchor="mm")
+    elif nome == "info":
+        desenho.text((cx, cy + 4), "i", font=_fonte_texto(int(raio * 1.35), 900), fill=branco, anchor="mm")
+    else:
+        glifo = GLIFOS_MELHORES.get(nome) or glifo_do_icone(nome)
+        desenho.text((cx, cy), glifo, font=_fonte_icone(int(raio * 1.15)), fill=branco, anchor="mm")
 
 
 def _altura_do_apoio(desenho, comunicacao) -> int:
@@ -337,21 +511,87 @@ def _altura_do_apoio(desenho, comunicacao) -> int:
     texto = (getattr(comunicacao, "bloco_apoio", "") or "").strip()
     if not texto:
         return 0
+    fonte, linhas = _melhor_fonte(
+        desenho, texto, LARGURA - 2 * MARGEM - 260, 220, PESO_TEXTO, ideal=46, minimo=TAMANHO_MINIMO
+    )
+    return max(170, (fonte.size + 14) * len(linhas) + 84)
+
+
+def _desenhar_apoio(desenho, paleta, comunicacao, y: int) -> int:
+    """O bloco de apoio: contorno âmbar, ícone (a ferramenta, por padrão) e texto."""
+    texto = (comunicacao.bloco_apoio or "").strip()
+    x = MARGEM
     largura = LARGURA - 2 * MARGEM
     fonte, linhas = _melhor_fonte(
-        desenho, texto, largura - 300, 200, PESO_TEXTO, ideal=46, minimo=TAMANHO_MINIMO
+        desenho, texto, largura - 260, 220, PESO_TEXTO, ideal=46, minimo=TAMANHO_MINIMO
     )
-    return max(160, (fonte.size + 14) * len(linhas) + 76)
+    altura = _altura_do_apoio(desenho, comunicacao)
+    desenho.rounded_rectangle((x, y, x + largura, y + altura), radius=40, outline=_rgb(paleta["cheio"]), width=5)
+
+    nome = getattr(comunicacao, "icone_apoio", "") or "ferramenta"
+    glifo = GLIFOS_MELHORES.get(nome) or glifo_do_icone(nome)
+    desenho.text((x + 46 + 60, y + altura // 2), glifo, font=_fonte_icone(116), fill=_rgb(paleta["cheio"]), anchor="mm")
+    x_traco = x + 206
+    desenho.line([x_traco, y + 36, x_traco, y + altura - 36], fill=_rgb(paleta["cheio"]), width=4)
+
+    altura_linha = fonte.size + 14
+    topo = y + (altura - altura_linha * len(linhas)) // 2
+    for i, linha in enumerate(linhas):
+        desenho.text((x_traco + 40, topo + i * altura_linha), linha, font=fonte, fill=_rgb(paleta["texto"]))
+    return y + altura
 
 
 def _altura_da_lista(comunicacao) -> int:
-    """A altura da lista: a pílula do título, quando há, e as colunas."""
+    """A altura da lista "O que muda?": a pílula do título e as colunas."""
     if not _itens_da_lista(comunicacao):
         return 0
-    altura = 250
+    altura = 260
     if (getattr(comunicacao, "lista_titulo", "") or "").strip():
-        altura += 74 + 34
+        altura += 84 + 30
     return altura
+
+
+def _desenhar_lista(imagem, desenho, paleta, comunicacao, y: int) -> int:
+    """A lista em 2 ou 3 colunas dentro de uma moldura, com o título numa pílula."""
+    itens = _itens_da_lista(comunicacao)
+    if not itens:
+        return y
+
+    titulo = (getattr(comunicacao, "lista_titulo", "") or "").strip()
+    if titulo:
+        fonte = _fonte_texto(40, PESO_TITULO)
+        largura = int(desenho.textlength(titulo.upper(), font=fonte)) + 80
+        altura = 84
+        x = (LARGURA - largura) // 2
+        desenho.rounded_rectangle([x, y, x + largura, y + altura], radius=altura // 2, fill=_rgb(paleta["cheio"]))
+        desenho.text((LARGURA // 2, y + altura // 2), titulo.upper(), font=fonte, fill=_rgb(paleta["tinta"]), anchor="mm")
+        y += altura + 30
+
+    altura_moldura = 260
+    desenho.rounded_rectangle(
+        (MARGEM, y, LARGURA - MARGEM, y + altura_moldura), radius=40, outline=_rgb(paleta["cheio"]), width=4
+    )
+    colunas = len(itens)
+    largura_coluna = (LARGURA - 2 * MARGEM) // colunas
+    x = MARGEM
+    for indice, item in enumerate(itens):
+        _desenhar_icone(
+            imagem, desenho, item.get("icone", ""),
+            (x + largura_coluna // 2 - 46, y + 30, 92, 92), paleta["cheio"],
+        )
+        fonte, linhas = _melhor_fonte(
+            desenho, item.get("texto", ""), largura_coluna - 48, 92, PESO_TEXTO, ideal=36, minimo=26
+        )
+        for i, linha in enumerate(linhas):
+            desenho.text(
+                (x + largura_coluna // 2, y + 146 + i * (fonte.size + 8)),
+                linha, font=fonte, fill=_rgb(paleta["texto"]), anchor="ma",
+            )
+        if indice < colunas - 1:
+            x_divisor = x + largura_coluna
+            desenho.line([x_divisor, y + 40, x_divisor, y + altura_moldura - 40], fill=_rgb(paleta["cheio"]), width=3)
+        x += largura_coluna
+    return y + altura_moldura
 
 
 def _altura_da_nota(desenho, comunicacao) -> int:
@@ -360,9 +600,22 @@ def _altura_da_nota(desenho, comunicacao) -> int:
     if not texto:
         return 0
     fonte, linhas = _melhor_fonte(
-        desenho, texto, LARGURA - 2 * MARGEM, 160, PESO_TEXTO, ideal=42, minimo=TAMANHO_MINIMO
+        desenho, texto, LARGURA - 2 * MARGEM, 160, PESO_TEXTO, ideal=40, minimo=TAMANHO_MINIMO
     )
-    return 20 + len(linhas) * (fonte.size + 12)
+    return len(linhas) * (fonte.size + 12)
+
+
+def _desenhar_nota(desenho, paleta, comunicacao, y: int) -> int:
+    """A nota: 1 ou 2 linhas em âmbar claro, centralizadas."""
+    texto = (comunicacao.nota or "").strip()
+    fonte, linhas = _melhor_fonte(
+        desenho, texto, LARGURA - 2 * MARGEM, 160, PESO_TEXTO, ideal=40, minimo=TAMANHO_MINIMO
+    )
+    for i, linha in enumerate(linhas):
+        desenho.text(
+            (LARGURA // 2, y + i * (fonte.size + 12)), linha, font=fonte, fill=_rgb(paleta["claro"]), anchor="ma"
+        )
+    return y + len(linhas) * (fonte.size + 12)
 
 
 def _altura_do_fechamento(desenho, comunicacao) -> int:
@@ -372,263 +625,72 @@ def _altura_do_fechamento(desenho, comunicacao) -> int:
         return 0
     if getattr(comunicacao, "estilo_fechamento", "") == EstiloDeFechamento.FRASE:
         fonte, linhas = _melhor_fonte(
-            desenho, texto, LARGURA - 2 * MARGEM, 160, PESO_TITULO, ideal=52, minimo=TAMANHO_MINIMO
+            desenho, texto, LARGURA - 2 * (RAIO_DO_CANTO + 20), 150, PESO_TITULO, ideal=50, minimo=TAMANHO_MINIMO
         )
         return len(linhas) * (fonte.size + 12)
-    return 88
-
-
-def _desenhar_mensagem(imagem, desenho, paleta, comunicacao, y: int, altura_max: int, foto_bytes) -> int:
-    """A mensagem principal na caixa creme, com ícone ou foto à esquerda."""
-    texto = (comunicacao.mensagem or "").strip()
-    x = MARGEM
-    largura = LARGURA - 2 * MARGEM
-
-    tem_foto = bool(foto_bytes)
-    recuo_esquerdo = 250 if tem_foto else 210
-
-    # A fonte encolhe de 52 até o mínimo, até o texto caber na caixa.
-    fonte, linhas = _melhor_fonte(
-        desenho,
-        texto,
-        largura - recuo_esquerdo - 48,
-        altura_max - 96,
-        PESO_TEXTO,
-        ideal=52,
-        minimo=TAMANHO_MINIMO,
-    )
-    altura_linha = fonte.size + 16
-    altura_conteudo = max(altura_linha * len(linhas) + 96, altura_max)
-    if tem_foto:
-        altura_conteudo = max(altura_conteudo, 380)
-
-    caixa = (x, y, x + largura, y + altura_conteudo)
-    if paleta["caixa"] == paleta["fundo"]:
-        desenho.rounded_rectangle(
-            caixa, radius=44, fill=_rgb(paleta["caixa"]), outline=_rgb(paleta["contorno"]), width=3
-        )
-    else:
-        desenho.rounded_rectangle(caixa, radius=44, fill=_rgb(paleta["caixa"]))
-
-    centro = y + altura_conteudo // 2
-    if tem_foto:
-        caixa_foto = (x + 28, y + 28, x + 236, y + altura_conteudo - 28)
-        _colar_foto(imagem, foto_bytes, caixa_foto)
-        x_texto = x + recuo_esquerdo
-    else:
-        desenho.text(
-            (x + 40, centro),
-            glifo_do_icone(getattr(comunicacao, "icone_mensagem", "")),
-            font=_fonte_icone(130),
-            fill=_rgb(paleta["cheio"]),
-            anchor="lm",
-        )
-        x_texto = x + recuo_esquerdo
-
-    desenho.line(
-        [x + recuo_esquerdo - 36, y + 40, x + recuo_esquerdo - 36, y + altura_conteudo - 40],
-        fill=_rgb(paleta["tinta"]),
-        width=4,
-    )
-
-    for indice, linha in enumerate(linhas):
-        desenho.text(
-            (x_texto, y + 48 + indice * altura_linha),
-            linha,
-            font=fonte,
-            fill=_rgb(paleta["tinta"]),
-        )
-    return y + altura_conteudo
-
-
-def _desenhar_apoio(desenho, paleta, comunicacao, y: int) -> int:
-    """O bloco de apoio: contorno âmbar, ícone, traço e texto branco."""
-    texto = (comunicacao.bloco_apoio or "").strip()
-    x = MARGEM
-    largura = LARGURA - 2 * MARGEM
-    fonte, linhas = _melhor_fonte(
-        desenho, texto, largura - 300, 200, PESO_TEXTO, ideal=46, minimo=TAMANHO_MINIMO
-    )
-    altura = _altura_do_apoio(desenho, comunicacao)
-    caixa = (x, y, x + largura, y + altura)
-    desenho.rounded_rectangle(caixa, radius=36, outline=_rgb(paleta["cheio"]), width=5)
-
-    desenho.text(
-        (x + 40, y + altura // 2),
-        glifo_do_icone(getattr(comunicacao, "icone_apoio", "")),
-        font=_fonte_icone(110),
-        fill=_rgb(paleta["cheio"]),
-        anchor="lm",
-    )
-    x_traco = x + 40 + 120 + 30
-    desenho.line([x_traco, y + 34, x_traco, y + altura - 34], fill=_rgb(paleta["cheio"]), width=4)
-
-    altura_linha = fonte.size + 14
-    topo = y + (altura - altura_linha * len(linhas)) // 2
-    for indice, linha in enumerate(linhas):
-        desenho.text(
-            (x_traco + 40, topo + indice * altura_linha),
-            linha,
-            font=fonte,
-            fill=_rgb(paleta["texto"]),
-        )
-    return y + altura
-
-
-def _desenhar_lista(desenho, paleta, comunicacao, y: int) -> int:
-    """A lista em 2 ou 3 colunas, com o título curto numa pílula âmbar."""
-    itens = _itens_da_lista(comunicacao)
-    if not itens:
-        return y
-
-    titulo = (getattr(comunicacao, "lista_titulo", "") or "").strip()
-    if titulo:
-        fonte = _fonte_texto(38, PESO_TEXTO)
-        largura = int(desenho.textlength(titulo.upper(), font=fonte)) + 64
-        altura = 74
-        desenho.rounded_rectangle(
-            [MARGEM, y, MARGEM + largura, y + altura], radius=altura // 2, fill=_rgb(paleta["cheio"])
-        )
-        desenho.text(
-            (MARGEM + 32, y + altura // 2),
-            titulo.upper(),
-            font=fonte,
-            fill=_rgb(paleta["tinta"]),
-            anchor="lm",
-        )
-        y += altura + 34
-
-    colunas = len(itens)
-    largura = LARGURA - 2 * MARGEM
-    largura_coluna = largura // colunas
-    x = MARGEM
-    for indice, item in enumerate(itens):
-        desenho.text(
-            (x + largura_coluna // 2, y),
-            glifo_do_icone(item.get("icone", "")),
-            font=_fonte_icone(80),
-            fill=_rgb(paleta["cheio"]),
-            anchor="ma",
-        )
-        fonte, linhas = _melhor_fonte(
-            desenho, item.get("texto", ""), largura_coluna - 40, 200, PESO_TEXTO, ideal=38, minimo=28
-        )
-        base = y + 110
-        for i, linha in enumerate(linhas):
-            desenho.text(
-                (x + largura_coluna // 2, base + i * (fonte.size + 10)),
-                linha,
-                font=fonte,
-                fill=_rgb(paleta["texto"]),
-                anchor="ma",
-            )
-        if indice < colunas - 1:
-            x_divisor = x + largura_coluna
-            desenho.line(
-                [x_divisor, y - 10, x_divisor, y + 250], fill=_rgb(paleta["cheio"]), width=3
-            )
-        x += largura_coluna
-    return y + 250
-
-
-def _desenhar_nota(desenho, paleta, comunicacao, y: int) -> int:
-    """A nota: 1 ou 2 linhas brancas, centralizadas."""
-    texto = (comunicacao.nota or "").strip()
-    fonte, linhas = _melhor_fonte(
-        desenho, texto, LARGURA - 2 * MARGEM, 160, PESO_TEXTO, ideal=42, minimo=TAMANHO_MINIMO
-    )
-    base = y + 20
-    for i, linha in enumerate(linhas):
-        desenho.text(
-            (LARGURA // 2, base + i * (fonte.size + 12)),
-            linha,
-            font=fonte,
-            fill=_rgb(paleta["texto"]),
-            anchor="ma",
-        )
-    return base + len(linhas) * (fonte.size + 12)
+    return 92
 
 
 def _desenhar_fechamento(desenho, paleta, comunicacao) -> None:
-    """A frase que fecha o comunicado, logo acima do rodapé.
-
-    O fechamento é ancorado por baixo em ``FIM_DO_CONTEUDO``: pode ter uma ou
-    duas linhas, e é a altura dele que diz onde o último bloco pode terminar.
-    """
+    """A frase de agradecimento, acima do rodapé: pílula amarela ou frase."""
     altura = _altura_do_fechamento(desenho, comunicacao)
     if not altura:
         return
     base = FIM_DO_CONTEUDO - altura
-
     texto = (getattr(comunicacao, "fechamento", "") or "").strip()
+
     if getattr(comunicacao, "estilo_fechamento", "") == EstiloDeFechamento.FRASE:
         fonte, linhas = _melhor_fonte(
-            desenho, texto, LARGURA - 2 * MARGEM, 160, PESO_TITULO, ideal=52, minimo=TAMANHO_MINIMO
+            desenho, texto, LARGURA - 2 * (RAIO_DO_CANTO + 20), 150, PESO_TITULO, ideal=50, minimo=TAMANHO_MINIMO
         )
         for i, linha in enumerate(linhas):
             desenho.text(
-                (LARGURA // 2, base + i * (fonte.size + 12)),
-                linha,
-                font=fonte,
-                fill=_rgb(paleta["texto"]),
-                anchor="ma",
+                (LARGURA // 2, base + i * (fonte.size + 12)), linha, font=fonte, fill=_rgb(paleta["texto"]), anchor="ma"
             )
         return
 
-    fonte = _fonte_texto(42, PESO_TEXTO)
-    largura = int(desenho.textlength(texto, font=fonte)) + 96
+    tamanho = 42
+    fonte = _fonte_texto(tamanho, PESO_TITULO)
+    while tamanho > 30 and desenho.textlength(texto, font=fonte) + 110 > LARGURA - 2 * MARGEM:
+        tamanho -= 2
+        fonte = _fonte_texto(tamanho, PESO_TITULO)
+    largura = int(desenho.textlength(texto, font=fonte)) + 110
     x = (LARGURA - largura) // 2
-    desenho.rounded_rectangle(
-        [x, base, x + largura, base + altura], radius=altura // 2, fill=_rgb(paleta["cheio"])
-    )
-    desenho.text(
-        (x + largura // 2, base + altura // 2),
-        texto,
-        font=fonte,
-        fill=_rgb(paleta["tinta"]),
-        anchor="mm",
-    )
+    desenho.rounded_rectangle([x, base, x + largura, base + altura], radius=altura // 2, fill=_rgb(paleta["claro"]))
+    desenho.text((LARGURA // 2, base + altura // 2), texto, font=fonte, fill=_rgb(paleta["tinta"]), anchor="mm")
 
 
 def _desenhar_rodape(desenho, paleta, comunicacao) -> None:
-    """O pé fixo: um fio âmbar, a administração e a data.
+    """O pé: fio âmbar curto, "Administração | <prédio>" e a data, tudo ao centro.
 
-    O nome do condomínio fica à esquerda e a data, à direita. Como o nome pode
-    ser longo, ele encolhe — e, no limite, é abreviado — para nunca invadir a
-    data. Sobreposição de texto não é opção: o que não couber perde letra, não
-    vira borrão.
+    O texto fica entre as faixas dos cantos; nome longo encolhe e, no limite,
+    é abreviado. Nada cruza a faixa curva.
     """
-    base = BASE_DO_RODAPE
-    desenho.line([MARGEM, LINHA_DO_RODAPE, LARGURA - MARGEM, LINHA_DO_RODAPE], fill=_rgb(paleta["cheio"]), width=5)
+    meio = LARGURA // 2
+    largura_livre = LARGURA - 2 * (RAIO_DO_CANTO + 10)
+    desenho.line(
+        [meio - largura_livre // 2, LINHA_DO_RODAPE, meio + largura_livre // 2, LINHA_DO_RODAPE],
+        fill=_rgb(paleta["cheio"]),
+        width=5,
+    )
 
     nome = getattr(comunicacao.condominio, "nome", "") or ""
-    texto = f"Administração | {nome}"
-    data = _texto_da_data(comunicacao)
-
-    fonte_data = _fonte_texto(36, PESO_TEXTO)
-    largura_data = int(desenho.textlength(data, font=fonte_data)) if data else 0
-    disponivel = LARGURA - 2 * MARGEM - largura_data - (48 if data else 0)
-
-    tamanho = 36
-    fonte = _fonte_texto(tamanho, PESO_TEXTO)
-    while tamanho > 26 and desenho.textlength(texto, font=fonte) > disponivel:
+    texto = f"Administração | {nome}" if nome else "Administração"
+    tamanho = 38
+    fonte = _fonte_texto(tamanho, PESO_TITULO)
+    while tamanho > 26 and desenho.textlength(texto, font=fonte) > largura_livre:
         tamanho -= 2
-        fonte = _fonte_texto(tamanho, PESO_TEXTO)
-    if desenho.textlength(texto, font=fonte) > disponivel:
-        while texto and desenho.textlength(texto + "…", font=fonte) > disponivel:
+        fonte = _fonte_texto(tamanho, PESO_TITULO)
+    if desenho.textlength(texto, font=fonte) > largura_livre:
+        while texto and desenho.textlength(texto + "…", font=fonte) > largura_livre:
             texto = texto[:-1]
         texto = texto.rstrip() + "…"
+    desenho.text((meio, BASE_DO_RODAPE - 14), texto, font=fonte, fill=_rgb(paleta["texto"]), anchor="mm")
 
-    desenho.text(
-        (MARGEM, base), texto, font=fonte, fill=_rgb(paleta["texto"]), anchor="lm"
-    )
+    data = _texto_da_data(comunicacao)
     if data:
         desenho.text(
-            (LARGURA - MARGEM, base),
-            data,
-            font=fonte_data,
-            fill=_rgb(paleta["texto"]),
-            anchor="rm",
+            (meio, BASE_DO_RODAPE + 36), data, font=_fonte_texto(28, PESO_TEXTO), fill=_rgb(paleta["claro"]), anchor="mm"
         )
 
 
