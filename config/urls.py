@@ -25,6 +25,11 @@ urlpatterns = [
     # O manifest do aplicativo instalável. Fica na raiz e sem exigir entrada:
     # o navegador do celular o busca ao "Adicionar à tela inicial".
     path("manifest.webmanifest", views.manifest, name="manifest"),
+    # O service worker fica na raiz: só assim ele comanda todas as telas, e não
+    # apenas a pasta de estáticos. Também é buscado sem exigir entrada.
+    path("sw.js", views.service_worker, name="service_worker"),
+    # A tela de "sem internet", guardada pelo service worker e mostrada offline.
+    path("offline/", views.offline, name="offline"),
     path("", include("apps.core.urls")),
     path("conta/", include("apps.accounts.urls")),
     path("balancos/", include("apps.balancos.urls")),

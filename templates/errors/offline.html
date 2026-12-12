@@ -1,0 +1,100 @@
+<!doctype html>
+{# A tela que o service worker mostra quando o celular está sem internet.
+   Ela não estende o shell do sistema de propósito: precisa abrir mesmo com o
+   cache incompleto, então não pede CSS, fonte nem script de fora. #}
+<html lang="pt-br">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#36545b" />
+    <title>Sem internet · Eithra</title>
+    <style>
+      :root {
+        --eithra-petroleo: #36545b;
+        --eithra-lilas: #8e7ab5;
+        --eithra-fundo: #f7f6f9;
+        --eithra-texto: #33303a;
+        --eithra-suave: #6b6875;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+      }
+      body {
+        background: var(--eithra-fundo);
+        color: var(--eithra-texto);
+        font-family: "Public Sans", -apple-system, "Segoe UI", Roboto, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .aviso {
+        background: #ffffff;
+        border-radius: 16px;
+        box-shadow: 0 10px 30px rgba(54, 84, 91, 0.12);
+        max-width: 26rem;
+        padding: 32px 24px;
+        text-align: center;
+        width: 100%;
+      }
+      .aviso img {
+        height: 72px;
+        width: 72px;
+        border-radius: 16px;
+        margin-bottom: 16px;
+      }
+      .aviso h1 {
+        color: var(--eithra-petroleo);
+        font-size: 20px;
+        margin: 0 0 8px;
+      }
+      .aviso p {
+        color: var(--eithra-suave);
+        font-size: 14px;
+        line-height: 1.5;
+        margin: 0 0 20px;
+      }
+      .aviso button {
+        background: var(--eithra-petroleo);
+        border: 0;
+        border-radius: 10px;
+        color: #ffffff;
+        cursor: pointer;
+        font-size: 14px;
+        font-weight: 600;
+        min-height: 44px;
+        padding: 12px 20px;
+        width: 100%;
+      }
+      .aviso button:hover {
+        background: var(--eithra-lilas);
+      }
+      .aviso .dica {
+        color: var(--eithra-suave);
+        font-size: 13px;
+        margin: 16px 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="aviso">
+      <img src="/static/img/pwa/icone-192.png" alt="Eithra" />
+      <h1>Você está sem internet</h1>
+      <p>
+        O Eithra continua guardado aqui, mas precisa de sinal para mostrar o
+        que mudou. Assim que a conexão voltar, é só tentar de novo.
+      </p>
+      <button type="button" onclick="window.location.reload()">
+        Tentar de novo
+      </button>
+      <p class="dica">
+        As telas já visitadas podem abrir mesmo assim, com o último estado visto.
+      </p>
+    </main>
+  </body>
+</html>

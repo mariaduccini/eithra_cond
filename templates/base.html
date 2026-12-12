@@ -11,6 +11,11 @@
     {# A cor do sistema colora a barra do navegador no celular, e o manifest é o que permite "Adicionar à tela inicial" abrir o Eithra como aplicativo. #}
     <meta name="theme-color" content="#36545b" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    {# O iPhone não lê o manifest para instalar: estas metas são o que fazem o Eithra abrir em tela cheia e com ícone próprio na tela inicial. #}
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Eithra" />
+    <link rel="apple-touch-icon" href="{% static 'img/pwa/icone-192.png' %}" />
     <title>{% block title %}Eithra{% endblock %}</title>
     <meta name="description" content="Eithra — gestão condominial" />
     {% block extra_head %}{% endblock %}
@@ -32,6 +37,15 @@
     {% block body %}{% endblock %}
 
     {% block scripts %}{% endblock %}
+
+    {# O service worker é o que guarda as telas e deixa o Eithra abrir como aplicativo, mesmo sem sinal. Ele vive em /sw.js, na raiz, para valer em todas as telas. #}
+    <script>
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", function () {
+          navigator.serviceWorker.register("/sw.js");
+        });
+      }
+    </script>
   </body>
 </html>
 
