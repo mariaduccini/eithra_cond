@@ -254,8 +254,10 @@ class GridDeContratosTests(TestCase):
 
         self.assertContains(resposta, 'title="Editar"')
         self.assertContains(resposta, f'aria-label="Editar {contrato.objeto}"')
-        self.assertContains(resposta, 'title="Desativar"')
-        self.assertContains(resposta, f'aria-label="Desativar {contrato.objeto}"')
+        # O resto da linha vive no "⋮", com o mesmo contexto acessível.
+        self.assertContains(resposta, 'title="Mais ações"')
+        self.assertContains(resposta, f'aria-label="Mais ações para {contrato.objeto}"')
+        self.assertContains(resposta, "Desativar")
 
     def test_a_lista_nao_expoe_informacao_tecnica(self):
         contrato_de_teste(self.condominio, None)

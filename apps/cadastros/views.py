@@ -24,7 +24,7 @@ from django.core.exceptions import (
     PermissionDenied,
     ValidationError,
 )
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -1343,6 +1343,72 @@ def definir_foto_referencia(request, pk):
     )
 
 
+# -- Filtros rápidos da lista de equipamentos -----------------------------------
+EQUIPAMENTOS_NA_TELA = (
+    ("sem_local", {"titulo": "Sem local", "icone": "bx-map", "tom": "muted"}),
+    (
+        "em_manutencao",
+        {"titulo": "Em manutenção", "icone": "bx-wrench", "tom": "warning"},
+    ),
+    (
+        "sem_plano",
+        {"titulo": "Sem plano preventivo", "icone": "bx-calendar-x", "tom": "muted"},
+    ),
+)
+
+
+def _chip_dos_equipamentos(request) -> str:
+    chip = (request.GET.get("chip") or "").strip().lower()
+    return chip if chip in dict(EQUIPAMENTOS_NA_TELA) else ""
+
+
+def _url_com(request, **trocas) -> str:
+    parametros = request.GET.copy()
+    for chave, valor in trocas.items():
+        if valor is None:
+            parametros.pop(chave, None)
+        else:
+            parametros[chave] = valor
+    consulta = parametros.urlencode()
+    return f"{request.path}?{consulta}" if consulta else request.path
+
+
+def _recorte_do_equipamento(queryset, chip):
+    from apps.manutencoes.models import Manutencao, PlanoPreventivo
+
+    if chip == "sem_local":
+        return queryset.filter(local__isnull=True)
+    if chip == "em_manutencao":
+        return queryset.filter(
+            Exists(Manutencao.objects.filter(equipamento=OuterRef("pk")).abertas())
+        )
+    if chip == "sem_plano":
+        return queryset.filter(
+            ~Exists(
+                PlanoPreventivo.objects.filter(equipamento=OuterRef("pk")).ativos()
+            )
+        )
+    return queryset
+
+
+def _chips_dos_equipamentos(request, base, chip_ativo) -> list[dict]:
+    chips = []
+    for chave, tela in EQUIPAMENTOS_NA_TELA:
+        ativo = chave == chip_ativo
+        chips.append(
+            {
+                "chave": chave,
+                "titulo": tela["titulo"],
+                "icone": tela["icone"],
+                "tom": tela["tom"],
+                "total": _recorte_do_equipamento(base, chave).count(),
+                "ativo": ativo,
+                "url": _url_com(request, chip=None if ativo else chave, page=None),
+            }
+        )
+    return chips
+
+
 def _render_equipamentos(
     request,
     *,
@@ -1366,8 +1432,16 @@ def _render_equipamentos(
         modal = "editar"
 
     somente_sem_foto = (request.GET.get("sem_foto") or "").strip() in {"1", "true"}
+    chip_ativo = _chip_dos_equipamentos(request)
+    equipamentos_do_condominio = _equipamentos_do_condominio(
+        atual, base["termo"], somente_sem_foto=somente_sem_foto
+    )
     pagina_equipamentos = _equipamentos_para_tela(
-        atual, base["termo"], request.GET, somente_sem_foto=somente_sem_foto
+        atual,
+        base["termo"],
+        request.GET,
+        somente_sem_foto=somente_sem_foto,
+        chip=chip_ativo,
     )
     total_sem_foto = (
         Equipamento.objects.filter(condominio=atual).sem_foto_de_referencia().count()
@@ -1378,6 +1452,8 @@ def _render_equipamentos(
         "pode_gerenciar": pode_gerenciar,
         "equipamentos": pagina_equipamentos.itens,
         "pagina_equipamentos": pagina_equipamentos,
+        "chips": _chips_dos_equipamentos(request, equipamentos_do_condominio, chip_ativo),
+        "chip_ativo": chip_ativo,
         "somente_sem_foto": somente_sem_foto,
         "total_sem_foto": total_sem_foto,
         "formulario_equipamento": formulario_criacao
@@ -2115,13 +2191,8 @@ def _locais_para_tela(condominio, termo="", pedido=None):
     return pagina
 
 
-def _equipamentos_para_tela(condominio, termo="", pedido=None, somente_sem_foto=False):
-    """A página de equipamentos do condomínio, como a lista precisa dela.
-
-    Como no local, a classificação nova vem primeiro e o texto antigo só
-    permanece enquanto o equipamento não for classificado. O filtro "sem foto"
-    recorta os que ainda não têm a foto de referência guardada.
-    """
+def _equipamentos_do_condominio(condominio, termo="", somente_sem_foto=False):
+    """Os equipamentos do condomínio já filtrados pelo formulário da tela."""
     equipamentos = (
         Equipamento.objects.filter(condominio=condominio)
         .buscar(termo)
@@ -2130,6 +2201,22 @@ def _equipamentos_para_tela(condominio, termo="", pedido=None, somente_sem_foto=
     )
     if somente_sem_foto:
         equipamentos = equipamentos.sem_foto_de_referencia()
+    return equipamentos
+
+
+def _equipamentos_para_tela(
+    condominio, termo="", pedido=None, somente_sem_foto=False, chip=""
+):
+    """A página de equipamentos do condomínio, como a lista precisa dela.
+
+    Como no local, a classificação nova vem primeiro e o texto antigo só
+    permanece enquanto o equipamento não for classificado. O filtro "sem foto"
+    recorta os que ainda não têm a foto de referência guardada. O chip ativo
+    recorta antes de paginar.
+    """
+    equipamentos = _recorte_do_equipamento(
+        _equipamentos_do_condominio(condominio, termo, somente_sem_foto), chip
+    )
     pagina = paginar_do_pedido(equipamentos, pedido)
     pagina.itens = [
         {

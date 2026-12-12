@@ -1,0 +1,170 @@
+{% comment %}
+O miolo da grade de contratos: um contrato por linha, com a vigência e quem
+decide sobre a renovação.
+
+A ação do dia a dia fica como ícone na coluna fixa — editar a ficha. O resto
+(ativar e desativar o contrato) espera no "⋮".
+
+Variáveis: contratos, pode_operar, condominio_atual, termo.
+{% endcomment %}
+{% if contratos %}
+  <div class="table-responsive d-none d-lg-block">
+    <table class="table align-middle mb-0 eithra-operational-table">
+      <caption class="visually-hidden">Contratos deste condomínio</caption>
+      <thead>
+        <tr>
+          <th scope="col">Contrato</th>
+          <th scope="col" class="text-nowrap">Vigência</th>
+          <th scope="col" class="text-nowrap">Valor</th>
+          <th scope="col">Situação</th>
+          {% if pode_operar %}<th scope="col" class="text-end">Ações</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for contrato in contratos %}
+          <tr>
+            <td>
+              {% comment %}
+              O objeto é o que se lê primeiro. Quando passa de duas linhas,
+              o resto continua no title — a linha não cresce por causa dele.
+              {% endcomment %}
+              <span class="fw-medium eithra-duas-linhas" title="{{ contrato.objeto }}">{{ contrato.objeto }}</span>
+              <div class="text-body-secondary small">{{ contrato.fornecedor }}</div>
+              {% if contrato.classificacao %}
+                <div class="text-body-secondary small">{{ contrato.classificacao }}</div>
+              {% endif %}
+              {% if contrato.cobre %}
+                <div class="text-body-secondary small">Cobre {{ contrato.cobre }}</div>
+              {% endif %}
+            </td>
+            <td class="text-nowrap">{{ contrato.vigencia }}</td>
+            <td class="text-nowrap">
+              {% if contrato.valor %}
+                {{ contrato.valor }}
+                {% if contrato.periodicidade %}
+                  <div class="text-body-secondary small">{{ contrato.periodicidade }}</div>
+                {% endif %}
+              {% else %}
+                <span class="text-body-secondary">—</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge bg-label-{{ contrato.tom }}">{{ contrato.texto }}</span>
+              {% if contrato.decisao_proxima %}
+                <div class="text-warning small mt-1">Hora de decidir sobre a renovação</div>
+              {% endif %}
+            </td>
+            {% if pode_operar %}
+              <td class="text-end text-nowrap">
+                <div class="d-inline-flex align-items-center gap-1">
+                  <a
+                    class="eithra-acao-icone"
+                    href="?condominio={{ condominio_atual.pk }}&abrir=editar&item={{ contrato.pk }}"
+                    title="Editar"
+                    aria-label="Editar {{ contrato.objeto }}">
+                    <i class="bx bx-pencil" aria-hidden="true"></i>
+                  </a>
+                  <div class="dropdown d-inline-block">
+                    <button
+                      type="button"
+                      class="eithra-acao-icone"
+                      data-bs-toggle="dropdown"
+                      aria-expanded="false"
+                      title="Mais ações"
+                      aria-label="Mais ações para {{ contrato.objeto }}">
+                      <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                      <li>
+                        <form
+                          method="post"
+                          action="{% url 'governanca:alternar_contrato' contrato.pk %}">
+                          {% csrf_token %}
+                          <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                          <button type="submit" class="dropdown-item">
+                            <i class="bx {% if contrato.ativo %}bx-block{% else %}bx-check-circle{% endif %} me-2" aria-hidden="true"></i>
+                            {% if contrato.ativo %}Desativar{% else %}Ativar{% endif %}
+                          </button>
+                        </form>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {# No celular a mesma informação vira item: nada de tabela espremida. #}
+  <div class="list-group list-group-flush d-lg-none">
+    {% for contrato in contratos %}
+      <div class="list-group-item">
+        <div class="d-flex justify-content-between align-items-start gap-2">
+          <span class="fw-medium">{{ contrato.objeto }}</span>
+          <span class="badge bg-label-{{ contrato.tom }} flex-shrink-0">{{ contrato.texto }}</span>
+        </div>
+        <div class="text-body-secondary small mt-1">{{ contrato.fornecedor }}</div>
+        {% if contrato.classificacao %}
+          <div class="text-body-secondary small mt-1">{{ contrato.classificacao }}</div>
+        {% endif %}
+        <div class="text-body-secondary small mt-1">{{ contrato.vigencia }}</div>
+        {% if contrato.valor %}
+          <div class="small mt-1">
+            {{ contrato.valor }}
+            {% if contrato.periodicidade %}<span class="text-body-secondary">· {{ contrato.periodicidade }}</span>{% endif %}
+          </div>
+        {% endif %}
+        {% if contrato.cobre %}
+          <div class="text-body-secondary small mt-1">Cobre {{ contrato.cobre }}</div>
+        {% endif %}
+        {% if contrato.decisao_proxima %}
+          <div class="text-warning small mt-1">Hora de decidir sobre a renovação</div>
+        {% endif %}
+        {% if pode_operar %}
+          <div class="d-flex align-items-center gap-1 mt-2">
+            <a
+              class="eithra-acao-icone"
+              href="?condominio={{ condominio_atual.pk }}&abrir=editar&item={{ contrato.pk }}"
+              title="Editar"
+              aria-label="Editar {{ contrato.objeto }}">
+              <i class="bx bx-pencil" aria-hidden="true"></i>
+            </a>
+            <div class="dropdown d-inline-block">
+              <button
+                type="button"
+                class="eithra-acao-icone"
+                data-bs-toggle="dropdown"
+                aria-expanded="false"
+                title="Mais ações"
+                aria-label="Mais ações para {{ contrato.objeto }}">
+                <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+              </button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li>
+                  <form
+                    method="post"
+                    action="{% url 'governanca:alternar_contrato' contrato.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                    <button type="submit" class="dropdown-item">
+                      <i class="bx {% if contrato.ativo %}bx-block{% else %}bx-check-circle{% endif %} me-2" aria-hidden="true"></i>
+                      {% if contrato.ativo %}Desativar{% else %}Ativar{% endif %}
+                    </button>
+                  </form>
+                </li>
+              </ul>
+            </div>
+          </div>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+{% elif termo %}
+  {% querystring q=None page=None as busca_limpa %}
+  {% include "components/state.html" with state_icon="bx-search" state_title="Nenhum resultado encontrado" state_message="Nenhum contrato deste condomínio corresponde à busca. Tente outro termo ou limpe a busca." state_action_url=busca_limpa state_action_label="Limpar busca" state_action_tone="discreta" %}
+{% else %}
+  {% include "components/state.html" with state_icon="bx-file" state_title="Nenhum contrato registrado" state_message="Contratos de manutenção, seguro, locação e outros aparecem aqui quando forem registrados." %}
+{% endif %}

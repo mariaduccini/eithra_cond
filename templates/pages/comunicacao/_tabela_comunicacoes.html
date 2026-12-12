@@ -1,0 +1,105 @@
+{% comment %}
+O miolo da grade de comunicados: um comunicado por linha, com o selo do período
+quando é um aviso programado.
+
+As duas ações do dia a dia ficam como ícone na coluna fixa — abrir o comunicado
+e baixar a imagem do card, quando ele já foi gerado. O resto (avisar que voltou
+ao normal e revisar) espera no "⋮".
+
+Variáveis: comunicacoes, chip_ativo.
+{% endcomment %}
+{% if comunicacoes %}
+  <div class="table-responsive">
+    <table class="table align-middle mb-0 eithra-operational-table">
+      <caption class="visually-hidden">Comunicados dos moradores</caption>
+      <thead>
+        <tr>
+          <th scope="col">Comunicado</th>
+          <th scope="col">Público</th>
+          <th scope="col">Origem</th>
+          <th scope="col">Situação</th>
+          <th scope="col" class="text-end">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for comunicacao in comunicacoes %}
+          <tr>
+            <td>
+              <div class="d-flex align-items-center gap-2">
+                <span class="fw-semibold">{{ comunicacao.titulo }}</span>
+                {% if comunicacao.aviso_programado and comunicacao.selo %}<span class="badge bg-label-primary">{{ comunicacao.selo }}</span>{% endif %}
+              </div>
+              <div class="text-body-secondary small">
+                {% if comunicacao.aviso_programado %}
+                  <i class="bx {{ comunicacao.icone|default:'bx-calendar' }}" aria-hidden="true"></i>
+                  {{ comunicacao.modelo }}{% if comunicacao.periodo_do_evento %} · {{ comunicacao.periodo_do_evento }}{% endif %}
+                {% else %}
+                  {{ comunicacao.modelo }}{% if comunicacao.local %} · {{ comunicacao.local }}{% endif %}{% if comunicacao.periodo %} · {{ comunicacao.periodo }}{% endif %}
+                {% endif %}
+              </div>
+            </td>
+            <td class="text-body-secondary">{{ comunicacao.publico }}</td>
+            <td class="text-body-secondary">{{ comunicacao.origem }}</td>
+            <td>
+              <span class="badge bg-label-{{ comunicacao.status_tom }}">{{ comunicacao.status }}</span>
+            </td>
+            <td class="text-end text-nowrap">
+              <div class="d-inline-flex align-items-center gap-1">
+                <a
+                  class="eithra-acao-icone"
+                  href="{% url 'comunicacao:detalhe' comunicacao.id %}"
+                  title="Abrir"
+                  aria-label="Abrir {{ comunicacao.titulo }}">
+                  <i class="bx bx-show" aria-hidden="true"></i>
+                </a>
+                {% if comunicacao.pronta %}
+                  <a
+                    class="eithra-acao-icone"
+                    href="{% url 'comunicacao:arquivo' comunicacao.id %}"
+                    target="_blank"
+                    rel="noopener"
+                    title="Baixar imagem"
+                    aria-label="Baixar a imagem de {{ comunicacao.titulo }}">
+                    <i class="bx bx-download" aria-hidden="true"></i>
+                  </a>
+                {% endif %}
+                {% if comunicacao.pode_editar %}
+                  <div class="dropdown d-inline-block">
+                    <button
+                      type="button"
+                      class="eithra-acao-icone"
+                      data-bs-toggle="dropdown"
+                      aria-expanded="false"
+                      title="Mais ações"
+                      aria-label="Mais ações para {{ comunicacao.titulo }}">
+                      <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                      <li>
+                        <form
+                          method="post"
+                          action="{% url 'comunicacao:normalizar' comunicacao.id %}">
+                          {% csrf_token %}
+                          <button type="submit" class="dropdown-item">
+                            <i class="bx bx-check-circle me-2" aria-hidden="true"></i> Avisar que voltou ao normal
+                          </button>
+                        </form>
+                      </li>
+                      <li>
+                        <a class="dropdown-item" href="{% url 'comunicacao:detalhe' comunicacao.id %}">
+                          <i class="bx bx-pencil me-2" aria-hidden="true"></i> Editar
+                        </a>
+                      </li>
+                    </ul>
+                  </div>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  {% include "components/state.html" with state_icon="bx-megaphone" state_title="Nenhum comunicado ainda" state_message="Os comunicados que você escrever para os moradores aparecem aqui, com o card que cada um gera." %}
+{% endif %}

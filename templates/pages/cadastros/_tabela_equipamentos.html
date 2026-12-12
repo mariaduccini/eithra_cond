@@ -1,0 +1,177 @@
+{% comment %}
+O miolo da grade de equipamentos: um equipamento por linha, com a foto de
+referência quando ela existe.
+
+As duas ações do dia a dia ficam como ícone na coluna fixa — abrir a ficha e
+editar o cadastro. O resto (ativar e desativar o equipamento) espera no "⋮".
+
+Variáveis: equipamentos, pode_gerenciar, condominio_atual, termo.
+{% endcomment %}
+{% if equipamentos %}
+  <div class="table-responsive d-none d-lg-block">
+    <table class="table align-middle mb-0 eithra-operational-table">
+      <caption class="visually-hidden">Equipamentos deste condomínio</caption>
+      <thead>
+        <tr>
+          <th scope="col" class="eithra-col-foto"><span class="visually-hidden">Foto</span></th>
+          <th scope="col">Equipamento</th>
+          <th scope="col">Local</th>
+          <th scope="col">Situação</th>
+          {% if pode_gerenciar %}<th scope="col" class="text-end">Ações</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for equipamento in equipamentos %}
+          <tr>
+            <td class="eithra-col-foto">
+              <a href="{% url 'cadastros:equipamento' equipamento.pk %}?condominio={{ condominio_atual.pk }}" class="eithra-foto-referencia-celula" aria-label="Abrir {{ equipamento.nome }}">
+                {% if equipamento.tem_foto %}
+                  <img src="{{ equipamento.foto }}" alt="" class="eithra-foto-referencia-thumb">
+                {% else %}
+                  <i class="bx bx-cog" aria-hidden="true"></i>
+                {% endif %}
+              </a>
+            </td>
+            <td>
+              <span class="fw-medium">{{ equipamento.nome }}</span>
+              {% if equipamento.tipo %}
+                <div class="text-body-secondary small">{{ equipamento.tipo }}</div>
+              {% endif %}
+              {% if equipamento.fabricante or equipamento.modelo %}
+                <div class="text-body-secondary small">
+                  {% if equipamento.fabricante %}{{ equipamento.fabricante }}{% endif %}
+                  {% if equipamento.modelo %}{{ equipamento.modelo }}{% endif %}
+                </div>
+              {% endif %}
+            </td>
+            <td>{{ equipamento.local|default:"—" }}</td>
+            <td><span class="badge bg-label-{{ equipamento.tom }}">{{ equipamento.texto }}</span></td>
+            {% if pode_gerenciar %}
+              <td class="text-end text-nowrap">
+                <div class="d-inline-flex align-items-center gap-1">
+                  <a
+                    class="eithra-acao-icone"
+                    href="{% url 'cadastros:equipamento' equipamento.pk %}?condominio={{ condominio_atual.pk }}"
+                    title="Abrir"
+                    aria-label="Abrir {{ equipamento.nome }}">
+                    <i class="bx bx-show" aria-hidden="true"></i>
+                  </a>
+                  <a
+                    class="eithra-acao-icone"
+                    href="?condominio={{ condominio_atual.pk }}&abrir=editar&item={{ equipamento.pk }}"
+                    title="Editar"
+                    aria-label="Editar {{ equipamento.nome }}">
+                    <i class="bx bx-pencil" aria-hidden="true"></i>
+                  </a>
+                  <div class="dropdown d-inline-block">
+                    <button
+                      type="button"
+                      class="eithra-acao-icone"
+                      data-bs-toggle="dropdown"
+                      aria-expanded="false"
+                      title="Mais ações"
+                      aria-label="Mais ações para {{ equipamento.nome }}">
+                      <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                      <li>
+                        <form
+                          method="post"
+                          action="{% url 'cadastros:alternar_equipamento' equipamento.pk %}">
+                          {% csrf_token %}
+                          <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                          <button type="submit" class="dropdown-item">
+                            <i class="bx {% if equipamento.ativo %}bx-block{% else %}bx-check-circle{% endif %} me-2" aria-hidden="true"></i>
+                            {% if equipamento.ativo %}Desativar{% else %}Ativar{% endif %}
+                          </button>
+                        </form>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="list-group list-group-flush d-lg-none">
+    {% for equipamento in equipamentos %}
+      <div class="list-group-item">
+        <div class="d-flex align-items-start gap-2">
+          <a href="{% url 'cadastros:equipamento' equipamento.pk %}?condominio={{ condominio_atual.pk }}" class="eithra-foto-referencia-celula flex-shrink-0" aria-label="Abrir {{ equipamento.nome }}">
+            {% if equipamento.tem_foto %}
+              <img src="{{ equipamento.foto }}" alt="" class="eithra-foto-referencia-thumb">
+            {% else %}
+              <i class="bx bx-cog" aria-hidden="true"></i>
+            {% endif %}
+          </a>
+          <div class="flex-grow-1">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <span class="fw-medium">{{ equipamento.nome }}</span>
+              <span class="badge bg-label-{{ equipamento.tom }} flex-shrink-0">{{ equipamento.texto }}</span>
+            </div>
+            {% if equipamento.tipo %}
+              <div class="text-body-secondary small mt-1">{{ equipamento.tipo }}</div>
+            {% endif %}
+            <div class="text-body-secondary small mt-1">
+              {{ equipamento.local|default:"Sem local definido" }}
+              {% if equipamento.fabricante %} · {{ equipamento.fabricante }}{% endif %}
+              {% if equipamento.modelo %} {{ equipamento.modelo }}{% endif %}
+            </div>
+            {% if pode_gerenciar %}
+              <div class="d-flex align-items-center gap-1 mt-2">
+                <a
+                  class="eithra-acao-icone"
+                  href="{% url 'cadastros:equipamento' equipamento.pk %}?condominio={{ condominio_atual.pk }}"
+                  title="Abrir"
+                  aria-label="Abrir {{ equipamento.nome }}">
+                  <i class="bx bx-show" aria-hidden="true"></i>
+                </a>
+                <a
+                  class="eithra-acao-icone"
+                  href="?condominio={{ condominio_atual.pk }}&abrir=editar&item={{ equipamento.pk }}"
+                  title="Editar"
+                  aria-label="Editar {{ equipamento.nome }}">
+                  <i class="bx bx-pencil" aria-hidden="true"></i>
+                </a>
+                <div class="dropdown d-inline-block">
+                  <button
+                    type="button"
+                    class="eithra-acao-icone"
+                    data-bs-toggle="dropdown"
+                    aria-expanded="false"
+                    title="Mais ações"
+                    aria-label="Mais ações para {{ equipamento.nome }}">
+                    <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                  </button>
+                  <ul class="dropdown-menu dropdown-menu-end">
+                    <li>
+                      <form
+                        method="post"
+                        action="{% url 'cadastros:alternar_equipamento' equipamento.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                        <button type="submit" class="dropdown-item">
+                          <i class="bx {% if equipamento.ativo %}bx-block{% else %}bx-check-circle{% endif %} me-2" aria-hidden="true"></i>
+                          {% if equipamento.ativo %}Desativar{% else %}Ativar{% endif %}
+                        </button>
+                      </form>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% elif termo %}
+  {% querystring q=None page=None as busca_limpa %}
+  {% include "components/state.html" with state_icon="bx-search" state_title="Nenhum resultado encontrado" state_message="Nenhum equipamento deste condomínio corresponde à busca. Tente outro termo ou limpe a busca." state_action_url=busca_limpa state_action_label="Limpar busca" state_action_tone="discreta" %}
+{% else %}
+  {% include "components/state.html" with state_icon="bx-cog" state_title="Nenhum equipamento cadastrado" state_message="Bombas, portões, elevadores e interfones aparecem aqui quando forem cadastrados." %}
+{% endif %}

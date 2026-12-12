@@ -758,14 +758,21 @@ def _origem_do_pedido(request, condominios):
 def _render_listagem(request, condominios, *, status=200):
     """Monta a lista de comunicados com os filtros aplicados."""
     filtros = FiltroDeComunicacoesForm(request.GET or None, condominios=condominios)
-    pagina = paginar_do_pedido(
-        _comunicacoes_filtradas(condominios, filtros), request.GET
-    )
+    base = _comunicacoes_filtradas(condominios, filtros)
+    chip_ativo = _chip_das_comunicacoes(request)
+    pagina = paginar_do_pedido(_recorte_da_comunicacao(base, chip_ativo), request.GET)
     pode_criar_condominios = condominios_para_criar(request.user)
 
     contexto = {
-        "comunicacoes": [_comunicacao_para_lista(item) for item in pagina],
-        "indicadores": _indicadores_da_listagem(condominios),
+        "comunicacoes": [
+            {
+                **_comunicacao_para_lista(item),
+                "pode_editar": pode_editar_comunicacao(request.user, item),
+            }
+            for item in pagina
+        ],
+        "chips": _chips_das_comunicacoes(request, base, chip_ativo),
+        "chip_ativo": chip_ativo,
         "pagina_comunicacoes": pagina,
         "filtros": filtros,
         "filtros_ativos": filtros_da_lista.tem_filtros(filtros),
@@ -1131,31 +1138,61 @@ def _historico_para_tela(comunicacao) -> list[dict]:
     ]
 
 
-def _indicadores_da_listagem(condominios) -> list[dict]:
-    """Os números do topo da lista: quantos comunicados e em que ponto estão."""
-    do_condominio = Comunicacao.objects.filter(
-        condominio__in=condominios, ativo=True
-    )
-    return [
-        {
-            "titulo": "Comunicados",
-            "valor": do_condominio.count(),
-            "icone": "bx-megaphone",
-            "tom": "primary",
-        },
-        {
-            "titulo": "Rascunhos",
-            "valor": do_condominio.filter(status=StatusComunicacao.RASCUNHO).count(),
-            "icone": "bx-edit",
-            "tom": "warning",
-        },
-        {
-            "titulo": "Prontos",
-            "valor": do_condominio.filter(status=StatusComunicacao.PRONTA).count(),
-            "icone": "bx-check-circle",
-            "tom": "success",
-        },
-    ]
+# -- Filtros rápidos da lista de comunicados ------------------------------------
+COMUNICACOES_NA_TELA = (
+    ("rascunhos", {"titulo": "Rascunhos", "icone": "bx-edit", "tom": "warning"}),
+    ("prontos", {"titulo": "Prontos", "icone": "bx-check-circle", "tom": "success"}),
+    (
+        "avisos_ativos",
+        {"titulo": "Avisos ativos", "icone": "bx-calendar-check", "tom": "primary"},
+    ),
+)
+
+
+def _chip_das_comunicacoes(request) -> str:
+    chip = (request.GET.get("chip") or "").strip().lower()
+    return chip if chip in dict(COMUNICACOES_NA_TELA) else ""
+
+
+def _url_com(request, **trocas) -> str:
+    parametros = request.GET.copy()
+    for chave, valor in trocas.items():
+        if valor is None:
+            parametros.pop(chave, None)
+        else:
+            parametros[chave] = valor
+    consulta = parametros.urlencode()
+    return f"{request.path}?{consulta}" if consulta else request.path
+
+
+def _recorte_da_comunicacao(queryset, chip):
+    if chip == "rascunhos":
+        return queryset.filter(status=StatusComunicacao.RASCUNHO)
+    if chip == "prontos":
+        return queryset.filter(status=StatusComunicacao.PRONTA)
+    if chip == "avisos_ativos":
+        return queryset.filter(
+            Q(valido_ate__gte=timezone.localdate()) | Q(evento_fim__gte=timezone.now())
+        )
+    return queryset
+
+
+def _chips_das_comunicacoes(request, base, chip_ativo) -> list[dict]:
+    chips = []
+    for chave, tela in COMUNICACOES_NA_TELA:
+        ativo = chave == chip_ativo
+        chips.append(
+            {
+                "chave": chave,
+                "titulo": tela["titulo"],
+                "icone": tela["icone"],
+                "tom": tela["tom"],
+                "total": _recorte_da_comunicacao(base, chave).count(),
+                "ativo": ativo,
+                "url": _url_com(request, chip=None if ativo else chave, page=None),
+            }
+        )
+    return chips
 
 
 def _comunicacoes_filtradas(condominios, filtros):

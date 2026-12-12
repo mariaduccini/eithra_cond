@@ -15,7 +15,7 @@ com o condomÃ­nio. Quem nÃ£o enxerga um mÃ³dulo nÃ£o Ã© avisado de que
 resposta Ã© 404. Quem enxerga e nÃ£o pode decidir Ã© recusado com 403.
 """
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 from django.conf import settings
 from django.contrib import messages
@@ -23,7 +23,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Count, Prefetch
+from django.db.models import Count, Exists, F, OuterRef, Prefetch
 from django.db.models.functions import Lower
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -65,7 +65,7 @@ from .forms import (
     ReembolsoCompraForm,
     SaidaParaManutencaoForm,
 )
-from .models import Compra, DocumentoCompra, ItemCompra, ItemEstoque
+from .models import Compra, DocumentoCompra, ItemCompra, ItemEstoque, MovimentacaoEstoque
 from .permissoes import (
     condominios_para_criar_compras,
     condominios_para_operar_estoque,
@@ -1732,7 +1732,9 @@ def _sugestoes_da_compra(compra) -> dict:
 def _render_itens(request, condominios, *, formulario=None, modal=None, status=200):
     """Monta a lista de itens com os filtros aplicados e o formulÃ¡rio de cadastro."""
     filtros = FiltroDeItensForm(request.GET or None, condominios=condominios)
-    pagina_itens = paginar_do_pedido(_itens_filtrados(condominios, filtros), request.GET)
+    consulta_itens = _itens_filtrados(condominios, filtros)
+    chip_ativo = _chip_dos_itens(request)
+    pagina_itens = paginar_do_pedido(_recorte_do_item(consulta_itens, chip_ativo), request.GET)
     pode_criar = condominios_para_operar_estoque(request.user).exists()
 
     if formulario is None and pode_criar:
@@ -1743,6 +1745,8 @@ def _render_itens(request, condominios, *, formulario=None, modal=None, status=2
     contexto = {
         "itens": [_item_para_linha(item) for item in pagina_itens],
         "pagina_itens": pagina_itens,
+        "chips": _chips_dos_itens(request, consulta_itens, chip_ativo),
+        "chip_ativo": chip_ativo,
         "filtros": filtros,
         "filtros_ativos": tem_filtros(filtros),
         "total": pagina_itens.paginator.count,
@@ -2306,6 +2310,69 @@ def _url_do_chip(request, chave, chip_ativo) -> str:
         parametros["chip"] = chave
     consulta = parametros.urlencode()
     return f"?{consulta}" if consulta else "?"
+
+
+# Os recortes que a gestão olha primeiro na lista de itens.
+CHIPS_DE_ITENS = ("abaixo", "zerados", "sem_contagem")
+
+ITENS_NA_TELA = (
+    ("abaixo", {"titulo": "Abaixo do mínimo", "icone": "bx-error-circle", "tom": "warning"}),
+    ("zerados", {"titulo": "Zerados", "icone": "bx-package", "tom": "danger"}),
+    ("sem_contagem", {"titulo": "Sem contagem há 90 dias", "icone": "bx-time-five", "tom": "muted"}),
+)
+
+
+def _chip_dos_itens(request) -> str:
+    """O chip ativo, só se ele existir. Um valor estranho não muda a lista."""
+    chip = (request.GET.get("chip") or "").strip().lower()
+    return chip if chip in CHIPS_DE_ITENS else ""
+
+
+def _recorte_do_item(queryset, chip):
+    """Aplica o recorte do chip escolhido sobre a lista já filtrada.
+
+    O saldo já vem anotado por ``_itens_filtrados`` — o recorte lê o mesmo
+    número que a linha mostra. "Sem contagem" é o item que não recebeu ajuste de
+    contagem nos últimos 90 dias.
+    """
+    if chip == "abaixo":
+        return queryset.filter(estoque_minimo__gt=0, saldo__lt=F("estoque_minimo"))
+    if chip == "zerados":
+        return queryset.filter(saldo__lte=0)
+    if chip == "sem_contagem":
+        limite = timezone.now() - timedelta(days=90)
+        return queryset.filter(
+            ~Exists(
+                MovimentacaoEstoque.objects.filter(
+                    item=OuterRef("pk"),
+                    tipo__in=(
+                        TipoMovimentacaoEstoque.AJUSTE_ENTRADA,
+                        TipoMovimentacaoEstoque.AJUSTE_SAIDA,
+                    ),
+                    criado_em__gte=limite,
+                )
+            )
+        )
+    return queryset
+
+
+def _chips_dos_itens(request, base, chip_ativo) -> list[dict]:
+    """Os três recortes dos itens, com o total de cada um e o link que os aplica."""
+    chips = []
+    for chave, tela in ITENS_NA_TELA:
+        ativo = chave == chip_ativo
+        chips.append(
+            {
+                "chave": chave,
+                "titulo": tela["titulo"],
+                "icone": tela["icone"],
+                "tom": tela["tom"],
+                "total": _recorte_do_item(base, chave).count(),
+                "ativo": ativo,
+                "url": _url_do_chip(request, chave, chip_ativo),
+            }
+        )
+    return chips
 
 
 def _pode_retirar_para_alguma(usuario, manutencoes, item) -> bool:

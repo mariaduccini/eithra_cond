@@ -31,6 +31,7 @@
   <div class="card eithra-filter-shell mb-4">
     <div class="card-body">
       <form method="get" class="row g-3 align-items-end" data-eithra-filtros>
+        <input type="hidden" name="chip" value="{{ chip_ativo }}">
         {% if mostrar_condominio %}
           <div class="col-6 col-lg-3">
             <label class="form-label small" for="{{ filtros.condominio.id_for_label }}">
@@ -60,86 +61,8 @@
     </div>
   </div>
 
-  <div class="card eithra-operational-table-shell">
-    {% if itens %}
-      <div class="table-responsive d-none d-lg-block">
-        <table class="table align-middle mb-0">
-          <caption class="visually-hidden">Itens em estoque</caption>
-          <thead>
-            <tr>
-              <th scope="col">Item</th>
-              {% if mostrar_condominio %}<th scope="col">Condomínio</th>{% endif %}
-              <th scope="col">Local</th>
-              <th scope="col" class="text-end">Disponível</th>
-              <th scope="col" class="text-end">Mínimo</th>
-              <th scope="col">Situação</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for item in itens %}
-              <tr data-href="{% url 'estoque:item_detalhe' item.pk %}">
-                <td>
-                  <a
-                    href="{% url 'estoque:item_detalhe' item.pk %}"
-                    class="fw-medium text-decoration-none">{{ item.nome }}</a>
-                  {% if item.critico %}
-                    <span class="badge bg-label-warning ms-1">Crítico</span>
-                  {% endif %}
-                  {% if item.definir_minimo %}
-                    <span class="badge bg-label-warning ms-1">definir mínimo</span>
-                  {% endif %}
-                  {% if item.categoria %}
-                    <div class="text-body-secondary small">{{ item.categoria }}</div>
-                  {% endif %}
-                </td>
-                {% if mostrar_condominio %}<td>{{ item.condominio }}</td>{% endif %}
-                <td>{{ item.local|default:"—" }}</td>
-                <td class="text-end fw-medium">{{ item.saldo }}</td>
-                <td class="text-end text-body-secondary">{{ item.minimo|default:"—" }}</td>
-                <td>
-                  {% if item.situacao %}
-                    <span class="badge bg-label-{{ item.situacao_tom }}">{{ item.situacao }}</span>
-                  {% endif %}
-                </td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-
-      <div class="list-group list-group-flush d-lg-none">
-        {% for item in itens %}
-          <a href="{% url 'estoque:item_detalhe' item.pk %}" class="list-group-item list-group-item-action">
-            <div class="d-flex justify-content-between align-items-start gap-2">
-              <span class="fw-medium">{{ item.nome }}</span>
-              {% if item.situacao %}
-                <span class="badge bg-label-{{ item.situacao_tom }} flex-shrink-0">{{ item.situacao }}</span>
-              {% endif %}
-            </div>
-            <div class="text-body-secondary small mt-1">
-              {% if mostrar_condominio %}{{ item.condominio }} · {% endif %}
-              {{ item.saldo }}
-              {% if item.local %} · {{ item.local }}{% endif %}
-            </div>
-            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
-              {% if item.critico %}<span class="badge bg-label-warning">Crítico</span>{% endif %}
-              {% if item.definir_minimo %}<span class="badge bg-label-warning">definir mínimo</span>{% endif %}
-              {% if item.categoria %}<span class="text-body-secondary small">{{ item.categoria }}</span>{% endif %}
-            </div>
-          </a>
-        {% endfor %}
-      </div>
-    {% else %}
-      {% if filtros_ativos %}
-        {% include "components/state.html" with state_icon="bx-search" state_title="Nenhum resultado encontrado" state_message="Nenhum item deste condomínio corresponde aos filtros aplicados. Limpe os filtros para ver a lista inteira." %}
-      {% else %}
-        {% include "components/state.html" with state_icon="bx-package" state_title="Nada cadastrado ainda" state_message="Quando houver material a controlar, cadastre o item aqui." %}
-      {% endif %}
-    {% endif %}
-    <div class="card-body pt-3">
-      {% include "components/paginacao.html" with page_obj=pagina_itens %}
-    </div>
-  </div>
+  {% if chip_ativo %}{% querystring chip=None page=None as listagem_chip_limpar_url %}{% endif %}
+  {% include "components/_listagem.html" with listagem_chips=chips listagem_tabela="pages/estoque/_tabela_itens.html" listagem_pagina=pagina_itens listagem_tem_itens=itens %}
 
   {% if pode_criar and formulario_item %}
     <div

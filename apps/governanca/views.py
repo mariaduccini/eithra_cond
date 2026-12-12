@@ -27,7 +27,7 @@ from decimal import Decimal, InvalidOperation
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -93,6 +93,7 @@ from .forms import (
     TipoDocumentoForm,
 )
 from .models import (
+    ArquivoDocumento,
     Ata,
     ContratoFornecedor,
     DocumentoOperacional,
@@ -240,6 +241,112 @@ def alternar_contrato(request, pk):
     return redirect(_destino("governanca:contratos", atual))
 
 
+# -- Filtros rápidos das listas -------------------------------------------------
+
+# As chaves dos chips de cada lista, na ordem em que aparecem. O título, o ícone
+# e o tom moram ao lado da chave porque a mesma chave muda de texto entre as
+# telas: o contrato vence em 60 dias, o documento em 30.
+CONTRATOS_NA_TELA = (
+    ("vencidos", {"titulo": "Vencidos", "icone": "bx-error-circle", "tom": "danger"}),
+    ("vencem", {"titulo": "Vencem em 60 dias", "icone": "bx-time-five", "tom": "warning"}),
+    ("sem_documento", {"titulo": "Sem documento", "icone": "bx-file-blank", "tom": "muted"}),
+)
+
+DOCUMENTOS_NA_TELA = (
+    ("vencidos", {"titulo": "Vencidos", "icone": "bx-error-circle", "tom": "danger"}),
+    ("vencem", {"titulo": "Vencem em 30 dias", "icone": "bx-time-five", "tom": "warning"}),
+    ("sem_arquivo", {"titulo": "Sem arquivo", "icone": "bx-paperclip", "tom": "muted"}),
+)
+
+
+def _chip_da_listagem(request, definicao) -> str:
+    """O filtro rápido pedido no endereço, validado — ou vazio, sem nenhum."""
+    chip = (request.GET.get("chip") or "").strip().lower()
+    return chip if chip in dict(definicao) else ""
+
+
+def _url_com(request, **trocas) -> str:
+    """O endereço atual com alguns parâmetros trocados, o resto preservado.
+
+    É o que mantém busca e condomínio juntos: mexer em um não apaga os outros.
+    Um valor ``None`` remove o parâmetro — é assim que voltar à primeira página
+    não deixa ``page`` para trás.
+    """
+    parametros = request.GET.copy()
+    for chave, valor in trocas.items():
+        if valor is None:
+            parametros.pop(chave, None)
+        else:
+            parametros[chave] = valor
+    consulta = parametros.urlencode()
+    return f"{request.path}?{consulta}" if consulta else request.path
+
+
+def _chips_da_listagem(request, base, definicao, chip_ativo, recorte) -> list[dict]:
+    """Os filtros rápidos com o número exato de linhas que cada um mostra.
+
+    Cada contador sai da mesma base que a lista usa, com o mesmo recorte que o
+    chip aplica — por isso o número nunca discorda do que aparece ao clicar. O
+    chip ativo fica marcado e, clicado de novo, limpa o filtro.
+    """
+    chips = []
+    for chave, tela in definicao:
+        ativo = chave == chip_ativo
+        chips.append(
+            {
+                "chave": chave,
+                "titulo": tela["titulo"],
+                "icone": tela["icone"],
+                "tom": tela["tom"],
+                "total": recorte(base, chave).count(),
+                "ativo": ativo,
+                # O ativo aponta para a própria limpeza: clicar de novo tira o
+                # filtro. Os demais aplicam o recorte.
+                "url": _url_com(request, chip=None if ativo else chave, page=None),
+            }
+        )
+    return chips
+
+
+def _recorte_do_documento(queryset, chave):
+    """O recorte que um filtro rápido aplica sobre os documentos visíveis.
+
+    Vencido é a validade já passada; vencendo é a que cai nos próximos 30 dias;
+    sem arquivo é o documento a que nenhum arquivo está ligado. Nada nasce aqui —
+    só a escolha de qual leitura mostrar.
+    """
+    hoje = timezone.localdate()
+    if chave == "vencidos":
+        return queryset.filter(data_validade__lt=hoje)
+    if chave == "vencem":
+        return queryset.filter(
+            data_validade__gte=hoje, data_validade__lte=hoje + timedelta(days=30)
+        )
+    if chave == "sem_arquivo":
+        return queryset.filter(
+            ~Exists(ArquivoDocumento.objects.filter(documento=OuterRef("pk")))
+        )
+    return queryset
+
+
+def _recorte_do_contrato(queryset, chave):
+    """O recorte que um filtro rápido aplica sobre os contratos visíveis.
+
+    Vencido é o fim da vigência já passado; vencendo é o que cai nos próximos 60
+    dias; sem documento é o contrato a que nenhum documento está ligado.
+    """
+    hoje = timezone.localdate()
+    if chave == "vencidos":
+        return queryset.filter(data_fim__lt=hoje)
+    if chave == "vencem":
+        return queryset.filter(
+            data_fim__gte=hoje, data_fim__lte=hoje + timedelta(days=60)
+        )
+    if chave == "sem_documento":
+        return queryset.filter(documentos__isnull=True)
+    return queryset
+
+
 def _render_contratos(
     request,
     *,
@@ -268,8 +375,10 @@ def _render_contratos(
     if modal is None and iniciais_do_contrato:
         modal = "criar"
 
+    consulta_contratos = _contratos_do_condominio(atual, base["termo"])
+    chip_ativo = _chip_da_listagem(request, CONTRATOS_NA_TELA)
     pagina_contratos = paginar_do_pedido(
-        _contratos_do_condominio(atual, base["termo"]), request.GET
+        _recorte_do_contrato(consulta_contratos, chip_ativo), request.GET
     )
 
     contexto = {
@@ -277,6 +386,10 @@ def _render_contratos(
         "pode_operar": pode_operar_aqui,
         "contratos": [_contrato_para_tela(item) for item in pagina_contratos],
         "pagina_contratos": pagina_contratos,
+        "chips": _chips_da_listagem(
+            request, consulta_contratos, CONTRATOS_NA_TELA, chip_ativo, _recorte_do_contrato
+        ),
+        "chip_ativo": chip_ativo,
         "formulario_contrato": formulario_criacao
         or ContratoForm(condominio=atual, initial=iniciais_do_contrato),
         "formulario_edicao": formulario_edicao
@@ -800,8 +913,10 @@ def _render_documentos(
     elif modal is None:
         modal = "editar-prancha"
 
+    consulta_documentos = _documentos_do_condominio(atual, base["termo"])
+    chip_ativo = _chip_da_listagem(request, DOCUMENTOS_NA_TELA)
     pagina_documentos = paginar_do_pedido(
-        _documentos_do_condominio(atual, base["termo"]), request.GET
+        _recorte_do_documento(consulta_documentos, chip_ativo), request.GET
     )
 
     disciplina = (request.GET.get("disciplina") or "").strip()
@@ -820,6 +935,10 @@ def _render_documentos(
         "pode_operar": pode_operar_aqui,
         "documentos": [_documento_para_tela(item) for item in pagina_documentos],
         "pagina_documentos": pagina_documentos,
+        "chips": _chips_da_listagem(
+            request, consulta_documentos, DOCUMENTOS_NA_TELA, chip_ativo, _recorte_do_documento
+        ),
+        "chip_ativo": chip_ativo,
         "formulario_documento": formulario_criacao
         or DocumentoForm(
             condominio=atual,

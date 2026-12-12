@@ -1,0 +1,127 @@
+{% comment %}
+O miolo da grade de itens: um item por linha, com o saldo de agora ao lado do
+mínimo.
+
+As duas ações do dia a dia ficam como ícone na coluna fixa — abrir o item e
+editar a ficha (o modal de edição vive na tela do item). O resto (registrar
+movimento) espera no "⋮". A coluna de ações só aparece para quem gerencia o
+estoque em algum condomínio.
+
+Variáveis: itens, mostrar_condominio, filtros_ativos, pode_gerenciar_estoque.
+{% endcomment %}
+{% if itens %}
+  <div class="table-responsive d-none d-lg-block">
+    <table class="table align-middle mb-0 eithra-operational-table">
+      <caption class="visually-hidden">Itens em estoque</caption>
+      <thead>
+        <tr>
+          <th scope="col">Item</th>
+          {% if mostrar_condominio %}<th scope="col">Condomínio</th>{% endif %}
+          <th scope="col">Local</th>
+          <th scope="col" class="text-end">Disponível</th>
+          <th scope="col" class="text-end">Mínimo</th>
+          <th scope="col">Situação</th>
+          {% if pode_gerenciar_estoque %}<th scope="col" class="text-end">Ações</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in itens %}
+          <tr data-href="{% url 'estoque:item_detalhe' item.pk %}">
+            <td>
+              <a
+                href="{% url 'estoque:item_detalhe' item.pk %}"
+                class="fw-medium text-decoration-none">{{ item.nome }}</a>
+              {% if item.critico %}
+                <span class="badge bg-label-warning ms-1">Crítico</span>
+              {% endif %}
+              {% if item.definir_minimo %}
+                <span class="badge bg-label-warning ms-1">definir mínimo</span>
+              {% endif %}
+              {% if item.categoria %}
+                <div class="text-body-secondary small">{{ item.categoria }}</div>
+              {% endif %}
+            </td>
+            {% if mostrar_condominio %}<td>{{ item.condominio }}</td>{% endif %}
+            <td>{{ item.local|default:"—" }}</td>
+            <td class="text-end fw-medium">{{ item.saldo }}</td>
+            <td class="text-end text-body-secondary">{{ item.minimo|default:"—" }}</td>
+            <td>
+              {% if item.situacao %}
+                <span class="badge bg-label-{{ item.situacao_tom }}">{{ item.situacao }}</span>
+              {% endif %}
+            </td>
+            {% if pode_gerenciar_estoque %}
+              <td class="text-end text-nowrap">
+                <div class="d-inline-flex align-items-center gap-1">
+                  <a
+                    class="eithra-acao-icone"
+                    href="{% url 'estoque:item_detalhe' item.pk %}"
+                    title="Abrir"
+                    aria-label="Abrir {{ item.nome }}">
+                    <i class="bx bx-show" aria-hidden="true"></i>
+                  </a>
+                  <a
+                    class="eithra-acao-icone"
+                    href="{% url 'estoque:item_detalhe' item.pk %}?abrir=editar"
+                    title="Editar"
+                    aria-label="Editar {{ item.nome }}">
+                    <i class="bx bx-pencil" aria-hidden="true"></i>
+                  </a>
+                  <div class="dropdown d-inline-block">
+                    <button
+                      type="button"
+                      class="eithra-acao-icone"
+                      data-bs-toggle="dropdown"
+                      aria-expanded="false"
+                      title="Mais ações"
+                      aria-label="Mais ações para {{ item.nome }}">
+                      <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                      <li>
+                        <a
+                          class="dropdown-item"
+                          href="{% url 'estoque:item_detalhe' item.pk %}?abrir=movimentar">
+                          <i class="bx bx-transfer me-2" aria-hidden="true"></i> Registrar movimento
+                        </a>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="list-group list-group-flush d-lg-none">
+    {% for item in itens %}
+      <a href="{% url 'estoque:item_detalhe' item.pk %}" class="list-group-item list-group-item-action">
+        <div class="d-flex justify-content-between align-items-start gap-2">
+          <span class="fw-medium">{{ item.nome }}</span>
+          {% if item.situacao %}
+            <span class="badge bg-label-{{ item.situacao_tom }} flex-shrink-0">{{ item.situacao }}</span>
+          {% endif %}
+        </div>
+        <div class="text-body-secondary small mt-1">
+          {% if mostrar_condominio %}{{ item.condominio }} · {% endif %}
+          {{ item.saldo }}
+          {% if item.local %} · {{ item.local }}{% endif %}
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+          {% if item.critico %}<span class="badge bg-label-warning">Crítico</span>{% endif %}
+          {% if item.definir_minimo %}<span class="badge bg-label-warning">definir mínimo</span>{% endif %}
+          {% if item.categoria %}<span class="text-body-secondary small">{{ item.categoria }}</span>{% endif %}
+        </div>
+      </a>
+    {% endfor %}
+  </div>
+{% else %}
+  {% if filtros_ativos %}
+    {% include "components/state.html" with state_icon="bx-search" state_title="Nenhum resultado encontrado" state_message="Nenhum item deste condomínio corresponde aos filtros aplicados. Limpe os filtros para ver a lista inteira." %}
+  {% else %}
+    {% include "components/state.html" with state_icon="bx-package" state_title="Nada cadastrado ainda" state_message="Quando houver material a controlar, cadastre o item aqui." %}
+  {% endif %}
+{% endif %}
