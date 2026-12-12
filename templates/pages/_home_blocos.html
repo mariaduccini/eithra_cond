@@ -1,0 +1,390 @@
+{% comment %}
+  O miolo do painel — tudo o que vive abaixo do cabeçalho.
+
+  Fica num arquivo próprio porque a página se atualiza sozinha: a cada cinco
+  minutos, e ao voltar o foco para a aba, o navegador busca só este trecho
+  (``?parcial=1``) e troca o miolo, sem recarregar o cabeçalho nem a moldura.
+  O contexto é exatamente o mesmo da Home inteira.
+{% endcomment %}
+    {% if faixa %}
+      <section class="eithra-home-secao" aria-label="Números do condomínio">
+        <div class="d-flex flex-wrap gap-3">
+          {% for numero in faixa %}
+            <a class="d-flex align-items-center gap-2 text-decoration-none border rounded-3 px-3 py-2" href="{{ numero.url }}">
+              <i class="bx {{ numero.icone }} fs-4 text-primary" aria-hidden="true"></i>
+              <span class="d-flex flex-column lh-1">
+                <span class="fs-5 fw-semibold{% if not numero.valor %} text-body-secondary{% endif %}">{{ numero.valor }}</span>
+                <span class="small text-body-secondary">{{ numero.rotulo }}</span>
+              </span>
+            </a>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    {% comment %}
+      O atalho grande da operação: registrar uma demanda nova, de preferência
+      falando. É o gesto que abre o dia dela — leva ao registro com o microfone
+      já à mão. Os demais assuntos vivem na faixa de números.
+    {% endcomment %}
+    {% if so_operacional %}
+      <section class="eithra-home-secao">
+        <a class="btn btn-primary w-100 py-3 eithra-atalho-voz" href="{% url 'demandas:listagem' %}?abrir=criar">
+          <i class="bx bx-microphone me-2" aria-hidden="true"></i> Registrar demanda por voz
+        </a>
+      </section>
+    {% endif %}
+
+    {% if condominios_financeiros|length > 1 %}
+      <form class="eithra-home-condominio" method="get">
+        <label for="eithra-home-condominio">Resumo financeiro de</label>
+        <select id="eithra-home-condominio" name="condominio">
+          {% for condominio in condominios_financeiros %}
+            <option value="{{ condominio.pk }}"{% if home_condominio.pk == condominio.pk %} selected{% endif %}>
+              {{ condominio.nome }}
+            </option>
+          {% endfor %}
+        </select>
+        <button type="submit">Aplicar</button>
+      </form>
+    {% endif %}
+
+    {% if experiencia_morador and financeiro.disponivel %}
+      <section class="eithra-financeiro-resumo" aria-labelledby="eithra-financeiro-titulo">
+        <div class="eithra-financeiro-resumo-topo">
+          <div>
+            <span class="eithra-eyebrow">{% if experiencia_morador %}{{ financeiro.condominio.nome }}{% else %}Resumo financeiro{% endif %}</span>
+            <h2 id="eithra-financeiro-titulo">
+              {% if experiencia_morador %}Transparência do condomínio{% else %}Finanças do condomínio{% endif %}
+            </h2>
+            {% if financeiro.balanco %}
+              <p class="eithra-financeiro-periodo">
+                {% if experiencia_morador %}Publicado{% else %}Balanço confirmado{% endif %} · {{ financeiro.competencia }}
+              </p>
+            {% endif %}
+          </div>
+          <i class="bx bx-wallet-alt" aria-hidden="true"></i>
+        </div>
+
+        {% if financeiro.sem_balanco %}
+          <p class="eithra-financeiro-vazio">
+            {% if experiencia_morador %}
+              A prestação de contas deste condomínio ainda está sendo preparada.
+            {% else %}
+              Ainda não há um balanço confirmado para mostrar.
+            {% endif %}
+          </p>
+          {% if financeiro.contratos_mensais %}
+            <div class="eithra-compromisso-resumo">
+              <span class="eithra-eyebrow">Contratos mensais em vigor</span>
+              <strong>
+                {% if financeiro.contratos_mensais.valor %}
+                  {{ financeiro.contratos_mensais.valor }} por mês
+                {% else %}
+                  Valor ainda não consolidado
+                {% endif %}
+              </strong>
+              <p>
+                {{ financeiro.contratos_mensais.quantidade }} contratos com cobrança mensal.
+                O valor contratado não indica parcelas que ainda faltam pagar.
+              </p>
+            </div>
+          {% endif %}
+        {% else %}
+          <div class="eithra-financeiro-valores">
+            <div class="eithra-financeiro-valor eithra-financeiro-valor--teal">
+              <span>Quanto entrou</span>
+              <strong>{% if financeiro.receitas %}{{ financeiro.receitas }}{% else %}Não informado{% endif %}</strong>
+            </div>
+            <div class="eithra-financeiro-valor eithra-financeiro-valor--lilas">
+              <span>Quanto foi gasto</span>
+              <strong>{% if financeiro.despesas %}{{ financeiro.despesas }}{% else %}Não informado{% endif %}</strong>
+            </div>
+            <div class="eithra-financeiro-valor eithra-financeiro-valor--menta">
+              <span>Saldo do período</span>
+              <strong>{% if financeiro.saldo_periodo %}{{ financeiro.saldo_periodo }}{% else %}Não informado{% endif %}</strong>
+            </div>
+          </div>
+          {% if financeiro.contratos_mensais %}
+            <div class="eithra-compromisso-resumo">
+              <span class="eithra-eyebrow">Já contratado em cobranças mensais</span>
+              <strong>
+                {% if financeiro.contratos_mensais.valor %}
+                  {{ financeiro.contratos_mensais.valor }} por mês
+                {% else %}
+                  Valor ainda não consolidado
+                {% endif %}
+              </strong>
+              <p>
+                {{ financeiro.contratos_mensais.quantidade }} contratos mensais em vigor.
+                Este valor não informa parcelas que ainda faltam pagar.
+              </p>
+            </div>
+          {% endif %}
+          <a class="eithra-financeiro-link" href="{% url 'core:transparencia' financeiro.balanco.pk %}">
+            Ver detalhes do balanço <i class="bx bx-right-arrow-alt" aria-hidden="true"></i>
+          </a>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    {% if not experiencia_morador %}
+    {% if ve_precisa %}
+      {% if precisa_de_voce %}
+        <section class="eithra-painel eithra-home-precisa" aria-labelledby="eithra-precisa-titulo">
+          <div class="eithra-home-secao-topo">
+            <div class="eithra-home-secao-texto">
+              <h2 class="eithra-home-secao-titulo" id="eithra-precisa-titulo">
+                Precisa de você
+                <span class="badge bg-label-danger">{{ precisa_total }}</span>
+              </h2>
+              <p class="eithra-home-secao-legenda">O que já venceu ou vence hoje.</p>
+            </div>
+          </div>
+
+          <ul class="eithra-lista eithra-home-lista">
+            {% for item in precisa_de_voce %}
+              <li class="eithra-precisa-item">
+                <a class="eithra-precisa-corpo" href="{{ item.url }}">
+                  <span class="eithra-precisa-texto">
+                    <span class="eithra-precisa-titulo">{{ item.titulo }}</span>
+                    <span class="eithra-precisa-quando{% if item.atrasado %} eithra-precisa-quando--vencido{% endif %}">
+                      {% if item.local %}{{ item.local }} · {% endif %}{{ item.quando }}
+                    </span>
+                  </span>
+                  <span class="badge bg-label-{{ item.tom }}">{{ item.acao }}</span>
+                  <i class="bx bx-chevron-right eithra-precisa-abrir" aria-hidden="true"></i>
+                </a>
+              </li>
+            {% endfor %}
+          </ul>
+
+          {% if precisa_de_voce_excedente %}
+            <details class="eithra-precisa-mais">
+              <summary>Ver mais ({{ precisa_de_voce_excedente }})</summary>
+              <ul class="eithra-lista eithra-home-lista">
+                {% for item in precisa_de_voce_restante %}
+                  <li class="eithra-precisa-item">
+                    <a class="eithra-precisa-corpo" href="{{ item.url }}">
+                      <span class="eithra-precisa-texto">
+                        <span class="eithra-precisa-titulo">{{ item.titulo }}</span>
+                        <span class="eithra-precisa-quando{% if item.atrasado %} eithra-precisa-quando--vencido{% endif %}">
+                          {% if item.local %}{{ item.local }} · {% endif %}{{ item.quando }}
+                        </span>
+                      </span>
+                      <span class="badge bg-label-{{ item.tom }}">{{ item.acao }}</span>
+                      <i class="bx bx-chevron-right eithra-precisa-abrir" aria-hidden="true"></i>
+                    </a>
+                  </li>
+                {% endfor %}
+              </ul>
+            </details>
+          {% endif %}
+        </section>
+      {% else %}
+        <p class="eithra-vazio">
+          <i class="bx bx-check-circle" aria-hidden="true"></i>
+          <span>Tudo em dia por aqui. Bom trabalho! ✨</span>
+        </p>
+      {% endif %}
+    {% endif %}
+
+    {% if vem_ai %}
+      <section class="eithra-home-secao" aria-labelledby="eithra-vem-ai-titulo">
+        <div class="eithra-home-secao-topo">
+          <div class="eithra-home-secao-texto">
+            <h2 class="eithra-home-secao-titulo" id="eithra-vem-ai-titulo">Vem aí</h2>
+            <p class="eithra-home-secao-legenda">Os próximos 30 dias.</p>
+          </div>
+        </div>
+
+        <ul class="eithra-lista eithra-home-lista">
+          {% for linha in vem_ai %}
+            <li class="eithra-linha">
+              <a class="eithra-linha-corpo text-decoration-none" href="{{ linha.url }}">
+                <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ linha.titulo }}</span>
+                <span class="eithra-linha-contexto d-block">
+                  <span class="badge bg-label-secondary">{{ linha.data|date:"d/m" }}</span>
+                  {{ linha.contexto }}
+                </span>
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+
+    <div class="eithra-home-grade">
+      <div class="eithra-home-principal">
+        {% if meu_dia_itens %}
+          <section class="eithra-home-secao">
+            <div class="eithra-home-secao-topo">
+              <div class="eithra-home-secao-texto">
+                <h2 class="eithra-home-secao-titulo">Meu dia</h2>
+                <p class="eithra-home-secao-legenda">O que é seu para fazer hoje.</p>
+              </div>
+            </div>
+
+            <ul class="eithra-lista eithra-home-lista">
+              {% for item in meu_dia_itens %}
+                <li class="eithra-linha">
+                  <a class="eithra-linha-corpo text-decoration-none" href="{{ item.destino }}">
+                    <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ item.titulo }}</span>
+                    <span class="eithra-linha-contexto d-block">
+                      <span class="badge {% if item.atrasado %}bg-label-danger{% else %}bg-label-secondary{% endif %}">{{ item.quando }}</span>
+                      {% if item.local %}{{ item.local }}{% endif %}
+                    </span>
+                  </a>
+                </li>
+              {% endfor %}
+            </ul>
+          </section>
+        {% endif %}
+
+        {% if blocos_da_supervisao %}
+          <section class="eithra-home-secao">
+            <div class="eithra-home-secao-topo">
+              <div class="eithra-home-secao-texto">
+                <h2 class="eithra-home-secao-titulo">O que precisa de você</h2>
+                <p class="eithra-home-secao-legenda">O que pede a sua atenção agora.</p>
+              </div>
+            </div>
+
+            {% for bloco in blocos_da_supervisao %}
+              <div class="eithra-home-subsecao">
+                <h3 class="eithra-home-subsecao-titulo">{{ bloco.rotulo }}</h3>
+                <ul class="eithra-lista eithra-home-lista">
+                  {% for item in bloco.itens %}
+                    <li class="eithra-linha">
+                      <a class="eithra-linha-corpo text-decoration-none" href="{{ item.url }}">
+                        <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ item.titulo }}</span>
+                        <span class="eithra-linha-contexto d-block">
+                          <span class="badge bg-label-{{ item.tom }}">{{ item.rotulo }}</span>
+                          {{ item.mensagem }}
+                        </span>
+                        {% if item.contexto %}
+                          <span class="eithra-linha-contexto d-block text-body-secondary">{{ item.contexto }}</span>
+                        {% endif %}
+                        {% if item.acao %}
+                          <span class="eithra-linha-contexto d-block text-primary small">
+                            {{ item.acao }} <i class="bx bx-right-arrow-alt" aria-hidden="true"></i>
+                          </span>
+                        {% endif %}
+                      </a>
+                    </li>
+                  {% endfor %}
+                </ul>
+              </div>
+            {% endfor %}
+          </section>
+        {% endif %}
+
+      </div>
+
+      <aside class="eithra-home-lateral">
+        {% if retorno_moradores.disponivel %}
+          {% if retorno_moradores.percentual_resolvido is not None or retorno_moradores.nao_resolvidos %}
+          <section class="eithra-home-secao">
+            <div class="eithra-home-secao-topo">
+              <div class="eithra-home-secao-texto">
+                <h2 class="eithra-home-secao-titulo">Retorno dos moradores</h2>
+                <p class="eithra-home-secao-legenda">O que quem pediu respondeu depois da conclusão.</p>
+              </div>
+              {% if retorno_moradores.percentual_resolvido is not None %}
+                <span class="badge bg-label-success">{{ retorno_moradores.percentual_resolvido }}% resolvido</span>
+              {% endif %}
+            </div>
+
+            <ul class="eithra-lista eithra-home-lista">
+              {% for item in retorno_moradores.nao_resolvidos %}
+                <li class="eithra-linha">
+                  <a class="eithra-linha-corpo text-decoration-none" href="{% url 'demandas:detalhe' item.demanda_id %}">
+                    <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ item.titulo }}</span>
+                    <span class="eithra-linha-contexto d-block">{{ item.morador }} · <span class="text-danger">Não resolvido</span></span>
+                    {% if item.comentario %}
+                      <span class="eithra-linha-contexto d-block">“{{ item.comentario }}”</span>
+                    {% endif %}
+                  </a>
+                </li>
+              {% empty %}
+                <li class="eithra-linha">
+                  <div class="eithra-linha-corpo">
+                    <span class="eithra-linha-contexto d-block">Nenhum “Não resolvido” nos últimos 30 dias.</span>
+                  </div>
+                </li>
+              {% endfor %}
+            </ul>
+          </section>
+          {% endif %}
+        {% endif %}
+
+        {% if pendencias %}
+          <section class="eithra-home-secao">
+            <div class="eithra-home-secao-topo">
+              <div class="eithra-home-secao-texto">
+                <h2 class="eithra-home-secao-titulo">Mensagens que pedem uma decisão</h2>
+                <p class="eithra-home-secao-legenda">
+                  O EITHRA leu estas mensagens e separou o que pode precisar da sua atenção.
+                </p>
+              </div>
+            </div>
+
+            <ul class="eithra-lista eithra-home-lista">
+              {% for item in pendencias %}
+                <li class="eithra-linha">
+                  <div class="eithra-linha-corpo">
+                    <a class="eithra-linha-nome eithra-duas-linhas text-decoration-none" href="{% url 'core:confirmacao' item.pk %}">
+                      {{ item.assunto|default:"Mensagem recebida" }}
+                    </a>
+                    <div class="eithra-linha-contexto">{{ item.remetente }}</div>
+                  </div>
+                  <span class="eithra-linha-hora">{{ item.momento_da_mensagem|date:"d/m H:i" }}</span>
+                  <div class="eithra-linha-acao">
+                    <a class="btn btn-sm btn-label-secondary" href="{% url 'core:confirmacao' item.pk %}">Revisar</a>
+                  </div>
+                </li>
+              {% endfor %}
+            </ul>
+          </section>
+        {% endif %}
+
+        {% if uso_de_ia %}
+          <section class="eithra-home-secao">
+            <div class="eithra-home-secao-topo">
+              <div class="eithra-home-secao-texto">
+                <h2 class="eithra-home-secao-titulo">Uso de IA este mês</h2>
+                <p class="eithra-home-secao-legenda">Chamadas pagas em {{ uso_de_ia.mes }}. Nenhum conteúdo é guardado.</p>
+              </div>
+            </div>
+
+            {% if uso_de_ia.total %}
+              <ul class="list-unstyled mb-0">
+                {% for tipo in uso_de_ia.por_tipo %}
+                  <li class="d-flex justify-content-between align-items-center py-1">
+                    <span>{{ tipo.rotulo }}</span>
+                    <span class="text-body-secondary">
+                      {% if tipo.tipo == "audio" %}
+                        {{ tipo.segundos|floatformat:0 }} s · {{ tipo.total }}
+                      {% else %}
+                        {{ tipo.caracteres }} caracteres · {{ tipo.total }}
+                      {% endif %}
+                    </span>
+                  </li>
+                {% endfor %}
+              </ul>
+
+              {% if uso_de_ia.por_modulo %}
+                <div class="d-flex flex-wrap gap-1 mt-2">
+                  {% for modulo in uso_de_ia.por_modulo %}
+                    <span class="badge bg-label-secondary">{{ modulo.modulo }}: {{ modulo.total }}</span>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            {% else %}
+              <p class="text-body-secondary mb-0">Nenhuma chamada paga neste mês.</p>
+            {% endif %}
+          </section>
+        {% endif %}
+      </aside>
+    </div>
+    {% endif %}

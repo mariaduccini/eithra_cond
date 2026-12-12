@@ -315,3 +315,29 @@ class BlocosDaHomeTests(BaseDoPrecisaTests):
         resposta = self.client.get(reverse("core:home"))
 
         self.assertContains(resposta, "Transparência do condomínio")
+
+
+class AtualizacaoDaHomeTests(BaseDoPrecisaTests):
+    """A Home se atualiza sozinha e a tela "Meu dia" saiu de vez."""
+
+    def test_get_parcial_devolve_so_o_miolo(self):
+        self.client.force_login(self.gestao)
+
+        resposta = self.client.get(reverse("core:home"), {"parcial": "1"})
+
+        self.assertEqual(resposta.status_code, 200)
+        # É só o fragmento dos blocos: sem a moldura da página.
+        self.assertNotContains(resposta, "<html")
+        self.assertContains(resposta, "Urgentes do inspetor")
+
+    def test_meu_dia_redireciona_para_a_home(self):
+        self.client.force_login(self.gestao)
+
+        self.assertRedirects(
+            self.client.get(reverse("core:meu_dia")), reverse("core:home")
+        )
+
+    def test_menu_nao_tem_meu_dia(self):
+        self.client.force_login(self.gestao)
+
+        self.assertNotContains(self.client.get(reverse("core:home")), "/meu-dia/")

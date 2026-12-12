@@ -8,11 +8,10 @@ nem a demanda de que é responsável —, não cancela, não edita o conteúdo, 
 atribui responsável e não gera manutenção, compra ou comunicado.
 
 Rotinas, Manutenções, Comunicação e Estoque saem do perfil dele por inteiro: o
-menu some e a URL direta é recusada. O "Meu dia" passa a ter só demandas. Quem
-fecha o ciclo continua sendo a supervisão, a síndica e a administradora.
+menu some e a URL direta é recusada. A tela "Meu dia" saiu de vez: a URL antiga
+volta ao painel. Quem fecha o ciclo continua sendo a supervisão, a síndica e a
+administradora.
 """
-from datetime import timedelta
-
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -26,8 +25,6 @@ from apps.demandas.tests.apoio import (
     criar_pessoa,
     criar_vinculo,
 )
-from apps.manutencoes.models import Manutencao
-from apps.rotinas.models import ExecucaoRotina, RotinaRecorrente
 
 
 class BaseDoPerfilOperacional(TestCase):
@@ -247,36 +244,13 @@ class ModulosForaDoPerfilTests(BaseDoPerfilOperacional):
 
 
 class MeuDiaDoOperacionalTests(BaseDoPerfilOperacional):
-    """O "Meu dia" da operação só conduz demandas."""
+    """A tela "Meu dia" saiu: a URL antiga volta ao painel."""
 
-    def test_meu_dia_so_tem_demandas(self):
-        Manutencao.objects.create(
-            condominio=self.condominio,
-            criado_por=self.sindica,
-            titulo="Manutenção do operador",
-            responsavel=self.operador,
-            data_prevista=self.hoje,
-        )
-        rotina = RotinaRecorrente.objects.create(
-            condominio=self.condominio,
-            titulo="Rotina do operador",
-            data_inicio=self.hoje - timedelta(days=30),
-            criado_por=self.sindica,
-        )
-        ExecucaoRotina.objects.create(
-            rotina=rotina,
-            condominio=self.condominio,
-            data_prevista=self.hoje,
-            responsavel=self.operador,
-        )
-        self._demanda("Demanda do operador", responsavel=self.operador, prazo=self.hoje)
-
+    def test_meu_dia_redireciona_para_a_home(self):
         self.client.force_login(self.operador)
-        resposta = self.client.get(reverse("core:meu_dia"))
-
-        self.assertContains(resposta, "Demanda do operador")
-        self.assertNotContains(resposta, "Manutenção do operador")
-        self.assertNotContains(resposta, "Rotina do operador")
+        self.assertRedirects(
+            self.client.get(reverse("core:meu_dia")), reverse("core:home")
+        )
 
 
 class OutrosPapeisTests(BaseDoPerfilOperacional):

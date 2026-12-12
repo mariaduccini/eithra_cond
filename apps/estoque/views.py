@@ -601,7 +601,7 @@ def _volta_da_retirada(request):
     destino = request.POST.get("volta", "")
     if destino and destino.startswith("/") and not destino.startswith("//"):
         return destino
-    return reverse("core:meu_dia")
+    return reverse("core:home")
 
 
 @login_required

@@ -13,7 +13,6 @@ from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
 from django.contrib import messages
-from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q, Sum
@@ -56,10 +55,8 @@ from apps.core.email_interpretacao import Consequencia
 from apps.core.meu_dia import (
     PAPEIS_DO_MEU_DIA,
     condominios_do_meu_dia,
-    equipe_do_condominio,
     itens_do_meu_dia,
     perfil_so_operacional,
-    pode_acompanhar_o_dia,
 )
 from apps.core.painel import numeros_da_faixa, precisa_de_voce, vem_ai
 from apps.core.resumo_da_manha import (
@@ -80,7 +77,6 @@ from apps.demandas.permissoes import (
     condominios_para_ver,
 )
 from apps.demandas.services import ErroDeDemanda, retorno_dos_moradores
-from apps.estoque.permissoes import pode_ver_estoque
 from apps.governanca.constants import PeriodicidadeCobranca
 from apps.governanca.models import ContratoFornecedor
 from apps.governanca.permissoes import condominios_para_gerenciar
@@ -236,106 +232,64 @@ def home(request):
     else:
         total_de_hoje = len(linhas_do_precisa)
 
-    return render(
-        request,
-        "pages/home.html",
-        {
-            "home_condominio": condominio_home,
-            "condominios_financeiros": condominios_financeiros,
-            "financeiro": financeiro,
-            "experiencia_morador": experiencia_morador,
-            "so_operacional": so_operacional,
-            "pendencias": (
-                email_acoes.pendencias_para(request.user)
-                if not experiencia_morador and not so_operacional
-                else []
-            ),
-            "ve_precisa": bool(condominios_geridos),
-            # Tudo o que merece atenção menos o que é apenas futuro.
-            "total_de_hoje": total_de_hoje,
-            "blocos_da_supervisao": blocos_da_supervisao or [],
-            "faixa": (
-                numeros_da_faixa(
-                    request.user, condominio_home, hoje, financeiro=financeiro
-                )
-                if not experiencia_morador and not so_operacional
-                else []
-            ),
-            "vem_ai": (
-                vem_ai(request.user, condominio_home, hoje)
-                if not experiencia_morador and not so_operacional
-                else []
-            ),
-            "saudacao": _saudacao_do_dia(),
-            "precisa_de_voce": linhas_do_precisa[:LIMITE_DO_PRECISA_NA_HOME],
-            "precisa_total": len(linhas_do_precisa),
-            "precisa_de_voce_restante": linhas_do_precisa[LIMITE_DO_PRECISA_NA_HOME:],
-            "precisa_de_voce_excedente": max(
-                0, len(linhas_do_precisa) - LIMITE_DO_PRECISA_NA_HOME
-            ),
-            "meu_dia_itens": meu_dia_itens,
-            "meu_dia_total": meu_dia_total,
-            "tem_mais_meu_dia": tem_mais_meu_dia,
-            "retorno_moradores": retorno_dos_moradores_do_dia,
-            "tem_mais_retorno": tem_mais_retorno,
-            "uso_de_ia": uso_de_ia,
-        },
-    )
+    contexto = {
+        "home_condominio": condominio_home,
+        "condominios_financeiros": condominios_financeiros,
+        "financeiro": financeiro,
+        "experiencia_morador": experiencia_morador,
+        "so_operacional": so_operacional,
+        "pendencias": (
+            email_acoes.pendencias_para(request.user)
+            if not experiencia_morador and not so_operacional
+            else []
+        ),
+        "ve_precisa": bool(condominios_geridos),
+        # Tudo o que merece atenção menos o que é apenas futuro.
+        "total_de_hoje": total_de_hoje,
+        "blocos_da_supervisao": blocos_da_supervisao or [],
+        "faixa": (
+            numeros_da_faixa(
+                request.user, condominio_home, hoje, financeiro=financeiro
+            )
+            if not experiencia_morador and not so_operacional
+            else []
+        ),
+        "vem_ai": (
+            vem_ai(request.user, condominio_home, hoje)
+            if not experiencia_morador and not so_operacional
+            else []
+        ),
+        "saudacao": _saudacao_do_dia(),
+        "precisa_de_voce": linhas_do_precisa[:LIMITE_DO_PRECISA_NA_HOME],
+        "precisa_total": len(linhas_do_precisa),
+        "precisa_de_voce_restante": linhas_do_precisa[LIMITE_DO_PRECISA_NA_HOME:],
+        "precisa_de_voce_excedente": max(
+            0, len(linhas_do_precisa) - LIMITE_DO_PRECISA_NA_HOME
+        ),
+        "meu_dia_itens": meu_dia_itens,
+        "meu_dia_total": meu_dia_total,
+        "tem_mais_meu_dia": tem_mais_meu_dia,
+        "retorno_moradores": retorno_dos_moradores_do_dia,
+        "tem_mais_retorno": tem_mais_retorno,
+        "uso_de_ia": uso_de_ia,
+    }
+
+    # O painel se atualiza sozinho: o mesmo conteúdo dos blocos, sem o
+    # cabeçalho nem o resto da moldura, para a página trocar só o miolo.
+    if request.GET.get("parcial") == "1":
+        return render(request, "pages/_home_blocos.html", contexto)
+
+    return render(request, "pages/home.html", contexto)
 
 
 @login_required
 def meu_dia(request):
-    """O que a pessoa logada precisa fazer hoje, num só lugar.
+    """A tela "Meu dia" saiu de vez: o painel reúne o que pede atenção.
 
-    A tela não decide o que conta como atraso nem o que é "meu": cada módulo
-    responde com o que já responde e a leitura reúne (``apps.core.meu_dia``).
-    Aqui só se resolve o condomínio em vista — o mesmo do resto do sistema, com
-    a escolha do endereço conferida contra a lista autorizada — e se apresenta.
-
-    Quem responde pelo condomínio — administradora e síndica — pode ver o dia de
-    alguém da equipe pelo parâmetro ``?pessoa=``. Para os demais, o parâmetro é
-    ignorado e a tela mostra o próprio dia: ninguém lê o dia alheio por engano.
+    A URL continua existindo para não quebrar atalhos antigos — quem chega aqui
+    volta para a Home, que é onde o dia agora vive.
     """
-    condominios = list(condominios_do_meu_dia(request.user))
-    condominio = _condominio_da_home(request, condominios)
-
-    # A escolha de quem ver só existe para quem acompanha o dia da equipe neste
-    # condomínio; os demais nunca saem do próprio dia.
-    pode_acompanhar = pode_acompanhar_o_dia(request.user, condominio)
-    equipe = equipe_do_condominio(condominio) if pode_acompanhar else []
-    pessoa_escolhida = (
-        _pessoa_do_dia_escolhida(request, equipe) if pode_acompanhar else None
-    )
-    pessoa_vista = request.user
-    if pessoa_escolhida is not None:
-        pessoa_vista = get_object_or_404(
-            get_user_model(), pk=pessoa_escolhida["id"]
-        )
-
-    itens = itens_do_meu_dia(pessoa_vista, condominio)
-    return render(
-        request,
-        "pages/core/meu_dia.html",
-        {
-            "condominios": condominios,
-            "condominio_atual": condominio,
-            "logo_do_condominio": logo.endereco(condominio),
-            "mostrar_seletor": len(condominios) > 1,
-            "itens": itens,
-            "total": len(itens),
-            "saudacao": _saudacao_do_dia(),
-            # O seletor e a faixa de pré-visualização existem só para quem
-            # acompanha o dia da equipe.
-            "pode_acompanhar": pode_acompanhar,
-            "equipe": equipe,
-            "pessoa_escolhida": pessoa_escolhida,
-            # A retirada rápida só aparece para quem alcança o estoque deste
-            # condomínio. O ícone é do dia a dia: pegar material sem trabalho.
-            "pode_retirar_material": pode_ver_estoque(request.user, condominio),
-            # A prévia do resumo da manhã só aparece para quem o recebe.
-            "pode_ver_resumo": pode_ver_resumo(request.user, condominio),
-        },
-    )
+    return redirect("core:home")
 
 
 @login_required
@@ -365,23 +319,6 @@ def resumo_da_manha(request):
             "frase_vazio": FRASE_SEM_URGENCIA,
         },
     )
-
-
-def _pessoa_do_dia_escolhida(request, equipe):
-    """A pessoa cujo dia a gestão quer ver, ou None quando é o próprio dia.
-
-    Um id fora da equipe do condomínio — e que não seja o próprio pedinte — não
-    existe para esta tela: a resposta é 404, para não revelar quem está fora do
-    alcance de quem pergunta. Um parâmetro vazio ou ilegível não escolhe
-    ninguém: a tela segue no próprio dia.
-    """
-    pedido = (request.GET.get("pessoa") or "").strip()
-    if not pedido or pedido == str(request.user.pk):
-        return None
-    membro = next((item for item in equipe if item["id"] == pedido), None)
-    if membro is None:
-        raise Http404("Pessoa não encontrada na equipe do condomínio.")
-    return membro
 
 
 def _saudacao_do_dia() -> str:
