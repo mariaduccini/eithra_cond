@@ -7981,7 +7981,12 @@ a:not(.btn):not(.menu-link):hover {
   opacity: 0;
   pointer-events: none;
 }
-.eithra-rede-ponto.sob-o-mouse .eithra-rede-rotulo {
+/* O nome aparece sozinho nos pontos mais movimentados — são poucos e são os que
+   se procura. Os pequenos mostram o nome quando o dedo ou o mouse passa por
+   cima, e o ponto aberto no painel mostra sempre. */
+.eithra-rede-rotulo-visivel,
+.eithra-rede-ponto.sob-o-mouse .eithra-rede-rotulo,
+.eithra-rede-ponto.selecionado .eithra-rede-rotulo {
   opacity: 1;
 }
 .eithra-rede-ligacao-ativa {
@@ -8108,6 +8113,58 @@ a:not(.btn):not(.menu-link):hover {
 }
 .eithra-rede-pergunte-enviar {
   flex: 0 0 auto;
+}
+
+/* A busca por nome — o caminho que não depende de IA para achar um ponto. */
+.eithra-rede-procurar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-block-end: .75rem;
+}
+.eithra-rede-procurar-icone {
+  color: var(--eithra-texto-suave);
+  font-size: 1.125rem;
+}
+.eithra-rede-procurar-lista {
+  position: absolute;
+  inset-block-start: calc(100% - .25rem);
+  inset-inline-start: 0;
+  z-index: 3;
+  margin: 0;
+  padding: .25rem;
+  inline-size: min(26rem, 100%);
+  max-block-size: 16rem;
+  overflow-y: auto;
+  list-style: none;
+  border-radius: .5rem;
+  background: var(--eithra-papel);
+  box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .18);
+}
+.eithra-rede-procurar-item {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+  inline-size: 100%;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  padding: .5rem .625rem;
+  text-align: start;
+}
+.eithra-rede-procurar-item:hover,
+.eithra-rede-procurar-item:focus-visible {
+  background: var(--eithra-lilas-claro);
+}
+.eithra-rede-procurar-nome {
+  flex: 1 1 auto;
+  font-size: .875rem;
+}
+.eithra-rede-procurar-tipo {
+  flex: 0 0 auto;
+  font-size: .75rem;
+  color: var(--eithra-texto-suave);
 }
 
 /* A trilha "Prédio › G4 › Bombas de recalque": cada passo volta ao seu foco. */

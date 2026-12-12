@@ -7,6 +7,7 @@ a profundidade recortam dele.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter, defaultdict, deque
 from datetime import timedelta
 
@@ -17,12 +18,19 @@ from django.utils import timezone
 LIMITE_NOS = 250
 JANELA_RECENTE = 365
 CACHE_SEGUNDOS = 300
+LIMITE_BUSCA = 8
 
 _RE_UNIDADE_NOME = re.compile(r"\b(apto?\.?|apartamento|unidade|ap)\s*\d{1,4}\b", re.I)
 
 
 def _rotulo(texto) -> str:
     return _RE_UNIDADE_NOME.sub("unidade", str(texto or ""))[:80]
+
+
+def _sem_acento(texto) -> str:
+    """Caixa baixa e sem acento: quem digita "elevador" acha "Elevador"."""
+    normalizado = unicodedata.normalize("NFKD", str(texto or "").lower())
+    return "".join(letra for letra in normalizado if not unicodedata.combining(letra))
 
 
 def _url(nome, pk) -> str:
@@ -211,6 +219,29 @@ def grafo(condominio, *, foco=None, profundidade=1, tipos=None, nivel=None,
         "ocultos": ocultos,
         "foco": foco or "",
     }
+
+
+def procurar(condominio, texto: str) -> list[dict]:
+    """Os pontos cujo nome contém o que se digitou. Sem IA, sem embeddings.
+
+    A busca varre o grafo inteiro, e não só o pedaço desenhado: quem procura
+    "elevador" encontra o equipamento mesmo que ele esteja fora do recorte da
+    tela. Compara nomes — a mesma máscara que os rótulos já sofreram — e devolve
+    do mais movimentado para o menos, porque é o que costuma ser procurado.
+    Menos de duas letras não busca: a lista sairia com o prédio inteiro.
+    """
+    agulha = _sem_acento(texto).strip()
+    if len(agulha) < 2:
+        return []
+    dados = _completo(condominio)
+    encontrados = [
+        no for no in dados["nos"].values() if agulha in _sem_acento(no["rotulo"])
+    ]
+    encontrados.sort(key=lambda no: (-no["peso"], _sem_acento(no["rotulo"])))
+    return [
+        {"id": no["id"], "tipo": no["tipo"], "rotulo": no["rotulo"]}
+        for no in encontrados[:LIMITE_BUSCA]
+    ]
 
 
 def achados(condominio, no_id: str) -> list[dict]:

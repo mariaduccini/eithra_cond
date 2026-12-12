@@ -64,6 +64,8 @@
     var respostaEl = raiz.querySelector("[data-eithra-rede-resposta]");
     var respostaFrase = raiz.querySelector("[data-eithra-rede-resposta-frase]");
     var respostaFontes = raiz.querySelector("[data-eithra-rede-resposta-fontes]");
+    var campoProcurar = raiz.querySelector("[data-eithra-rede-procurar]");
+    var listaProcurar = raiz.querySelector("[data-eithra-rede-procurar-lista]");
     var semMovimento = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     var filtros = { tipos: [], nivel: "", abertos: false };
@@ -83,9 +85,18 @@
     var focoAtual = null;
     var origemDaCarga = null; /* de onde os nós novos nascem */
     var relogioDaOnda = null;
+    var relogioProcurar = null;
+    var reenquadrarDepois = false; /* o ponto procurado pode estar fora da vista */
 
     function raio(no) {
       return 5 + Math.min(10, Math.sqrt(Number(no.peso) || 0) * 1.5);
+    }
+
+    /* O ponto movimentado mostra o nome sozinho: são poucos e são os procurados
+       no dia a dia. Nos pequenos, o nome aparece quando o dedo ou o mouse passa
+       por cima, e sempre no ponto que está aberto no painel. */
+    function rotuloVisivel(no) {
+      return (Number(no.peso) || 0) >= PESO_DO_ROTULO;
     }
 
     function caminho(d) {
@@ -191,12 +202,17 @@
       var achados = painelDoNo.querySelector("[data-eithra-rede-no-achados]");
       var perguntas = painelDoNo.querySelector("[data-eithra-rede-no-perguntas]");
       var chips = painelDoNo.querySelector("[data-eithra-rede-no-chips]");
+      var abrir = painelDoNo.querySelector("[data-eithra-rede-no-abrir]");
       numeros.hidden = true;
       numeros.innerHTML = "";
       achados.hidden = true;
       achados.innerHTML = "";
       perguntas.hidden = true;
       chips.innerHTML = "";
+      if (abrir) {
+        abrir.hidden = true;
+        abrir.removeAttribute("href");
+      }
     }
 
     function linhaDeNumero(rotulo, valor) {
@@ -260,6 +276,19 @@
         chips.appendChild(chip);
       });
       perguntasEl.hidden = !(dados.perguntas || []).length;
+
+      /* O "Abrir" leva à ficha do ponto. Só aparece quando o ponto tem para onde
+         levar; sem isso, o link ficava no painel sem destino nenhum. */
+      var abrir = painelDoNo.querySelector("[data-eithra-rede-no-abrir]");
+      if (abrir) {
+        var destino = dados.no.url || "";
+        abrir.hidden = !destino;
+        if (destino) {
+          abrir.href = destino;
+        } else {
+          abrir.removeAttribute("href");
+        }
+      }
     }
 
     function carregarPainel(id) {
@@ -438,6 +467,7 @@
       noGrupo
         .append("text")
         .attr("class", "eithra-rede-rotulo")
+        .classed("eithra-rede-rotulo-visivel", rotuloVisivel)
         .attr("dy", function (d) {
           return raio(d) + 13;
         })
@@ -447,17 +477,11 @@
         });
 
       noGrupo
-        .on("mouseenter", function (evento, d) {
+        .on("mouseenter", function () {
           d3.select(this).classed("sob-o-mouse", true).raise();
-          if (d.peso < PESO_DO_ROTULO) {
-            d3.select(this).select("text").style("opacity", 1);
-          }
         })
-        .on("mouseleave", function (evento, d) {
+        .on("mouseleave", function () {
           d3.select(this).classed("sob-o-mouse", false);
-          if (d.peso < PESO_DO_ROTULO) {
-            d3.select(this).select("text").style("opacity", 0);
-          }
         })
         .on("click", function (evento, d) {
           evento.stopPropagation();
@@ -485,6 +509,13 @@
         marcar(null);
         limparOnda();
       });
+
+      /* Quem chegou aqui pela busca pode ter deixado a vista longe: reenquadra
+         para o ponto procurado não ficar fora da tela. */
+      if (reenquadrarDepois) {
+        reenquadrarDepois = false;
+        reenquadrar();
+      }
     }
 
     /* A trilha: "Prédio › G4 › Bombas de recalque". Cada passo volta ao seu foco. */
@@ -528,9 +559,16 @@
         carregarPainel(no.id);
         return;
       }
+      /* O ponto pode não estar desenhado — veio da busca. Nesse caso o
+         reenquadramento fica para depois de ele chegar. */
+      var jaDesenhado = !!mapaNos[no.id];
       irPara(pilha.concat([{ id: no.id, rotulo: no.rotulo }]));
       carregarPainel(no.id);
-      centralizar(no.id);
+      if (jaDesenhado) {
+        centralizar(no.id);
+      } else {
+        reenquadrarDepois = true;
+      }
     }
 
     function voltarPara(indice) {
@@ -760,6 +798,92 @@
             fontes: []
           });
         });
+    }
+
+    /* A busca por nome: sem IA, só compara o que a pessoa digitou com o nome dos
+       pontos. O servidor devolve os candidatos do prédio inteiro — inclusive o
+       que não está desenhado agora — e escolher um aprofunda a rede nele, pelo
+       mesmo caminho do clique. */
+    function esconderCandidatos() {
+      if (!listaProcurar) {
+        return;
+      }
+      listaProcurar.innerHTML = "";
+      listaProcurar.hidden = true;
+    }
+
+    function mostrarCandidatos(pontos) {
+      if (!listaProcurar) {
+        return;
+      }
+      listaProcurar.innerHTML = "";
+      if (!pontos.length) {
+        listaProcurar.hidden = true;
+        return;
+      }
+      pontos.forEach(function (ponto) {
+        var li = document.createElement("li");
+        var botao = document.createElement("button");
+        botao.type = "button";
+        botao.className = "eithra-rede-procurar-item";
+        var nome = document.createElement("span");
+        nome.className = "eithra-rede-procurar-nome";
+        nome.textContent = ponto.rotulo;
+        var tipo = document.createElement("span");
+        tipo.className = "eithra-rede-procurar-tipo";
+        tipo.textContent = ROTULOS[ponto.tipo] || ponto.tipo;
+        botao.appendChild(nome);
+        botao.appendChild(tipo);
+        botao.addEventListener("click", function () {
+          esconderCandidatos();
+          if (campoProcurar) {
+            campoProcurar.value = "";
+          }
+          aprofundar(ponto);
+        });
+        li.appendChild(botao);
+        listaProcurar.appendChild(li);
+      });
+      listaProcurar.hidden = false;
+    }
+
+    function procurar() {
+      if (!campoProcurar || !aberto) {
+        return;
+      }
+      var texto = campoProcurar.value.trim();
+      if (texto.length < 2) {
+        esconderCandidatos();
+        return;
+      }
+      d3.json(
+        juntar([
+          "formato=json",
+          "visao=procurar",
+          "busca=" + encodeURIComponent(texto)
+        ])
+      )
+        .then(function (dados) {
+          mostrarCandidatos((dados && dados.pontos) || []);
+        })
+        .catch(function () {
+          esconderCandidatos();
+        });
+    }
+
+    if (campoProcurar) {
+      /* Espera a digitação parar antes de perguntar ao servidor. */
+      campoProcurar.addEventListener("input", function () {
+        if (relogioProcurar) {
+          window.clearTimeout(relogioProcurar);
+        }
+        relogioProcurar = window.setTimeout(procurar, 250);
+      });
+      campoProcurar.addEventListener("keydown", function (evento) {
+        if (evento.key === "Escape") {
+          esconderCandidatos();
+        }
+      });
     }
 
     function reenquadrar() {

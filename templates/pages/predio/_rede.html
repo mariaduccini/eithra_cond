@@ -17,6 +17,25 @@
     <button type="submit" class="btn btn-primary btn-sm eithra-rede-pergunte-enviar">Perguntar</button>
   </form>
 
+  {# Procurar pelo nome, sem IA: a pessoa digita e a lista mostra os pontos do
+     prédio que casam. Escolher um aprofunda a rede nele. #}
+  <div class="eithra-rede-procurar">
+    <i class="bx bx-purchase-tag eithra-rede-procurar-icone" aria-hidden="true"></i>
+    <label class="visually-hidden" for="rede-procurar">Procurar ponto pelo nome</label>
+    <input
+      type="search"
+      id="rede-procurar"
+      class="form-control form-control-sm"
+      data-eithra-rede-procurar
+      placeholder="Procurar ponto pelo nome"
+      autocomplete="off">
+    <ul
+      class="eithra-rede-procurar-lista"
+      data-eithra-rede-procurar-lista
+      hidden
+      aria-live="polite"></ul>
+  </div>
+
   <div class="eithra-rede-quadro">
     <ol class="eithra-rede-trilha" data-eithra-rede-trilha hidden aria-label="Onde você está na rede"></ol>
 

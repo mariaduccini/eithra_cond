@@ -235,6 +235,49 @@ class EndpointDaRedeTests(BaseDaRedeTests):
         self.assertEqual(resposta.status_code, 404)
 
 
+class ProcurarPontoTests(BaseDaRedeTests):
+    """A busca por nome: sem IA, compara o que se digitou com o nome dos pontos."""
+
+    def buscar(self, usuario, texto):
+        self.client.force_login(usuario)
+        return self.client.get(
+            reverse("core:predio"),
+            {"formato": "json", "visao": "procurar", "busca": texto},
+        )
+
+    def test_encontra_pelo_nome_sem_acento(self):
+        equipamento = self.equipamento("Elevador social")
+
+        resposta = self.buscar(self.gestao, "elevador")
+
+        self.assertEqual(resposta.status_code, 200)
+        ids = [ponto["id"] for ponto in resposta.json()["pontos"]]
+        self.assertIn(f"equipamento:{equipamento.pk}", ids)
+
+    def test_o_mais_movimentado_vem_primeiro(self):
+        local = self.local("Casa de máquinas")
+        usado = self.equipamento("Bomba 1", local)
+        self.equipamento("Bomba 2", local)
+        fornecedor = self.fornecedor()
+        for _ in range(3):
+            self.manutencao(usado, fornecedor)
+
+        pontos = self.buscar(self.gestao, "bomba").json()["pontos"]
+
+        self.assertEqual(pontos[0]["id"], f"equipamento:{usado.pk}")
+
+    def test_texto_curto_nao_busca(self):
+        self.equipamento("Elevador social")
+
+        self.assertEqual(self.buscar(self.gestao, "e").json()["pontos"], [])
+
+    def test_morador_recebe_404(self):
+        morador = criar_pessoa("morador@exemplo.test", "Morador")
+        criar_vinculo(morador, self.condominio, papel=Papel.MORADOR)
+
+        self.assertEqual(self.buscar(morador, "elevador").status_code, 404)
+
+
 class ChaveDaRedeTests(BaseDaRedeTests):
     """A chave Desenho | Rede: só quem responde pelo condomínio a vê."""
 
@@ -255,6 +298,13 @@ class ChaveDaRedeTests(BaseDaRedeTests):
         resposta = self.client.get(reverse("core:predio"))
 
         self.assertEqual(resposta.status_code, 403)
+
+    def test_a_rede_traz_o_campo_de_procurar(self):
+        self.client.force_login(self.gestao)
+
+        resposta = self.client.get(reverse("core:predio"))
+
+        self.assertContains(resposta, "data-eithra-rede-procurar")
 
 
 class PainelDoNoTests(BaseDaRedeTests):

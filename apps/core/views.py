@@ -445,6 +445,16 @@ def predio(request):
             return _rede_em_json(request, condominio_do_json)
         if visao == "pergunta":
             return _pergunta_em_json(request, _condominio_do_json(request))
+        if visao == "procurar":
+            # A busca por nome não passa por IA: compara o texto com o nome dos
+            # pontos do prédio e devolve os candidatos.
+            return JsonResponse(
+                {
+                    "pontos": rede.procurar(
+                        _condominio_do_json(request), request.GET.get("busca") or ""
+                    )
+                }
+            )
 
     condominios = list(condominios_para_ver(request.user))
     condominio = _condominio_da_home(request, condominios)
