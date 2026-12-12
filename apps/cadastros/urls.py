@@ -61,6 +61,12 @@ urlpatterns = [
     path("locais/<uuid:pk>/editar/", views.editar_local, name="editar_local"),
     path("locais/<uuid:pk>/alternar/", views.alternar_local, name="alternar_local"),
     path("locais/tipos/", views.tipos_de_local, name="tipos_de_local"),
+    path("locais/ligacoes/", views.dependencias_do_predio, name="dependencias"),
+    path(
+        "locais/ligacoes/<uuid:pk>/situacao/",
+        views.situacao_da_dependencia,
+        name="situacao_da_dependencia",
+    ),
     path(
         "locais/tipos/registrar/",
         views.criar_tipo_local,

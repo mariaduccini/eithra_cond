@@ -2599,6 +2599,9 @@ def _render_detalhe(
         "erro_atualizacao": erro_atualizacao,
         "voz_disponivel": audio.disponivel(),
     }
+    if pode_gerenciar_acervo(request.user, demanda.condominio):
+        from apps.cadastros import dependencias
+        contexto.update(dependencias.para_a_demanda(demanda))
     return render(request, "pages/demandas/detalhe.html", contexto, status=status)
 
 

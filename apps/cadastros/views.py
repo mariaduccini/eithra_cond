@@ -50,7 +50,7 @@ from apps.governanca.permissoes import (
     pode_ver_governanca,
 )
 
-from . import foto_referencia, memoria, services
+from . import dependencias, foto_referencia, memoria, services
 from .forms import (
     AdicionarAcessoForm,
     CondominioForm,
@@ -64,10 +64,13 @@ from .forms import (
     TrocaDeEquipamentoForm,
 )
 from .models import (
+    Dependencia,
     Equipamento,
     EspecialidadeFornecedor,
     Fornecedor,
     LocalOperacional,
+    SituacaoDaDependencia,
+    TipoDeDependencia,
     TipoEquipamento,
     TipoLocalOperacional,
 )
@@ -881,6 +884,7 @@ def local(request, pk):
     # As pranchas que respondem por este lugar. A leitura é pela ligação que já
     # existe — nada é copiado para o local.
     contexto.update(acervo.bloco_tecnico(documentos=acervo.documentos_do_local(registro)))
+    contexto["dep"] = dependencias.para_a_ficha(registro.condominio, local=registro)
     return render(request, "pages/cadastros/local.html", contexto)
 
 
@@ -1309,6 +1313,7 @@ def equipamento(request, pk):
     # cobrem — quem confirma escolhe quais ligar.
     if pode_gerenciar and request.GET.get("sugerir_pranchas") == "1":
         contexto["pranchas_a_ligar"] = _pranchas_a_ligar(registro)
+    contexto["dep"] = dependencias.para_a_ficha(registro.condominio, equipamento=registro)
     return render(request, "pages/cadastros/equipamento.html", contexto)
 
 
@@ -2267,3 +2272,44 @@ def _fornecedores_para_tela(condominio, termo="", pedido=None):
         for fornecedor in pagina
     ]
     return pagina
+
+
+# -- Ligações do prédio ---------------------------------------------------------
+
+
+@login_required
+def dependencias_do_predio(request):
+    """Ligações do prédio: o que alimenta o quê, para a síndica conferir."""
+    atual = _condominio_para_gestao(request)
+    todas = list(
+        Dependencia.objects.do_condominio(atual).select_related(
+            "origem_equipamento", "origem_local", "destino_equipamento", "destino_local"
+        )
+    )
+    grupos = []
+    for valor, rotulo in TipoDeDependencia.choices:
+        itens = [d for d in todas if d.tipo == valor]
+        if itens:
+            grupos.append({"rotulo": rotulo, "itens": itens})
+    return render(
+        request,
+        "pages/cadastros/dependencias.html",
+        {"grupos": grupos, "condominio_atual": atual},
+    )
+
+
+@login_required
+@require_POST
+def situacao_da_dependencia(request, pk):
+    """Um toque: confirma a ligação ou marca que hoje ela não funciona."""
+    dep = get_object_or_404(Dependencia.objects.select_related("condominio"), pk=pk)
+    if not pode_gerenciar_cadastros(request.user, dep.condominio):
+        raise PermissionDenied("Esta pessoa não mantém os cadastros deste condomínio.")
+    nova = request.POST.get("situacao", "")
+    if nova in SituacaoDaDependencia.values:
+        # Tocar de novo no que já está marcado volta para "a confirmar".
+        dep.situacao = SituacaoDaDependencia.PROJETO if dep.situacao == nova else nova
+        dep.save(update_fields=["situacao", "atualizado_em"])
+    return redirect(
+        reverse("cadastros:dependencias") + f"?condominio={dep.condominio_id}"
+    )

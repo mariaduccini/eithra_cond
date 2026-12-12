@@ -1802,6 +1802,12 @@ def _render_detalhe(
         "voz_disponivel": audio.disponivel()
         and pode_ditar_texto(request.user, manutencao),
     }
+    from apps.cadastros import dependencias
+    if manutencao.equipamento_id or manutencao.local_id:
+        contexto["impacto"] = dependencias.afetados(
+            manutencao.condominio, equipamento=manutencao.equipamento if manutencao.equipamento_id else None,
+            local=None if manutencao.equipamento_id else manutencao.local)
+        contexto["frase_do_impacto"] = dependencias.frase(manutencao.condominio, contexto["impacto"])
     return render(request, "pages/manutencoes/detalhe.html", contexto, status=status)
 
 

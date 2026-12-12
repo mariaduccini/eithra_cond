@@ -620,6 +620,10 @@ def resumo_da_origem(origem) -> str:
     descricao = _texto(_descricao_da_origem(referencia))
     if descricao:
         partes.append(descricao)
+    from apps.cadastros.dependencias import frase_para_aviso
+    impacto = frase_para_aviso(referencia)
+    if impacto:
+        partes.append("Afeta: " + impacto)
     # O resumo aparece na tela e vai para o formulário: a unidade com nome, o
     # CPF, o telefone ou o valor não podem nem ser vistos nem enviados.
     return mascarar_dado_pessoal(" — ".join(p for p in partes if p))
@@ -636,16 +640,18 @@ def data_da_origem(origem):
 def _campos_minimos_da_origem(origem) -> dict:
     """O comunicado que se monta sem inteligência, a partir dos fatos da origem.
 
-    Um modelo fixo: o título é o local e a situação, e a mensagem fica em branco,
+    Um modelo fixo: o título é o local e a situação, e a mensagem traz o
+    impacto das ligações do prédio quando existe — sem ele, fica em branco,
     para a síndica escrever com as palavras dela.
     """
     referencia = _referencia_da_origem(origem)
     local = _nome_do_local(referencia)
     situacao = _situacao(referencia) if referencia is not None else ""
     titulo = " · ".join(p for p in (local, situacao) if p) or "Comunicado aos moradores"
+    from apps.cadastros.dependencias import frase_para_aviso
     return {
         "titulo": titulo[:LIMITE_DO_TITULO].strip(),
-        "mensagem": "",
+        "mensagem": frase_para_aviso(referencia) if referencia is not None else "",
         "icone_assunto": icone_do_catalogo(""),
         "icone_mensagem": icone_do_catalogo(""),
         "tom_do_selo": TomDoSelo.PADRAO,

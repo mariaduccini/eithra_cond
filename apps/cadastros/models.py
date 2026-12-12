@@ -1068,3 +1068,139 @@ class FornecedorEspecialidade(models.Model):
                 )
         if erros:
             raise ValidationError(erros)
+
+
+class TipoDeDependencia(models.TextChoices):
+    """O que corre pela ligação: é o que falta quando a origem para."""
+
+    AGUA = "agua", "Água"
+    ENERGIA = "energia", "Energia"
+    GAS = "gas", "Gás"
+    COMANDO = "comando", "Comando"
+
+
+class SituacaoDaDependencia(models.TextChoices):
+    """O quanto a ligação é verdade hoje, e não só no papel."""
+
+    CONFIRMADA = "confirmada", "Confirmada"
+    PROJETO = "projeto", "Só no projeto (a confirmar)"
+    DIVERGE = "diverge", "O projeto diz, hoje não funciona"
+
+
+class DependenciaQuerySet(models.QuerySet):
+    def do_condominio(self, condominio):
+        return self.filter(condominio=condominio)
+
+    def valendo(self):
+        """As ligações que contam no cálculo: confirmadas e as do projeto."""
+        return self.exclude(situacao=SituacaoDaDependencia.DIVERGE)
+
+
+class Dependencia(models.Model):
+    """Uma coisa do prédio que alimenta outra: se a origem para, o destino sente.
+
+    A origem é um equipamento ou um lugar. O destino é um equipamento, um lugar
+    ou uma faixa de andares (as unidades daquela faixa). Unidade entra só como
+    andar — nunca como pessoa, e nunca com o número de um apartamento sozinho.
+
+    ``grupo_reserva``: origens com o mesmo grupo e o mesmo destino se cobrem
+    (bomba 1 e bomba 2 que se revezam). Parar uma delas não afeta ninguém.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio, on_delete=models.PROTECT, related_name="dependencias", verbose_name="Condomínio"
+    )
+    tipo = models.CharField("Tipo", max_length=12, choices=TipoDeDependencia.choices)
+
+    origem_equipamento = models.ForeignKey(
+        "Equipamento", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="dependencias_que_saem", verbose_name="Origem (equipamento)",
+    )
+    origem_local = models.ForeignKey(
+        "LocalOperacional", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="dependencias_que_saem", verbose_name="Origem (local)",
+    )
+    destino_equipamento = models.ForeignKey(
+        "Equipamento", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="dependencias_que_chegam", verbose_name="Destino (equipamento)",
+    )
+    destino_local = models.ForeignKey(
+        "LocalOperacional", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="dependencias_que_chegam", verbose_name="Destino (local)",
+    )
+    andar_de = models.PositiveSmallIntegerField("Do andar", null=True, blank=True)
+    andar_ate = models.PositiveSmallIntegerField("Até o andar", null=True, blank=True)
+
+    grupo_reserva = models.CharField(
+        "Grupo de reserva", max_length=60, blank=True, default="",
+        help_text="Mesmo grupo e mesmo destino = uma cobre a outra.",
+    )
+    situacao = models.CharField(
+        "Situação", max_length=12, choices=SituacaoDaDependencia.choices,
+        default=SituacaoDaDependencia.PROJETO,
+    )
+    fonte = models.CharField("De onde veio", max_length=120, blank=True, default="")
+    observacao = models.TextField("Observação", blank=True, default="")
+    criado_em = models.DateTimeField("Criada em", auto_now_add=True)
+    atualizado_em = models.DateTimeField("Atualizada em", auto_now=True)
+
+    objects = DependenciaQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "Ligação de dependência"
+        verbose_name_plural = "Ligações de dependência"
+        ordering = ["tipo", "andar_de"]
+        constraints = [
+            models.CheckConstraint(
+                name="dependencia_uma_origem",
+                condition=(
+                    Q(origem_equipamento__isnull=False, origem_local__isnull=True)
+                    | Q(origem_equipamento__isnull=True, origem_local__isnull=False)
+                ),
+            ),
+            models.CheckConstraint(
+                name="dependencia_algum_destino",
+                condition=(
+                    Q(destino_equipamento__isnull=False)
+                    | Q(destino_local__isnull=False)
+                    | Q(andar_de__isnull=False)
+                ),
+            ),
+        ]
+        indexes = [models.Index(fields=["condominio", "tipo"], name="dep_cond_tipo_idx")]
+
+    def __str__(self) -> str:
+        return f"{self.nome_da_origem} → {self.nome_do_destino}"
+
+    @property
+    def nome_da_origem(self) -> str:
+        return str(self.origem_equipamento or self.origem_local or "")
+
+    @property
+    def nome_do_destino(self) -> str:
+        if self.destino_equipamento_id:
+            return str(self.destino_equipamento)
+        if self.destino_local_id:
+            return str(self.destino_local)
+        return faixa_de_andares(self.andar_de, self.andar_ate)
+
+    def clean(self):
+        erros = {}
+        if self.andar_de and self.andar_ate and self.andar_ate < self.andar_de:
+            erros["andar_ate"] = "O andar final vem depois do inicial."
+        for campo in ("origem_equipamento", "origem_local", "destino_equipamento", "destino_local"):
+            alvo = getattr(self, campo, None)
+            if alvo is not None and alvo.condominio_id != self.condominio_id:
+                erros[campo] = "Escolha algo deste condomínio."
+        if erros:
+            raise ValidationError(erros)
+
+
+def faixa_de_andares(de, ate) -> str:
+    """'3º ao 10º andar', '2º andar'. Nunca o número de um apartamento."""
+    if not de:
+        return ""
+    if not ate or ate == de:
+        return f"{de}º andar"
+    return f"{de}º ao {ate}º andar"

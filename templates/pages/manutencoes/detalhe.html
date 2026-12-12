@@ -112,6 +112,18 @@
     </div>
   {% endif %}
 
+  {% comment %}Se este equipamento ou local para, o que sente lá embaixo. Vem das
+  ligações do prédio; só para quem administra.{% endcomment %}
+  {% if impacto.tem and pode_administrar %}
+    <section class="eithra-detail-section">
+      <h2 class="h6 mb-2">O que para durante este serviço</h2>
+      <p class="fw-semibold mb-1">{{ frase_do_impacto }}</p>
+      {% if impacto.unidades %}<p class="small text-body-secondary mb-2">{{ impacto.unidades }} unidade{{ impacto.unidades|pluralize }} afetada{{ impacto.unidades|pluralize }}</p>{% endif %}
+      {% if impacto.reservas %}<p class="small text-success mb-2">Coberto pela reserva: {{ impacto.reservas|join:", " }}.</p>{% endif %}
+      <a class="btn btn-sm btn-primary" href="{% url 'comunicacao:criar' %}?manutencao={{ manutencao.pk }}"><i class="bx bx-broadcast" aria-hidden="true"></i> Avisar moradores</a>
+    </section>
+  {% endif %}
+
   {% if not manutencao.ativo %}
     <div class="alert alert-secondary d-flex align-items-start gap-2" role="alert">
       <i class="bx bx-block mt-1" aria-hidden="true"></i>

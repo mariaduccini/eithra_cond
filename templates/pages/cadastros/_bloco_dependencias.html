@@ -1,0 +1,45 @@
+{% comment %} Se isto parar, o que sente; e do que isto depende. Vem de cadastros.dependencias.
+   Unidade só aparece como faixa de andar e contagem. Sem ligação, o bloco não aparece. {% endcomment %}
+{% if dep.afetados.tem or dep.depende_de %}
+  <section class="eithra-detail-section" id="dependencias">
+    <h2 class="h6 mb-2">Se parar, o que sente</h2>
+    {% if dep.afetados.tem %}
+      {% if dep.frase %}<p class="mb-2 fw-semibold">{{ dep.frase }}</p>{% endif %}
+      {% if dep.afetados.unidades %}
+        <p class="text-body-secondary small mb-2"><i class="bx bx-home-alt" aria-hidden="true"></i> {{ dep.afetados.unidades }} unidade{{ dep.afetados.unidades|pluralize }} afetada{{ dep.afetados.unidades|pluralize }}</p>
+      {% endif %}
+      {% if dep.afetados.reservas %}
+        <p class="small mb-2 text-success"><i class="bx bx-check-circle" aria-hidden="true"></i> Coberto pela reserva: {{ dep.afetados.reservas|join:", " }}. Parar só este não deixa ninguém sem.</p>
+      {% endif %}
+      {% if dep.afetados.a_confirmar %}
+        <p class="small mb-2 text-warning"><i class="bx bx-error" aria-hidden="true"></i> Parte das ligações vem só do projeto e ainda não foi confirmada.</p>
+      {% endif %}
+      {% for d in dep.afetados.divergencias %}
+        <p class="small mb-2 text-danger"><i class="bx bx-error-circle" aria-hidden="true"></i> O projeto liga a {{ d.nome_do_destino }}, mas hoje não funciona.</p>
+      {% endfor %}
+    {% else %}
+      <p class="eithra-vazio mb-2"><i class="bx bx-check-circle" aria-hidden="true"></i>Nada cadastrado depende disto.</p>
+    {% endif %}
+
+    {% if dep.depende_de %}
+      <h3 class="h6 mt-3 mb-2">Depende de</h3>
+      <ul class="eithra-lista">
+        {% for d in dep.depende_de %}
+          <li class="eithra-linha">
+            <div class="eithra-linha-corpo">
+              <div class="eithra-linha-nome">{{ d.nome_da_origem }}</div>
+              <div class="eithra-linha-contexto">{{ d.get_tipo_display }}{% if d.grupo_reserva %} · com reserva{% endif %} · {{ d.get_situacao_display }}</div>
+            </div>
+            <div class="eithra-linha-acao">
+              {% if d.origem_equipamento_id %}
+                <a class="btn btn-sm btn-label-secondary" href="{% url 'cadastros:equipamento' d.origem_equipamento_id %}">Abrir</a>
+              {% else %}
+                <a class="btn btn-sm btn-label-secondary" href="{% url 'cadastros:local' d.origem_local_id %}">Abrir</a>
+              {% endif %}
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </section>
+{% endif %}

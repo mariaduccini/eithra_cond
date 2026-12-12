@@ -16,6 +16,7 @@
       {% include "pages/cadastros/_seletor_condominio.html" %}
       {% include "components/busca.html" with busca_id="busca-locais" busca_rotulo="Buscar local" busca_exemplo="Nome ou descrição" %}
       {% if pode_gerenciar %}
+        <a class="btn btn-sm btn-label-secondary" href="{% url 'cadastros:dependencias' %}?condominio={{ condominio_atual.pk }}"><i class="bx bx-git-branch" aria-hidden="true"></i> Ligações do prédio</a>
         <button
           type="button"
           class="btn btn-primary"

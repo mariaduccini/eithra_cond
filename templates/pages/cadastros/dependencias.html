@@ -1,0 +1,34 @@
+{% extends "layouts/app.html" %}
+{% comment %} Ligações do prédio: a lista para a síndica conferir. Um toque muda a situação.
+   Gestão só. {% endcomment %}
+{% block title %}Ligações do prédio · Eithra{% endblock %}
+{% block content %}
+  <div class="eithra-detail-header mb-3">
+    <h1 class="h4 mb-1">Ligações do prédio</h1>
+    <p class="text-body-secondary mb-0">O que alimenta o quê. Confirme o que é verdade hoje; o que só está no projeto fica marcado.</p>
+  </div>
+  {% for grupo in grupos %}
+    <section class="eithra-detail-section">
+      <h2 class="h6 mb-2">{{ grupo.rotulo }} <span class="text-body-secondary">· {{ grupo.itens|length }}</span></h2>
+      <ul class="eithra-lista">
+        {% for d in grupo.itens %}
+          <li class="eithra-linha">
+            <div class="eithra-linha-corpo">
+              <div class="eithra-linha-nome">{{ d.nome_da_origem }} <i class="bx bx-right-arrow-alt" aria-hidden="true"></i> {{ d.nome_do_destino }}</div>
+              <div class="eithra-linha-contexto">{{ d.get_situacao_display }}{% if d.grupo_reserva %} · reserva: {{ d.grupo_reserva }}{% endif %}{% if d.fonte %} · {{ d.fonte }}{% endif %}{% if d.observacao %} · {{ d.observacao }}{% endif %}</div>
+            </div>
+            <div class="eithra-linha-acao">
+              <form method="post" action="{% url 'cadastros:situacao_da_dependencia' d.pk %}" class="d-flex gap-1">
+                {% csrf_token %}
+                <button name="situacao" value="confirmada" class="btn btn-sm {% if d.situacao == 'confirmada' %}btn-success{% else %}btn-label-secondary{% endif %}" title="Confirmar"><i class="bx bx-check" aria-hidden="true"></i></button>
+                <button name="situacao" value="diverge" class="btn btn-sm {% if d.situacao == 'diverge' %}btn-danger{% else %}btn-label-secondary{% endif %}" title="Hoje não funciona"><i class="bx bx-x" aria-hidden="true"></i></button>
+              </form>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% empty %}
+    <p class="eithra-vazio"><i class="bx bx-info-circle" aria-hidden="true"></i>Nenhuma ligação cadastrada ainda.</p>
+  {% endfor %}
+{% endblock %}

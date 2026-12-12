@@ -63,6 +63,8 @@
     {% endif %}
   </section>
 
+  {% include "pages/cadastros/_bloco_dependencias.html" %}
+
   {# Os ativos que ficam aqui: a porta para a memória de cada um. #}
   <section class="eithra-detail-section">
     <h2 class="h6 mb-2">Ativos neste local{% if memoria.total_de_ativos %} <span class="text-body-secondary">({{ memoria.total_de_ativos }})</span>{% endif %}</h2>

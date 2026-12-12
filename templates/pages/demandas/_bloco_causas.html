@@ -1,0 +1,27 @@
+{% comment %} Causas prováveis de uma falta, do mais perto ao mais longe, com onde fica cada uma.
+   Só para gestão e supervisão. Sem ligação cadastrada, não aparece. {% endcomment %}
+{% if causas %}
+  <section class="eithra-detail-section" id="causas-provaveis">
+    <h2 class="h6 mb-2">Onde olhar primeiro</h2>
+    <ol class="eithra-lista">
+      {% for c in causas|slice:":6" %}
+        <li class="eithra-linha">
+          <div class="eithra-linha-corpo">
+            <div class="eithra-linha-nome">{{ c.nome }}</div>
+            <div class="eithra-linha-contexto">{{ c.tipo }}{% if c.equipamento and c.equipamento.local %} · {{ c.equipamento.local }}{% endif %}{% if c.tem_reserva %} · tem reserva{% endif %}{% if c.a_confirmar %} · a confirmar{% endif %}</div>
+          </div>
+          <div class="eithra-linha-acao">
+            {% if c.equipamento %}
+              <a class="btn btn-sm btn-label-secondary" href="{% url 'cadastros:equipamento' c.equipamento.pk %}">Abrir</a>
+            {% elif c.local %}
+              <a class="btn btn-sm btn-label-secondary" href="{% url 'cadastros:local' c.local.pk %}">Abrir</a>
+            {% endif %}
+          </div>
+        </li>
+      {% endfor %}
+    </ol>
+    {% if andar_da_demanda and vizinhos_com_a_mesma_falta %}
+      <p class="small mt-2 mb-0"><i class="bx bx-group" aria-hidden="true"></i> {{ vizinhos_com_a_mesma_falta }} outra{{ vizinhos_com_a_mesma_falta|pluralize }} demanda{{ vizinhos_com_a_mesma_falta|pluralize }} aberta{{ vizinhos_com_a_mesma_falta|pluralize }} na mesma faixa de andares: o problema provavelmente não é só de uma unidade.</p>
+    {% endif %}
+  </section>
+{% endif %}
