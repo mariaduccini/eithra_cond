@@ -158,6 +158,39 @@ def _possiveis_duplicidades(balanco: BalancoExtraidoV1) -> tuple[Inconsistencia,
     )
 
 
+def pares_repetidos(despesas) -> list[tuple]:
+    """Pares (manter, apagar) do sintético × analítico.
+
+    O mesmo gasto aparece no demonstrativo sintético e no analítico; a leitura
+    que junta os dois traz a despesa duas vezes. O par é o mesmo valor **e** a
+    mesma descrição normalizada — ou uma descrição contida na outra ("Embasa"
+    dentro de "Água Embasa"). Mantém a mais completa: a que tem fornecedor e
+    data, e, no empate, a de descrição mais longa. Cada linha entra em um par só.
+
+    A decisão de apagar é da gestão: aqui só se aponta o par e qual das duas
+    cópias convém manter.
+    """
+    pares, usados = [], set()
+    for i, a in enumerate(despesas):
+        for j, b in enumerate(despesas):
+            if j <= i or i in usados or j in usados or not a.valor or a.valor != b.valor:
+                continue
+            da, db = a.descricao_normalizada or "", b.descricao_normalizada or ""
+            if da == db or (da and db and (da in db or db in da)):
+                completa = lambda d: (
+                    bool(
+                        getattr(d, "fornecedor", None)
+                        or getattr(d, "fornecedor_candidato", None)
+                    ),
+                    bool(d.data),
+                    len(d.descricao_original or ""),
+                )
+                manter, apagar = (a, b) if completa(a) >= completa(b) else (b, a)
+                pares.append((manter, apagar))
+                usados.update({i, j})
+    return pares
+
+
 def _total_ou_soma(total_declarado: str | None, lancamentos) -> Decimal | None:
     """Prefere o total declarado; sem ele, soma os lançamentos lidos."""
     numero = _decimal(total_declarado)

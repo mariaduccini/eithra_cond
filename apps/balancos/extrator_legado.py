@@ -609,6 +609,10 @@ def _varrer(texto: str, *, nome_arquivo: str | None = None) -> _VarreduraLegada:
     ultima_descricao: str | None = None
     pendente_de_saldo: str | None = None
     data_da_abertura: date | None = None
+    # Qual demonstrativo a leitura está atravessando quando o documento traz os
+    # dois: o sintético (totais) e o analítico (as linhas).
+    demonstrativo: str | None = None
+    dois_demonstrativos = _tem_dois_demonstrativos(texto)
     # Identidade (descrição, valor, grupo) de cada lançamento já lido: é o que
     # distingue uma repetição de página de duas despesas iguais de verdade.
     lancamentos_vistos: set[tuple[str, str, str | None]] = set()
@@ -631,6 +635,14 @@ def _varrer(texto: str, *, nome_arquivo: str | None = None) -> _VarreduraLegada:
             continue
         colado = chave.replace(" ", "")
         valor = _valor_texto(linha)
+
+        # O documento pode trazer o demonstrativo sintético e o analítico. Cada
+        # rótulo diz em qual metade a leitura está — é o que evita ler a mesma
+        # despesa nas duas seções.
+        anunciado = _demonstrativo_da_linha(chave)
+        if anunciado is not None:
+            demonstrativo = anunciado
+            continue
 
         # Cabeçalho de página repetido na virada ("Demonstrativo de Receitas e
         # Despesas", "Saldo em"). Não é lançamento: só marca que a próxima linha
@@ -724,6 +736,13 @@ def _varrer(texto: str, *, nome_arquivo: str | None = None) -> _VarreduraLegada:
             continue
 
         if secao is None:
+            continue
+
+        # Quando o documento traz os dois demonstrativos, o sintético repete o
+        # que o analítico detalha. Do sintético valem só os totais (lidos antes
+        # daqui); os lançamentos saem do analítico — é o que evita contar tudo
+        # em dobro.
+        if dois_demonstrativos and demonstrativo == "sintetico":
             continue
 
         descricao = _descricao_da_linha(linha)
@@ -894,6 +913,33 @@ def _secao_da_linha(linha: str) -> str | None:
     if not sem_codigo:
         return None
     return _SECOES.get(chave_de_comparacao(sem_codigo).replace(" ", ""))
+
+
+def _tem_dois_demonstrativos(texto: str) -> bool:
+    """Se o texto anuncia o demonstrativo sintético **e** o analítico.
+
+    Só nesse arranjo a leitura separa as seções: do sintético saem os totais, do
+    analítico saem as linhas. Num documento com uma seção só, nada muda.
+    """
+    vistos = {
+        _demonstrativo_da_linha(chave_de_comparacao(linha))
+        for linha in (texto or "").splitlines()
+    }
+    return "sintetico" in vistos and "analitico" in vistos
+
+
+def _demonstrativo_da_linha(chave: str) -> str | None:
+    """Qual demonstrativo a linha anuncia: o sintético, o analítico — ou nada.
+
+    Reconhece os rótulos na forma normalizada (sem acento), de modo que
+    "DEMONSTRATIVO SINTÉTICO" e "SINTETICO" cheguem ao mesmo lugar.
+    """
+    colado = chave.replace(" ", "")
+    if "demonstrativosintetico" in colado or colado == "sintetico":
+        return "sintetico"
+    if "demonstrativoanalitico" in colado or colado == "analitico":
+        return "analitico"
+    return None
 
 
 def _nome_do_titulo_de_grupo(linha: str) -> str | None:

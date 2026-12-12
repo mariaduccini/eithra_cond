@@ -161,6 +161,12 @@
             {% for erro in formulario.receitas_total.errors %}
               <div class="text-danger small mt-1">{{ erro }}</div>
             {% endfor %}
+            {% if 'receitas_total' in calculados %}
+              <div class="form-text d-flex align-items-center gap-1">
+                <span class="rounded-circle d-inline-block" style="width:.5rem;height:.5rem;background:var(--eithra-lilas)" aria-hidden="true"></span>
+                Calculado pelo saldo — confira com o Total de RECEITA do PDF.
+              </div>
+            {% endif %}
           </div>
 
           <div class="col-6 col-md-3">
@@ -171,6 +177,12 @@
             {% for erro in formulario.despesas_total.errors %}
               <div class="text-danger small mt-1">{{ erro }}</div>
             {% endfor %}
+            {% if 'despesas_total' in calculados %}
+              <div class="form-text d-flex align-items-center gap-1">
+                <span class="rounded-circle d-inline-block" style="width:.5rem;height:.5rem;background:var(--eithra-lilas)" aria-hidden="true"></span>
+                Calculado pelo saldo — confira com o Total de DESPESA do PDF.
+              </div>
+            {% endif %}
           </div>
         </div>
       </div>
@@ -343,6 +355,55 @@
           Há uma conferência que não fecha. Os valores continuam publicáveis — a
           decisão é de quem responde pelo mês —, mas vale revisar o que foi
           apontado acima.
+        </div>
+      </div>
+    {% endif %}
+
+    {% if copias.quantidade %}
+      <div class="card mb-4 border-danger-subtle">
+        <div class="card-body">
+          <div class="d-flex align-items-start gap-2 mb-2">
+            <i class="bx bx-copy text-danger fs-4" aria-hidden="true"></i>
+            <div>
+              <div class="fw-medium">Linhas que parecem repetidas</div>
+              <div class="text-body-secondary small">
+                A soma das despesas passa do total do documento. O balancete antigo
+                traz o mesmo gasto no sintético e no analítico; apagar a cópia
+                costuma fechar a conta.
+              </div>
+            </div>
+          </div>
+          <ul class="list-group list-group-flush mb-2">
+            {% for par in copias.pares %}
+              <li class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2 px-0">
+                <div class="small">
+                  <span class="fw-medium">{{ par.apagar }}</span>
+                  <span class="text-nowrap">{{ par.valor }}</span>
+                  <span class="text-body-secondary">· mantém “{{ par.manter }}”</span>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-label-danger"
+                  data-eithra-apagar-copia
+                  data-eithra-copia-descricao="{{ par.apagar }}"
+                  data-eithra-copia-valor="{{ par.valor }}">
+                  <i class="bx bx-trash me-1" aria-hidden="true"></i> Apagar a cópia
+                </button>
+              </li>
+            {% endfor %}
+          </ul>
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="text-body-secondary small">
+              Apagando as {{ copias.quantidade }} cópia{{ copias.quantidade|pluralize:"s" }},
+              a diferença cai de {{ copias.antes }} para {{ copias.depois }}.
+            </div>
+            <button
+              type="button"
+              class="btn btn-sm btn-label-danger"
+              data-eithra-apagar-todas-copias>
+              <i class="bx bx-trash me-1" aria-hidden="true"></i> Apagar todas as cópias
+            </button>
+          </div>
         </div>
       </div>
     {% endif %}
@@ -537,8 +598,48 @@
         var remover = evento.target.closest("[data-eithra-remover-linha]");
         if (remover) {
           remover.closest(".eithra-linha").remove();
+          return;
+        }
+        var apagarCopia = evento.target.closest("[data-eithra-apagar-copia]");
+        if (apagarCopia) {
+          apagarLinhaDaCopia(
+            apagarCopia.dataset.eithraCopiaDescricao,
+            apagarCopia.dataset.eithraCopiaValor
+          );
+          return;
+        }
+        if (evento.target.closest("[data-eithra-apagar-todas-copias]")) {
+          document
+            .querySelectorAll("[data-eithra-apagar-copia]")
+            .forEach(function (botao) {
+              apagarLinhaDaCopia(
+                botao.dataset.eithraCopiaDescricao,
+                botao.dataset.eithraCopiaValor
+              );
+            });
         }
       });
+
+      // Apagar a cópia é remover a linha da despesa que casa com o par: a mesma
+      // linha que o "X" removeria, encontrada pela descrição e pelo valor de
+      // origem — nada é gravado aqui, o Publicar decide o que fica.
+      function apagarLinhaDaCopia(descricao, valor) {
+        var alvo = null;
+        document.querySelectorAll("#linhas-de-despesas .eithra-linha").forEach(
+          function (linha) {
+            if (
+              !alvo &&
+              linha.dataset.eithraOriginalDescricao === descricao &&
+              linha.dataset.eithraOriginalValor === valor
+            ) {
+              alvo = linha;
+            }
+          }
+        );
+        if (alvo) {
+          alvo.remove();
+        }
+      }
 
       document.addEventListener("keydown", function (evento) {
         var caixa = evento.target.closest(".eithra-linha-form");

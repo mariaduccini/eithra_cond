@@ -15,6 +15,7 @@ existe: a resposta é 404.
 import re
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from types import SimpleNamespace
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -75,7 +76,11 @@ from apps.balancos.models import (
 )
 from apps.balancos.natureza_despesa import NaturezaDespesa
 from apps.balancos.natureza_despesa import rotulo as rotulo_da_natureza
-from apps.balancos.normalizadores import decimal_para_texto, texto_para_decimal
+from apps.balancos.normalizadores import (
+    chave_de_comparacao,
+    decimal_para_texto,
+    texto_para_decimal,
+)
 from apps.balancos.permissoes import (
     condominios_para_corrigir,
     condominios_para_importar,
@@ -100,7 +105,11 @@ from apps.balancos.services import (
     receber_importacao,
     reler_importacao,
 )
-from apps.balancos.validacao_financeira import TOLERANCIA, validar_balanco
+from apps.balancos.validacao_financeira import (
+    TOLERANCIA,
+    pares_repetidos,
+    validar_balanco,
+)
 
 # Quantidade de recebimentos recentes mostrados. A lista é de apoio: o que
 # importa é o que acabou de chegar, não um arquivo morto.
@@ -1073,15 +1082,25 @@ def _render_conferencia(
 ):
     """Monta a tela de conferência com o proposto ou com o que foi digitado."""
     proposta = _proposta_da_conferencia(importacao)
+    calculados = proposta.get("calculados", [])
     if formulario is None:
         formulario = ConferenciaDeBalancoForm(
             initial=proposta["inicial"], condominios=condominios
         )
+    elif formulario.is_bound:
+        # Mês lançado sem PDF que volta com um total em branco: a tela
+        # re-renderiza com o que a conta do saldo dá — nada é gravado aqui.
+        preenchido, calculados = _totais_pela_conta(
+            _valores_da_conferencia(formulario, proposta)
+        )
+        if calculados:
+            formulario = _formulario_com_valores(formulario, preenchido, condominios)
 
     receitas = linhas["receitas"] if linhas else proposta["receitas"]
     despesas = linhas["despesas"] if linhas else proposta["despesas"]
+    valores = _valores_da_conferencia(formulario, proposta)
     checagens = _checagens_da_conferencia(
-        valores=_valores_da_conferencia(formulario, proposta),
+        valores=valores,
         receitas=receitas,
         despesas=despesas,
     )
@@ -1097,9 +1116,71 @@ def _render_conferencia(
             "despesas": _linhas_para_tela(despesas),
             "checagens": checagens,
             "tem_divergencia": any(item["estado"] == "diverge" for item in checagens),
+            "calculados": calculados,
+            "copias": _copias_apontadas(despesas, valores["despesas_total"]),
         },
         status=status,
     )
+
+
+def _formulario_com_valores(formulario, preenchido, condominios):
+    """O formulário de volta com os totais calculados já nos campos.
+
+    Só os campos preenchidos pela conta entram: o que a gestão digitou continua
+    como digitou. O formulário revalida — é por isso que a tela volta válida.
+    """
+    dados = formulario.data.copy()
+    for nome in CAMPOS_DA_CONFERENCIA:
+        if preenchido.get(nome):
+            dados[nome] = preenchido[nome]
+    return ConferenciaDeBalancoForm(dados, condominios=condominios)
+
+
+def _copias_apontadas(despesas, total_texto) -> dict:
+    """As linhas que repetem o mesmo gasto — só quando a soma passa do total.
+
+    O demonstrativo antigo traz o gasto no sintético e no analítico; a leitura
+    que junta os dois soma tudo em dobro. Quando a soma lançada passa do total
+    do documento, aponta-se o par e quanto a diferença cai ao apagar a cópia.
+    """
+    vazio = {"pares": [], "quantidade": 0}
+    total = texto_para_decimal(total_texto)
+    linhas = [
+        SimpleNamespace(
+            descricao=descricao,
+            descricao_original=descricao,
+            descricao_normalizada=chave_de_comparacao(descricao),
+            valor=valor,
+            data=None,
+            fornecedor=None,
+        )
+        for descricao, valor in despesas
+        if (descricao or "").strip()
+    ]
+    soma = sum((texto_para_decimal(item.valor) or Decimal("0.00")) for item in linhas)
+    if total is None or not linhas or soma <= total:
+        return vazio
+
+    pares = pares_repetidos(linhas)
+    if not pares:
+        return vazio
+
+    apagadas = sum(
+        (texto_para_decimal(apagar.valor) or Decimal("0.00")) for _, apagar in pares
+    )
+    return {
+        "pares": [
+            {
+                "manter": manter.descricao,
+                "apagar": apagar.descricao,
+                "valor": _numero_para_editar(apagar.valor),
+            }
+            for manter, apagar in pares
+        ],
+        "quantidade": len(pares),
+        "antes": _numero_para_editar(decimal_para_texto(soma - total)),
+        "depois": _numero_para_editar(decimal_para_texto(soma - apagadas - total)),
+    }
 
 
 def _proposta_da_conferencia(importacao) -> dict:
@@ -1109,12 +1190,13 @@ def _proposta_da_conferencia(importacao) -> dict:
             "inicial": {"ano": timezone.localdate().year},
             "receitas": [],
             "despesas": [],
+            "calculados": [],
         }
 
     lido = de_dicionario(importacao.resultado_extraido)
     competencia = _data_iso(lido.competencia)
-    return {
-        "inicial": {
+    inicial, calculados = _totais_pela_conta(
+        {
             "condominio": importacao.condominio_id,
             "mes": competencia.month if competencia else None,
             "ano": competencia.year if competencia else timezone.localdate().year,
@@ -1122,10 +1204,37 @@ def _proposta_da_conferencia(importacao) -> dict:
             "receitas_total": _numero_para_editar(lido.receitas_total),
             "despesas_total": _numero_para_editar(lido.despesas_total),
             "saldo_final": _numero_para_editar(lido.saldo_final),
-        },
+        }
+    )
+    return {
+        "inicial": inicial,
         "receitas": [(item.descricao_original, item.valor) for item in lido.receitas],
         "despesas": [(item.descricao_original, item.valor) for item in lido.despesas],
+        "calculados": calculados,
     }
+
+
+def _totais_pela_conta(inicial: dict) -> tuple[dict, list[str]]:
+    """Completa, pela conta do saldo, o total que o documento deixou em branco.
+
+    A leitura antiga às vezes não reconhece um dos totais do resumo. Quando os
+    outros três estão preenchidos, o que falta sai da equação do saldo:
+    ``saldo anterior + receitas − despesas = saldo final``. O resultado entra
+    como proposta — nada é gravado sem o Publicar.
+    """
+    ini = dict(inicial)
+    sa = texto_para_decimal(ini.get("saldo_anterior"))
+    rt = texto_para_decimal(ini.get("receitas_total"))
+    dt = texto_para_decimal(ini.get("despesas_total"))
+    sf = texto_para_decimal(ini.get("saldo_final"))
+    calculados = []
+    if (rt is None or rt == 0) and None not in (sa, dt, sf):
+        ini["receitas_total"] = _numero_para_editar(str(sf - sa + dt))
+        calculados.append("receitas_total")
+    if (dt is None or dt == 0) and None not in (sa, rt, sf) and rt:
+        ini["despesas_total"] = _numero_para_editar(str(sa + rt - sf))
+        calculados.append("despesas_total")
+    return ini, calculados
 
 
 def _valores_da_conferencia(formulario, proposta) -> dict:
