@@ -1,0 +1,118 @@
+{% comment %}
+A ficha da unidade na portaria: o que a portaria precisa saber sem perguntar.
+
+É a leitura operacional de uma unidade — quem mora, quem está liberado, o que
+se espera para hoje, os códigos de entrega, o que a unidade combinou sobre
+encomenda e interfone e os veículos ligados. Nunca traz o documento inteiro, a
+observação interna da pessoa nem dado de saúde: o que a gestão guarda para si
+não é recado para o balcão.
+
+Variáveis: unidade; ficha (moradores, liberados, esperados, codigos,
+preferencia, veiculos).
+{% endcomment %}
+<div class="eithra-ficha-unidade">
+  <header class="eithra-ficha-cabecalho">
+    <h5 class="mb-0">Unidade {{ unidade.rotulo }}</h5>
+    <p class="eithra-portaria-legenda mb-0">Ficha da portaria</p>
+  </header>
+
+  <section class="eithra-ficha-bloco">
+    <h6 class="eithra-portaria-secao-titulo-grande">Quem mora</h6>
+    {% if ficha.moradores %}
+      <ul class="eithra-ficha-lista">
+        {% for morador in ficha.moradores %}
+          <li>
+            <span class="eithra-person-result-nome">{{ morador.nome }}</span>
+            <span class="eithra-person-result-contexto">{{ morador.papel }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="eithra-vazio">Nenhum morador vinculado hoje.</p>
+    {% endif %}
+  </section>
+
+  <section class="eithra-ficha-bloco">
+    <h6 class="eithra-portaria-secao-titulo-grande">Liberados</h6>
+    {% if ficha.liberados %}
+      <ul class="eithra-ficha-lista">
+        {% for liberado in ficha.liberados %}
+          <li class="eithra-liberacao-{{ liberado.cor }}">
+            <span class="eithra-person-result-nome">{{ liberado.nome }}</span>
+            <span class="eithra-person-result-contexto">
+              {{ liberado.relacao }}
+              {% if liberado.dias %} · {{ liberado.dias }}{% else %} · todos os dias{% endif %}
+              {% if liberado.horario %} · {{ liberado.horario }}{% endif %}
+              · {{ liberado.instrucao }}
+              · até {{ liberado.valido_ate|date:"d/m" }}
+            </span>
+            <span class="eithra-liberacao-faixa">{{ liberado.faixa }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="eithra-vazio">Nenhuma liberação permanente ativa.</p>
+    {% endif %}
+  </section>
+
+  <section class="eithra-ficha-bloco">
+    <h6 class="eithra-portaria-secao-titulo-grande">Hoje</h6>
+    {% if ficha.esperados %}
+      <ul class="eithra-ficha-lista">
+        {% for esperado in ficha.esperados %}
+          <li>
+            <span class="eithra-person-result-nome">{{ esperado.nome }}</span>
+            <span class="eithra-person-result-contexto">{{ esperado.situacao }} · {{ esperado.destino }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="eithra-vazio">Ninguém esperado para agora.</p>
+    {% endif %}
+    {% if ficha.codigos %}
+      <div class="eithra-ficha-codigos">
+        {% for codigo in ficha.codigos %}
+          <p class="eithra-ficha-codigo">
+            <span class="eithra-person-result-contexto">{{ codigo.nome }}</span>
+            <strong class="eithra-codigo-entrega">{{ codigo.codigo }}</strong>
+          </p>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="eithra-ficha-bloco">
+    <h6 class="eithra-portaria-secao-titulo-grande">Preferências</h6>
+    {% if ficha.preferencia %}
+      <ul class="eithra-ficha-lista">
+        {% if ficha.preferencia.get_entrega_padrao_display %}
+          <li>Entrega: {{ ficha.preferencia.get_entrega_padrao_display }}</li>
+        {% endif %}
+        {% if ficha.preferencia.nao_interfonar_de and ficha.preferencia.nao_interfonar_ate %}
+          <li>
+            Não interfonar das {{ ficha.preferencia.nao_interfonar_de|time:"H:i" }}
+            às {{ ficha.preferencia.nao_interfonar_ate|time:"H:i" }}
+          </li>
+        {% endif %}
+        {% if ficha.preferencia.recado_fixo %}
+          <li>{{ ficha.preferencia.recado_fixo }}</li>
+        {% endif %}
+      </ul>
+    {% else %}
+      <p class="eithra-vazio">Sem preferências registradas.</p>
+    {% endif %}
+  </section>
+
+  <section class="eithra-ficha-bloco">
+    <h6 class="eithra-portaria-secao-titulo-grande">Veículos</h6>
+    {% if ficha.veiculos %}
+      <ul class="eithra-ficha-lista">
+        {% for veiculo in ficha.veiculos %}
+          <li>{{ veiculo.placa }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="eithra-vazio">Nenhum veículo relacionado.</p>
+    {% endif %}
+  </section>
+</div>

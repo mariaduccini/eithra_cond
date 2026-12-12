@@ -54,6 +54,11 @@ TRANSPORTADORAS_DE_ENTREGA = (
 DIAS_DE_LEMBRETE_DA_ENCOMENDA = 3
 MINUTOS_DE_LEMBRETE_DO_DELIVERY = 30
 
+# Uma liberação permanente nasce valendo seis meses. É o prazo padrão que a
+# gestão renova quando o morador confirma que a pessoa continua liberada; o
+# padrão mora aqui para que a tela e o domínio não divirjam.
+DIAS_DA_LIBERACAO = 180
+
 
 class NaturezaObjetoCorreios(models.TextChoices):
     """O que os Correios trouxeram, quando isso for informado.
@@ -79,6 +84,34 @@ class InstrucaoEntrega(models.TextChoices):
     MORADOR_DESCE = "morador_desce", "Morador desce para receber"
     AUTORIZADO_SUBIR = "autorizado_subir", "Autorizado a subir"
     DEIXAR_NA_PORTARIA = "deixar_na_portaria", "Deixar na portaria"
+
+
+class InstrucaoChegada(models.TextChoices):
+    """O que o morador pediu para a portaria fazer quando o liberado chegar.
+
+    Não é uma autorização: é a combinação registrada no cadastro da liberação
+    permanente. Fica guardada para que a portaria siga o que o morador pediu sem
+    depender de memória.
+    """
+
+    SOBE_SEM_INTERFONAR = "sobe", "Pode subir sem interfonar"
+    INTERFONAR_ANTES = "interfonar", "Interfonar antes"
+    AVISAR_WHATSAPP = "whatsapp", "Só avisar por WhatsApp"
+
+
+class RelacaoLiberado(models.TextChoices):
+    """Quem é o liberado em relação ao morador da unidade.
+
+    Vocabulário do cadastro, para a portaria reconhecer a pessoa que chega sem
+    precisar de mais contexto.
+    """
+
+    DIARISTA = "diarista", "Diarista"
+    CUIDADOR = "cuidador", "Babá / cuidador(a)"
+    FAMILIAR = "familiar", "Familiar"
+    MOTORISTA = "motorista", "Motorista"
+    PRESTADOR = "prestador", "Prestador fixo"
+    OUTRO = "outro", "Outro"
 
 
 class StatusAutorizacaoPortaria(models.TextChoices):

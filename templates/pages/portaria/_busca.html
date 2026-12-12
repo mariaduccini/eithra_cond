@@ -21,7 +21,24 @@ Variáveis: termo; resultados (nome, contexto, iniciais, url).
 {% if resultados %}
   <div class="eithra-autorizador-lista">
     {% for item in resultados %}
-      {% if item.url %}
+      {% if item.cor %}
+        <div class="eithra-autorizador-opcao eithra-person-result eithra-liberacao-linha eithra-liberacao-{{ item.cor }}">
+          <a
+            class="eithra-liberacao-corpo"
+            href="{{ item.url }}"
+            aria-label="{{ item.nome }}, {{ item.contexto }}">
+            <span class="eithra-avatar" aria-hidden="true">{{ item.iniciais }}</span>
+            <span class="eithra-person-result-corpo">
+              <span class="eithra-person-result-nome">{{ item.nome }}</span>
+              <span class="eithra-person-result-contexto">{{ item.contexto }}</span>
+              <span class="eithra-liberacao-faixa">{{ item.faixa }}</span>
+            </span>
+          </a>
+          <a class="btn btn-sm btn-primary" href="{{ item.registrar_url }}">
+            <i class="bx bx-log-in" aria-hidden="true"></i>Registrar entrada
+          </a>
+        </div>
+      {% elif item.url %}
         <a
           class="eithra-autorizador-opcao eithra-person-result"
           href="{{ item.url }}"

@@ -14,18 +14,23 @@ a tela oferece a escolha, e o endereço diz qual — sempre conferido contra a
 lista autorizada. Não há condomínio guardado em sessão, cookie ou preferência.
 """
 import uuid
+from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import F, Prefetch
+from django.db.models import F, Prefetch, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.condominios import logo
 from apps.core.paginacao import paginar_do_pedido
+from apps.portaria.constants import DIAS_DA_LIBERACAO
+from apps.portaria.forms import LiberacaoPermanenteForm, PreferenciaUnidadeForm
+from apps.portaria.models import LiberacaoPermanente
 
 from . import services
 from .forms import (
@@ -198,6 +203,98 @@ def vincular_veiculo(request, pk):
     return redirect(_destino("comunidade:unidade", atual, pk=registro.pk))
 
 
+@login_required
+@require_POST
+def criar_liberacao(request, pk):
+    """Cadastra a liberação permanente de uma pessoa na unidade.
+
+    Quem cadastra é a gestão, a pedido do morador: a liberação guarda o que ele
+    pediu para a chegada e até quando vale. A portaria só segue a instrução.
+    """
+    base = _base_da_pagina(request)
+    atual = base["condominio_atual"]
+    _exigir_operacao(request, atual)
+    registro = _obter_ou_404(Unidade.objects.filter(condominio=atual), pk)
+    formulario = LiberacaoPermanenteForm(
+        request.POST, condominio=atual, unidade=registro
+    )
+    if not formulario.is_valid():
+        return _render_unidade(
+            request,
+            base,
+            registro,
+            formulario_liberacao=formulario,
+            modal="nova-liberacao",
+            status=400,
+        )
+    liberacao = formulario.save(commit=False)
+    liberacao.criado_por = request.user
+    liberacao.save()
+    messages.success(request, "Liberação permanente cadastrada.")
+    return redirect(_destino("comunidade:unidade", atual, pk=registro.pk))
+
+
+@login_required
+@require_POST
+def renovar_liberacao(request, pk):
+    """Estende a liberação por mais seis meses, a pedido do morador."""
+    base = _base_da_pagina(request)
+    atual = base["condominio_atual"]
+    _exigir_operacao(request, atual)
+    liberacao = _obter_ou_404(
+        LiberacaoPermanente.objects.filter(condominio=atual), pk
+    )
+    liberacao.ativa = True
+    liberacao.revogada_em = None
+    liberacao.valido_ate = timezone.localdate() + timedelta(days=DIAS_DA_LIBERACAO)
+    liberacao.save(update_fields=["ativa", "revogada_em", "valido_ate"])
+    messages.success(request, "Liberação renovada por mais seis meses.")
+    return redirect(_destino("comunidade:unidade", atual, pk=liberacao.unidade_id))
+
+
+@login_required
+@require_POST
+def encerrar_liberacao(request, pk):
+    """Encerra a liberação sem apagar o cadastro."""
+    base = _base_da_pagina(request)
+    atual = base["condominio_atual"]
+    _exigir_operacao(request, atual)
+    liberacao = _obter_ou_404(
+        LiberacaoPermanente.objects.filter(condominio=atual), pk
+    )
+    liberacao.ativa = False
+    liberacao.revogada_em = timezone.now()
+    liberacao.save(update_fields=["ativa", "revogada_em"])
+    messages.success(request, "Liberação encerrada.")
+    return redirect(_destino("comunidade:unidade", atual, pk=liberacao.unidade_id))
+
+
+@login_required
+@require_POST
+def salvar_preferencia(request, pk):
+    """Grava o que a unidade combinou com a portaria sobre entrega e interfone."""
+    base = _base_da_pagina(request)
+    atual = base["condominio_atual"]
+    _exigir_operacao(request, atual)
+    registro = _obter_ou_404(Unidade.objects.filter(condominio=atual), pk)
+    preferencia = getattr(registro, "preferencia_portaria", None)
+    formulario = PreferenciaUnidadeForm(request.POST, instance=preferencia)
+    if not formulario.is_valid():
+        return _render_unidade(
+            request,
+            base,
+            registro,
+            formulario_preferencia=formulario,
+            modal="preferencias",
+            status=400,
+        )
+    preferencia = formulario.save(commit=False)
+    preferencia.unidade = registro
+    preferencia.save()
+    messages.success(request, "Preferências da unidade salvas.")
+    return redirect(_destino("comunidade:unidade", atual, pk=registro.pk))
+
+
 def _render_unidades(
     request, *, formulario_criacao=None, item_edicao=None, modal=None, status=200
 ):
@@ -228,6 +325,8 @@ def _render_unidade(
     formulario_unidade=None,
     formulario_pessoa=None,
     formulario_veiculo=None,
+    formulario_liberacao=None,
+    formulario_preferencia=None,
     modal=None,
     status=200,
 ):
@@ -260,6 +359,13 @@ def _render_unidade(
         or VinculoPessoaUnidadeForm(condominio=atual, unidade=registro),
         "formulario_veiculo": formulario_veiculo
         or VinculoVeiculoUnidadeForm(condominio=atual, unidade=registro),
+        "liberacoes": _liberacoes_para_tela(registro),
+        "formulario_liberacao": formulario_liberacao
+        or LiberacaoPermanenteForm(condominio=atual, unidade=registro),
+        "formulario_preferencia": formulario_preferencia
+        or PreferenciaUnidadeForm(
+            instance=getattr(registro, "preferencia_portaria", None)
+        ),
         "modal_aberto": modal,
     }
     return render(request, "pages/comunidade/unidade.html", contexto, status=status)
@@ -957,7 +1063,9 @@ def _unidades_para_tela(condominio, termo="", pedido=None):
     """A página de unidades do condomínio, como a lista precisa dela.
 
     Quem está ligado à unidade hoje vem no mesmo carregamento da lista — é uma
-    conta derivada dos vínculos vigentes, não uma coluna guardada.
+    conta derivada dos vínculos vigentes, não uma coluna guardada. Com
+    ``vencendo=1`` no pedido, a lista se restringe às unidades com liberação da
+    portaria vencendo nos próximos quinze dias: é o destino do aviso do painel.
     """
     unidades = (
         Unidade.objects.filter(condominio=condominio)
@@ -970,8 +1078,15 @@ def _unidades_para_tela(condominio, termo="", pedido=None):
                 ),
             )
         )
-        .order_by("bloco_torre", "identificador")
     )
+    if pedido is not None and pedido.get("vencendo") == "1":
+        hoje = timezone.localdate()
+        unidades = unidades.filter(
+            liberacoes_permanentes__ativa=True,
+            liberacoes_permanentes__valido_ate__gte=hoje,
+            liberacoes_permanentes__valido_ate__lte=hoje + timedelta(days=15),
+        ).distinct()
+    unidades = unidades.order_by("bloco_torre", "identificador")
     pagina = paginar_do_pedido(unidades, pedido)
     pagina.itens = [
         {
@@ -1005,6 +1120,33 @@ def _unidade_para_tela(unidade) -> dict:
         "atualizada_em": unidade.atualizado_em,
         **_situacao(unidade.ativa, ativo_texto="Ativa", inativo_texto="Inativa"),
     }
+
+
+DIAS_ABREVIADOS = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
+
+
+def _dias_em_texto(dias) -> str:
+    """Os dias da liberação como a gestão os lê; vazio significa todos os dias."""
+    return ", ".join(DIAS_ABREVIADOS[int(dia)] for dia in dias or [])
+
+
+def _liberacoes_para_tela(unidade) -> list:
+    """As liberações permanentes ativas da unidade, com a cor de agora."""
+    agora = timezone.localtime()
+    return [
+        {
+            "pk": liberacao.pk,
+            "nome": liberacao.nome,
+            "relacao": liberacao.get_relacao_display(),
+            "dias_texto": _dias_em_texto(liberacao.dias_semana),
+            "instrucao": liberacao.get_instrucao_chegada_display(),
+            "valido_ate": liberacao.valido_ate,
+            "cor": liberacao.vale_agora(agora),
+        }
+        for liberacao in LiberacaoPermanente.objects.filter(
+            unidade=unidade, ativa=True
+        ).order_by("nome")
+    ]
 
 
 def _pessoas_para_tela(condominio, termo="", pedido=None):

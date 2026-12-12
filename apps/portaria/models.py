@@ -15,10 +15,12 @@ from apps.condominios.models import Condominio, somente_digitos
 
 from .constants import (
     EventoAcessoPortaria,
+    InstrucaoChegada,
     InstrucaoEntrega,
     MeioAutorizacaoPortaria,
     NaturezaObjetoCorreios,
     OrigemPortaria,
+    RelacaoLiberado,
     StatusAutorizacaoPortaria,
     TIPOS_DE_ENTREGA,
     TipoAcessoPortaria,
@@ -298,6 +300,177 @@ class AutorizacaoPortaria(models.Model):
     @property
     def autorizador_para_exibir(self) -> str:
         return _nome_da_pessoa(self.autorizador_pessoa) or self.autorizador_nome
+
+
+class LiberacaoPermanente(models.Model):
+    """Alguém que a gestão liberou para entrar na unidade sem ser esperado.
+
+    A liberação não é um acesso nem uma autorização de janela: é o cadastro do
+    que foi combinado com o morador — quem é, em quais dias e horas pode
+    chegar, até quando vale e o que a portaria deve fazer quando a pessoa
+    aparecer. Quem cadastra é a gestão; a portaria segue a instrução.
+
+    O documento é guardado só com os quatro últimos dígitos, para a portaria
+    conferir sem nunca ver o documento inteiro.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="liberacoes_permanentes",
+        verbose_name="Condomínio",
+    )
+    unidade = models.ForeignKey(
+        Unidade,
+        on_delete=models.PROTECT,
+        related_name="liberacoes_permanentes",
+        verbose_name="Unidade",
+    )
+    pessoa = models.ForeignKey(
+        Pessoa,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="liberacoes_permanentes",
+        verbose_name="Pessoa conhecida",
+    )
+    nome = models.CharField("Nome", max_length=180)
+    relacao = models.CharField(
+        "Relação",
+        max_length=20,
+        choices=RelacaoLiberado.choices,
+        default=RelacaoLiberado.OUTRO,
+    )
+    documento_final = models.CharField(
+        "Final do documento",
+        max_length=4,
+        blank=True,
+        default="",
+        help_text="Só os quatro últimos dígitos; a portaria nunca vê o documento inteiro.",
+    )
+    telefone = models.CharField("Telefone", max_length=20, blank=True, default="")
+    dias_semana = models.JSONField(
+        "Dias da semana",
+        default=list,
+        blank=True,
+        help_text="0 a 6, com segunda no 0. Vazio significa todos os dias.",
+    )
+    hora_inicio = models.TimeField("A partir de", null=True, blank=True)
+    hora_fim = models.TimeField("Até", null=True, blank=True)
+    valido_ate = models.DateField("Válida até")
+    instrucao_chegada = models.CharField(
+        "Quando chegar",
+        max_length=12,
+        choices=InstrucaoChegada.choices,
+        default=InstrucaoChegada.INTERFONAR_ANTES,
+    )
+    autorizado_por_nome = models.CharField(
+        "Autorizado por", max_length=180, blank=True, default=""
+    )
+    meio = models.CharField(
+        "Como foi pedido",
+        max_length=20,
+        choices=[
+            ("email", "E-mail"),
+            ("whatsapp", "WhatsApp"),
+            ("presencial", "Presencial"),
+            ("interfone", "Interfone"),
+            ("telefone", "Telefone"),
+        ],
+        default="email",
+    )
+    observacao = models.CharField("Observação", max_length=300, blank=True, default="")
+    ativa = models.BooleanField("Ativa", default=True)
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="+",
+        verbose_name="Cadastrada por",
+    )
+    criado_em = models.DateTimeField("Cadastrada em", auto_now_add=True)
+    revogada_em = models.DateTimeField("Revogada em", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Liberação permanente"
+        verbose_name_plural = "Liberações permanentes"
+        ordering = ("nome",)
+        indexes = [
+            models.Index(
+                fields=["unidade", "ativa"], name="portaria_liberacao_unid_idx"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.nome} ({self.get_relacao_display()})"
+
+    def save(self, *args, **kwargs):
+        self.nome = _texto(self.nome)
+        self.documento_final = somente_digitos(self.documento_final)[:4]
+        self.telefone = somente_digitos(self.telefone)
+        self.dias_semana = sorted(
+            {int(d) for d in (self.dias_semana or []) if 0 <= int(d) <= 6}
+        )
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        erros = {}
+        if not _texto(self.nome):
+            erros["nome"] = "Informe quem está liberado."
+        if self.hora_inicio and self.hora_fim and self.hora_fim < self.hora_inicio:
+            erros["hora_fim"] = "O fim não pode ser antes do início."
+        if self.unidade_id and self.unidade.condominio_id != self.condominio_id:
+            erros["unidade"] = "A unidade escolhida não é deste condomínio."
+        if erros:
+            raise ValidationError(erros)
+
+    def vale_agora(self, agora=None) -> str:
+        """'verde' dentro do dia/horário e da validade; 'amarelo' fora do dia/horário; 'cinza' vencida/inativa."""
+        agora = timezone.localtime(agora)
+        if not self.ativa or self.valido_ate < agora.date():
+            return "cinza"
+        if self.dias_semana and agora.weekday() not in self.dias_semana:
+            return "amarelo"
+        if (
+            self.hora_inicio
+            and self.hora_fim
+            and not (self.hora_inicio <= agora.time() <= self.hora_fim)
+        ):
+            return "amarelo"
+        return "verde"
+
+
+class PreferenciaUnidade(models.Model):
+    """Como a unidade quer que a portaria trate as entregas e os interfones.
+
+    É a preferência que a gestão mantém a pedido do morador: a instrução padrão
+    da entrega, a janela em que não se deve interfonar e o recado fixo para quem
+    chega.
+    """
+
+    unidade = models.OneToOneField(
+        Unidade,
+        on_delete=models.CASCADE,
+        related_name="preferencia_portaria",
+        verbose_name="Unidade",
+    )
+    entrega_padrao = models.CharField(
+        "Instrução padrão da entrega",
+        max_length=24,
+        choices=InstrucaoEntrega.choices,
+        blank=True,
+        default="",
+    )
+    nao_interfonar_de = models.TimeField("Não interfonar a partir de", null=True, blank=True)
+    nao_interfonar_ate = models.TimeField("Não interfonar até", null=True, blank=True)
+    recado_fixo = models.CharField("Recado fixo", max_length=200, blank=True, default="")
+
+    class Meta:
+        verbose_name = "Preferência da unidade"
+        verbose_name_plural = "Preferências das unidades"
+
+    def __str__(self) -> str:
+        return f"Preferências de {self.unidade}"
 
 
 class AcessoPortariaQuerySet(models.QuerySet):

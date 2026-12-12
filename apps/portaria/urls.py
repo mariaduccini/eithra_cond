@@ -16,6 +16,16 @@ urlpatterns = [
     ),
     path("autorizadores/", views.buscar_autorizador, name="buscar_autorizador"),
     path("busca/", views.buscar_portaria, name="buscar_portaria"),
+    path(
+        "unidades/<uuid:pk>/ficha/",
+        views.ficha_unidade,
+        name="ficha_unidade",
+    ),
+    path(
+        "encomenda/codigo/",
+        views.guardar_codigo_entrega,
+        name="guardar_codigo_entrega",
+    ),
     path("esperados/registrar/", views.criar_esperado, name="criar_esperado"),
     path(
         "esperados/destinatario/",

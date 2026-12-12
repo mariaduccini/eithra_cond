@@ -175,6 +175,29 @@
         {% endif %}
       </div>
     {% else %}
+      {% if codigo_a_guardar %}
+        {% comment %}
+          O código foi lido na etiqueta e ainda não está no cadastro. Guardá-lo
+          é um toque, e a portaria deixa de perguntar de novo nas próximas
+          encomendas desta pessoa.
+        {% endcomment %}
+        <div class="alert alert-info d-flex align-items-center gap-3" role="status">
+          <i class="bx bx-package icon-md" aria-hidden="true"></i>
+          <div class="flex-grow-1">
+            Código de entrega de {{ codigo_a_guardar.pessoa }}:
+            <strong>{{ codigo_a_guardar.codigo }}</strong>
+          </div>
+          <form method="post" action="{% url 'portaria:guardar_codigo_entrega' %}" class="mb-0">
+            {% csrf_token %}
+            <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+            <input type="hidden" name="pessoa" value="{{ codigo_a_guardar.pessoa.pk }}">
+            <input type="hidden" name="codigo" value="{{ codigo_a_guardar.codigo }}">
+            <button type="submit" class="btn btn-sm btn-primary">
+              <i class="bx bx-save" aria-hidden="true"></i>Guardar este código para as próximas
+            </button>
+          </form>
+        </div>
+      {% endif %}
       <div class="eithra-portaria-barra">
         <div class="eithra-portaria-barra-busca">
           <div class="eithra-busca" role="search">
@@ -1078,6 +1101,22 @@
               </label>
             {% endfor %}
           </div>
+
+          {% comment %}
+            O código que a etiqueta trouxer, quando houver. Não é exigido: serve
+            para o cadastro da pessoa guardar o código e a portaria parar de
+            perguntar nas próximas encomendas.
+          {% endcomment %}
+          <h6 class="eithra-portaria-secao-titulo-grande mt-4 mb-2">Código de entrega</h6>
+          <input
+            type="text"
+            class="form-control"
+            id="encomenda-codigo"
+            name="codigo"
+            maxlength="10"
+            autocomplete="off"
+            placeholder="Código da etiqueta, quando houver"
+            aria-label="Código de entrega">
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>

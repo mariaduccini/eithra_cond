@@ -51,6 +51,7 @@ from .constants import (
     StatusAutorizacaoPortaria,
     TipoAcessoPortaria,
 )
+from .ficha import ficha_da_unidade, liberacao_por_nome
 from .forms import (
     TIPOS_DE_RESIDENTE,
     AutorizacaoPortariaForm,
@@ -67,12 +68,14 @@ from .models import (
     AcessoPortaria,
     AutorizacaoPortaria,
     HistoricoAcessoPortaria,
+    LiberacaoPermanente,
     PassagemDeTurno,
 )
 from .permissoes import (
     condominios_para_ver,
     pode_operar_portaria,
     pode_ver_passagens,
+    pode_ver_portaria,
 )
 from .services import (
     ErroDePortaria,
@@ -144,6 +147,25 @@ def buscar_portaria(request):
         request,
         "pages/portaria/_busca.html",
         {"termo": termo, "resultados": _resultados_da_portaria(condominio, termo)},
+    )
+
+
+@login_required
+def ficha_unidade(request, pk):
+    """A ficha da unidade: o que a portaria precisa saber sem perguntar.
+
+    Carregada pela busca, é leitura e não cadastro: quem vê a portaria pode
+    lê-la, e nada aqui executa consequência por si.
+    """
+    condominios = _condominios_para_ver(request)
+    condominio = _condominio_atual(request, condominios)
+    if not pode_ver_portaria(request.user, condominio):
+        raise PermissionDenied("Esta pessoa não vê a portaria deste condomínio.")
+    unidade = _obter_ou_404(Unidade.objects.do_condominio(condominio), pk)
+    return render(
+        request,
+        "pages/portaria/_ficha_unidade.html",
+        {"unidade": unidade, "ficha": ficha_da_unidade(condominio, unidade)},
     )
 
 
@@ -273,17 +295,18 @@ def chegou_encomenda(request):
         messages.warning(request, str(erro))
 
     avisos, _sem_whatsapp = _avisos_da_entrega(acesso)
+    sufixo_codigo = _sufixo_do_codigo(request, condominio, unidade)
     if not avisos:
         messages.success(
             request, "Encomenda registrada. Sem WhatsApp autorizado nesta unidade."
         )
-        return redirect(_destino("portaria:painel", condominio))
+        return redirect(f"{_destino('portaria:painel', condominio)}{sufixo_codigo}")
     if len(avisos) > 1:
         nomes = ", ".join(aviso["primeiro_nome"] for aviso in avisos)
         messages.success(
             request, f"Encomenda registrada. Avisar por WhatsApp: {nomes}."
         )
-        return redirect(_destino("portaria:painel", condominio))
+        return redirect(f"{_destino('portaria:painel', condominio)}{sufixo_codigo}")
     aviso = avisos[0]
     messages.success(
         request,
@@ -291,8 +314,76 @@ def chegou_encomenda(request):
     )
     return redirect(
         f"{_destino('portaria:painel', condominio)}"
-        f"&avisar={acesso.pk}&pessoa={aviso['pessoa_id']}"
+        f"&avisar={acesso.pk}&pessoa={aviso['pessoa_id']}{sufixo_codigo}"
     )
+
+
+@login_required
+@require_POST
+def guardar_codigo_entrega(request):
+    """Guarda o código de entrega no cadastro da pessoa.
+
+    O código é da pessoa, e fica: na próxima encomenda a portaria já o mostra,
+    em vez de perguntar de novo. Quem manda no código é o cadastro, não a tela.
+    """
+    condominio = _condominio_para_operar(request)
+    pessoa_id = (request.POST.get("pessoa") or "").strip()
+    codigo = (request.POST.get("codigo") or "").strip()[:10]
+    pessoa = (
+        Pessoa.objects.do_condominio(condominio).filter(pk=pessoa_id).first()
+        if _eh_uuid(pessoa_id)
+        else None
+    )
+    if pessoa is None or not codigo:
+        messages.error(request, "Não foi possível guardar o código de entrega.")
+        return redirect(_destino("portaria:painel", condominio))
+    pessoa.codigo_entrega = codigo
+    pessoa.save(update_fields=["codigo_entrega"])
+    messages.success(request, f"Código de entrega de {pessoa} guardado.")
+    return redirect(_destino("portaria:painel", condominio))
+
+
+def _sufixo_do_codigo(request, condominio, unidade) -> str:
+    """O pedido para guardar o código, quando houver um novo e uma pessoa certa."""
+    codigo = (request.POST.get("codigo") or "").strip()
+    if not codigo:
+        return ""
+    pessoa = _pessoa_do_codigo(request, condominio, unidade)
+    if pessoa is None or pessoa.codigo_entrega:
+        return ""
+    return f"&guardar_codigo={quote(codigo)}&codigo_pessoa={pessoa.pk}"
+
+
+def _pessoa_do_codigo(request, condominio, unidade):
+    """A pessoa a quem o código de entrega pertence.
+
+    O código é da pessoa, não da unidade: quando a chegada já disse quem recebe,
+    é ela; sem isso, só cabe oferecer o código se a unidade tiver um morador só
+    — escolher por conta própria seria adivinhar.
+    """
+    if unidade is None or not getattr(unidade, "pk", None):
+        return None
+    valor = (request.POST.get("pessoa") or "").strip()
+    moradores = list(unidade.pessoas_atuais())
+    if _eh_uuid(valor):
+        for pessoa in moradores:
+            if str(pessoa.pk) == valor:
+                return pessoa
+    if len(moradores) == 1:
+        return moradores[0]
+    return None
+
+
+def _codigo_a_guardar(request, condominio):
+    """O código novo que a tela oferece guardar depois de registrar a encomenda."""
+    codigo = (request.GET.get("guardar_codigo") or "").strip()
+    pessoa_id = (request.GET.get("codigo_pessoa") or "").strip()
+    if not codigo or not _eh_uuid(pessoa_id):
+        return None
+    pessoa = Pessoa.objects.do_condominio(condominio).filter(pk=pessoa_id).first()
+    if pessoa is None:
+        return None
+    return {"codigo": codigo, "pessoa": pessoa}
 
 
 def _unidade_da_encomenda(request, condominio):
@@ -1694,6 +1785,28 @@ def _aba(request) -> str:
     return escolhida if escolhida in ABAS_DA_PORTARIA else "painel"
 
 
+def _chegada_da_liberacao(request, condominio):
+    """O registro de chegada já com o que a liberação disse: nome e unidade.
+
+    A portaria não pergunta de novo o que já sabe: a pessoa é a liberada e o
+    destino é a unidade por onde ela responde. O resto do fluxo continua igual.
+    """
+    unidade_id = (request.GET.get("unidade") or "").strip()
+    if not _eh_uuid(unidade_id):
+        return None
+    unidade = Unidade.objects.do_condominio(condominio).filter(pk=unidade_id).first()
+    if unidade is None:
+        return None
+    return ChegadaNaoPrevistaForm(
+        condominio=condominio,
+        initial={
+            "unidade": unidade,
+            "nome": (request.GET.get("nome") or "").strip(),
+            "motivo": (request.GET.get("motivo") or "").strip(),
+        },
+    )
+
+
 def _render_painel(
     request,
     *,
@@ -1721,6 +1834,12 @@ def _render_painel(
         item_retirada = _item_da_retirada(request, atual)
         if item_retirada is not None:
             modal = "entregue"
+    # A busca e a ficha abrem o registro de chegada já preenchido: quem chega
+    # como liberação permanente não é esperado, mas a portaria já sabe quem é e
+    # para onde vai — o resto do fluxo segue igual.
+    if modal is None and request.GET.get("abrir") == "chegada":
+        modal = "chegada"
+        formulario_chegada = formulario_chegada or _chegada_da_liberacao(request, atual)
     # Enquanto a leitura espera uma resposta, o campo volta vazio e pergunta:
     # é a própria pergunta que ocupa o lugar do relato, sem histórico.
     campo_do_relato = relato
@@ -1776,6 +1895,9 @@ def _render_painel(
         "transportadoras": TRANSPORTADORAS_DE_ENTREGA,
         "instrucoes_de_entrega": InstrucaoEntrega.choices,
         "erro_encomenda": erro_encomenda,
+        # O código de entrega que acabou de ser lido e ainda não está no
+        # cadastro: a tela oferece guardá-lo, em vez de pedir de novo amanhã.
+        "codigo_a_guardar": _codigo_a_guardar(request, atual),
         # A encomenda acabou de ser registrada e há um morador a avisar: o
         # painel volta com o toque pronto. O JS abre o mesmo aviso da linha da
         # entrega, para que o histórico registre quem foi avisado.
@@ -2913,10 +3035,16 @@ def _unidade_escolhida(formulario, condominio):
 
     Quando a portaria reenvia o formulário por causa de outro erro, quem vai
     autorizar continua escolhido: a tela só precisa voltar a dizer qual é a
-    unidade, em vez de pedir a mesma informação outra vez.
+    unidade, em vez de pedir a mesma informação outra vez. Antes de qualquer
+    envio, vale o que já veio preenchido — a chegada aberta por uma liberação.
     """
-    if formulario is None or not formulario.is_bound:
+    if formulario is None:
         return None
+    if not formulario.is_bound:
+        escolhida = formulario.initial.get("unidade")
+        if escolhida is None or not getattr(escolhida, "pk", None):
+            return None
+        return escolhida
     valor = formulario.data.get("unidade")
     if not valor or not _eh_uuid(valor):
         return None
@@ -3033,7 +3161,16 @@ def _resultados_da_portaria(condominio, termo):
     itens = []
     vistos = set()
 
-    def acrescentar(chave, nome, contexto, destino=None):
+    def acrescentar(
+        chave,
+        nome,
+        contexto,
+        destino=None,
+        cor=None,
+        unidade_pk=None,
+        registrar=None,
+        faixa=None,
+    ):
         if not nome or chave in vistos:
             return
         vistos.add(chave)
@@ -3043,6 +3180,10 @@ def _resultados_da_portaria(condominio, termo):
                 "contexto": contexto,
                 "iniciais": _iniciais(nome),
                 "url": destino,
+                "cor": cor,
+                "unidade_pk": unidade_pk,
+                "registrar_url": registrar,
+                "faixa": faixa,
             }
         )
 
@@ -3055,6 +3196,22 @@ def _resultados_da_portaria(condominio, termo):
             "Dentro agora · %s · %s"
             % (acesso.get_tipo_acesso_display().lower(), acesso.destino_para_exibir),
             _destino_do_historico(condominio, acesso.nome_para_exibir),
+        )
+    for liberacao in liberacao_por_nome(condominio, termo, agora):
+        registro = liberacao["registro"]
+        # A liberação permanente não é visita nem espera: é quem pode entrar
+        # sem ser aguardado. A linha diz o que fazer quando a pessoa chegar —
+        # verde, amarelo ou cinza — e leva à ficha da unidade por onde ela
+        # responde.
+        acrescentar(
+            ("liberacao", registro.pk),
+            registro.nome,
+            "Liberado · %s · %s" % (liberacao["relacao"], liberacao["instrucao"]),
+            _destino_da_ficha(condominio, registro.unidade_id),
+            cor=liberacao["cor"],
+            unidade_pk=str(registro.unidade_id),
+            registrar=_destino_de_registrar_chegada(condominio, registro),
+            faixa=liberacao["faixa"],
         )
     for esperado in achados["esperados"]:
         # A revisão da autorização já existe na tela: o clique só a abre.
@@ -3124,6 +3281,27 @@ def _destino_do_historico(condominio, termo):
     """O histórico já procura por nome, unidade e placa: a busca só aponta."""
     return _endereco_do_painel(
         {"aba": "historico", "q": termo, "condominio": condominio.pk}
+    )
+
+
+def _destino_da_ficha(condominio, unidade_id):
+    """A ficha da unidade é a leitura da portaria sobre ela."""
+    return "%s?%s" % (
+        reverse("portaria:ficha_unidade", args=[unidade_id]),
+        urlencode({"condominio": condominio.pk}),
+    )
+
+
+def _destino_de_registrar_chegada(condominio, liberacao):
+    """O registro de chegada já aberto e preenchido para quem é liberado."""
+    return _endereco_do_painel(
+        {
+            "abrir": "chegada",
+            "unidade": str(liberacao.unidade_id),
+            "nome": liberacao.nome,
+            "motivo": "liberação permanente",
+            "condominio": condominio.pk,
+        }
     )
 
 

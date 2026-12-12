@@ -21,7 +21,7 @@ tela acrescenta é a ação e a ordem.
 from __future__ import annotations
 
 from datetime import date, timedelta
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from django.db.models import Q
 from django.urls import reverse
@@ -33,6 +33,7 @@ from apps.demandas.models import Demanda
 from apps.estoque.models import ItemEstoque
 from apps.governanca.vencimentos import vencimentos_proximos
 from apps.manutencoes.atencao import TipoAtencao, obter_atencoes_de_manutencoes
+from apps.portaria.models import LiberacaoPermanente
 from apps.rotinas.constants import SITUACOES_PENDENTES
 from apps.rotinas.models import ExecucaoRotina
 
@@ -86,6 +87,7 @@ def precisa_de_voce(usuario, condominio, hoje):
         # demanda, e vence o empate com a exceção pela mesma ação "Decidir".
         *_dos_acionamentos_da_portaria(condominio, hoje),
         *_dos_vencimentos_vencidos(condominio, hoje),
+        *_das_liberacoes_vencendo(condominio, hoje),
         *_das_excecoes(usuario, condominio, hoje),
         *_das_demandas_do_dia(condominio, hoje),
         *_das_manutencoes(usuario, condominio, hoje),
@@ -301,6 +303,55 @@ def _dos_vencimentos_vencidos(condominio, hoje):
             )
         )
     return linhas
+
+
+def _das_liberacoes_vencendo(condominio, hoje):
+    """As liberações permanentes da portaria que vencem nos próximos quinze dias.
+
+    Renovar é decisão da gestão, a pedido do morador: a portaria não renova
+    sozinha. As liberações da mesma janela viram uma linha só, com a contagem —
+    o endereço leva à unidade quando é uma só, e à lista filtrada quando são
+    várias.
+    """
+    limite = hoje + timedelta(days=15)
+    liberacoes = LiberacaoPermanente.objects.filter(
+        condominio=condominio,
+        ativa=True,
+        valido_ate__gte=hoje,
+        valido_ate__lte=limite,
+    )
+    quantidade = liberacoes.count()
+    if not quantidade:
+        return []
+    unidades = list(liberacoes.values_list("unidade_id", flat=True).distinct())
+    if len(unidades) == 1:
+        url = "%s?%s" % (
+            reverse("comunidade:unidade", args=[unidades[0]]),
+            urlencode({"condominio": condominio.pk}),
+        )
+    else:
+        url = "%s?%s" % (
+            reverse("comunidade:unidades"),
+            urlencode({"condominio": condominio.pk, "vencendo": "1"}),
+        )
+    titulo = (
+        "1 liberação da portaria vence em breve"
+        if quantidade == 1
+        else "%d liberações da portaria vencem em breve" % quantidade
+    )
+    return [
+        _linha(
+            tipo="Liberação",
+            pk=condominio.pk,
+            titulo=titulo,
+            local="Portaria",
+            quando="em até 15 dias",
+            atrasado=False,
+            acao="Renovar",
+            url=url,
+            dias=15,
+        )
+    ]
 
 
 def _das_excecoes(usuario, condominio, hoje):

@@ -14,6 +14,7 @@ from apps.comunidade.models import (
 )
 
 from .constants import (
+    DIAS_DA_LIBERACAO,
     ESCOLHAS_DE_TIPO_EM_USO,
     InstrucaoEntrega,
     MeioAutorizacaoPortaria,
@@ -21,11 +22,24 @@ from .constants import (
     StatusAutorizacaoPortaria,
     TipoAcessoPortaria,
 )
-from .models import AutorizacaoPortaria
+from .models import AutorizacaoPortaria, LiberacaoPermanente, PreferenciaUnidade
 
 TEXTO = {"class": "form-control"}
 SELECAO = {"class": "form-select"}
 DATA_HORA = {"class": "form-control", "type": "datetime-local"}
+DATA = {"class": "form-control", "type": "date"}
+HORA = {"class": "form-control", "type": "time"}
+
+# Os dias da liberação, com segunda no zero — a mesma convenção do modelo.
+DIAS_DA_SEMANA = (
+    (0, "seg"),
+    (1, "ter"),
+    (2, "qua"),
+    (3, "qui"),
+    (4, "sex"),
+    (5, "sáb"),
+    (6, "dom"),
+)
 
 # A empresa do prestador é texto livre — não há cadastro prévio e a portaria não
 # bloqueia a passagem de quem não está na base. O campo continua sendo o mesmo;
@@ -479,3 +493,102 @@ class VerificarAutorizacaoForm(forms.Form):
         ) and not dados.get("autorizador_pessoa"):
             dados["autorizador_nome"] = ""
         return dados
+
+
+class LiberacaoPermanenteForm(forms.ModelForm):
+    """A liberação permanente que a gestão cadastra a pedido do morador.
+
+    Não é uma autorização de janela: é o cadastro do combinado — quem é, em
+    quais dias e horas pode chegar, até quando vale e o que a portaria deve
+    fazer quando a pessoa aparecer. A unidade e o condomínio vêm da tela e não
+    viram pergunta; o prazo nasce em seis meses e pode ser trocado.
+    """
+
+    passo = forms.CharField(required=False, widget=forms.HiddenInput)
+    dias_semana = forms.MultipleChoiceField(
+        label="Dias da semana",
+        required=False,
+        choices=DIAS_DA_SEMANA,
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
+        help_text="Sem escolha, a liberação vale todos os dias.",
+    )
+
+    class Meta:
+        model = LiberacaoPermanente
+        fields = (
+            "nome",
+            "relacao",
+            "documento_final",
+            "telefone",
+            "dias_semana",
+            "hora_inicio",
+            "hora_fim",
+            "valido_ate",
+            "instrucao_chegada",
+            "autorizado_por_nome",
+            "meio",
+            "observacao",
+        )
+        widgets = {
+            "nome": forms.TextInput(
+                attrs={**TEXTO, "placeholder": "Nome de quem está liberado"}
+            ),
+            "relacao": forms.Select(attrs=SELECAO),
+            "documento_final": forms.TextInput(
+                attrs={**TEXTO, "placeholder": "4 últimos dígitos", "maxlength": "4"}
+            ),
+            "telefone": forms.TextInput(attrs={**TEXTO, "placeholder": "Telefone"}),
+            "hora_inicio": forms.TimeInput(attrs=HORA),
+            "hora_fim": forms.TimeInput(attrs=HORA),
+            "valido_ate": forms.DateInput(attrs=DATA),
+            "instrucao_chegada": forms.Select(attrs=SELECAO),
+            "autorizado_por_nome": forms.TextInput(
+                attrs={**TEXTO, "placeholder": "Nome de quem pediu a liberação"}
+            ),
+            "meio": forms.Select(attrs=SELECAO),
+            "observacao": forms.Textarea(attrs={**TEXTO, "rows": 2}),
+        }
+
+    def __init__(self, *args, condominio=None, unidade=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["valido_ate"].required = False
+        if not self.instance.pk:
+            self.fields["valido_ate"].initial = _daqui_a(DIAS_DA_LIBERACAO).isoformat()
+        if condominio is not None:
+            self.instance.condominio = condominio
+        if unidade is not None:
+            self.instance.unidade = unidade
+
+    def clean_valido_ate(self):
+        """O prazo padrão é de seis meses; quem informar outro, vale o informado."""
+        return self.cleaned_data.get("valido_ate") or _daqui_a(DIAS_DA_LIBERACAO)
+
+    def clean_dias_semana(self):
+        return sorted({int(dia) for dia in (self.cleaned_data.get("dias_semana") or [])})
+
+
+class PreferenciaUnidadeForm(forms.ModelForm):
+    """O que a unidade combinou com a portaria sobre entrega e interfone."""
+
+    class Meta:
+        model = PreferenciaUnidade
+        fields = (
+            "entrega_padrao",
+            "nao_interfonar_de",
+            "nao_interfonar_ate",
+            "recado_fixo",
+        )
+        widgets = {
+            "entrega_padrao": forms.Select(attrs=SELECAO),
+            "nao_interfonar_de": forms.TimeInput(attrs=HORA),
+            "nao_interfonar_ate": forms.TimeInput(attrs=HORA),
+            "recado_fixo": forms.TextInput(
+                attrs={**TEXTO, "placeholder": "Recado fixo para a portaria"}
+            ),
+        }
+
+
+def _daqui_a(dias: int):
+    """A data de hoje somada a um número de dias, no fuso local."""
+    hoje = timezone.localdate()
+    return hoje + timedelta(days=dias)

@@ -400,6 +400,16 @@ class Pessoa(models.Model):
         ),
     )
     email = models.EmailField("E-mail", blank=True, default="")
+    codigo_entrega = models.CharField(
+        "Código de entrega",
+        max_length=10,
+        blank=True,
+        default="",
+        help_text=(
+            "Código que a pessoa usa para retirar encomendas. Fica no cadastro "
+            "para a portaria mostrar na hora, sem perguntar de novo."
+        ),
+    )
     documento = models.CharField(
         "CPF ou CNPJ",
         max_length=20,

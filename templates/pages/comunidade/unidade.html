@@ -236,6 +236,82 @@
     </div>
   </div>
 
+  {% comment %}
+    A seção da portaria: quem a gestão liberou para entrar sem ser esperado e o
+    que a unidade combinou sobre entrega e interfone. É cadastro da gestão, a
+    pedido do morador — a portaria só lê e segue.
+  {% endcomment %}
+  <div class="card mt-4">
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <h2 class="h6 mb-0">Portaria</h2>
+      {% if pode_operar %}
+        <div class="d-flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="btn btn-label-secondary btn-sm"
+            data-bs-toggle="modal"
+            data-bs-target="#preferencias-unidade">
+            <i class="bx bx-cog me-1" aria-hidden="true"></i> Preferências
+          </button>
+          <button
+            type="button"
+            class="btn btn-label-primary btn-sm"
+            data-bs-toggle="modal"
+            data-bs-target="#nova-liberacao">
+            <i class="bx bx-plus me-1" aria-hidden="true"></i> Nova liberação
+          </button>
+        </div>
+      {% endif %}
+    </div>
+    {% if liberacoes %}
+      <ul class="list-group list-group-flush">
+        {% for liberacao in liberacoes %}
+          <li class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2 eithra-liberacao-{{ liberacao.cor }}">
+            <div>
+              <div class="fw-medium">{{ liberacao.nome }}</div>
+              <div class="text-body-secondary small">
+                {{ liberacao.relacao }}
+                · {% if liberacao.dias_texto %}{{ liberacao.dias_texto }}{% else %}todos os dias{% endif %}
+                · {{ liberacao.instrucao }}
+                · até {{ liberacao.valido_ate|date:"d/m/Y" }}
+              </div>
+            </div>
+            {% if pode_operar %}
+              <div class="d-flex gap-1">
+                <form method="post" action="{% url 'comunidade:renovar_liberacao' liberacao.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                  <button
+                    type="submit"
+                    class="btn btn-icon btn-text-primary rounded-pill"
+                    title="Renovar +6 meses"
+                    aria-label="Renovar a liberação de {{ liberacao.nome }}">
+                    <i class="bx bx-refresh" aria-hidden="true"></i>
+                  </button>
+                </form>
+                <form method="post" action="{% url 'comunidade:encerrar_liberacao' liberacao.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                  <button
+                    type="submit"
+                    class="btn btn-icon btn-text-warning rounded-pill"
+                    title="Encerrar liberação"
+                    aria-label="Encerrar a liberação de {{ liberacao.nome }}">
+                    <i class="bx bx-block" aria-hidden="true"></i>
+                  </button>
+                </form>
+              </div>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="card-body">
+        <p class="text-body-secondary mb-0">Nenhuma liberação permanente ativa.</p>
+      </div>
+    {% endif %}
+  </div>
+
   {% if pode_operar %}
     <div
       class="modal fade{% if modal_aberto == 'editar' %} show{% endif %}"
@@ -371,6 +447,110 @@
               Cancelar
             </button>
             <button type="submit" class="btn btn-primary">Relacionar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div
+      class="modal fade{% if modal_aberto == 'nova-liberacao' %} show{% endif %}"
+      id="nova-liberacao"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="nova-liberacao-titulo"
+      aria-hidden="{% if modal_aberto == 'nova-liberacao' %}false{% else %}true{% endif %}"
+      {% if modal_aberto == 'nova-liberacao' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form
+          class="modal-content"
+          method="post"
+          action="{% url 'comunidade:criar_liberacao' unidade.pk %}"
+          novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+          <div class="modal-header">
+            <h5 class="modal-title" id="nova-liberacao-titulo">Nova liberação permanente</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            {% include "pages/cadastros/_campo.html" with campo=formulario_liberacao.nome %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_liberacao.relacao %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_liberacao.documento_final %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_liberacao.telefone %}
+            <div class="mb-6">
+              <label class="form-label">{{ formulario_liberacao.dias_semana.label }}</label>
+              <div class="eithra-dias-chips">
+                {% for caixa in formulario_liberacao.dias_semana %}
+                  <label class="eithra-dia-chip" for="{{ caixa.id_for_label }}">
+                    {{ caixa.tag }}
+                    <span>{{ caixa.choice_label }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+              {% if formulario_liberacao.dias_semana.help_text %}
+                <div class="form-text">{{ formulario_liberacao.dias_semana.help_text }}</div>
+              {% endif %}
+              {% for erro in formulario_liberacao.dias_semana.errors %}
+                <div class="text-danger small mt-1" data-eithra-erro-de-campo>{{ erro }}</div>
+              {% endfor %}
+            </div>
+            <div class="row g-2">
+              {% include "pages/cadastros/_campo.html" with campo=formulario_liberacao.hora_inicio classe="col-12 col-sm-6 mb-3" %}
+              {% include "pages/cadastros/_campo.html" with campo=formulario_liberacao.hora_fim classe="col-12 col-sm-6 mb-3" %}
+            </div>
+            {% include "pages/cadastros/_campo.html" with campo=formulario_liberacao.valido_ate %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_liberacao.instrucao_chegada %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_liberacao.autorizado_por_nome %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_liberacao.meio %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_liberacao.observacao %}
+            {% for erro in formulario_liberacao.non_field_errors %}
+              <div class="text-danger small mb-2">{{ erro }}</div>
+            {% endfor %}
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
+              Cancelar
+            </button>
+            <button type="submit" class="btn btn-primary">Cadastrar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div
+      class="modal fade{% if modal_aberto == 'preferencias' %} show{% endif %}"
+      id="preferencias-unidade"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="preferencias-unidade-titulo"
+      aria-hidden="{% if modal_aberto == 'preferencias' %}false{% else %}true{% endif %}"
+      {% if modal_aberto == 'preferencias' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form
+          class="modal-content"
+          method="post"
+          action="{% url 'comunidade:salvar_preferencia' unidade.pk %}"
+          novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+          <div class="modal-header">
+            <h5 class="modal-title" id="preferencias-unidade-titulo">Preferências da unidade</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            {% include "pages/cadastros/_campo.html" with campo=formulario_preferencia.entrega_padrao %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_preferencia.nao_interfonar_de %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_preferencia.nao_interfonar_ate %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_preferencia.recado_fixo %}
+            {% for erro in formulario_preferencia.non_field_errors %}
+              <div class="text-danger small mb-2">{{ erro }}</div>
+            {% endfor %}
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
+              Cancelar
+            </button>
+            <button type="submit" class="btn btn-primary">Salvar</button>
           </div>
         </form>
       </div>

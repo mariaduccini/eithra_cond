@@ -36,6 +36,26 @@ urlpatterns = [
         views.vincular_veiculo,
         name="vincular_veiculo",
     ),
+    path(
+        "unidades/<uuid:pk>/portaria/liberacoes/registrar/",
+        views.criar_liberacao,
+        name="criar_liberacao",
+    ),
+    path(
+        "unidades/<uuid:pk>/portaria/preferencias/",
+        views.salvar_preferencia,
+        name="salvar_preferencia",
+    ),
+    path(
+        "liberacoes/<uuid:pk>/renovar/",
+        views.renovar_liberacao,
+        name="renovar_liberacao",
+    ),
+    path(
+        "liberacoes/<uuid:pk>/encerrar/",
+        views.encerrar_liberacao,
+        name="encerrar_liberacao",
+    ),
     # -- Pessoas -----------------------------------------------------------
     path("pessoas/", views.pessoas, name="pessoas"),
     path("pessoas/registrar/", views.criar_pessoa, name="criar_pessoa"),
