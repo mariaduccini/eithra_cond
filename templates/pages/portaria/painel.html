@@ -29,6 +29,19 @@
           a retirada sem trabalho atrelado, num passo, sem sair do painel.{% endcomment %}
           {% include "pages/estoque/_retirada_rapida.html" with retirada_condominio=condominio_atual retirada_portaria=True %}
         {% endif %}
+        {% if pode_ler_print %}
+          {% comment %}O print do WhatsApp ou o e-mail do morador: a leitura
+          propõe os campos e quem opera confere antes de virar registro.{% endcomment %}
+          <button
+            type="button"
+            class="eithra-acao-icone"
+            data-bs-toggle="modal"
+            data-bs-target="#ler-print"
+            title="Ler print ou e-mail"
+            aria-label="Ler o print do WhatsApp ou o e-mail do morador">
+            <i class="bx bx-image-add" aria-hidden="true"></i>
+          </button>
+        {% endif %}
         {% if pode_ver_passagens %}
           {% comment %}O histórico das passagens é leitura de quem responde
           pela operação — síndica e supervisão. O porteiro entrega e recebe o
@@ -1649,6 +1662,57 @@
     </div>
   {% endif %}
 
+  {% if pode_ler_print %}
+    {% comment %}
+      Ler print ou e-mail: o morador manda o print de uma conversa de WhatsApp
+      ou um e-mail, e o Eithra lê e propõe os campos. A leitura só usa a IA
+      local — o print traz nome de gente e não sai do condomínio. O envio é
+      feito sem recarregar a tela: a resposta traz o formulário preenchido e a
+      imagem ao lado, e nada é gravado antes do toque em confirmar.
+    {% endcomment %}
+    <div
+      class="modal fade{% if modal_aberto == 'ler-print' %} show eithra-modal-reaberto{% endif %}"
+      id="ler-print"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="ler-print-titulo"
+      aria-hidden="{% if modal_aberto == 'ler-print' %}false{% else %}true{% endif %}">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable eithra-portaria-modal">
+        <div class="modal-content">
+          <div class="modal-header">
+            <div>
+              <h5 class="modal-title" id="ler-print-titulo">Ler print ou e-mail</h5>
+              <p class="eithra-portaria-legenda mb-0">Escolha o print ou cole o e-mail; o Eithra propõe os campos</p>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <form
+              method="post"
+              enctype="multipart/form-data"
+              action="{% url 'portaria:ler_print_portaria' %}"
+              data-eithra-print-form>
+              {% csrf_token %}
+              <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+              <div class="mb-3">
+                <label class="form-label" for="print-arquivo">Print do WhatsApp</label>
+                <input type="file" class="form-control" id="print-arquivo" name="print" accept="image/*">
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="print-texto">E-mail do morador (ou observação)</label>
+                <textarea class="form-control" id="print-texto" name="texto" rows="4" placeholder="Cole aqui o e-mail, quando for o caso"></textarea>
+              </div>
+              <button type="submit" class="btn btn-primary" data-eithra-print-ler>
+                <i class="bx bx-scan" aria-hidden="true"></i>Ler
+              </button>
+            </form>
+            <div class="mt-4" data-eithra-print-proposta></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  {% endif %}
+
   {{ empresas_conhecidas|json_script:"empresas-conhecidas" }}
   {{ moradores_por_unidade|json_script:"moradores-por-unidade" }}
 {% endblock %}
@@ -3153,6 +3217,42 @@
         botao.addEventListener("click", function () {
           window.setTimeout(atualizarDestinatario, 0);
         });
+      });
+    });
+
+    // Ler print ou e-mail: o envio acontece sem recarregar a tela. A resposta
+    // do Eithra já vem como formulário preenchido, e a proposta aparece embaixo
+    // do que foi enviado — a imagem volta junto, mas nada é gravado até o
+    // porteiro tocar em confirmar.
+    document.querySelectorAll("[data-eithra-print-form]").forEach(function (formulario) {
+      var corpo = formulario.parentElement;
+      var destino = corpo ? corpo.querySelector("[data-eithra-print-proposta]") : null;
+      var botao = formulario.querySelector("[data-eithra-print-ler]");
+      var token = formulario.querySelector("[name='csrfmiddlewaretoken']");
+      if (!destino) {
+        return;
+      }
+      formulario.addEventListener("submit", function (evento) {
+        evento.preventDefault();
+        if (botao) {
+          botao.disabled = true;
+        }
+        destino.innerHTML = "";
+        fetch(formulario.action, {
+          method: "POST",
+          headers: { "X-CSRFToken": token ? token.value : "" },
+          body: new FormData(formulario),
+        })
+          .then(function (resposta) { return resposta.text(); })
+          .then(function (html) {
+            destino.innerHTML = html;
+          })
+          .catch(function () {})
+          .then(function () {
+            if (botao) {
+              botao.disabled = false;
+            }
+          });
       });
     });
   </script>

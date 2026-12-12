@@ -1,4 +1,5 @@
 """Tela operacional da Portaria."""
+import base64
 import uuid
 from datetime import datetime, timedelta
 from urllib.parse import quote, urlencode
@@ -26,6 +27,7 @@ from apps.comunidade.models import (
 )
 from apps.condominios import logo
 from apps.core import audio, texto
+from apps.core.imagem import validar_imagem
 from apps.core.paginacao import paginar_do_pedido
 from apps.estoque.permissoes import pode_ver_estoque
 from apps.governanca.constants import ItemDoRegimento
@@ -33,6 +35,7 @@ from apps.manutencoes.constants import TipoManutencao
 
 from . import etiqueta, interpretacao, numero_falado
 from . import avisos
+from . import leitura_print
 from .constants import (
     DIAS_DE_LEMBRETE_DA_ENCOMENDA,
     HORA_DE_ABERTURA,
@@ -62,6 +65,7 @@ from .fotos import (
     ErroDeFoto,
     guardar_foto,
     guardar_foto_da_retirada,
+    limite_da_foto,
     validar_foto,
 )
 from .models import (
@@ -341,6 +345,295 @@ def guardar_codigo_entrega(request):
     pessoa.save(update_fields=["codigo_entrega"])
     messages.success(request, f"Código de entrega de {pessoa} guardado.")
     return redirect(_destino("portaria:painel", condominio))
+
+
+@login_required
+@require_POST
+def ler_print_portaria(request):
+    """Lê o print ou o e-mail e devolve a proposta para a portaria conferir.
+
+    Nada é gravado: a leitura é uma proposta, e quem confirma é quem opera. A
+    imagem não fica no sistema — vai só na resposta, como dado embutido, para
+    o porteiro ver ao lado do que foi lido. Sem IA local, a proposta volta
+    vazia e o print continua ao lado, para preencher à mão.
+    """
+    condominio = _condominio_para_operar(request)
+    try:
+        conteudo, mime, texto = _print_ou_texto(request)
+    except ErroDeFoto as erro:
+        return render(
+            request,
+            "pages/portaria/_proposta_do_print.html",
+            {"condominio": condominio, "erro": str(erro)},
+            status=400,
+        )
+    lido = leitura_print.ler(conteudo, mime, texto) if (conteudo or texto) else None
+    return render(
+        request,
+        "pages/portaria/_proposta_do_print.html",
+        {
+            "condominio": condominio,
+            "proposta": leitura_print.normalizar(lido, condominio),
+            "imagem": _imagem_data_url(conteudo, mime),
+            "ia_local": lido is not None,
+            "meio": "whatsapp" if conteudo else "email",
+        },
+    )
+
+
+@login_required
+@require_POST
+def confirmar_print_portaria(request):
+    """Confirma a proposta da leitura e executa o que ela descreve.
+
+    O que a leitura propôs vira registro só aqui, com o toque de quem opera. A
+    visita esperada usa o mesmo serviço do registro manual; o código vai para o
+    cadastro da pessoa; a liberação é da gestão — pedida pela portaria, ela
+    nasce como pendência para a gestão confirmar, nunca como liberação.
+    """
+    condominio = _condominio_para_operar(request)
+    tipo = (request.POST.get("tipo") or "").strip()
+    unidade = _unidade_da_proposta(request, condominio)
+    try:
+        if tipo in ("visita", "entrega"):
+            _confirmar_proposta_como_esperado(request, condominio, unidade, tipo)
+            messages.success(request, "Visita esperada registrada pela leitura.")
+        elif tipo == "codigo":
+            _confirmar_proposta_como_codigo(request, condominio, unidade)
+            messages.success(request, "Código de entrega guardado no cadastro.")
+        elif tipo == "liberacao":
+            if _e_gestao(request.user, condominio):
+                _confirmar_proposta_como_liberacao(request, condominio, unidade)
+                messages.success(request, "Liberação permanente cadastrada.")
+            else:
+                _confirmar_proposta_como_pendencia(request, condominio, unidade)
+                messages.success(
+                    request, "Pedido enviado para a gestão confirmar a liberação."
+                )
+        else:
+            messages.error(request, "A proposta não tem um tipo reconhecido.")
+    except ErroDePortaria as erro:
+        messages.error(request, str(erro))
+    return redirect(_destino("portaria:painel", condominio))
+
+
+def _print_ou_texto(request) -> tuple[bytes | None, str, str]:
+    """O print (imagem) e o e-mail colado (texto), como vieram no pedido."""
+    texto = (request.POST.get("texto") or "").strip()
+    arquivo = request.FILES.get("print")
+    if arquivo is None:
+        return None, "", texto
+    conteudo, mime, _extensao = validar_imagem(
+        arquivo,
+        limite_em_bytes=limite_da_foto(),
+        erro=ErroDeFoto,
+        sem_arquivo="Escolha o print ou cole o e-mail.",
+        assunto="imagem",
+    )
+    return conteudo, mime, texto
+
+
+def _imagem_data_url(conteudo: bytes | None, mime: str) -> str:
+    """O print embutido na resposta. Não é guardado: só viaja de volta à tela."""
+    if not conteudo:
+        return ""
+    return f"data:{mime};base64,{base64.b64encode(conteudo).decode()}"
+
+
+def _unidade_da_proposta(request, condominio):
+    valor = (request.POST.get("unidade") or "").strip()
+    if _eh_uuid(valor):
+        return Unidade.objects.do_condominio(condominio).filter(pk=valor).first()
+    return None
+
+
+def _e_gestao(usuario, condominio) -> bool:
+    """Se quem está na tela é gestão — quem cadastra a liberação permanente."""
+    from apps.comunidade.permissoes import pode_operar
+
+    return pode_operar(usuario, condominio)
+
+
+def _origem_da_proposta(request) -> str:
+    """De onde o aviso veio: e-mail colado ou print de WhatsApp."""
+    from .constants import OrigemPortaria
+
+    meio = (request.POST.get("meio") or "").strip().lower()
+    return (
+        OrigemPortaria.EMAIL if meio == "email" else OrigemPortaria.PORTARIA_MANUAL
+    )
+
+
+def _confirmar_proposta_como_esperado(request, condominio, unidade, tipo):
+    """A visita ou a entrega lida vira uma autorização esperada na portaria."""
+    inicio, fim = _janela_da_proposta(request)
+    dados = {
+        "tipo_acesso": (
+            TipoAcessoPortaria.VISITA
+            if tipo == "visita"
+            else TipoAcessoPortaria.DELIVERY
+        ),
+        "status": StatusAutorizacaoPortaria.AUTORIZADO,
+        "nome": (request.POST.get("nome") or "").strip(),
+        "empresa": (request.POST.get("empresa") or "").strip(),
+        "autorizador_nome": (request.POST.get("quem_autorizou") or "").strip(),
+        "unidade": unidade,
+        "inicio_previsto": inicio,
+        "fim_previsto": fim,
+    }
+    registrar_esperado(
+        condominio=condominio,
+        usuario=request.user,
+        dados=dados,
+        origem=_origem_da_proposta(request),
+    )
+
+
+def _janela_da_proposta(request) -> tuple[datetime, datetime]:
+    """A janela de validade da visita lida: o dia e a hora do print, ou agora.
+
+    O esperado nasce com o horário que o morador combinou; sem ele, vale a
+    partir de agora por duas horas — o mesmo padrão do registro manual.
+    """
+    agora = timezone.localtime().replace(second=0, microsecond=0)
+    dia = parse_date((request.POST.get("data") or "").strip())
+    inicio = _hora_da_proposta(request.POST.get("hora_inicio"))
+    fim = _hora_da_proposta(request.POST.get("hora_fim"))
+
+    referencia = _em_dia(dia, inicio, agora) if (dia and inicio) else agora
+    encerramento = _em_dia(dia, fim, referencia) if (dia and fim) else None
+    if encerramento is None or encerramento <= referencia:
+        encerramento = referencia + timedelta(hours=2)
+    return referencia, encerramento
+
+
+def _em_dia(dia, hora, padrao: datetime) -> datetime:
+    if not dia or not hora:
+        return padrao
+    return timezone.make_aware(datetime.combine(dia, hora))
+
+
+def _confirmar_proposta_como_codigo(request, condominio, unidade):
+    """O código de entrega lido vai para o cadastro da pessoa da unidade."""
+    codigo = (request.POST.get("codigo") or "").strip()[:10]
+    if unidade is None or not codigo:
+        raise ErroDePortaria("Falta a unidade ou o código para guardar.")
+    pessoa = _pessoa_da_unidade(unidade)
+    if pessoa is None:
+        raise ErroDePortaria("Esta unidade não tem morador para guardar o código.")
+    pessoa.codigo_entrega = codigo
+    pessoa.save(update_fields=["codigo_entrega"])
+
+
+def _pessoa_da_unidade(unidade):
+    """A pessoa do código de entrega: a única moradora da unidade, ou nada.
+
+    Escolher entre dois moradores seria adivinhar de quem é o código; sem
+    certeza, o cadastro não é tocado.
+    """
+    moradores = list(unidade.pessoas_atuais())
+    return moradores[0] if len(moradores) == 1 else None
+
+
+def _confirmar_proposta_como_liberacao(request, condominio, unidade):
+    """A gestão cadastra a liberação permanente que o morador pediu."""
+    from .constants import DIAS_DA_LIBERACAO, InstrucaoChegada, RelacaoLiberado
+
+    nome = (request.POST.get("nome") or "").strip()
+    if unidade is None or not nome:
+        raise ErroDePortaria("Falta a unidade ou o nome do liberado.")
+    LiberacaoPermanente.objects.create(
+        condominio=condominio,
+        unidade=unidade,
+        nome=nome,
+        relacao=RelacaoLiberado.OUTRO,
+        telefone=(request.POST.get("telefone") or "").strip(),
+        dias_semana=_dias_da_proposta(request),
+        hora_inicio=_hora_da_proposta(request.POST.get("hora_inicio")),
+        hora_fim=_hora_da_proposta(request.POST.get("hora_fim")),
+        valido_ate=timezone.localdate() + timedelta(days=DIAS_DA_LIBERACAO),
+        instrucao_chegada=_instrucao_da_proposta(request),
+        autorizado_por_nome=(request.POST.get("quem_autorizou") or "").strip(),
+        meio=_meio_da_proposta(request),
+        criado_por=request.user,
+    )
+
+
+def _confirmar_proposta_como_pendencia(request, condominio, unidade):
+    """A portaria não cadastra liberação: registra a pendência para a gestão.
+
+    Sem modelo novo: é uma demanda administrativa, e aparece no painel como as
+    outras. O print não entra na demanda — só os campos que foram lidos.
+    """
+    from apps.demandas.constants import AreaDemanda, OrigemDemanda
+    from apps.demandas.services import criar_demanda
+
+    from .constants import InstrucaoChegada
+
+    nome = (request.POST.get("nome") or "").strip()
+    rotulo = unidade.identificador if unidade else "?"
+    instrucao = _instrucao_da_proposta(request)
+    descricao = "\n".join(
+        linha
+        for linha in (
+            "Pedido lido por print ou e-mail na portaria.",
+            f"Liberado: {nome}",
+            f"Unidade: {rotulo}",
+            f"Instrução pedida: {InstrucaoChegada(instrucao).label}",
+            f"Dias: {_dias_da_proposta(request)}",
+            f"Horário: {request.POST.get('hora_inicio', '')}–{request.POST.get('hora_fim', '')}",
+            f"Quem pediu: {(request.POST.get('quem_autorizou') or '').strip()}",
+            "Confirme o cadastro da liberação permanente.",
+        )
+        if linha.strip(" :–")
+    )
+    criar_demanda(
+        condominio=condominio,
+        criado_por=request.user,
+        titulo=(
+            f"Morador da {rotulo} pediu liberar {nome} (Outro) — confirme"
+        )[:150],
+        descricao=descricao,
+        origem=OrigemDemanda.PORTARIA,
+        area=AreaDemanda.ADMINISTRATIVA,
+    )
+
+
+def _dias_da_proposta(request) -> list[int]:
+    return sorted(
+        {
+            int(dia)
+            for dia in request.POST.getlist("dias_semana")
+            if dia.strip().isdigit() and 0 <= int(dia) <= 6
+        }
+    )
+
+
+def _hora_da_proposta(valor):
+    texto = (valor or "").strip()
+    if not texto:
+        return None
+    try:
+        return datetime.strptime(texto, "%H:%M").time()
+    except ValueError:
+        return None
+
+
+def _instrucao_da_proposta(request) -> str:
+    from .constants import InstrucaoChegada
+
+    valor = (request.POST.get("instrucao") or "").strip()
+    return (
+        valor
+        if valor in InstrucaoChegada.values
+        else InstrucaoChegada.INTERFONAR_ANTES
+    )
+
+
+def _meio_da_proposta(request) -> str:
+    """Como o morador pediu: o print é do WhatsApp; o e-mail, por e-mail."""
+    meio = (request.POST.get("meio") or "").strip().lower()
+    return "whatsapp" if meio != "email" else "email"
 
 
 def _sufixo_do_codigo(request, condominio, unidade) -> str:
@@ -1934,6 +2227,9 @@ def _render_painel(
             atual, inicio_do_resumo(atual), base["agora"]
         ),
         "pode_ver_passagens": pode_ver_passagens(request.user, atual),
+        # O print ou o e-mail do morador vira proposta: quem opera a portaria
+        # pode tocar — o ícone só aparece para quem alcança a operação daqui.
+        "pode_ler_print": pode_operar_portaria(request.user, atual),
     }
     if base["aba"] == "historico":
         contexto.update(_historico(request, atual))

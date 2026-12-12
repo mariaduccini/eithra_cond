@@ -1,0 +1,152 @@
+{% comment %}
+  A proposta que a leitura do print ou do e-mail devolve à portaria.
+
+  Este parcial chega pela resposta do POST de "print/ler/": a imagem volta ao
+  lado (embutida na resposta, nunca guardada) e o formulário vem preenchido com
+  o que a IA local conseguiu ler. Sem IA local, a proposta volta vazia e o print
+  continua aqui — o formulário existe para ser preenchido à mão.
+
+  Nada é gravado até o toque em "Confirmar", que é o POST de "print/confirmar/".
+{% endcomment %}
+{% if erro %}
+  <div class="alert alert-danger mb-0" role="alert">{{ erro }}</div>
+{% else %}
+  <div class="eithra-portaria-superficie">
+    {% if ia_local %}
+      <p class="eithra-portaria-legenda mb-3">
+        <i class="bx bx-check-circle" aria-hidden="true"></i>
+        O Eithra leu o print. Confira os campos e confirme.
+      </p>
+    {% else %}
+      <p class="eithra-portaria-legenda mb-3">
+        <i class="bx bx-info-circle" aria-hidden="true"></i>
+        Sem leitura automática configurada aqui. Confira o print e preencha à mão.
+      </p>
+    {% endif %}
+
+    <form method="post" action="{% url 'portaria:confirmar_print_portaria' %}" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="condominio" value="{{ condominio.pk }}">
+      <input type="hidden" name="meio" value="{{ meio|default:'whatsapp' }}">
+      <input type="hidden" name="unidade" value="{{ proposta.unidade_pk }}">
+
+      <div class="row g-3">
+        <div class="col-md-7">
+          <div class="mb-3">
+            <label class="form-label" for="print-tipo">O que é</label>
+            <select class="form-select" id="print-tipo" name="tipo">
+              <option value="visita"{% if proposta.tipo == 'visita' %} selected{% endif %}>Visita</option>
+              <option value="entrega"{% if proposta.tipo == 'entrega' %} selected{% endif %}>Entrega</option>
+              <option value="liberacao"{% if proposta.tipo == 'liberacao' %} selected{% endif %}>Liberação permanente</option>
+              <option value="codigo"{% if proposta.tipo == 'codigo' %} selected{% endif %}>Código de entrega</option>
+            </select>
+          </div>
+
+          <div class="row g-3">
+            <div class="col-sm-6">
+              <label class="form-label" for="print-unidade">Unidade</label>
+              <input
+                type="text"
+                class="form-control"
+                id="print-unidade"
+                value="{{ proposta.unidade }}"
+                placeholder="Ex.: 302"
+                readonly>
+            </div>
+            <div class="col-sm-6">
+              <label class="form-label" for="print-nome">Nome</label>
+              <input type="text" class="form-control" id="print-nome" name="nome" maxlength="180" value="{{ proposta.nome }}">
+            </div>
+          </div>
+
+          <div class="row g-3 mt-0">
+            <div class="col-sm-6">
+              <label class="form-label" for="print-empresa">Empresa</label>
+              <input type="text" class="form-control" id="print-empresa" name="empresa" maxlength="180" value="{{ proposta.empresa }}">
+            </div>
+            <div class="col-sm-6">
+              <label class="form-label" for="print-codigo">Código</label>
+              <input type="text" class="form-control" id="print-codigo" name="codigo" maxlength="10" value="{{ proposta.codigo }}">
+            </div>
+          </div>
+
+          <div class="row g-3 mt-0">
+            <div class="col-sm-4">
+              <label class="form-label" for="print-data">Data</label>
+              <input type="date" class="form-control" id="print-data" name="data" value="{{ proposta.data }}">
+            </div>
+            <div class="col-sm-4">
+              <label class="form-label" for="print-hora-inicio">A partir de</label>
+              <input type="time" class="form-control" id="print-hora-inicio" name="hora_inicio" value="{{ proposta.hora_inicio }}">
+            </div>
+            <div class="col-sm-4">
+              <label class="form-label" for="print-hora-fim">Até</label>
+              <input type="time" class="form-control" id="print-hora-fim" name="hora_fim" value="{{ proposta.hora_fim }}">
+            </div>
+          </div>
+
+          <div class="mt-3">
+            <label class="form-label" for="print-instrucao">Quando chegar</label>
+            <select class="form-select" id="print-instrucao" name="instrucao">
+              <option value="sobe"{% if proposta.instrucao == 'sobe' %} selected{% endif %}>Pode subir sem interfonar</option>
+              <option value="interfonar"{% if proposta.instrucao == 'interfonar' %} selected{% endif %}>Interfonar antes</option>
+              <option value="whatsapp"{% if proposta.instrucao == 'whatsapp' %} selected{% endif %}>Só avisar por WhatsApp</option>
+            </select>
+          </div>
+
+          <div class="mt-3">
+            <span class="form-label d-block">Dias</span>
+            <div class="eithra-mapa-chips">
+              <label class="eithra-mapa-chip">
+                <input type="checkbox" class="form-check-input visually-hidden" name="dias_semana" value="0"{% if 0 in proposta.dias_semana %} checked{% endif %}>
+                <span>Seg</span>
+              </label>
+              <label class="eithra-mapa-chip">
+                <input type="checkbox" class="form-check-input visually-hidden" name="dias_semana" value="1"{% if 1 in proposta.dias_semana %} checked{% endif %}>
+                <span>Ter</span>
+              </label>
+              <label class="eithra-mapa-chip">
+                <input type="checkbox" class="form-check-input visually-hidden" name="dias_semana" value="2"{% if 2 in proposta.dias_semana %} checked{% endif %}>
+                <span>Qua</span>
+              </label>
+              <label class="eithra-mapa-chip">
+                <input type="checkbox" class="form-check-input visually-hidden" name="dias_semana" value="3"{% if 3 in proposta.dias_semana %} checked{% endif %}>
+                <span>Qui</span>
+              </label>
+              <label class="eithra-mapa-chip">
+                <input type="checkbox" class="form-check-input visually-hidden" name="dias_semana" value="4"{% if 4 in proposta.dias_semana %} checked{% endif %}>
+                <span>Sex</span>
+              </label>
+              <label class="eithra-mapa-chip">
+                <input type="checkbox" class="form-check-input visually-hidden" name="dias_semana" value="5"{% if 5 in proposta.dias_semana %} checked{% endif %}>
+                <span>Sáb</span>
+              </label>
+              <label class="eithra-mapa-chip">
+                <input type="checkbox" class="form-check-input visually-hidden" name="dias_semana" value="6"{% if 6 in proposta.dias_semana %} checked{% endif %}>
+                <span>Dom</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="mt-3">
+            <label class="form-label" for="print-autorizou">Quem autorizou</label>
+            <input type="text" class="form-control" id="print-autorizou" name="quem_autorizou" maxlength="180" value="{{ proposta.quem_autorizou }}">
+          </div>
+        </div>
+
+        <div class="col-md-5">
+          {% if imagem %}
+            <span class="form-label d-block">Print recebido</span>
+            <img src="{{ imagem }}" class="img-fluid rounded border" alt="Print do print ou e-mail lido">
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="mt-3">
+        <button type="submit" class="btn btn-primary">
+          <i class="bx bx-check" aria-hidden="true"></i>Confirmar
+        </button>
+      </div>
+    </form>
+  </div>
+{% endif %}
