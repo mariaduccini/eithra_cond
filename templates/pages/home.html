@@ -23,7 +23,7 @@
     <header class="eithra-pagina-topo">
       <div class="eithra-pagina-topo-texto">
         <span class="eithra-eyebrow">{% if experiencia_morador %}Minha unidade{% else %}Painel{% endif %}</span>
-        <h1 class="eithra-pagina-titulo">Olá, {{ user.short_name }}</h1>
+        <h1 class="eithra-pagina-titulo">{% if experiencia_morador %}Olá, {{ user.short_name }}{% else %}{{ saudacao }}, {{ user.short_name }}{% endif %}</h1>
         <p class="eithra-pagina-sub">
           {% if experiencia_morador %}
             Acompanhe as informações do condomínio em um só lugar.
@@ -45,11 +45,26 @@
       {% endif %}
     </header>
 
+    {% if faixa %}
+      <section class="eithra-home-secao" aria-label="Números do condomínio">
+        <div class="d-flex flex-wrap gap-3">
+          {% for numero in faixa %}
+            <a class="d-flex align-items-center gap-2 text-decoration-none border rounded-3 px-3 py-2" href="{{ numero.url }}">
+              <i class="bx {{ numero.icone }} fs-4 text-primary" aria-hidden="true"></i>
+              <span class="d-flex flex-column lh-1">
+                <span class="fs-5 fw-semibold{% if not numero.valor %} text-body-secondary{% endif %}">{{ numero.valor }}</span>
+                <span class="small text-body-secondary">{{ numero.rotulo }}</span>
+              </span>
+            </a>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
     {% comment %}
       O atalho grande da operação: registrar uma demanda nova, de preferência
       falando. É o gesto que abre o dia dela — leva ao registro com o microfone
-      já à mão. Os demais assuntos vivem nos blocos abaixo: o "Meu dia" e as
-      Demandas.
+      já à mão. Os demais assuntos vivem no "Meu dia" e na faixa de números.
     {% endcomment %}
     {% if so_operacional %}
       <section class="eithra-home-secao">
@@ -73,7 +88,7 @@
       </form>
     {% endif %}
 
-    {% if financeiro.disponivel %}
+    {% if experiencia_morador and financeiro.disponivel %}
       <section class="eithra-financeiro-resumo" aria-labelledby="eithra-financeiro-titulo">
         <div class="eithra-financeiro-resumo-topo">
           <div>
@@ -212,6 +227,32 @@
         </p>
       {% endif %}
     {% endif %}
+
+    {% if vem_ai %}
+      <section class="eithra-home-secao" aria-labelledby="eithra-vem-ai-titulo">
+        <div class="eithra-home-secao-topo">
+          <div class="eithra-home-secao-texto">
+            <h2 class="eithra-home-secao-titulo" id="eithra-vem-ai-titulo">Vem aí</h2>
+            <p class="eithra-home-secao-legenda">Os próximos 30 dias.</p>
+          </div>
+        </div>
+
+        <ul class="eithra-lista eithra-home-lista">
+          {% for linha in vem_ai %}
+            <li class="eithra-linha">
+              <a class="eithra-linha-corpo text-decoration-none" href="{{ linha.url }}">
+                <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ linha.titulo }}</span>
+                <span class="eithra-linha-contexto d-block">
+                  <span class="badge bg-label-secondary">{{ linha.data|date:"d/m" }}</span>
+                  {{ linha.contexto }}
+                </span>
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+
     <div class="eithra-home-grade">
       <div class="eithra-home-principal">
         {% if meu_dia_itens %}
@@ -317,94 +358,6 @@
             </ul>
           </section>
           {% endif %}
-        {% endif %}
-
-        {% if demandas_de_hoje %}
-          <section class="eithra-home-secao">
-            <div class="eithra-home-secao-topo">
-              <div class="eithra-home-secao-texto">
-                <h2 class="eithra-home-secao-titulo">Demandas</h2>
-                <p class="eithra-home-secao-legenda">O que ainda depende de uma ação.</p>
-              </div>
-              {% if tem_mais_demandas %}
-                <a class="eithra-home-secao-ver" href="{% url 'demandas:listagem' %}">
-                  Ver todas <i class="bx bx-right-arrow-alt" aria-hidden="true"></i>
-                </a>
-              {% endif %}
-            </div>
-
-            <ul class="eithra-lista eithra-home-lista">
-              {% for item in demandas_de_hoje %}
-                <li class="eithra-linha">
-                  <a class="eithra-linha-corpo text-decoration-none" href="{% url 'demandas:detalhe' item.id %}">
-                    <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ item.titulo }}</span>
-                    {% if item.contexto %}
-                      <span class="eithra-linha-contexto d-block">{{ item.contexto }}</span>
-                    {% endif %}
-                  </a>
-                </li>
-              {% endfor %}
-            </ul>
-          </section>
-        {% endif %}
-
-        {% if vencimentos_de_hoje %}
-          <section class="eithra-home-secao">
-            <div class="eithra-home-secao-topo">
-              <div class="eithra-home-secao-texto">
-                <h2 class="eithra-home-secao-titulo">Vencimentos próximos</h2>
-                <p class="eithra-home-secao-legenda">O que vence — contrato, garantia ou documento.</p>
-              </div>
-              <a class="eithra-home-secao-ver" href="{% url 'governanca:vencimentos' %}">
-                Ver todos <i class="bx bx-right-arrow-alt" aria-hidden="true"></i>
-              </a>
-            </div>
-
-            <ul class="eithra-lista eithra-home-lista">
-              {% for item in vencimentos_de_hoje %}
-                <li class="eithra-linha">
-                  <a class="eithra-linha-corpo text-decoration-none" href="{{ item.destino }}">
-                    <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ item.titulo }}</span>
-                    <span class="eithra-linha-contexto d-block">{{ item.tipo }}{% if item.origem %} · {{ item.origem }}{% endif %}</span>
-                    <span class="eithra-linha-contexto d-block text-{{ item.tom }}">{{ item.quando }}</span>
-                  </a>
-                </li>
-              {% endfor %}
-            </ul>
-          </section>
-        {% endif %}
-
-        {% if inspetor %}
-          <section class="eithra-home-secao">
-            <div class="eithra-home-secao-topo">
-              <div class="eithra-home-secao-texto">
-                <h2 class="eithra-home-secao-titulo">Inspetor</h2>
-                <p class="eithra-home-secao-legenda">
-                  {% if inspetor.total_urgentes %}
-                    {{ inspetor.total_urgentes }} urgente{{ inspetor.total_urgentes|pluralize }} na conferência do prédio.
-                  {% else %}
-                    A conferência do prédio, pelas regras.
-                  {% endif %}
-                </p>
-              </div>
-              <a class="eithra-home-secao-ver" href="{% url 'inspecao:painel' %}">
-                Ver tudo <i class="bx bx-right-arrow-alt" aria-hidden="true"></i>
-              </a>
-            </div>
-
-            {% if inspetor.itens %}
-              <ul class="eithra-lista eithra-home-lista">
-                {% for achado in inspetor.itens %}
-                  <li class="eithra-linha">
-                    <a class="eithra-linha-corpo text-decoration-none" href="{% url 'inspecao:painel' %}">
-                      <span class="eithra-linha-nome eithra-duas-linhas d-block">{{ achado.titulo }}</span>
-                      <span class="eithra-linha-contexto d-block">{{ achado.motivo }}</span>
-                    </a>
-                  </li>
-                {% endfor %}
-              </ul>
-            {% endif %}
-          </section>
         {% endif %}
 
         {% if pendencias %}

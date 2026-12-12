@@ -12,17 +12,20 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
+from apps.balancos.constants import StatusBalanco
+from apps.balancos.tests.apoio import criar_balanco_confirmado
 from apps.condominios.constants import Papel
-from apps.core.painel import precisa_de_voce
+from apps.core.painel import numeros_da_faixa, precisa_de_voce, vem_ai
 from apps.demandas.constants import (
     PrioridadeDemanda,
     StatusDemanda,
 )
 from apps.demandas.models import Demanda
 from apps.estoque.tests.apoio import criar_item_estoque
-from apps.governanca.tests.apoio import criar_documento
+from apps.governanca.tests.apoio import criar_documento, criar_tipo_documento
 from apps.manutencoes.constants import StatusManutencao, TipoManutencao
 from apps.manutencoes.models import Manutencao
 from apps.manutencoes.tests.apoio import (
@@ -194,3 +197,121 @@ class ItemSemMinimoTests(BaseDoPrecisaTests):
         item.save(update_fields=["estoque_minimo"])
 
         self.assertEqual(self._linhas_do_estoque(), [])
+
+
+def _numero_da_faixa(numeros, rotulo):
+    """O número da faixa com este rótulo, ou ``None`` quando ele não entrou."""
+    return next((numero for numero in numeros if numero["rotulo"] == rotulo), None)
+
+
+class FaixaDeNumerosTests(BaseDoPrecisaTests):
+    """A faixa do topo: cada número só entra se a pessoa enxerga o destino."""
+
+    def test_demandas_atrasadas_batem_com_o_chip_da_listagem(self):
+        self._demanda(titulo="Atrasada por prazo", prazo=self.hoje - timedelta(days=1))
+        self._demanda(
+            titulo="Atrasada por previsão", previsao=self.hoje - timedelta(days=2)
+        )
+        self._demanda(titulo="No prazo", prazo=self.hoje + timedelta(days=5))
+        self._demanda(
+            titulo="Concluída",
+            status=StatusDemanda.CONCLUIDA,
+            concluido_em=timezone.now(),
+        )
+
+        numero = _numero_da_faixa(
+            numeros_da_faixa(self.gestao, self.condominio, self.hoje),
+            "Demandas atrasadas",
+        )
+        self.assertIsNotNone(numero)
+        self.assertEqual(numero["valor"], 2)
+
+        self.client.force_login(self.gestao)
+        resposta = self.client.get(reverse("demandas:listagem"))
+        chip = next(
+            item for item in resposta.context["chips"] if item["chave"] == "atrasadas"
+        )
+        self.assertEqual(numero["valor"], chip["total"])
+
+    def test_operacional_nao_recebe_caixa(self):
+        financeiro = {
+            "disponivel": True,
+            "morador": False,
+            "saldo_periodo": "R$ 2.700,00",
+        }
+        numeros = numeros_da_faixa(
+            self.responsavel, self.condominio, self.hoje, financeiro=financeiro
+        )
+        self.assertIsNone(_numero_da_faixa(numeros, "Caixa"))
+
+    def test_gestao_com_balanco_recebe_caixa(self):
+        financeiro = {
+            "disponivel": True,
+            "morador": False,
+            "saldo_periodo": "R$ 2.700,00",
+        }
+        numero = _numero_da_faixa(
+            numeros_da_faixa(
+                self.gestao, self.condominio, self.hoje, financeiro=financeiro
+            ),
+            "Caixa",
+        )
+        self.assertIsNotNone(numero)
+        self.assertEqual(numero["valor"], "R$ 2.700,00")
+        self.assertEqual(numero["url"], reverse("balancos:importacoes"))
+
+
+class VemAiTests(BaseDoPrecisaTests):
+    """O "Vem aí": o que ainda não venceu, nos próximos 30 dias."""
+
+    def test_documento_vencido_nao_entra_e_o_que_vence_em_dez_dias_entra(self):
+        tipo = criar_tipo_documento(self.condominio)
+        criar_documento(
+            self.condominio,
+            self.gestao,
+            tipo_documento=tipo,
+            titulo="Laudo vencido",
+            data_validade=self.hoje - timedelta(days=3),
+        )
+        criar_documento(
+            self.condominio,
+            self.gestao,
+            tipo_documento=tipo,
+            titulo="Laudo a vencer",
+            data_validade=self.hoje + timedelta(days=10),
+        )
+
+        titulos = [
+            linha["titulo"] for linha in vem_ai(self.gestao, self.condominio, self.hoje)
+        ]
+        self.assertNotIn("Laudo vencido", titulos)
+        self.assertIn("Laudo a vencer", titulos)
+
+
+class BlocosDaHomeTests(BaseDoPrecisaTests):
+    """A Home da gestão perdeu os blocos antigos; a do morador segue inteira."""
+
+    def test_home_da_gestao_nao_tem_os_blocos_removidos(self):
+        criar_balanco_confirmado(
+            self.condominio, self.gestao, status=StatusBalanco.VALIDADO
+        )
+        self.client.force_login(self.gestao)
+
+        resposta = self.client.get(reverse("core:home"))
+
+        self.assertNotContains(resposta, "Finanças do condomínio")
+        self.assertNotContains(resposta, "O que ainda depende de uma ação.")
+        self.assertNotContains(resposta, "Vencimentos próximos")
+        self.assertNotContains(resposta, "A conferência do prédio")
+
+    def test_morador_continua_vendo_a_transparencia(self):
+        criar_balanco_confirmado(
+            self.condominio, self.gestao, status=StatusBalanco.PUBLICADO
+        )
+        morador = criar_pessoa("morador@exemplo.test", "Morador")
+        criar_vinculo(morador, self.condominio, Papel.MORADOR)
+        self.client.force_login(morador)
+
+        resposta = self.client.get(reverse("core:home"))
+
+        self.assertContains(resposta, "Transparência do condomínio")

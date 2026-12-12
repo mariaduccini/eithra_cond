@@ -56,7 +56,7 @@ class BaseHomeFinanceiraTests(TestCase):
 
 
 class ResumoFinanceiroDaHomeTests(BaseHomeFinanceiraTests):
-    def test_gestao_ve_o_balanco_confirmado_no_seu_condominio(self):
+    def test_gestao_ve_o_caixa_na_faixa_sem_o_detalhamento(self):
         _balanco(
             self.condominio,
             self.gestao,
@@ -80,72 +80,25 @@ class ResumoFinanceiroDaHomeTests(BaseHomeFinanceiraTests):
 
         resposta = self.client.get(reverse("core:home"))
 
-        self.assertContains(resposta, "R$ 12.500,00")
-        self.assertContains(resposta, "R$ 9.800,00")
-        self.assertContains(resposta, "Saldo do período")
+        # A gestão deixou de ver o bloco financeiro: o saldo do período virou o
+        # número "Caixa" da faixa, com o atalho para os balanços.
+        self.assertContains(resposta, "Caixa")
         self.assertContains(resposta, "R$ 2.700,00")
+        self.assertContains(resposta, reverse("balancos:importacoes"))
+        self.assertNotContains(resposta, "Finanças do condomínio")
+        self.assertNotContains(resposta, "R$ 12.500,00")
+        self.assertNotContains(resposta, "R$ 9.800,00")
         self.assertNotContains(resposta, "R$ 102.700,00")
         self.assertNotContains(resposta, "R$ 99.999,00")
-        self.assertContains(resposta, reverse("core:transparencia", args=[
-            BalancoMensal.objects.get(condominio=self.condominio).pk
-        ]))
 
     def test_sem_balanco_nao_converte_ausencia_em_zero(self):
         self._login(self.gestao)
 
         resposta = self.client.get(reverse("core:home"))
 
-        self.assertContains(resposta, "Ainda não há um balanço confirmado")
+        # Sem balanço, o "Caixa" da faixa fica vazio — nunca R$ 0,00.
+        self.assertContains(resposta, "Caixa")
         self.assertNotContains(resposta, "R$ 0,00")
-
-    def test_home_mostra_compromisso_mensal_sem_chamar_de_pagamento_pendente(self):
-        criar_contrato(
-            self.condominio,
-            self.gestao,
-            objeto="Serviço mensal",
-            data_inicio=date(2020, 1, 1),
-            data_fim=date(2030, 1, 1),
-            valor=Decimal("1800.00"),
-            periodicidade_cobranca=PeriodicidadeCobranca.MENSAL,
-        )
-        segundo = criar_contrato(
-            self.condominio,
-            self.gestao,
-            objeto="Limpeza mensal",
-            data_inicio=date(2020, 1, 1),
-            data_fim=date(2030, 1, 1),
-            valor=Decimal("900.00"),
-            periodicidade_cobranca=PeriodicidadeCobranca.MENSAL,
-        )
-        criar_contrato(
-            self.condominio,
-            self.gestao,
-            objeto="Seguro anual",
-            fornecedor=segundo.fornecedor,
-            data_inicio=date(2020, 1, 1),
-            data_fim=date(2030, 1, 1),
-            valor=Decimal("12000.00"),
-            periodicidade_cobranca=PeriodicidadeCobranca.ANUAL,
-        )
-        criar_contrato(
-            self.condominio,
-            self.gestao,
-            objeto="Contrato vencido",
-            fornecedor=segundo.fornecedor,
-            data_inicio=date(2018, 1, 1),
-            data_fim=date(2020, 1, 1),
-            valor=Decimal("5000.00"),
-            periodicidade_cobranca=PeriodicidadeCobranca.MENSAL,
-        )
-        self._login(self.gestao)
-
-        resposta = self.client.get(reverse("core:home"))
-
-        self.assertContains(resposta, "R$ 2.700,00 por mês")
-        self.assertContains(resposta, "2 contratos com cobrança mensal")
-        self.assertContains(resposta, "não indica parcelas que ainda faltam pagar")
-        self.assertNotContains(resposta, "R$ 12.000,00 por mês")
-        self.assertNotContains(resposta, "R$ 5.000,00 por mês")
 
     def test_operacao_sem_permissao_financeira_nao_ve_totais(self):
         operacional = criar_pessoa("operacao.financeira@example.test", "Operação")

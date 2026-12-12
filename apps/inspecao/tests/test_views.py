@@ -141,17 +141,20 @@ class AcoesDaTelaTests(BaseDaTelaTests):
 
 
 class BlocoDaHomeTests(BaseDaTelaTests):
-    """O bloco "Inspetor" é de quem responde pelo condomínio."""
+    """O inspetor aparece para quem responde pelo condomínio, como número."""
 
-    def test_gestao_ve_o_bloco_com_os_urgentes(self):
+    def test_gestao_ve_o_numero_do_inspetor_na_faixa(self):
         criar_tipo_documento(self.condominio, "AVCB")
         servicos.inspecionar(self.condominio)
         self.client.force_login(self.sindica)
 
         resposta = self.client.get(reverse("core:home"))
 
-        self.assertContains(resposta, "Inspetor")
-        self.assertContains(resposta, "na conferência do prédio")
+        # O antigo bloco "Inspetor" saiu da Home; o que entrou é o número da
+        # faixa, que leva ao painel do inspetor.
+        self.assertContains(resposta, "Urgentes do inspetor")
+        self.assertContains(resposta, reverse("inspecao:painel"))
+        self.assertNotContains(resposta, "A conferência do prédio")
 
     def test_morador_nao_ve_o_bloco(self):
         criar_tipo_documento(self.condominio, "AVCB")
@@ -162,4 +165,5 @@ class BlocoDaHomeTests(BaseDaTelaTests):
 
         resposta = self.client.get(reverse("core:home"))
 
+        self.assertNotContains(resposta, "Urgentes do inspetor")
         self.assertNotContains(resposta, "A conferência do prédio")

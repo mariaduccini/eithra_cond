@@ -61,7 +61,7 @@ from apps.core.meu_dia import (
     perfil_so_operacional,
     pode_acompanhar_o_dia,
 )
-from apps.core.painel import precisa_de_voce
+from apps.core.painel import numeros_da_faixa, precisa_de_voce, vem_ai
 from apps.core.resumo_da_manha import (
     FRASE_SEM_URGENCIA,
     montar_resumo,
@@ -75,29 +75,17 @@ from apps.core.supervisao import (
     obter_acoes_da_supervisao,
     pode_ver_acoes_da_supervisao,
 )
-from apps.demandas.models import Demanda
 from apps.demandas.permissoes import (
     condominios_para_criar,
     condominios_para_ver,
-    pode_gerenciar_em_algum_condominio,
 )
 from apps.demandas.services import ErroDeDemanda, retorno_dos_moradores
 from apps.estoque.permissoes import pode_ver_estoque
 from apps.governanca.constants import PeriodicidadeCobranca
 from apps.governanca.models import ContratoFornecedor
 from apps.governanca.permissoes import condominios_para_gerenciar
-from apps.governanca.vencimentos import vencimentos_proximos
-from apps.inspecao.permissoes import condominios_para_gerenciar as condominios_do_inspetor
-from apps.inspecao.servicos import resumo_para_home as resumo_do_inspetor
 from apps.manutencoes.services import ErroDeManutencao
 from apps.rotinas.services import ErroDeRotina
-
-# Mesmo corte para as demandas em aberto. A Home apresenta o topo da ordem de
-# atenção; a lista inteira continua a um clique.
-LIMITE_DE_DEMANDAS_NA_HOME = 5
-
-# O mesmo corte para os vencimentos que a gestão precisa lembrar de renovar.
-LIMITE_DE_VENCIMENTOS_NA_HOME = 5
 
 # O "Meu dia" na Home é só um aperitivo: os três primeiros itens e o atalho
 # para a tela. A lista inteira continua a um clique.
@@ -166,33 +154,13 @@ def home(request):
     # responde pelo condomínio ou supervisiona segue com a home completa.
     so_operacional = perfil_so_operacional(request.user)
 
-    # A ordem é do domínio; aqui só se busca um item a mais para saber se há
-    # excedente, sem uma contagem à parte. Com um condomínio só, o nome dele não
-    # se repete na lista: não distingue nada.
-    condominios_de_demanda = condominios_para_ver(request.user)
-    um_condominio = condominios_de_demanda.count() <= 1
-    demandas = (
-        Demanda.objects.filter(condominio__in=condominios_de_demanda, ativo=True)
-        .abertas()
-        .na_ordem_de_atencao()
-        .select_related("condominio", "local")
-    )
-    linhas_de_demanda = [
-        _linha_de_demanda(item, com_condominio=not um_condominio)
-        for item in demandas[: LIMITE_DE_DEMANDAS_NA_HOME + 1]
-    ]
-
     # A área da supervisão operacional reúne o que pede a operação do dia. A
     # leitura é derivada em apps.core.supervisao; aqui só se agrupa por bloco.
     # Sem o papel, `None` — a área não existe para quem não a conduz.
     blocos_da_supervisao = _blocos_da_supervisao(request.user)
 
-    # Os vencimentos que pedem uma decisão de renovação. Só quem responde pelo
-    # condomínio recebe o bloco — a supervisão acompanha os registros, mas a
-    # decisão de renovar não é dela. A leitura mora em apps.governanca.vencimentos;
-    # aqui só se resolve o condomínio em vista e se corta o topo.
-    vencimentos_de_hoje = []
-    tem_mais_vencimentos = False
+    # Quem responde pelo condomínio. É o recorte de quem recebe a lista única de
+    # "Precisa de você", a faixa de números e o "Vem aí" no topo do painel.
     condominios_geridos = list(condominios_para_gerenciar(request.user).order_by("nome"))
 
     # O uso da IA paga no mês: leitura de quem responde pelo condomínio — a
@@ -201,25 +169,6 @@ def home(request):
     uso_de_ia = (
         economia.resumo_do_mes(condominios_geridos) if condominios_geridos else None
     )
-
-    if condominios_geridos:
-        proximos_vencimentos = vencimentos_proximos(
-            _condominio_da_home(request, condominios_geridos)
-        )
-        vencimentos_de_hoje = proximos_vencimentos[:LIMITE_DE_VENCIMENTOS_NA_HOME]
-        tem_mais_vencimentos = len(proximos_vencimentos) > LIMITE_DE_VENCIMENTOS_NA_HOME
-
-    # O Inspetor na Home: quantos achados urgentes e os primeiros da lista, para
-    # quem responde pelo condomínio. A leitura é do próprio app de inspeção —
-    # aqui só se corta o topo. A supervisão não recebe o bloco.
-    inspetor = None
-    condominios_da_inspecao = list(
-        condominios_do_inspetor(request.user).order_by("nome")
-    )
-    if condominios_da_inspecao:
-        inspetor = resumo_do_inspetor(
-            _condominio_da_home(request, condominios_da_inspecao)
-        )
 
     # O que "precisa de você": a lista única que o painel abre. A junção mora em
     # apps.core.painel — aqui só se resolve o condomínio em vista e se corta o
@@ -305,11 +254,19 @@ def home(request):
             # Tudo o que merece atenção menos o que é apenas futuro.
             "total_de_hoje": total_de_hoje,
             "blocos_da_supervisao": blocos_da_supervisao or [],
-            "demandas_de_hoje": linhas_de_demanda[:LIMITE_DE_DEMANDAS_NA_HOME],
-            "tem_mais_demandas": len(linhas_de_demanda) > LIMITE_DE_DEMANDAS_NA_HOME,
-            "vencimentos_de_hoje": vencimentos_de_hoje,
-            "tem_mais_vencimentos": tem_mais_vencimentos,
-            "inspetor": inspetor,
+            "faixa": (
+                numeros_da_faixa(
+                    request.user, condominio_home, hoje, financeiro=financeiro
+                )
+                if not experiencia_morador and not so_operacional
+                else []
+            ),
+            "vem_ai": (
+                vem_ai(request.user, condominio_home, hoje)
+                if not experiencia_morador and not so_operacional
+                else []
+            ),
+            "saudacao": _saudacao_do_dia(),
             "precisa_de_voce": linhas_do_precisa[:LIMITE_DO_PRECISA_NA_HOME],
             "precisa_total": len(linhas_do_precisa),
             "precisa_de_voce_restante": linhas_do_precisa[LIMITE_DO_PRECISA_NA_HOME:],
@@ -1744,29 +1701,6 @@ def acompanhar(request, origem, pk):
 # ---------------------------------------------------------------------------
 # Apoio da tela
 # ---------------------------------------------------------------------------
-
-def _linha_de_demanda(demanda, *, com_condominio=True) -> dict:
-    """O pouco que a Home mostra de uma demanda em aberto.
-
-    A ordem e o corte vêm do domínio; aqui só se apresenta o que a linha
-    precisa — o título e, em uma linha, onde a demanda acontece e o prazo,
-    quando há. Nenhuma regra de prioridade ou de prazo é recalculada aqui: o
-    prazo aparece como a data registrada, sem juízo de atraso. Com um condomínio
-    só, o nome dele não entra: não distingue nada.
-    """
-    contexto = [demanda.condominio.nome] if com_condominio else []
-    local = demanda.local_para_exibir
-    if local:
-        contexto.append(local)
-    if demanda.prazo:
-        contexto.append(f"prazo {demanda.prazo:%d/%m/%Y}")
-
-    return {
-        "id": demanda.pk,
-        "titulo": demanda.titulo,
-        "contexto": " · ".join(contexto),
-    }
-
 
 # Para onde o clique da área leva: a tela enxuta de acompanhamento, que resolve
 # o registro canônico de cada origem e oferece ali os gestos do domínio. É o

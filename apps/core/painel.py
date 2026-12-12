@@ -20,11 +20,12 @@ tela acrescenta é a ação e a ordem.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urlparse
 
 from django.db.models import Q
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.demandas.constants import AguardandoTipo
 from apps.demandas.excecoes import obter_excecoes_de_demandas
@@ -92,6 +93,174 @@ def precisa_de_voce(usuario, condominio, hoje):
         *_dos_itens_sem_minimo(condominio),
     ]
     return _unificar(linhas)
+
+
+def numeros_da_faixa(usuario, condominio, hoje, *, financeiro=None):
+    """Os números do topo do painel — cada um só entra se a pessoa pode vê-lo.
+
+    Quatro leituras curtas da mesma abertura: o saldo do período, as demandas
+    atrasadas, os achados urgentes do inspetor e os documentos vencidos. Nada
+    aqui recalcula regra: o saldo vem pronto do resumo financeiro da Home, a
+    contagem de demandas segue a mesma leitura do chip "atrasadas" da listagem,
+    os urgentes vêm do próprio app de inspeção e os vencidos, da governança. O
+    número só aparece quando a pessoa enxerga o destino que ele abre.
+    """
+    from apps.balancos.permissoes import pode_importar_balanco
+    from apps.demandas.permissoes import condominios_para_ver as demandas_visiveis
+    from apps.governanca.permissoes import pode_ver_governanca
+    from apps.inspecao.servicos import resumo_para_home
+
+    numeros = []
+    if condominio is None or not getattr(condominio, "pk", None):
+        return numeros
+
+    if (
+        financeiro
+        and financeiro.get("disponivel")
+        and pode_importar_balanco(usuario, condominio)
+    ):
+        numeros.append(
+            {
+                "rotulo": "Caixa",
+                "valor": financeiro.get("saldo_periodo") or "",
+                "icone": "bx-wallet-alt",
+                "url": reverse("balancos:importacoes"),
+            }
+        )
+
+    if demandas_visiveis(usuario).filter(pk=condominio.pk).exists():
+        atrasadas = (
+            Demanda.objects.filter(condominio=condominio, ativo=True)
+            .abertas()
+            .filter(Q(prazo__lt=hoje) | Q(previsao__lt=hoje))
+            .count()
+        )
+        numeros.append(
+            {
+                "rotulo": "Demandas atrasadas",
+                "valor": atrasadas,
+                "icone": "bx-error-circle",
+                "url": reverse("demandas:listagem") + "?chip=atrasadas",
+            }
+        )
+
+    urgente_do_inspetor = resumo_para_home(condominio)
+    numeros.append(
+        {
+            "rotulo": "Urgentes do inspetor",
+            "valor": urgente_do_inspetor.get("total_urgentes", 0),
+            "icone": "bx-shield-quarter",
+            "url": reverse("inspecao:painel"),
+        }
+    )
+
+    if pode_ver_governanca(usuario, condominio):
+        vencidos = sum(
+            1
+            for vencimento in vencimentos_proximos(condominio, hoje)
+            if vencimento["dias"] < 0
+        )
+        numeros.append(
+            {
+                "rotulo": "Documentos vencidos",
+                "valor": vencidos,
+                "icone": "bx-calendar-x",
+                "url": reverse("governanca:vencimentos"),
+            }
+        )
+
+    return numeros
+
+
+def vem_ai(usuario, condominio, hoje, limite=6):
+    """Os próximos 30 dias do condomínio, em uma lista só, na ordem do tempo.
+
+    Reúne o que ainda não venceu: os vencimentos na faixa de até 30 dias, as
+    atividades programadas dos planos preventivos e das rotinas recorrentes e
+    os avisos programados já prontos. Cada domínio continua dono da sua data —
+    aqui só se junta e se corta o topo.
+    """
+    from apps.comunicacao.constants import ModeloComunicado
+    from apps.comunicacao.models import Comunicacao
+    from apps.manutencoes.models import PlanoPreventivo
+    from apps.rotinas.models import RotinaRecorrente
+
+    if condominio is None or not getattr(condominio, "pk", None):
+        return []
+
+    limite_do_periodo = hoje + timedelta(days=30)
+    linhas = []
+
+    for vencimento in vencimentos_proximos(condominio, hoje):
+        if 0 <= vencimento["dias"] <= 30:
+            linhas.append(
+                {
+                    "data": hoje + timedelta(days=vencimento["dias"]),
+                    "titulo": vencimento["titulo"],
+                    "contexto": vencimento["origem"],
+                    "url": vencimento["destino"],
+                    "icone": "bx-calendar",
+                }
+            )
+
+    for plano in (
+        PlanoPreventivo.objects.do_condominio(condominio)
+        .ativos()
+        .filter(
+            proxima_data_prevista__gt=hoje,
+            proxima_data_prevista__lte=limite_do_periodo,
+        )
+    ):
+        linhas.append(
+            {
+                "data": plano.proxima_data_prevista,
+                "titulo": plano.titulo,
+                "contexto": "Manutenção preventiva",
+                "url": reverse("manutencoes:planos"),
+                "icone": "bx-calendar-check",
+            }
+        )
+
+    for rotina in (
+        RotinaRecorrente.objects.do_condominio(condominio)
+        .ativas()
+        .filter(
+            proxima_execucao__gt=hoje,
+            proxima_execucao__lte=limite_do_periodo,
+        )
+    ):
+        linhas.append(
+            {
+                "data": rotina.proxima_execucao,
+                "titulo": rotina.titulo,
+                "contexto": "Rotina programada",
+                "url": reverse("rotinas:listagem"),
+                "icone": "bx-repeat",
+            }
+        )
+
+    for aviso in (
+        Comunicacao.objects.do_condominio(condominio)
+        .ativas()
+        .prontas()
+        .filter(
+            modelo=ModeloComunicado.AVISO_PROGRAMADO,
+            evento_inicio__date__gte=hoje,
+            evento_inicio__date__lte=limite_do_periodo,
+        )
+    ):
+        linhas.append(
+            {
+                "data": timezone.localtime(aviso.evento_inicio).date(),
+                "titulo": aviso.titulo,
+                "contexto": "Aviso programado",
+                "url": reverse("comunicacao:detalhe", args=[aviso.pk]),
+                "icone": "bx-megaphone",
+            }
+        )
+
+    linhas.sort(key=lambda linha: linha["data"])
+    return linhas[:limite]
 
 
 def _linha(*, tipo, pk, titulo, local, quando, atrasado, acao, url, dias):

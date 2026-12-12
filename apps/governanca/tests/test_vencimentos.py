@@ -132,26 +132,28 @@ class TelaDeVencimentosTests(TestCase):
         self.assertContains(resposta, "Elevador de serviço")
         self.assertContains(resposta, "Até 30 dias")
 
-    def test_painel_corta_o_topo_em_cinco(self):
+    def test_painel_mostra_o_vem_ai_com_o_que_vence(self):
         hoje = date.today()
-        for numero in range(6):
+        for numero in range(8):
             criar_contrato(
                 self.condominio,
                 self.gestor,
                 objeto=f"Contrato {numero}",
-                data_fim=hoje + timedelta(days=numero),
+                data_fim=hoje + timedelta(days=numero + 1),
             )
         entrar_como(self.client, Papel.SINDICA, self.condominio, "sindica@exemplo.test")
         resposta = self.client.get(reverse("core:home"))
-        self.assertEqual(len(resposta.context["vencimentos_de_hoje"]), 5)
-        self.assertTrue(resposta.context["tem_mais_vencimentos"])
+        # O "Vem aí" reúne os próximos 30 dias e corta o topo em seis.
+        self.assertEqual(len(resposta.context["vem_ai"]), 6)
 
-    def test_painel_nao_mostra_o_bloco_para_a_supervisao(self):
+    def test_painel_mostra_o_vem_ai_para_a_supervisao(self):
         criar_contrato(
             self.condominio,
             self.gestor,
+            objeto="Contrato futuro",
             data_fim=date.today() + timedelta(days=3),
         )
         entrar_como(self.client, Papel.SUPERVISORA, self.condominio, "sup@exemplo.test")
         resposta = self.client.get(reverse("core:home"))
-        self.assertEqual(resposta.context["vencimentos_de_hoje"], [])
+        titulos = [linha["titulo"] for linha in resposta.context["vem_ai"]]
+        self.assertIn("Contrato futuro", titulos)
