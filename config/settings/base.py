@@ -499,7 +499,7 @@ EITHRA_LLM_TIMEOUT_DOCUMENTO = env.float("EITHRA_LLM_TIMEOUT_DOCUMENTO", default
 EITHRA_INSPETOR_BASE_URL = env(
     "EITHRA_INSPETOR_BASE_URL", default="http://localhost:11434/v1"
 ).strip()
-EITHRA_INSPETOR_MODEL = env("EITHRA_INSPETOR_MODEL", default="gemma3:4b").strip()
+EITHRA_INSPETOR_MODEL = env("EITHRA_INSPETOR_MODEL", default="qwen3:4b-instruct").strip()
 EITHRA_INSPETOR_API_KEY = env("EITHRA_INSPETOR_API_KEY", default="ollama").strip()
 # 10 minutos: escrever um resumo na CPU não é instantâneo, e a rodada é da noite.
 EITHRA_INSPETOR_TIMEOUT = env.float("EITHRA_INSPETOR_TIMEOUT", default=600.0)

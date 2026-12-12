@@ -14,6 +14,7 @@ from unittest.mock import patch
 from django.test import TestCase
 
 from apps.condominios.constants import Papel
+from apps.core import llm
 from apps.inspecao import ia, servicos
 from apps.inspecao.models import AchadoInspecao, SituacaoAchado
 from apps.inspecao.tests.apoio import (
@@ -139,6 +140,27 @@ class FalhaDaIA(BaseDaIA):
                 condominio=self.condominio, situacao=SituacaoAchado.ABERTO
             ).exists()
         )
+
+
+class RecusaComMotivoTests(BaseDaIA):
+    """A recusa do serviço aparece com o motivo, em vez da frase genérica."""
+
+    def test_recusa_do_servico_mostra_o_motivo(self):
+        def recusa(**_kwargs):
+            raise llm.RecusaDaLeitura(404, "model 'gemma3:4b' not found")
+
+        inspecao, _ = self.resumir(None, efeito=recusa)
+
+        self.assertEqual(inspecao.resumo_ia, "")
+        self.assertIn("gemma3:4b", inspecao.erro_ia)
+        self.assertIn("404", inspecao.erro_ia)
+
+    def test_o_inspetor_pede_o_motivo_da_recusa(self):
+        _, transporte = self.resumir(
+            {"resumo": "Há um documento em falta.", "ordem": [], "perguntas": []}
+        )
+
+        self.assertTrue(transporte.call_args.kwargs["detalhar_recusa"])
 
 
 class ConteudoDoPedidoTests(BaseDaIA):

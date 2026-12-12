@@ -38,6 +38,23 @@ logger = logging.getLogger(__name__)
 TENTATIVAS = 2
 
 
+class RecusaDaLeitura(Exception):
+    """O serviço recusou o pedido, com o motivo curto que ele mesmo informou.
+
+    Carrega apenas o código HTTP e a frase de erro do serviço — como o nome do
+    modelo que não existe. Nunca o conteúdo enviado nem a credencial. Existe
+    para quem quer mostrar o motivo: por padrão o transporte segue devolvendo
+    ``None`` e a recusa não sobe.
+    """
+
+    def __init__(self, status: int, mensagem: str = ""):
+        self.status = status
+        self.mensagem = mensagem.strip()
+        super().__init__(
+            f"HTTP {status}: {self.mensagem}" if self.mensagem else f"HTTP {status}"
+        )
+
+
 def disponivel() -> bool:
     """Se há um serviço de leitura configurado para consultar.
 
@@ -126,6 +143,7 @@ def pedir_json_para(
     api_key: str = "",
     timeout: float | None = None,
     imagens: list[tuple[bytes, str]] | None = None,
+    detalhar_recusa: bool = False,
 ) -> dict | None:
     """Pede JSON a um serviço informado, sem depender da leitura semântica.
 
@@ -140,6 +158,10 @@ def pedir_json_para(
 
     Sem modelo não há o que pedir, e a resposta é ``None`` — como na leitura
     semântica, isso não é erro, é o estado de um recurso ainda não ligado.
+
+    ``detalhar_recusa`` é para quem precisa mostrar o motivo ao usuário: com
+    ele ligado, uma recusa do serviço sobe como ``RecusaDaLeitura`` em vez de
+    virar ``None``. Desligado — o padrão —, tudo continua igual.
     """
     if not str(modelo or "").strip():
         return None
@@ -152,6 +174,7 @@ def pedir_json_para(
         api_key=api_key,
         timeout=timeout,
         imagens=imagens,
+        detalhar_recusa=detalhar_recusa,
     )
 
 
@@ -164,6 +187,7 @@ def _pedir(
     api_key: str,
     timeout: float | None,
     imagens: list[tuple[bytes, str]] | None = None,
+    detalhar_recusa: bool = False,
 ) -> dict | None:
     """Uma leitura, com uma segunda tentativa só quando o tempo esgotou."""
     for tentativa in range(1, TENTATIVAS + 1):
@@ -184,6 +208,11 @@ def _pedir(
                 TENTATIVAS,
                 type(falha).__name__,
             )
+        except RecusaDaLeitura as recusa:
+            logger.warning("Leitura semântica recusada (HTTP %s).", recusa.status)
+            if detalhar_recusa:
+                raise
+            return None
 
     return None
 
@@ -238,9 +267,10 @@ def _uma_leitura(
         with urllib.request.urlopen(requisicao, timeout=timeout) as resposta:
             carga = json.loads(resposta.read().decode("utf-8"))
     except urllib.error.HTTPError as falha:
-        # O corpo da resposta de erro pode conter o que foi enviado; fica fora.
-        logger.warning("Leitura semântica recusada (HTTP %s).", falha.code)
-        return None
+        # O corpo de erro costuma trazer só a explicação da recusa — como o
+        # nome do modelo que não existe. Lê-se apenas essa frase; o resto, que
+        # pode conter o que foi enviado, fica fora.
+        raise RecusaDaLeitura(falha.code, _mensagem_da_recusa(falha))
     except TimeoutError:
         # Repetir é decisão de quem chamou; aqui a falha sobe intacta.
         raise
@@ -249,6 +279,27 @@ def _uma_leitura(
         return None
 
     return _objeto_da_resposta(carga)
+
+
+def _mensagem_da_recusa(falha: urllib.error.HTTPError) -> str:
+    """A frase curta que o serviço deu sobre a recusa — e só ela.
+
+    Segue o formato de erro da API de chat (``{"error": {"message": "..."}}``),
+    que é o mesmo do Ollama local. O que não estiver nesse campo não entra: o
+    corpo inteiro pode conter o texto enviado, e ele não é registrado.
+    """
+    try:
+        corpo = json.loads(falha.read().decode("utf-8", "replace"))
+    except Exception:
+        return ""
+    erro = corpo.get("error") if isinstance(corpo, dict) else None
+    if isinstance(erro, dict):
+        mensagem = erro.get("message")
+    elif isinstance(erro, str):
+        mensagem = erro
+    else:
+        mensagem = ""
+    return " ".join(str(mensagem or "").split())[:200]
 
 
 def _conteudo_do_pedido(

@@ -75,17 +75,26 @@ def resumir_com_ia(inspecao) -> InspecaoPredio:
         )
         return inspecao
 
-    resposta = llm.pedir_json_para(
-        sistema=SISTEMA,
-        pedido=_pedido(achados),
-        base_url=getattr(settings, "EITHRA_INSPETOR_BASE_URL", ""),
-        modelo=_modelo(),
-        api_key=getattr(settings, "EITHRA_INSPETOR_API_KEY", ""),
-        timeout=getattr(settings, "EITHRA_INSPETOR_TIMEOUT", 600.0),
-    )
+    try:
+        resposta = llm.pedir_json_para(
+            sistema=SISTEMA,
+            pedido=_pedido(achados),
+            base_url=getattr(settings, "EITHRA_INSPETOR_BASE_URL", ""),
+            modelo=_modelo(),
+            api_key=getattr(settings, "EITHRA_INSPETOR_API_KEY", ""),
+            timeout=getattr(settings, "EITHRA_INSPETOR_TIMEOUT", 600.0),
+            detalhar_recusa=True,
+        )
+    except llm.RecusaDaLeitura as recusa:
+        # A recusa tem motivo — como um modelo que não existe —, e ele vai
+        # para ``erro_ia``: assim a próxima falha dessas aparece em vez de se
+        # esconder atrás da frase genérica.
+        inspecao.erro_ia = _falha(recusa)
+        inspecao.save(update_fields=["resumo_ia", "perguntas_ia", "ordem_ia", "modelo_ia", "erro_ia"])
+        return inspecao
 
     if resposta is None:
-        inspecao.erro_ia = _falha(inspecao)
+        inspecao.erro_ia = _falha(None)
         inspecao.save(update_fields=["resumo_ia", "perguntas_ia", "ordem_ia", "modelo_ia", "erro_ia"])
         return inspecao
 
@@ -112,9 +121,18 @@ def _modelo() -> str:
     return str(getattr(settings, "EITHRA_INSPETOR_MODEL", "") or "").strip()
 
 
-def _falha(inspecao) -> str:
-    """A frase discreta da falha — sem o conteúdo enviado, sem segredo."""
-    return "A IA local não respondeu nesta rodada."
+def _falha(recusa) -> str:
+    """A frase da falha — sem o conteúdo enviado, sem segredo.
+
+    Com uma recusa do serviço, mostra o motivo que ele mesmo deu (``HTTP 404:
+    model 'X' not found``); sem recusa — desligado, fora do prazo, ilegível —,
+    fica a frase discreta de sempre.
+    """
+    if recusa is None:
+        return "A IA local não respondeu nesta rodada."
+    if recusa.mensagem:
+        return f"A IA local recusou o pedido (HTTP {recusa.status}: {recusa.mensagem})."
+    return f"A IA local recusou o pedido (HTTP {recusa.status})."
 
 
 def _pedido(achados) -> str:
