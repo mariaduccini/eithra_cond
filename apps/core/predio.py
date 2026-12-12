@@ -14,6 +14,7 @@ view.
 """
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -306,6 +307,68 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
     )
 
 
+# Os sinais que o desenho sabe acender quando um lugar está parado, e a que
+# equipamento ou lugar cada um responde. O sinal é a chave que o SVG conhece
+# (``data-sinal``); o resto é texto do cadastro, e a comparação é por trecho,
+# sem acento — o nome como a gestão o escreve basta.
+SINAIS_DE_EQUIPAMENTO = (
+    ("elevador de servico", "elevador-servico"),
+    ("elevador social", "elevador-social"),
+)
+SINAL_DA_PISCINA = "piscina"
+
+
+def fora_de_uso(condominio) -> list:
+    """O que está parado agora: a piscina e os elevadores com pendência aberta.
+
+    Uma demanda aberta no lugar certo já é o bastante para acender o sinal — a
+    piscina para a piscina, o elevador social e o de serviço para os seus. O que
+    volta é o sinal e o título da demanda que o acendeu, para que o desenho
+    mostre o motivo a quem passa o mouse.
+
+    Nada aqui grava e nada aqui decide permissão: quem decide se a pessoa vê o
+    prédio é a view, e o mesmo sinal serve à gestão e à portaria.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return []
+
+    achados = {}
+    pendentes = (
+        Demanda.objects.filter(condominio=condominio, ativo=True)
+        .exclude(area=AreaDemanda.ADMINISTRATIVA)
+        .abertas()
+        .values("titulo", "local__nome", "equipamento__nome")
+        .order_by("criado_em")
+    )
+    for pendencia in pendentes:
+        sinal = _sinal_da_pendencia(
+            pendencia["local__nome"], pendencia["equipamento__nome"]
+        )
+        if sinal and sinal not in achados:
+            achados[sinal] = {"sinal": sinal, "titulo": pendencia["titulo"]}
+    return list(achados.values())
+
+
+def sinais_acesos(condominio) -> set:
+    """Só as chaves dos sinais acesos — o que a tela precisa para mostrá-los."""
+    return {item["sinal"] for item in fora_de_uso(condominio)}
+
+
+def _sinal_da_pendencia(local_nome, equipamento_nome) -> str:
+    equipamento = _sem_acento(equipamento_nome or "").lower()
+    for trecho, sinal in SINAIS_DE_EQUIPAMENTO:
+        if trecho in equipamento:
+            return sinal
+    if SINAL_DA_PISCINA in _sem_acento(local_nome or "").lower():
+        return SINAL_DA_PISCINA
+    return ""
+
+
+def _sem_acento(valor) -> str:
+    decomposto = unicodedata.normalize("NFKD", str(valor or ""))
+    return decomposto.encode("ascii", "ignore").decode("ascii")
+
+
 def _nivel_novo(chave) -> dict:
     """Um nível ainda sem nada dentro: o desenho já pode ser montado com ele."""
     return {
@@ -337,6 +400,7 @@ def _local_novo(local, nivel) -> dict:
     return {
         "pk": local.pk,
         "nome": local.nome,
+        "andar": andar_do_nome(local.nome),
         "equipamentos": [],
         "demandas": [],
         "alvos_pendentes": 0,

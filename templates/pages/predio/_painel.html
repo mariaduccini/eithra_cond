@@ -117,7 +117,7 @@ na página, e o toque é instantâneo.
           {% if nivel.por_andar %}
             {% comment %}Nos níveis de andar, cada andar é uma linha que abre no
             toque: o que está em dia vem recolhido; o resto, aberto.{% endcomment %}
-            <details class="eithra-predio-andar"{% if local.status != "ok" %} open{% endif %}>
+            <details class="eithra-predio-andar" data-andar="{{ local.andar|default:'' }}"{% if local.status != "ok" %} open{% endif %}>
               <summary class="eithra-predio-andar-topo">
                 <span class="eithra-bolinha eithra-bolinha-{{ local.status }}" aria-hidden="true"></span>{{ local.nome }}
               </summary>

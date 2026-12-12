@@ -29,6 +29,7 @@ from apps.condominios import logo
 from apps.core import audio, texto
 from apps.core.imagem import validar_imagem
 from apps.core.paginacao import paginar_do_pedido
+from apps.core.predio import fora_de_uso, sinais_acesos
 from apps.estoque.permissoes import pode_ver_estoque
 from apps.governanca.constants import ItemDoRegimento
 from apps.manutencoes.constants import TipoManutencao
@@ -36,6 +37,7 @@ from apps.manutencoes.constants import TipoManutencao
 from . import etiqueta, interpretacao, numero_falado
 from . import avisos
 from . import leitura_print
+from .predio_agora import leitura_do_predio
 from .constants import (
     DIAS_DE_LEMBRETE_DA_ENCOMENDA,
     HORA_DE_ABERTURA,
@@ -112,6 +114,33 @@ EVENTOS_DE_AVISO_ABERTO = (
 @login_required
 def painel(request):
     return _render_painel(request)
+
+
+@login_required
+def predio_agora(request):
+    """O prédio agora: quem está dentro, quem se espera e o que está parado.
+
+    A aba da Portaria pede o JSON (``?formato=json``) e se refaz por conta
+    própria a cada minuto; sem o parâmetro, a mesma leitura volta em HTML, para
+    quem abrir o endereço direto. Quem opera a portaria e quem gerencia o
+    condomínio leem; morador e operacional não têm este desenho.
+    """
+    condominio = _condominio_para_operar(request)
+    leitura = leitura_do_predio(condominio)
+    if request.GET.get("formato") == "json":
+        return JsonResponse(leitura, json_dumps_params={"ensure_ascii": False})
+    parados = leitura["resumo"]["fora_de_uso"]
+    return render(
+        request,
+        "pages/portaria/_predio_agora.html",
+        {
+            **_base_da_pagina(request),
+            "leitura": leitura,
+            "fora_de_uso": parados,
+            "sinais_acesos": {item["sinal"] for item in parados},
+            "locais_do_desenho": _locais_do_desenho(condominio),
+        },
+    )
 
 
 @login_required
@@ -2227,6 +2256,13 @@ def _render_painel(
             atual, inicio_do_resumo(atual), base["agora"]
         ),
         "pode_ver_passagens": pode_ver_passagens(request.user, atual),
+        # O prédio agora: o mesmo desenho da gestão, com a camada de marcadores
+        # da portaria. O que está parado já vem marcado, para os sinais de fora
+        # de uso acenderem também aqui.
+        "fora_de_uso": fora_de_uso(atual),
+        "sinais_acesos": sinais_acesos(atual),
+        "locais_do_desenho": _locais_do_desenho(atual),
+        "predio_agora_url": reverse("portaria:predio_agora"),
         # O print ou o e-mail do morador vira proposta: quem opera a portaria
         # pode tocar — o ícone só aparece para quem alcança a operação daqui.
         "pode_ler_print": pode_operar_portaria(request.user, atual),
@@ -3586,6 +3622,23 @@ def _destino_da_ficha(condominio, unidade_id):
         reverse("portaria:ficha_unidade", args=[unidade_id]),
         urlencode({"condominio": condominio.pk}),
     )
+
+
+def _locais_do_desenho(condominio):
+    """Os locais do cadastro como o alfinete do desenho precisa deles.
+
+    O desenho traz o texto do local escrito nele; o cadastro tem o nome de
+    verdade e a página dele. A tela compara os dois textos e, quando se
+    parecem, oferece o link — sem inventar lugar nenhum.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return []
+    return [
+        {"nome": local.nome, "url": reverse("cadastros:local", args=[local.pk])}
+        for local in LocalOperacional.objects.filter(
+            condominio=condominio, ativo=True
+        ).only("pk", "nome")
+    ]
 
 
 def _destino_de_registrar_chegada(condominio, liberacao):

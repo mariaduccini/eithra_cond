@@ -41,7 +41,7 @@ from apps.condominios.acesso import condominios_com_papel
 from apps.condominios.constants import Papel
 from apps.core import audio, economia, email_acoes, rede
 from apps.core import pergunte as pergunte_servico
-from apps.core.predio import niveis_do_predio
+from apps.core.predio import fora_de_uso, niveis_do_predio, sinais_acesos
 from apps.core.acompanhamento import (
     GESTO_ATUALIZAR,
     GESTO_ENCERRAR,
@@ -483,6 +483,13 @@ def predio(request):
             "niveis": leitura.niveis,
             "niveis_lista": leitura.lista,
             "sem_local": leitura.sem_local,
+            # O que está parado agora — a piscina e os elevadores — acende o
+            # sinal no desenho, e o motivo viaja junto para aparecer no hover.
+            "sinais_acesos": sinais_acesos(condominio),
+            "fora_de_uso": fora_de_uso(condominio),
+            # Os locais do cadastro, para o alfinete do desenho abrir o que
+            # existe de verdade — nada é inventado pela tela.
+            "locais_do_desenho": _locais_do_desenho(condominio),
             "pode_perguntar": pode_perguntar,
             "pode_rede": pode_perguntar,
             "pergunta": pergunta,
@@ -491,6 +498,25 @@ def predio(request):
             "historico": request.session.get(CHAVE_HISTORICO, [])[:5],
         },
     )
+
+
+def _locais_do_desenho(condominio):
+    """Os locais do cadastro como o alfinete do desenho precisa deles.
+
+    O desenho traz o texto do local escrito nele; o cadastro tem o nome de
+    verdade e a página dele. A tela compara os dois textos e, quando se
+    parecem, oferece o link — sem inventar lugar nenhum.
+    """
+    from apps.cadastros.models import LocalOperacional
+
+    if condominio is None or not getattr(condominio, "pk", None):
+        return []
+    return [
+        {"nome": local.nome, "url": reverse("cadastros:local", args=[local.pk])}
+        for local in LocalOperacional.objects.filter(
+            condominio=condominio, ativo=True
+        ).only("pk", "nome")
+    ]
 
 
 # -- Pergunte ao prédio ---------------------------------------------------------

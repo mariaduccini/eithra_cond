@@ -211,40 +211,55 @@
           </form>
         </div>
       {% endif %}
-      <div class="eithra-portaria-barra">
-        <div class="eithra-portaria-barra-busca">
-          <div class="eithra-busca" role="search">
-            <label class="visually-hidden" for="busca-portaria">Buscar na portaria</label>
-            <i class="bx bx-search eithra-busca-icone" aria-hidden="true"></i>
-            <input
-              type="search"
-              class="form-control"
-              id="busca-portaria"
-              name="q"
-              value="{{ termo }}"
-              placeholder="Buscar nome, apartamento, morador, placa ou empresa..."
-              autocomplete="off"
-              data-eithra-portaria-busca
-              data-url="{% url 'portaria:buscar_portaria' %}"
-              data-condominio="{{ condominio_atual.pk }}">
-          </div>
-          <div
-            class="eithra-autorizador-resultado eithra-portaria-busca-resultado"
-            data-eithra-portaria-resultado
-            aria-live="polite"></div>
+      <div class="eithra-portaria-dupla" data-eithra-portaria-dupla>
+        <div class="eithra-portaria-abas" role="tablist" aria-label="O que mostrar" data-eithra-abas>
+          <button type="button" class="eithra-portaria-aba" data-aba="operacao" aria-pressed="true">
+            <i class="bx bx-search" aria-hidden="true"></i>Buscar
+          </button>
+          <button type="button" class="eithra-portaria-aba" data-aba="predio" aria-pressed="false">
+            <i class="bx bx-buildings" aria-hidden="true"></i>Prédio agora
+          </button>
         </div>
-        <div class="eithra-portaria-barra-acoes">
-          <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#registro-chegada">
-            <i class="bx bx-log-in" aria-hidden="true"></i>Registrar chegada
-          </button>
-          {% comment %}
-            A encomenda tem caminho próprio: quem entrega não é visita, e o
-            registro inteiro cabe em uma etapa. O fluxo de três decisões
-            continua sendo o de quem chega como pessoa.
-          {% endcomment %}
-          <button type="button" class="btn btn-label-primary" data-bs-toggle="modal" data-bs-target="#chegou-encomenda">
-            <i class="bx bx-package" aria-hidden="true"></i>Chegou encomenda
-          </button>
+        <div class="eithra-portaria-dupla-painel" data-painel="operacao">
+          <div class="eithra-portaria-barra">
+            <div class="eithra-portaria-barra-busca">
+              <div class="eithra-busca" role="search">
+                <label class="visually-hidden" for="busca-portaria">Buscar na portaria</label>
+                <i class="bx bx-search eithra-busca-icone" aria-hidden="true"></i>
+                <input
+                  type="search"
+                  class="form-control"
+                  id="busca-portaria"
+                  name="q"
+                  value="{{ termo }}"
+                  placeholder="Buscar nome, apartamento, morador, placa ou empresa..."
+                  autocomplete="off"
+                  data-eithra-portaria-busca
+                  data-url="{% url 'portaria:buscar_portaria' %}"
+                  data-condominio="{{ condominio_atual.pk }}">
+              </div>
+              <div
+                class="eithra-autorizador-resultado eithra-portaria-busca-resultado"
+                data-eithra-portaria-resultado
+                aria-live="polite"></div>
+            </div>
+            <div class="eithra-portaria-barra-acoes">
+              <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#registro-chegada">
+                <i class="bx bx-log-in" aria-hidden="true"></i>Registrar chegada
+              </button>
+              {% comment %}
+                A encomenda tem caminho próprio: quem entrega não é visita, e o
+                registro inteiro cabe em uma etapa. O fluxo de três decisões
+                continua sendo o de quem chega como pessoa.
+              {% endcomment %}
+              <button type="button" class="btn btn-label-primary" data-bs-toggle="modal" data-bs-target="#chegou-encomenda">
+                <i class="bx bx-package" aria-hidden="true"></i>Chegou encomenda
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="eithra-portaria-dupla-painel" data-painel="predio" hidden>
+          {% include "pages/portaria/_predio_agora.html" %}
         </div>
       </div>
 
@@ -3257,4 +3272,5 @@
     });
   </script>
   <script src="{% static 'js/eithra-ditar.js' %}"></script>
+  <script src="{% static 'js/eithra-predio-agora.js' %}"></script>
 {% endblock %}

@@ -1,0 +1,129 @@
+<svg class="predio-ilustrado" viewBox="0 0 380 600" width="100%" role="img" aria-label="Desenho do prédio">
+<g class="cenario">
+<rect x="0" y="0" width="380" height="462" fill="#D6E9F7"/>
+<circle cx="330" cy="46" r="22" fill="#FBE3A3"/>
+<g fill="#ffffff"><ellipse cx="58" cy="92" rx="30" ry="12"/><ellipse cx="78" cy="84" rx="20" ry="13"/><ellipse cx="306" cy="160" rx="26" ry="10"/><ellipse cx="322" cy="154" rx="16" ry="10"/><ellipse cx="46" cy="214" rx="22" ry="9"/></g>
+<path class="anima-bob" d="M276 112 q5 -5 10 0 q5 -5 10 0" stroke="#6E7B88" stroke-width="1.5" fill="none"/>
+<rect x="6" y="286" width="44" height="130" rx="10" fill="#E8EEF3"/><rect x="332" y="266" width="44" height="150" rx="10" fill="#E8EEF3"/>
+<g stroke="#C5D0DA" stroke-width="3" stroke-linecap="round"><line x1="16" y1="306" x2="40" y2="306"/><line x1="16" y1="321" x2="40" y2="321"/><line x1="16" y1="336" x2="40" y2="336"/><line x1="342" y1="286" x2="366" y2="286"/><line x1="342" y1="301" x2="366" y2="301"/><line x1="342" y1="316" x2="366" y2="316"/></g>
+<rect x="0" y="388" width="380" height="30" fill="#BFE0F2"/>
+<rect x="138" y="58" width="10" height="196" rx="2" fill="#E9E4DA"/>
+<g class="topo"><line x1="190" y1="18" x2="190" y2="42" stroke="#8A96A3" stroke-width="2"/><circle cx="190" cy="17" r="2.5" fill="#8A96A3"/>
+<path d="M150 90 V68 q0 -28 40 -28 q40 0 40 28 V90 Z" fill="#ECEFF4"/>
+<rect x="170" y="70" width="40" height="13" rx="4" fill="#5E8C8A"/></g>
+<rect x="144" y="88" width="92" height="136" fill="#F3EFE6"/>
+<g class="andar" data-nivel="duplex" data-andar="16"><rect x="152" y="92" width="76" height="15" rx="2" fill="#4E7A72"/><line x1="190" y1="92" x2="190" y2="107" stroke="#F3EFE6" stroke-width="2"/><line x1="152" y1="99.5" x2="228" y2="99.5" stroke="#6D9A90"/><line x1="232" y1="108" x2="240" y2="108" stroke="#FFFFFF" stroke-width="2"/></g>
+<g class="andar" data-nivel="duplex" data-andar="15"><rect x="152" y="111" width="76" height="15" rx="2" fill="#4E7A72"/><line x1="190" y1="111" x2="190" y2="126" stroke="#F3EFE6" stroke-width="2"/><line x1="152" y1="118.5" x2="228" y2="118.5" stroke="#6D9A90"/><line x1="232" y1="127" x2="240" y2="127" stroke="#FFFFFF" stroke-width="2"/></g>
+<g class="andar" data-nivel="duplex" data-andar="14"><rect x="152" y="130" width="76" height="15" rx="2" fill="#4E7A72"/><line x1="190" y1="130" x2="190" y2="145" stroke="#F3EFE6" stroke-width="2"/><line x1="152" y1="137.5" x2="228" y2="137.5" stroke="#6D9A90"/><line x1="232" y1="146" x2="240" y2="146" stroke="#FFFFFF" stroke-width="2"/></g>
+<g class="andar" data-nivel="duplex" data-andar="13"><rect x="152" y="149" width="76" height="15" rx="2" fill="#4E7A72"/><line x1="190" y1="149" x2="190" y2="164" stroke="#F3EFE6" stroke-width="2"/><line x1="152" y1="156.5" x2="228" y2="156.5" stroke="#6D9A90"/><line x1="232" y1="165" x2="240" y2="165" stroke="#FFFFFF" stroke-width="2"/></g>
+<g class="andar" data-nivel="duplex" data-andar="12"><rect x="152" y="168" width="76" height="15" rx="2" fill="#4E7A72"/><line x1="190" y1="168" x2="190" y2="183" stroke="#F3EFE6" stroke-width="2"/><line x1="152" y1="175.5" x2="228" y2="175.5" stroke="#6D9A90"/><line x1="232" y1="184" x2="240" y2="184" stroke="#FFFFFF" stroke-width="2"/></g>
+<g class="andar" data-nivel="duplex" data-andar="11"><rect x="152" y="187" width="76" height="15" rx="2" fill="#4E7A72"/><line x1="190" y1="187" x2="190" y2="202" stroke="#F3EFE6" stroke-width="2"/><line x1="152" y1="194.5" x2="228" y2="194.5" stroke="#6D9A90"/><line x1="232" y1="203" x2="240" y2="203" stroke="#FFFFFF" stroke-width="2"/></g>
+<g class="andar" data-nivel="duplex" data-andar="10"><rect x="152" y="206" width="76" height="15" rx="2" fill="#4E7A72"/><line x1="190" y1="206" x2="190" y2="221" stroke="#F3EFE6" stroke-width="2"/><line x1="152" y1="213.5" x2="228" y2="213.5" stroke="#6D9A90"/><line x1="232" y1="222" x2="240" y2="222" stroke="#FFFFFF" stroke-width="2"/></g>
+<g class="andar" data-nivel="duplex" data-andar="9">
+<rect x="144" y="222" width="92" height="38" fill="#F3EFE6"/>
+<rect x="152" y="226" width="76" height="13" rx="2" fill="#4E7A72"/><rect x="152" y="242" width="76" height="14" rx="2" fill="#4E7A72"/><line x1="190" y1="226" x2="190" y2="256" stroke="#F3EFE6" stroke-width="2"/>
+<rect x="98" y="252" width="46" height="8" fill="#F7F3EA"/>
+<rect x="104" y="254" width="30" height="5" rx="2" fill="#4FB0DC"/>
+<rect x="236" y="252" width="46" height="8" fill="#F7F3EA"/>
+<rect x="240" y="254" width="30" height="5" rx="2" fill="#4FB0DC"/>
+<g><line x1="140" y1="244" x2="140" y2="254" stroke="#8A6A45"/><path d="M133 246 q7 -9 14 0 z" fill="#F2A7A0"/></g>
+<g><line x1="276" y1="244" x2="276" y2="254" stroke="#8A6A45"/><path d="M269 246 q7 -9 14 0 z" fill="#F6D38A"/></g>
+</g>
+<rect x="96" y="260" width="188" height="134" fill="#F7F3EA"/>
+<g class="andar" data-nivel="baixos" data-andar="8"><rect x="104" y="264" width="172" height="12" rx="2" fill="#4E7A72"/><line x1="147.0" y1="264" x2="147.0" y2="276" stroke="#F7F3EA" stroke-width="2"/><line x1="190.0" y1="264" x2="190.0" y2="276" stroke="#F7F3EA" stroke-width="2"/><line x1="233.0" y1="264" x2="233.0" y2="276" stroke="#F7F3EA" stroke-width="2"/><circle cx="102" cy="270" r="3" fill="#7DB86E"/><circle cx="278" cy="270" r="3" fill="#7DB86E"/></g>
+<g class="andar" data-nivel="baixos" data-andar="7"><rect x="104" y="280" width="172" height="12" rx="2" fill="#4E7A72"/><line x1="147.0" y1="280" x2="147.0" y2="292" stroke="#F7F3EA" stroke-width="2"/><line x1="190.0" y1="280" x2="190.0" y2="292" stroke="#F7F3EA" stroke-width="2"/><line x1="233.0" y1="280" x2="233.0" y2="292" stroke="#F7F3EA" stroke-width="2"/><circle cx="102" cy="286" r="3" fill="#7DB86E"/><circle cx="278" cy="286" r="3" fill="#7DB86E"/></g>
+<g class="andar" data-nivel="baixos" data-andar="6"><rect x="104" y="296" width="172" height="12" rx="2" fill="#4E7A72"/><line x1="147.0" y1="296" x2="147.0" y2="308" stroke="#F7F3EA" stroke-width="2"/><line x1="190.0" y1="296" x2="190.0" y2="308" stroke="#F7F3EA" stroke-width="2"/><line x1="233.0" y1="296" x2="233.0" y2="308" stroke="#F7F3EA" stroke-width="2"/><circle cx="102" cy="302" r="3" fill="#7DB86E"/><circle cx="278" cy="302" r="3" fill="#7DB86E"/></g>
+<g class="andar" data-nivel="baixos" data-andar="5"><rect x="104" y="312" width="172" height="12" rx="2" fill="#4E7A72"/><line x1="147.0" y1="312" x2="147.0" y2="324" stroke="#F7F3EA" stroke-width="2"/><line x1="190.0" y1="312" x2="190.0" y2="324" stroke="#F7F3EA" stroke-width="2"/><line x1="233.0" y1="312" x2="233.0" y2="324" stroke="#F7F3EA" stroke-width="2"/><circle cx="102" cy="318" r="3" fill="#7DB86E"/><circle cx="278" cy="318" r="3" fill="#7DB86E"/></g>
+<g class="andar" data-nivel="baixos" data-andar="4"><rect x="104" y="328" width="172" height="12" rx="2" fill="#4E7A72"/><line x1="147.0" y1="328" x2="147.0" y2="340" stroke="#F7F3EA" stroke-width="2"/><line x1="190.0" y1="328" x2="190.0" y2="340" stroke="#F7F3EA" stroke-width="2"/><line x1="233.0" y1="328" x2="233.0" y2="340" stroke="#F7F3EA" stroke-width="2"/><circle cx="102" cy="334" r="3" fill="#7DB86E"/><circle cx="278" cy="334" r="3" fill="#7DB86E"/></g>
+<g class="andar" data-nivel="baixos" data-andar="3"><rect x="104" y="344" width="172" height="12" rx="2" fill="#4E7A72"/><line x1="147.0" y1="344" x2="147.0" y2="356" stroke="#F7F3EA" stroke-width="2"/><line x1="190.0" y1="344" x2="190.0" y2="356" stroke="#F7F3EA" stroke-width="2"/><line x1="233.0" y1="344" x2="233.0" y2="356" stroke="#F7F3EA" stroke-width="2"/><circle cx="102" cy="350" r="3" fill="#7DB86E"/><circle cx="278" cy="350" r="3" fill="#7DB86E"/></g>
+<g class="andar" data-nivel="baixos" data-andar="2"><rect x="104" y="360" width="172" height="12" rx="2" fill="#4E7A72"/><line x1="147.0" y1="360" x2="147.0" y2="372" stroke="#F7F3EA" stroke-width="2"/><line x1="190.0" y1="360" x2="190.0" y2="372" stroke="#F7F3EA" stroke-width="2"/><line x1="233.0" y1="360" x2="233.0" y2="372" stroke="#F7F3EA" stroke-width="2"/><circle cx="102" cy="366" r="3" fill="#7DB86E"/><circle cx="278" cy="366" r="3" fill="#7DB86E"/></g>
+<g class="andar" data-nivel="baixos" data-andar="1"><rect x="104" y="376" width="172" height="12" rx="2" fill="#4E7A72"/><line x1="147.0" y1="376" x2="147.0" y2="388" stroke="#F7F3EA" stroke-width="2"/><line x1="190.0" y1="376" x2="190.0" y2="388" stroke="#F7F3EA" stroke-width="2"/><line x1="233.0" y1="376" x2="233.0" y2="388" stroke="#F7F3EA" stroke-width="2"/><circle cx="102" cy="382" r="3" fill="#7DB86E"/><circle cx="278" cy="382" r="3" fill="#7DB86E"/></g>
+<rect x="78" y="398" width="224" height="32" rx="6" fill="#F3EFE6"/>
+<rect x="92" y="405" width="120" height="8" rx="2" fill="#4FB0DC"/><line x1="92" y1="413" x2="212" y2="413" stroke="#2E8DBB" stroke-width="1.5"/>
+<rect x="92" y="416" width="120" height="6" rx="2" fill="#D9C3A0"/>
+<g fill="#FFFFFF" stroke="#C9BFAE"><rect x="100" y="417" width="14" height="4" rx="1"/><rect x="120" y="417" width="14" height="4" rx="1"/><rect x="140" y="417" width="14" height="4" rx="1"/></g>
+<g><rect x="220" y="408" width="22" height="14" rx="2" fill="#E3B98A"/><path d="M216 409 l15 -7 l15 7 z" fill="#C98A5A"/></g>
+<g class="sinal-fora" data-sinal="piscina" {% if "piscina" not in sinais_acesos %}visibility="hidden"{% endif %}>{% for item in fora_de_uso %}{% if item.sinal == "piscina" %}<title>{{ item.titulo }}</title>{% endif %}{% endfor %}<rect x="132" y="400" width="40" height="12" rx="3" fill="#E24B4A"/><text style="font-family:inherit" x="152" y="409" text-anchor="middle" font-size="8" fill="#fff" font-weight="500">fechada</text></g>
+<g transform="translate(50 334)"><path d="M14 96 q-2 -50 4 -78" stroke="#8A6A45" stroke-width="5" fill="none"/><path d="M18 18 q-24 -6 -30 8 M18 18 q22 -8 30 6 M18 18 q-12 -18 -30 -14 M18 18 q14 -16 30 -10" stroke="#4E9A5F" stroke-width="6" fill="none" stroke-linecap="round"/></g>
+<circle cx="266" cy="414" r="9" fill="#8CC48E"/><circle cx="282" cy="416" r="7" fill="#A8D5A0"/>
+<rect x="78" y="432" width="224" height="30" fill="#EEE8DC"/>
+<g class="guarita"><rect x="90" y="436" width="34" height="26" rx="4" fill="#FFFFFF" stroke="#C9BFAE"/><rect x="95" y="441" width="24" height="10" rx="2" fill="#BFE0F2"/><circle cx="107" cy="447" r="4" fill="#F2C9A0"/><path d="M102 445 q5 -6 10 0" fill="#3C3489"/><text style="font-family:inherit" x="107" y="460" text-anchor="middle" font-size="7" fill="#5E5E5E">guarita</text></g>
+<rect x="140" y="438" width="14" height="24" rx="2" fill="#A88C6A"/>
+<g class="elevador" data-elevador="social"><rect x="170" y="436" width="18" height="26" rx="3" fill="#D1D1D1"/><line x1="179" y1="436" x2="179" y2="462" stroke="#B3B3B3"/></g>
+<g class="elevador" data-elevador="servico"><rect x="194" y="436" width="18" height="26" rx="3" fill="#D1D1D1"/><line x1="203" y1="436" x2="203" y2="462" stroke="#B3B3B3"/></g>
+<g class="sinal-fora" data-sinal="elevador-social" {% if "elevador-social" not in sinais_acesos %}visibility="hidden"{% endif %}>{% for item in fora_de_uso %}{% if item.sinal == "elevador-social" %}<title>{{ item.titulo }}</title>{% endif %}{% endfor %}<circle cx="188" cy="436" r="6" fill="#E24B4A"/><path d="M185 433 l6 6 M191 433 l-6 6" stroke="#fff" stroke-width="1.5"/></g>
+<g class="sinal-fora" data-sinal="elevador-servico" {% if "elevador-servico" not in sinais_acesos %}visibility="hidden"{% endif %}>{% for item in fora_de_uso %}{% if item.sinal == "elevador-servico" %}<title>{{ item.titulo }}</title>{% endif %}{% endfor %}<circle cx="212" cy="436" r="6" fill="#E24B4A"/><path d="M209 433 l6 6 M215 433 l-6 6" stroke="#fff" stroke-width="1.5"/></g>
+<g><rect x="234" y="438" width="56" height="24" rx="2" fill="#B8C1C9"/><line x1="242" y1="438" x2="242" y2="462" stroke="#9AA4AE"/><line x1="250" y1="438" x2="250" y2="462" stroke="#9AA4AE"/><line x1="258" y1="438" x2="258" y2="462" stroke="#9AA4AE"/><line x1="266" y1="438" x2="266" y2="462" stroke="#9AA4AE"/><line x1="274" y1="438" x2="274" y2="462" stroke="#9AA4AE"/><line x1="282" y1="438" x2="282" y2="462" stroke="#9AA4AE"/></g>
+<g transform="translate(296 440)"><rect width="10" height="16" rx="2" fill="#7F8A94"/><path d="M3 6 l3 -3 l-1 4 l3 0 l-4 6 l1 -5 z" fill="#FBE3A3"/></g>
+<rect x="0" y="464" width="380" height="136" fill="#E9DFCF"/>
+<rect x="78" y="472" width="224" height="34" rx="8" fill="#DCCFB9"/>
+<g><rect x="92" y="481" width="30" height="13" rx="5" fill="#F2A7A0"/><rect x="98" y="476" width="16" height="8" rx="3" fill="#F2A7A0"/><circle cx="99" cy="495" r="3" fill="#555"/><circle cx="115" cy="495" r="3" fill="#555"/></g>
+<g><rect x="132" y="481" width="30" height="13" rx="5" fill="#A9C9EE"/><rect x="138" y="476" width="16" height="8" rx="3" fill="#A9C9EE"/><circle cx="139" cy="495" r="3" fill="#555"/><circle cx="155" cy="495" r="3" fill="#555"/></g>
+<g><rect x="172" y="481" width="30" height="13" rx="5" fill="#F6D38A"/><rect x="178" y="476" width="16" height="8" rx="3" fill="#F6D38A"/><circle cx="179" cy="495" r="3" fill="#555"/><circle cx="195" cy="495" r="3" fill="#555"/></g>
+<rect x="78" y="514" width="224" height="34" rx="8" fill="#DCCFB9"/>
+<g><rect x="92" y="523" width="30" height="13" rx="5" fill="#F6D38A"/><rect x="98" y="518" width="16" height="8" rx="3" fill="#F6D38A"/><circle cx="99" cy="537" r="3" fill="#555"/><circle cx="115" cy="537" r="3" fill="#555"/></g>
+<g><rect x="132" y="523" width="30" height="13" rx="5" fill="#B5DDB0"/><rect x="138" y="518" width="16" height="8" rx="3" fill="#B5DDB0"/><circle cx="139" cy="537" r="3" fill="#555"/><circle cx="155" cy="537" r="3" fill="#555"/></g>
+<g><rect x="172" y="523" width="30" height="13" rx="5" fill="#CDB8EE"/><rect x="178" y="518" width="16" height="8" rx="3" fill="#CDB8EE"/><circle cx="179" cy="537" r="3" fill="#555"/><circle cx="195" cy="537" r="3" fill="#555"/></g>
+<rect x="78" y="556" width="224" height="34" rx="8" fill="#DCCFB9"/>
+<g><rect x="92" y="565" width="30" height="13" rx="5" fill="#CDB8EE"/><rect x="98" y="560" width="16" height="8" rx="3" fill="#CDB8EE"/><circle cx="99" cy="579" r="3" fill="#555"/><circle cx="115" cy="579" r="3" fill="#555"/></g>
+<g><rect x="132" y="565" width="30" height="13" rx="5" fill="#F2A7A0"/><rect x="138" y="560" width="16" height="8" rx="3" fill="#F2A7A0"/><circle cx="139" cy="579" r="3" fill="#555"/><circle cx="155" cy="579" r="3" fill="#555"/></g>
+<g><rect x="172" y="565" width="30" height="13" rx="5" fill="#A9C9EE"/><rect x="178" y="560" width="16" height="8" rx="3" fill="#A9C9EE"/><circle cx="179" cy="579" r="3" fill="#555"/><circle cx="195" cy="579" r="3" fill="#555"/></g>
+<g class="equip" data-equip="gerador"><rect x="216" y="480" width="28" height="18" rx="3" fill="#8E9AA5"/><circle cx="238" cy="485" r="2.5" fill="#F6D38A"/><path d="M222 492 h12" stroke="#C9D3DC" stroke-width="2"/></g>
+<g class="equip" data-equip="bombas-piscina"><rect x="252" y="482" width="20" height="14" rx="3" fill="#9CCBE6"/><circle cx="262" cy="489" r="4" fill="#5AA5CF"/></g>
+<g class="equip" data-equip="lavanderia"><rect x="222" y="521" width="20" height="20" rx="3" fill="#FFFFFF" stroke="#C9BFAE"/><circle cx="232" cy="532" r="6" fill="#BFE0F2" stroke="#9AA4AE"/></g>
+<g class="equip" data-equip="bombas-recalque"><circle cx="220" cy="574" r="7" fill="#7F8A94"/><circle cx="238" cy="574" r="7" fill="#7F8A94"/><circle cx="220" cy="574" r="2.5" fill="#C9D3DC"/><circle cx="238" cy="574" r="2.5" fill="#C9D3DC"/></g>
+<g class="equip" data-equip="reservatorio-inferior"><rect x="252" y="562" width="40" height="22" rx="6" fill="#9CCBE6"/><path d="M256 570 q6 -4 12 0 q6 4 12 0 q4 -3 8 0" stroke="#FFFFFF" fill="none"/></g>
+</g>
+<g class="rotulos" style="font-family:inherit" font-size="12" fill="#4A5866" font-weight="500"><text x="14" y="62">Cobertura</text><text x="14" y="140">10º a 16º</text><text x="14" y="154" font-size="10" font-weight="400">16º · 1601</text><text x="14" y="246">9º · 901 e 902</text><text x="14" y="276">1º a 8º</text><text x="10" y="420">Playground</text><text x="10" y="452">G1 · térreo</text><text x="24" y="494">G2</text><text x="24" y="536">G3</text><text x="24" y="578">G4</text></g>
+<g class="areas">
+<rect class="area" data-nivel="cobertura" x="0" y="0" width="380" height="90" fill="transparent"/>
+<rect class="area" data-nivel="playground" x="0" y="396" width="380" height="36" fill="transparent"/>
+<rect class="area" data-nivel="g1" x="0" y="432" width="380" height="32" fill="transparent"/>
+<rect class="area" data-nivel="g2" x="0" y="468" width="380" height="42" fill="transparent"/>
+<rect class="area" data-nivel="g3" x="0" y="510" width="380" height="42" fill="transparent"/>
+<rect class="area" data-nivel="g4" x="0" y="552" width="380" height="48" fill="transparent"/>
+<rect class="area" data-nivel="duplex" data-andar="16" x="0" y="90" width="380" height="19" fill="transparent"/>
+<rect class="area" data-nivel="duplex" data-andar="15" x="0" y="109" width="380" height="19" fill="transparent"/>
+<rect class="area" data-nivel="duplex" data-andar="14" x="0" y="128" width="380" height="19" fill="transparent"/>
+<rect class="area" data-nivel="duplex" data-andar="13" x="0" y="147" width="380" height="19" fill="transparent"/>
+<rect class="area" data-nivel="duplex" data-andar="12" x="0" y="166" width="380" height="19" fill="transparent"/>
+<rect class="area" data-nivel="duplex" data-andar="11" x="0" y="185" width="380" height="19" fill="transparent"/>
+<rect class="area" data-nivel="duplex" data-andar="10" x="0" y="204" width="380" height="19" fill="transparent"/>
+<rect class="area" data-nivel="duplex" data-andar="9" x="0" y="220" width="380" height="40" fill="transparent"/>
+<rect class="area" data-nivel="baixos" data-andar="8" x="0" y="262" width="380" height="16" fill="transparent"/>
+<rect class="area" data-nivel="baixos" data-andar="7" x="0" y="278" width="380" height="16" fill="transparent"/>
+<rect class="area" data-nivel="baixos" data-andar="6" x="0" y="294" width="380" height="16" fill="transparent"/>
+<rect class="area" data-nivel="baixos" data-andar="5" x="0" y="310" width="380" height="16" fill="transparent"/>
+<rect class="area" data-nivel="baixos" data-andar="4" x="0" y="326" width="380" height="16" fill="transparent"/>
+<rect class="area" data-nivel="baixos" data-andar="3" x="0" y="342" width="380" height="16" fill="transparent"/>
+<rect class="area" data-nivel="baixos" data-andar="2" x="0" y="358" width="380" height="16" fill="transparent"/>
+<rect class="area" data-nivel="baixos" data-andar="1" x="0" y="374" width="380" height="16" fill="transparent"/>
+</g><g class="locais">
+<g class="local-pin" data-nivel="cobertura" data-local="Reservatórios superiores e bombas de pressão" data-emergencia="0"><path d="M166 61 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="166" cy="51" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="cobertura" data-local="Casa de máquinas dos elevadores" data-emergencia="0"><path d="M214 61 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="214" cy="51" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="playground" data-local="Piscina (borda infinita) e deck" data-emergencia="0"><path d="M150 418 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="150" cy="408" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="playground" data-local="Deck e bar da piscina" data-emergencia="0"><path d="M231 413 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="231" cy="403" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="playground" data-local="Salão, espaço gourmet, academia, sauna e lobby" data-emergencia="0"><path d="M268 415 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="268" cy="405" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="playground" data-local="Central de gás (fechar o gás)" data-emergencia="1"><path d="M292 431 l-5 -7 a6 6 0 1 1 10 0 z" fill="#E24B4A" stroke="#fff" stroke-width="1.5"/><circle cx="292" cy="421" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="g1" data-local="Guarita: central de alarme, hidrante de recalque e registro geral de água" data-emergencia="1"><path d="M107 443 l-5 -7 a6 6 0 1 1 10 0 z" fill="#E24B4A" stroke="#fff" stroke-width="1.5"/><circle cx="107" cy="433" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="g1" data-local="Quadro geral (QGS) e subestação (desligar energia)" data-emergencia="1"><path d="M301 449 l-5 -7 a6 6 0 1 1 10 0 z" fill="#E24B4A" stroke="#fff" stroke-width="1.5"/><circle cx="301" cy="439" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="g2" data-local="Gerador e quadro de transferência" data-emergencia="1"><path d="M230 487 l-5 -7 a6 6 0 1 1 10 0 z" fill="#E24B4A" stroke="#fff" stroke-width="1.5"/><circle cx="230" cy="477" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="g2" data-local="Casa de bombas da piscina" data-emergencia="0"><path d="M262 487 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="262" cy="477" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="g3" data-local="Lavanderia (Q-S4)" data-emergencia="0"><path d="M232 528 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="232" cy="518" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="g4" data-local="Bombas de recalque" data-emergencia="0"><path d="M229 569 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="229" cy="559" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="g4" data-local="Reservatórios inferiores" data-emergencia="0"><path d="M272 569 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="272" cy="559" r="2" fill="#fff"/></g>
+<g class="local-pin" data-nivel="g4" data-local="Pressurização da escada" data-emergencia="1"><path d="M296 589 l-5 -7 a6 6 0 1 1 10 0 z" fill="#E24B4A" stroke="#fff" stroke-width="1.5"/><circle cx="296" cy="579" r="2" fill="#fff"/></g>
+</g>
+<g class="marcadores">
+<g class="marcadores-status">
+<g class="ponto ponto-{{ niveis.cobertura.status|default:"ok" }}" data-nivel="cobertura"><circle class="onda" cx="318" cy="24" r="7"/><circle class="miolo" cx="318" cy="24" r="7"/></g>
+<g class="ponto ponto-{{ niveis.duplex.status|default:"ok" }}" data-nivel="duplex"><circle class="onda" cx="318" cy="150" r="7"/><circle class="miolo" cx="318" cy="150" r="7"/></g>
+<g class="ponto ponto-{{ niveis.baixos.status|default:"ok" }}" data-nivel="baixos"><circle class="onda" cx="318" cy="326" r="7"/><circle class="miolo" cx="318" cy="326" r="7"/></g>
+<g class="ponto ponto-{{ niveis.playground.status|default:"ok" }}" data-nivel="playground"><circle class="onda" cx="318" cy="414" r="7"/><circle class="miolo" cx="318" cy="414" r="7"/></g>
+<g class="ponto ponto-{{ niveis.g1.status|default:"ok" }}" data-nivel="g1"><circle class="onda" cx="318" cy="448" r="7"/><circle class="miolo" cx="318" cy="448" r="7"/></g>
+<g class="ponto ponto-{{ niveis.g2.status|default:"ok" }}" data-nivel="g2"><circle class="onda" cx="318" cy="489" r="7"/><circle class="miolo" cx="318" cy="489" r="7"/></g>
+<g class="ponto ponto-{{ niveis.g3.status|default:"ok" }}" data-nivel="g3"><circle class="onda" cx="318" cy="531" r="7"/><circle class="miolo" cx="318" cy="531" r="7"/></g>
+<g class="ponto ponto-{{ niveis.g4.status|default:"ok" }}" data-nivel="g4"><circle class="onda" cx="318" cy="573" r="7"/><circle class="miolo" cx="318" cy="573" r="7"/></g>
+</g>
+<g class="marcadores-agora"></g>
+</g></svg>

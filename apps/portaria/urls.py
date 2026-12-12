@@ -6,6 +6,7 @@ app_name = "portaria"
 
 urlpatterns = [
     path("", views.painel, name="painel"),
+    path("predio-agora/", views.predio_agora, name="predio_agora"),
     path("interpretar/", views.interpretar_relato, name="interpretar"),
     path("transcrever/", views.transcrever_audio, name="transcrever"),
     path("confirmar/", views.confirmar_relato, name="confirmar"),

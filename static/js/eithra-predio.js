@@ -173,7 +173,119 @@
     });
   }
 
+  // As chaves do desenho: "Locais" mostra ou esconde os alfinetes; "Só
+  // emergência" deixa só os vermelhos. Nada disso é salvo — é só o que se vê.
+  var chaves = document.querySelector("[data-eithra-predio-chaves]");
+  var desenhoChaves = raiz.querySelector(".eithra-predio-desenho");
+  if (chaves && desenhoChaves) {
+    var alternarLocais = function () {
+      var caixa = chaves.querySelector('[data-chave="locais"]');
+      desenhoChaves.classList.toggle("eithra-predio-locais-off", !(caixa && caixa.checked));
+    };
+    var alternarEmergencia = function () {
+      var caixa = chaves.querySelector('[data-chave="emergencia"]');
+      desenhoChaves.classList.toggle("eithra-predio-so-emergencia", !!(caixa && caixa.checked));
+    };
+    chaves.addEventListener("change", function (evento) {
+      var chave = evento.target.getAttribute("data-chave");
+      if (chave === "locais") {
+        alternarLocais();
+      } else if (chave === "emergencia") {
+        alternarEmergencia();
+      }
+    });
+    alternarLocais();
+    alternarEmergencia();
+  }
+
+  // O balão do alfinete: o toque num local mostra o texto dele e, se houver um
+  // local cadastrado com nome parecido, o link para abri-lo. Os textos moram no
+  // SVG; a lista de locais vem pronta do contexto, nada é buscado aqui.
+  var balao = document.createElement("div");
+  balao.className = "eithra-predio-balao";
+  balao.hidden = true;
+  document.body.appendChild(balao);
+
+  var locaisDoDesenho = [];
+  var dadosDosLocais = document.getElementById("eithra-predio-locais");
+  if (dadosDosLocais) {
+    try {
+      locaisDoDesenho = JSON.parse(dadosDosLocais.textContent) || [];
+    } catch (erro) {
+      locaisDoDesenho = [];
+    }
+  }
+
+  var urlDoLocal = function (texto) {
+    var alvo = (texto || "").toLowerCase();
+    if (!alvo) {
+      return null;
+    }
+    for (var i = 0; i < locaisDoDesenho.length; i++) {
+      var nome = (locaisDoDesenho[i].nome || "").toLowerCase();
+      if (nome && (alvo.indexOf(nome) !== -1 || nome.indexOf(alvo) !== -1)) {
+        return locaisDoDesenho[i].url;
+      }
+    }
+    return null;
+  };
+
+  var fecharBalao = function () {
+    balao.hidden = true;
+  };
+
+  var abrirBalao = function (pino, evento) {
+    var texto = pino.getAttribute("data-local") || "";
+    balao.textContent = "";
+    var forte = document.createElement("strong");
+    forte.textContent = texto;
+    balao.appendChild(forte);
+    var url = urlDoLocal(texto);
+    if (url) {
+      var link = document.createElement("a");
+      link.href = url;
+      link.textContent = "Abrir o local";
+      balao.appendChild(link);
+    }
+    balao.hidden = false;
+    var x = evento.clientX + 12;
+    var y = evento.clientY + 12;
+    if (x + balao.offsetWidth > window.innerWidth - 8) {
+      x = window.innerWidth - balao.offsetWidth - 8;
+    }
+    balao.style.left = x + "px";
+    balao.style.top = y + "px";
+  };
+
+  document.addEventListener("click", function (evento) {
+    if (!evento.target.closest(".local-pin") && !evento.target.closest(".eithra-predio-balao")) {
+      fecharBalao();
+    }
+  });
+
+  // O andar tocado abre já no seu lugar: mostra o nível e rola o painel até a
+  // linha daquele andar, abrindo-a. O que não tem item nenhum fica como está.
+  var irParaAndar = function (nivel, andar) {
+    var secao = painel.querySelector('.eithra-predio-nivel[data-nivel="' + nivel + '"]');
+    if (!secao) {
+      return;
+    }
+    var linha = secao.querySelector('.eithra-predio-andar[data-andar="' + andar + '"]');
+    if (!linha) {
+      return;
+    }
+    linha.open = true;
+    if (linha.scrollIntoView) {
+      linha.scrollIntoView({ block: "start" });
+    }
+  };
+
   raiz.addEventListener("click", function (evento) {
+    var pino = evento.target.closest(".local-pin");
+    if (pino) {
+      abrirBalao(pino, evento);
+      return;
+    }
     var alvo = evento.target.closest("[data-nivel]");
     if (!alvo) {
       return;
@@ -183,6 +295,10 @@
       return;
     }
     mostrar(nivel);
+    var andar = alvo.getAttribute("data-andar");
+    if (andar) {
+      irParaAndar(nivel, andar);
+    }
     if (!largo.matches) {
       instancia.show();
     }

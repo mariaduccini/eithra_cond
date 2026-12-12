@@ -1,0 +1,65 @@
+{% comment %}
+O prédio agora, na Portaria.
+
+É o mesmo desenho da gestão — o mesmo SVG — com outra camada de marcadores: as
+pílulas dizem quem está dentro, quem se espera, se há encomenda, obra ou algo
+fora de uso. A tela busca esta leitura em JSON e se refaz a cada minuto; o
+desenho nunca mostra nome de morador nem documento.
+{% endcomment %}
+<div
+  class="eithra-predio-agora"
+  data-eithra-predio-agora
+  data-url="{% url 'portaria:predio_agora' %}?condominio={{ condominio_atual.pk }}&formato=json"
+  data-intervalo="60000">
+
+  <div class="eithra-portaria-superficie eithra-predio-agora-topo">
+    <div class="eithra-predio-agora-numeros" aria-label="Resumo do prédio agora">
+      <div class="eithra-predio-agora-numero" data-agora="dentro">
+        <b data-valor>–</b><span>dentro agora</span>
+      </div>
+      <div class="eithra-predio-agora-numero" data-agora="esperados">
+        <b data-valor>–</b><span>esperados hoje</span>
+      </div>
+      <div class="eithra-predio-agora-numero" data-agora="encomendas">
+        <b data-valor>–</b><span>encomendas</span>
+      </div>
+      <div class="eithra-predio-agora-numero eithra-predio-agora-numero-alerta" data-agora="fora_de_uso">
+        <b data-valor>–</b><span data-rotulo>fora de uso</span>
+      </div>
+    </div>
+    <button
+      type="button"
+      class="btn btn-sm btn-label-secondary"
+      data-eithra-quem-esta-dentro>
+      <i class="bx bx-user-check" aria-hidden="true"></i>
+      Quem está dentro
+    </button>
+  </div>
+
+  <div class="eithra-predio-agora-chaves" role="group" aria-label="O que mostrar no desenho" data-eithra-predio-chaves>
+    <label class="eithra-predio-chave">
+      <input type="checkbox" data-chave="locais" checked>
+      <span>Locais</span>
+    </label>
+    <label class="eithra-predio-chave">
+      <input type="checkbox" data-chave="emergencia">
+      <span>Só emergência</span>
+    </label>
+  </div>
+
+  <div class="eithra-predio eithra-predio-desenho eithra-predio-agora-desenho">
+    {% include "pages/predio/_predio_ilustrado.svg" with sinais_acesos=sinais_acesos fora_de_uso=fora_de_uso %}
+  </div>
+  {{ locais_do_desenho|json_script:"eithra-predio-locais" }}
+
+  <ul class="eithra-predio-agora-legenda" aria-label="Legenda dos marcadores">
+    <li><span class="eithra-marcador-bolinha eithra-marcador-bolinha-dentro" aria-hidden="true"></span> Dentro</li>
+    <li><span class="eithra-marcador-bolinha eithra-marcador-bolinha-esperado" aria-hidden="true"></span> Esperado</li>
+    <li><span class="eithra-marcador-bolinha eithra-marcador-bolinha-encomenda" aria-hidden="true"></span> Encomenda</li>
+    <li><span class="eithra-marcador-bolinha eithra-marcador-bolinha-obra" aria-hidden="true"></span> Obra</li>
+    <li><span class="eithra-marcador-bolinha eithra-marcador-bolinha-alerta" aria-hidden="true"></span> Fora de uso</li>
+  </ul>
+
+  <div class="eithra-predio-agora-cartao" data-eithra-cartao hidden></div>
+  <div class="eithra-predio-agora-quem" data-eithra-quem hidden></div>
+</div>

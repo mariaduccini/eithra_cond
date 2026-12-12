@@ -32,9 +32,20 @@
   <div data-vista-painel="desenho">
   <div class="eithra-predio-layout">
   <div class="eithra-predio">
-    <div class="eithra-predio-desenho" data-destaque="{{ niveis_destacados|join:',' }}">
-      {% include "pages/predio/_predio.svg" %}
+    <div class="eithra-predio-chaves" role="group" aria-label="O que mostrar no desenho" data-eithra-predio-chaves>
+      <label class="eithra-predio-chave">
+        <input type="checkbox" data-chave="locais">
+        <span>Locais</span>
+      </label>
+      <label class="eithra-predio-chave">
+        <input type="checkbox" data-chave="emergencia">
+        <span>Só emergência</span>
+      </label>
     </div>
+    <div class="eithra-predio-desenho" data-destaque="{{ niveis_destacados|join:',' }}">
+      {% include "pages/predio/_predio_ilustrado.svg" %}
+    </div>
+    {{ locais_do_desenho|json_script:"eithra-predio-locais" }}
 
     <ul class="eithra-predio-legenda" aria-label="Legenda do desenho">
       <li><span class="eithra-bolinha eithra-bolinha-urgente" aria-hidden="true"></span> Urgente</li>
