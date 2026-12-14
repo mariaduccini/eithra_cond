@@ -67,7 +67,7 @@ def selo(urgentes, abertas):
         "tom": tom,
         "texto": texto,
         "largura": largura,
-        "meio": round(largura / 2, 1),
+        "meio": largura // 2,
         "x": BORDA_DIREITA - largura,
         "y": None,
     }

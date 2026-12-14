@@ -96,7 +96,7 @@ na página, e o toque é instantâneo.
     <div class="eithra-predio-chips d-none d-lg-flex" aria-label="Níveis do prédio">
       {% for nivel in niveis_lista %}
         <button type="button" class="eithra-predio-chip" data-nivel="{{ nivel.chave }}">
-          <span class="eithra-bolinha eithra-bolinha-{{ nivel.status }}" aria-hidden="true"></span>{{ nivel.titulo }}
+          {% if nivel.selo %}<span class="eithra-bolinha eithra-bolinha-{% if nivel.selo.tom == 'urgente' %}urgente{% else %}atencao{% endif %}" aria-hidden="true"></span>{% endif %}{{ nivel.titulo }}
         </button>
       {% endfor %}
     </div>

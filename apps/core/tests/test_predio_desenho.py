@@ -37,3 +37,7 @@ class DesenhoDasDemandasTests(BaseDoPredioTests):
         self.assertContains(resposta, 'class="destaque destaque-aberta"')
         self.assertContains(resposta, 'class="selo selo-aberta"')
         self.assertContains(resposta, "eithra-predio-demanda--aberta")
+
+    def test_meio_do_selo_e_inteiro(self):
+        from apps.core.predio_desenho import selo
+        self.assertIsInstance(selo(1, 0)["meio"], int)

@@ -9324,3 +9324,19 @@ a:not(.btn):not(.menu-link):hover {
 .eithra-predio-recolhidos > summary {
   font-size: .8125rem; color: var(--bs-secondary-color, #8592a3); cursor: pointer; padding: .5rem 0;
 }
+
+/* 66b — ajustes: lateral em cartão branco, seleção e apagado mais leves */
+@media (min-width: 992px) {
+  .eithra-predio-layout .eithra-predio-painel {
+    background: var(--bs-body-bg, #fff);
+    border-radius: 16px;
+    box-shadow: 0 2px 12px rgba(38, 43, 67, .08);
+    padding: .25rem 1.5rem 1rem;
+    position: sticky;
+    top: 1rem;
+    max-block-size: calc(100vh - 2rem);
+    overflow-y: auto;
+  }
+}
+.eithra-predio .area.selecionado { fill: rgba(105, 108, 255, .035); }
+.eithra-predio .predio-ilustrado.tem-selecao .area:not(.selecionado) { fill: rgba(255, 255, 255, .14); }
