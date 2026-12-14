@@ -73,6 +73,11 @@
           botao.setAttribute("aria-pressed", escondido ? "true" : "false");
         }
       });
+      document.querySelectorAll(".eithra-assembleia-atalhos a[href^='#']").forEach(function (atalho) {
+        var alvo = document.getElementById(atalho.getAttribute("href").slice(1));
+        var some = !!alvo && (alvo.classList.contains("eithra-oculto") || alvo.hasAttribute("data-eithra-vazia"));
+        atalho.hidden = some && !document.documentElement.classList.contains("eithra-escolhendo");
+      });
     }
 
     alvos.forEach(function (el) {
@@ -111,6 +116,7 @@
       escolher.addEventListener("click", function () {
         var ligado = document.documentElement.classList.toggle("eithra-escolhendo");
         escolher.setAttribute("aria-pressed", ligado ? "true" : "false");
+        aplicar();
       });
     }
 

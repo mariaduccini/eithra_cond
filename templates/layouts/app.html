@@ -4,6 +4,17 @@
 {# Estrutura principal do sistema: menu lateral, barra superior e conteÃºdo. #}
 
 {% block body %}
+  {% comment %} 72 — aplica menu recolhido e modo reunião antes de desenhar o menu (não pisca). {% endcomment %}
+  <script>
+    (function () {
+      try {
+        var reuniao = window.localStorage.getItem("eithra-modo-reuniao") === "1";
+        var recolhido = reuniao || window.localStorage.getItem("eithra-menu-recolhido") === "1";
+        if (reuniao) { document.documentElement.classList.add("eithra-modo-reuniao"); }
+        if (recolhido && window.innerWidth >= 1200) { document.documentElement.classList.add("layout-menu-collapsed"); }
+      } catch (erro) { /* sem armazenamento: menu normal */ }
+    })();
+  </script>
   <div class="layout-wrapper layout-content-navbar">
     <div class="layout-container">
       <aside id="layout-menu" class="layout-menu menu-vertical menu bg-menu-theme">
@@ -44,14 +55,14 @@
             {% endif %}
             {% if item.filhos %}
               {# Grupo: abre os cadastros e acende quando uma das telas dele estÃ¡ Ã  vista. #}
-              <li class="menu-item{% if item.ativo %} active open{% endif %}">
+              <li class="menu-item{% if item.ativo %} active open{% endif %}"{% for filho in item.filhos %}{% if filho.view_name == "governanca:assembleia" %} data-eithra-reuniao{% endif %}{% endfor %}>
                 <a href="javascript:void(0);" class="menu-link menu-toggle">
                   <i class="menu-icon tf-icons bx {{ item.icon }}" aria-hidden="true"></i>
                   <div class="text-truncate">{{ item.label }}</div>
                 </a>
                 <ul class="menu-sub">
                   {% for filho in item.filhos %}
-                    <li class="menu-item{% if filho.ativo %} active{% endif %}">
+                    <li class="menu-item{% if filho.ativo %} active{% endif %}"{% if filho.view_name == "governanca:assembleia" %} data-eithra-reuniao{% endif %}>
                       <a href="{% url filho.view_name %}" class="menu-link">
                         <div class="text-truncate">{{ filho.label }}</div>
                       </a>
@@ -60,7 +71,7 @@
                 </ul>
               </li>
             {% else %}
-              <li class="menu-item{% if item.ativo %} active{% endif %}">
+              <li class="menu-item{% if item.ativo %} active{% endif %}"{% if item.view_name == "core:predio" or item.view_name == "projetos:lista" or item.view_name == "governanca:documentos" %} data-eithra-reuniao{% endif %}>
                 <a href="{% url item.view_name %}{% if item.query %}?{{ item.query }}{% endif %}" class="menu-link">
                   <i class="menu-icon tf-icons bx {{ item.icon }}" aria-hidden="true"></i>
                   <div class="text-truncate">{{ item.label }}</div>
@@ -88,6 +99,18 @@
 
           <div class="navbar-nav-right d-flex align-items-center justify-content-end" id="navbar-collapse">
             <ul class="navbar-nav flex-row align-items-center ms-md-auto">
+              {% comment %} 72 — recolher o menu (tela larga) e modo reunião. {% endcomment %}
+              <li class="nav-item d-none d-xl-block">
+                <a class="nav-link" href="javascript:void(0);" data-eithra-recolher-menu aria-pressed="false" aria-label="Recolher o menu" title="Recolher o menu">
+                  <i class="icon-base bx bx-menu icon-md" aria-hidden="true"></i>
+                </a>
+              </li>
+              <li class="nav-item me-2">
+                <a class="nav-link eithra-reuniao-botao" href="javascript:void(0);" data-eithra-modo-reuniao aria-pressed="false">
+                  <i class="icon-base bx bx-group icon-md" aria-hidden="true"></i>
+                  <span class="d-none d-lg-inline ms-1" data-eithra-modo-reuniao-texto>Modo reunião</span>
+                </a>
+              </li>
               {% if pode_perguntar %}
                 {% comment %}
                   A caixa de perguntas ao prédio: um ícone de busca no alto, ao
@@ -464,6 +487,7 @@
       }
     });
   </script>
+  <script src="{% static 'js/eithra-modo-reuniao.js' %}"></script>
 {% endblock %}
 
 

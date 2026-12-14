@@ -128,8 +128,13 @@ class MenuEstreitoTests(TestCase):
         self.assertNotContains(self._home(), "vendor/sneat/js/main.js")
 
     def test_o_desktop_nao_entra_no_estado_de_mobile(self):
-        """O recolhido de desktop continua fora do alcance deste clique."""
-        self.assertNotContains(self._home(), "layout-menu-collapsed")
+        """O recolhido de desktop continua fora do alcance deste clique.
+
+        O botão do menu estreito mexe em `layout-menu-expanded`, e só nele: o
+        recolhido de tela larga é assunto do botão vizinho (bloco 72), que grava
+        a escolha no navegador. Aqui se trava o que o clique estreito escreve.
+        """
+        self.assertNotIn("layout-menu-collapsed", self._script_do_shell(self._home()))
 
 
 class HeaderCompactoTests(TestCase):

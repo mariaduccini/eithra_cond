@@ -9402,3 +9402,19 @@ a:not(.btn):not(.menu-link):hover {
 .eithra-pauta-proposta { margin-top: .35rem; color: var(--bs-body-color); }
 .eithra-apresentacao .eithra-pauta-titulo { font-size: 1.35rem; }
 .eithra-apresentacao .eithra-pauta-proposta { font-size: 1.1rem; }
+
+/* ===== 72 — menu recolhível e modo reunião ===== */
+/* Logo menor com o menu recolhido (sem o mouse em cima). */
+.layout-menu-collapsed:not(.layout-menu-hover) .eithra-brand-implantacao-menu {
+  max-width: 44px; height: auto;
+}
+/* Modo reunião: o menu mostra só o que pode ir para o telão. */
+html.eithra-modo-reuniao #layout-menu .menu-inner > .menu-header,
+html.eithra-modo-reuniao #layout-menu .menu-inner > .menu-item:not([data-eithra-reuniao]),
+html.eithra-modo-reuniao #layout-menu .menu-sub > .menu-item:not([data-eithra-reuniao]),
+html.eithra-modo-reuniao .eithra-navbar-pergunte {
+  display: none !important;
+}
+.eithra-reuniao-botao { display: inline-flex; align-items: center; border-radius: 999px; padding-inline: .75rem !important; }
+.eithra-reuniao-botao.eithra-reuniao-ligado { background: rgba(105, 108, 255, .14); color: #5f61e6 !important; font-weight: 600; }
+@media print { [data-eithra-modo-reuniao], [data-eithra-recolher-menu] { display: none !important; } }

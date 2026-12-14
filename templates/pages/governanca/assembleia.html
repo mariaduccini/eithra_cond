@@ -757,6 +757,8 @@
     .eithra-oculto > .eithra-olho, .eithra-oculto > .eithra-assembleia-titulo .eithra-olho { display: inline-flex; background: rgba(232, 52, 78, .1); color: #d0334a; }
     .eithra-oculto { opacity: .4; outline: 2px dashed #d8dce3; outline-offset: 2px; box-shadow: none; }
     [data-eithra-vazia] { opacity: .45; }
+    html:not(.eithra-escolhendo) .eithra-assembleia .eithra-oculto,
+    html:not(.eithra-escolhendo) .eithra-assembleia [data-eithra-vazia] { display: none !important; }
     [data-eithra-vazia] .eithra-assembleia-titulo::after {
       content: "vazia · não aparece no telão"; margin-inline-start: auto; font-size: .75rem; font-weight: 600;
       color: #8592a3; background: #f1f3f6; border-radius: 999px; padding: .2rem .7rem;
