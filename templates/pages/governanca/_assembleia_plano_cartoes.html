@@ -1,0 +1,45 @@
+{% comment %}
+70 — seção 2 em cartões, por classe. Crítica e necessária mostram tudo; nas
+outras, o que ainda não tem orçamento fica junto num chip. O nome já vem sem
+número de apartamento (assembleia_tela.sem_unidade). Clique abre o detalhe.
+{% endcomment %}
+{% for grupo in plano_em_grupos %}
+  <div class="eithra-plano-grupo">
+    <div class="eithra-plano-grupo-titulo"><span class="eithra-plano-ponto eithra-plano-ponto--{{ grupo.tom }}"></span>{{ grupo.titulo }}</div>
+    <div class="eithra-plano-cartoes">
+      {% for item in grupo.itens %}
+        <div class="eithra-plano-cartao eithra-plano-cartao--{{ grupo.tom }}" data-eithra-ocultavel="projeto-{{ item.id }}">
+          <button type="button" class="eithra-plano-cartao-abre" data-eithra-detalhe="projeto-{{ item.id }}">
+            <span class="eithra-plano-cartao-nome">
+              {{ item.nome }}
+              {% if item.dica %}<i class="bx bx-info-circle eithra-plano-dica" data-eithra-dica="{{ item.dica }}" tabindex="0" aria-label="{{ item.dica }}"></i>{% endif %}
+            </span>
+            {% if item.sem_valor %}
+              <span class="eithra-chip-sem-valor">sem orçamento</span>
+            {% else %}
+              <span class="eithra-plano-cartao-valor">{{ item.falta_pagar }}</span>
+              <span class="eithra-plano-cartao-fonte">{{ item.fonte_rotulo|lower }}{% if item.pedidos %} · {{ item.pedidos }} pedido{{ item.pedidos|pluralize }}{% endif %}</span>
+            {% endif %}
+          </button>
+          {% if pode_operar and item.sem_classe %}
+            <a class="eithra-falta-chip mt-1" href="{% url 'projetos:editar' item.id %}">+ classe</a>
+          {% endif %}
+        </div>
+      {% endfor %}
+      {% if grupo.recolhidos %}
+        <details class="eithra-plano-cartao eithra-plano-cartao--{{ grupo.tom }} eithra-plano-recolhidos" data-eithra-ocultavel="sem-valor-{{ forloop.counter }}">
+          <summary><span class="eithra-chip-sem-valor"><i class="bx bx-time" aria-hidden="true"></i> + {{ grupo.recolhidos|length }} ainda sem orçamento</span></summary>
+          <ul class="list-unstyled mb-0 mt-2">
+            {% for item in grupo.recolhidos %}
+              <li><button type="button" class="eithra-assembleia-abre" data-eithra-detalhe="projeto-{{ item.id }}">{{ item.nome }}</button></li>
+            {% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+    </div>
+  </div>
+{% endfor %}
+<div class="eithra-plano-total">
+  <span>Total com valor</span>
+  <span>{{ resumo_do_plano.total|default:"—" }}</span>
+</div>

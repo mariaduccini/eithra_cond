@@ -1,42 +1,64 @@
 {% comment %}
 0. Onde está o dinheiro — calculado dos balanços confirmados (apps/governanca/assembleia_dinheiro.py).
-Confirmou um mês novo, a seção muda sozinha. Sem nome de morador, sem unidade.
+70: o caixa em destaque e as contas em cartões; os grupos do balancete ficam num
+"ver detalhe" fechado, que nunca abre no telão nem no PDF.
 {% endcomment %}
 <section class="eithra-assembleia-secao" id="assembleia-dinheiro" data-eithra-secao aria-label="Onde está o dinheiro">
-  <h2 class="eithra-assembleia-titulo">0. Onde está o dinheiro</h2>
+  <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">0</span> Onde está o dinheiro</h2>
   {% if dinheiro %}
-    <p class="text-body-secondary">No fim de {{ dinheiro.mes }}, o caixa do condomínio era <strong>{{ dinheiro.caixa }}</strong>.</p>
-
-    {% if dinheiro.saldos %}
-      <h3 class="eithra-assembleia-subtitulo">Saldos de {{ dinheiro.mes }}, como o balancete mostra</h3>
-      <div class="table-responsive">
-        <table class="table eithra-assembleia-grade align-middle mb-3">
-          <tbody>
-            {% for saldo in dinheiro.saldos %}
-              <tr><td>{{ saldo.nome }}</td><td class="text-end{% if saldo.negativo %} text-danger{% endif %}">{{ saldo.valor }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
+    <div class="eithra-caixa-destaque">
+      <span class="eithra-caixa-icone"><i class="bx bx-wallet" aria-hidden="true"></i></span>
+      <div>
+        <div class="eithra-caixa-rotulo">Caixa do condomínio no fim de {{ dinheiro.mes }}</div>
+        <div class="eithra-caixa-valor">{{ dinheiro.caixa }}</div>
       </div>
+    </div>
+
+    {% if dinheiro.contas %}
+      <div class="eithra-contas-grade">
+        {% for conta in dinheiro.contas %}
+          <div class="eithra-conta-cartao" tabindex="0" data-eithra-dica="{{ conta.dica }}">
+            <span class="eithra-conta-icone"><i class="bx {{ conta.icone }}" aria-hidden="true"></i></span>
+            <span class="eithra-conta-nome">{{ conta.nome }}</span>
+            <span class="eithra-conta-valor{% if conta.negativo %} text-danger{% endif %}">{{ conta.valor }}</span>
+          </div>
+        {% endfor %}
+      </div>
+      {% if dinheiro.contas_nao_fecham %}
+        <p class="small text-body-secondary mt-2 mb-0">As contas acima somam um valor diferente do caixa calculado: confira o balancete de {{ dinheiro.mes }}.</p>
+      {% endif %}
+    {% endif %}
+
+    {% if dinheiro.grupos %}
+      <details class="eithra-grupos-detalhe">
+        <summary><i class="bx bx-chevron-down" aria-hidden="true"></i> Ver como o balancete divide por grupos</summary>
+        <p class="small text-body-secondary mt-2">Os grupos mostram em que rubrica cada gasto foi lançado. Um grupo negativo gastou mais do que arrecadou e foi coberto por outro; o dinheiro que existe é a soma das contas acima.</p>
+        <ul class="list-unstyled mb-0">
+          {% for grupo in dinheiro.grupos %}
+            <li class="eithra-assembleia-detalhe-linha"><span>{{ grupo.nome }}</span><span class="{% if grupo.negativo %}text-danger{% endif %}">{{ grupo.valor }}</span></li>
+          {% endfor %}
+        </ul>
+      </details>
     {% endif %}
 
     {% if dinheiro.marcos %}
-      <h3 class="eithra-assembleia-subtitulo">O caixa ao longo do tempo</h3>
-      <ul class="eithra-barras list-unstyled mb-3">
-        {% for marco in dinheiro.marcos %}
-          <li class="eithra-barra">
-            <span class="eithra-barra-rotulo">{{ marco.mes }} · {{ marco.rotulo }}</span>
-            <span class="eithra-barra-trilho" aria-hidden="true"><span class="eithra-barra-preenchida{% if marco.negativo %} eithra-barra-preenchida--negativa{% endif %}" style="width: {{ marco.largura }}%"></span></span>
-            <span class="eithra-barra-valor">{{ marco.valor }}</span>
-          </li>
-        {% endfor %}
-      </ul>
+      <div data-eithra-ocultavel="caixa-no-tempo">
+        <h3 class="eithra-assembleia-subtitulo mt-4">O caixa ao longo do tempo</h3>
+        <ul class="eithra-barras list-unstyled mb-3">
+          {% for marco in dinheiro.marcos %}
+            <li class="eithra-barra">
+              <span class="eithra-barra-rotulo">{{ marco.mes }} · {{ marco.rotulo }}</span>
+              <span class="eithra-barra-trilho" aria-hidden="true"><span class="eithra-barra-preenchida{% if marco.negativo %} eithra-barra-preenchida--negativa{% endif %}" style="width: {{ marco.largura }}%"></span></span>
+              <span class="eithra-barra-valor">{{ marco.valor }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+        <ul class="mb-0">
+          <li>Entre nov/2025 e abr/2026 foram pagas as obras aprovadas na AGE de 06/11/2025 (fachada, piscina, gerador, cobertura) e a compra emergencial das bombas, quando o prédio ficou sem água.</li>
+          <li>O dinheiro que existe de fato é o caixa acima, somado nas contas.</li>
+        </ul>
+      </div>
     {% endif %}
-
-    <ul class="mb-0">
-      <li>Entre nov/2025 e abr/2026 foram pagas as obras aprovadas na AGE de 06/11/2025 (fachada, piscina, gerador, cobertura) e a compra emergencial das bombas, quando o prédio ficou sem água.</li>
-      <li>No balancete, a divisão por grupos ("ordinária", "taxa extra", "fundo de reserva") mostra onde cada gasto foi lançado. O dinheiro que existe de fato é o caixa acima.</li>
-    </ul>
     <p class="small text-body-secondary mt-2 mb-0">Calculado dos {{ dinheiro.meses_lidos }} balanços confirmados no sistema.</p>
   {% else %}
     <p class="text-body-secondary mb-0">Sem balanços confirmados para mostrar o caixa.</p>

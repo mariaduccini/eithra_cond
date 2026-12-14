@@ -2476,11 +2476,39 @@ def _render_assembleia(request, visiveis, atual):
     ]
     linhas_do_rateio = _linhas_do_rateio(degraus, tipos_por_degrau)
 
+    from apps.governanca import assembleia_tela
+
+    linhas_do_plano = _plano_para_tela(blocos)
+    detalhes_dos_projetos = _detalhes_dos_projetos(blocos)
+    for detalhe in detalhes_dos_projetos.values():
+        detalhe["descricao"] = assembleia_tela.sem_unidade(detalhe.get("descricao") or "")
+        detalhe["observacao"] = assembleia_tela.sem_unidade(detalhe.get("observacao") or "")
+    for linha in linhas_do_plano:
+        linha["nome"] = assembleia_tela.sem_unidade(linha["nome"])
+        descricao = (detalhes_dos_projetos.get(str(linha["id"])) or {}).get("descricao") or ""
+        linha["dica"] = descricao[:160]
+    pedidos_para_tela = [
+        {
+            "assunto": pedido.assunto,
+            "assunto_tela": assembleia_tela.sem_unidade(pedido.assunto),
+            "quantidade": pedido.quantidade,
+            "ids": pedido.ids,
+        }
+        for pedido in pedidos
+    ]
+    try:
+        predio_hoje = assembleia_tela.predio_para_assembleia(atual)
+    except Exception:  # a seção do prédio nunca derruba a assembleia
+        import logging
+
+        logging.getLogger(__name__).exception("assembleia: prédio hoje falhou")
+        predio_hoje = None
+
     contexto = {
         **_base_dos_projetos(visiveis, atual),
         "pode_operar": pode_operar(request.user, atual),
         "base": base,
-        "dinheiro": assembleia_dinheiro.onde_esta_o_dinheiro(atual),
+        "dinheiro": assembleia_tela.separar_saldos(assembleia_dinheiro.onde_esta_o_dinheiro(atual)),
         "pauta": list(ItemDePauta.objects.filter(condominio=atual, ativo=True).order_by("ordem", "criado_em")),
         "pauta_fora": list(ItemDePauta.objects.filter(condominio=atual, ativo=False).order_by("-atualizado_em")),
         "contas": _contas_para_tela(base),
@@ -2490,14 +2518,16 @@ def _render_assembleia(request, visiveis, atual):
         # As frases antigas da seção 1 seguem calculadas: os testes que leem a
         # taxa extra da seção 1 dependem delas. A tela mostra os números.
         "frases_das_contas": _frases_das_contas(atual, base),
-        "linhas_do_plano": _plano_para_tela(blocos),
-        "detalhes_dos_projetos": _detalhes_dos_projetos(blocos),
+        "linhas_do_plano": linhas_do_plano,
+        "plano_em_grupos": assembleia_tela.plano_em_grupos(linhas_do_plano),
+        "detalhes_dos_projetos": detalhes_dos_projetos,
         "blocos": _blocos_para_tela(blocos),
         "resumo_do_plano": {
             "total": _moeda(total_com_valor) if total_com_valor else "",
             "sem_valor": sem_valor,
         },
-        "pedidos_sem_plano": pedidos,
+        "pedidos_sem_plano": pedidos_para_tela,
+        "predio_hoje": predio_hoje,
         "aviso_de_fracoes": _aviso_de_fracoes(fracoes),
         "aviso_sem_valor": (
             f"Total no plano: {_moeda(total_com_valor)} · {sem_valor} itens ainda "
@@ -2867,8 +2897,14 @@ def _faltas_por_degrau(blocos) -> dict[int, str]:
     valor num projeto da classe, a linha do degrau diz qual é — em vez de
     mostrar um total que não é o total.
     """
+    from apps.governanca import assembleia_tela
+
     sem_valor = {
-        bloco.classe: [item.nome for item in bloco.itens if item.sem_valor]
+        bloco.classe: [
+            assembleia_tela.sem_unidade(item.nome)
+            for item in bloco.itens
+            if item.sem_valor
+        ]
         for bloco in blocos
     }
     criticas = sem_valor.get(ClasseProjeto.CRITICA, [])

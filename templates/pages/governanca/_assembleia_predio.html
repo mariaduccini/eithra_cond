@@ -1,0 +1,37 @@
+{% comment %}
+70 — O prédio hoje: o mesmo desenho da tela do prédio, com os níveis acesos, e
+ao lado só nível, quantidade e tipo. Nunca título, unidade ou nome; o motivo do
+"fora de uso" vem trocado por texto neutro (assembleia_tela.predio_para_assembleia).
+{% endcomment %}
+<section class="eithra-assembleia-secao" id="assembleia-predio" data-eithra-secao aria-label="O prédio hoje">
+  <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero eithra-secao-numero--predio"><i class="bx bx-building-house" aria-hidden="true"></i></span> O prédio hoje</h2>
+  {% if predio_hoje %}
+    <div class="eithra-assembleia-predio">
+      <div class="eithra-predio-desenho eithra-assembleia-predio-desenho">
+        {% with niveis=predio_hoje.niveis niveis_lista=predio_hoje.niveis_lista fora_de_uso=predio_hoje.fora_de_uso sinais_acesos=predio_hoje.sinais_acesos %}
+          {% include "pages/predio/_predio_ilustrado.svg" %}
+        {% endwith %}
+      </div>
+      <div class="eithra-assembleia-predio-lista">
+        {% for linha in predio_hoje.linhas %}
+          <div class="eithra-predio-nivel-cartao">
+            <span class="eithra-predio-sigla eithra-predio-sigla--{{ linha.tom }}">{{ linha.sigla }}</span>
+            <div>
+              <div class="eithra-predio-nivel-titulo">
+                {{ linha.quantidade }} pendência{{ linha.quantidade|pluralize }}{% if linha.urgentes %} · {{ linha.urgentes }} urgente{{ linha.urgentes|pluralize }}{% endif %}
+              </div>
+              <div class="eithra-predio-nivel-sub">{{ linha.titulo }}{% if linha.andares %} · {{ linha.andares }}{% endif %} · {{ linha.tipos }}</div>
+            </div>
+          </div>
+        {% empty %}
+          <div class="eithra-predio-tudo-ok"><i class="bx bx-check-circle" aria-hidden="true"></i> Nenhuma pendência aberta no prédio.</div>
+        {% endfor %}
+        {% if predio_hoje.linhas %}
+          <div class="eithra-predio-tudo-ok"><i class="bx bx-check-circle" aria-hidden="true"></i> Os outros andares e áreas estão sem pendência aberta.</div>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    <p class="text-body-secondary mb-0">Sem leitura do prédio.</p>
+  {% endif %}
+</section>

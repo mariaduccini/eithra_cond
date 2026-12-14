@@ -13,7 +13,7 @@
 {% block title %}Assembleia · Eithra{% endblock %}
 
 {% block content %}
-  <div class="eithra-assembleia" data-eithra-assembleia>
+  <div class="eithra-assembleia" data-eithra-assembleia data-eithra-condominio="{{ condominio_atual.pk }}"{% if pode_operar %} data-eithra-pode-escolher{% endif %}>
     <header class="eithra-pagina-topo">
       <div class="eithra-pagina-topo-texto">
         <span class="eithra-eyebrow">Governança</span>
@@ -25,6 +25,9 @@
       <div class="d-flex flex-wrap align-items-center gap-2">
         {% include "pages/cadastros/_seletor_condominio.html" %}
         {% if pode_operar %}
+          <button type="button" class="btn btn-label-primary" data-eithra-escolher aria-pressed="false">
+            <i class="bx bx-show me-1" aria-hidden="true"></i> Escolher o que mostrar
+          </button>
           <button type="button" class="btn btn-label-primary" data-bs-toggle="offcanvas" data-bs-target="#assembleia-roteiro" aria-controls="assembleia-roteiro">
             <i class="bx bx-notepad me-1" aria-hidden="true"></i> Roteiro
           </button>
@@ -53,6 +56,7 @@
       <a href="#assembleia-dinheiro">0 · Dinheiro</a>
       <a href="#assembleia-contas">1 · Contas</a>
       <a href="#assembleia-plano">2 · O que fazer</a>
+      <a href="#assembleia-predio">Prédio</a>
       <a href="#assembleia-pedidos">3 · Pedidos</a>
       <a href="#assembleia-decidido">4 · Já decidido</a>
       <a href="#assembleia-taxa">5 · Taxa</a>
@@ -66,7 +70,7 @@
 
     {# 1. Como estão as contas #}
     <section class="eithra-assembleia-secao" id="assembleia-contas" data-eithra-secao aria-label="Como estão as contas">
-      <h2 class="eithra-assembleia-titulo">1. Como estão as contas</h2>
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">1</span> Como estão as contas</h2>
       {% if contas %}
         <div class="eithra-assembleia-contas">
           <div class="eithra-assembleia-grade-numeros">
@@ -98,7 +102,7 @@
           </div>
 
           {% if barras_da_falta %}
-            <div class="eithra-assembleia-falta">
+            <div class="eithra-assembleia-falta" data-eithra-ocultavel="falta" data-eithra-oculto-padrao>
               <h3 class="eithra-assembleia-subtitulo">De onde vem a falta</h3>
               <ul class="eithra-barras list-unstyled mb-0">
                 {% for barra in barras_da_falta %}
@@ -116,7 +120,7 @@
         </div>
 
         {% if aviso_taxa_extra %}
-          <div class="eithra-assembleia-aviso" role="alert">
+          <div class="eithra-assembleia-aviso" role="alert" data-eithra-ocultavel="aviso-taxa" data-eithra-oculto-padrao>
             <i class="bx bx-time-five" aria-hidden="true"></i>
             <span>
               Em {{ aviso_taxa_extra.mes_ano }} a taxa extra acaba: sem reajuste,
@@ -131,65 +135,9 @@
 
     {# 2. O que precisa ser feito #}
     <section class="eithra-assembleia-secao" id="assembleia-plano" data-eithra-secao aria-label="O que precisa ser feito">
-      <h2 class="eithra-assembleia-titulo">2. O que precisa ser feito</h2>
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">2</span> O que precisa ser feito</h2>
       {% if linhas_do_plano %}
-        <div class="eithra-assembleia-cartao">
-          <div class="table-responsive">
-            <table class="table eithra-assembleia-grade align-middle mb-0">
-              <caption class="visually-hidden">Os projetos do plano, por classe e valor</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Projeto</th>
-                  <th scope="col">Classe</th>
-                  <th scope="col" class="text-end">Falta pagar</th>
-                  <th scope="col">Fonte do valor</th>
-                  <th scope="col" class="text-end">Pedidos</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for item in linhas_do_plano %}
-                  <tr class="{% if item.borda %}eithra-linha-destaque eithra-linha-destaque--{{ item.borda }}{% endif %}">
-                    <td>
-                      <button
-                        type="button"
-                        class="eithra-assembleia-abre"
-                        data-eithra-detalhe="projeto-{{ item.id }}">
-                        {{ item.nome }}
-                      </button>
-                    </td>
-                    <td>
-                      {% if item.sem_classe %}
-                        <a class="eithra-falta-chip" href="{% url 'projetos:editar' item.id %}">+ classe</a>
-                      {% else %}
-                        <span class="eithra-chip {% if item.borda == 'danger' %}eithra-chip--alerta{% elif item.borda == 'warning' %}eithra-chip--luz{% else %}eithra-chip--neutro{% endif %}">{{ item.classe_chip }}</span>
-                      {% endif %}
-                    </td>
-                    <td class="text-end eithra-assembleia-valor">
-                      {% if item.sem_valor %}
-                        <a class="eithra-falta-chip" href="{% url 'projetos:editar' item.id %}">+ valor</a>
-                      {% else %}
-                        {{ item.falta_pagar }}
-                      {% endif %}
-                    </td>
-                    <td>
-                      <span class="eithra-chip {% if item.fonte_estimada %}eithra-chip--alerta{% else %}eithra-chip--neutro{% endif %}">{{ item.fonte_rotulo }}</span>
-                    </td>
-                    <td class="text-end">{{ item.pedidos|default:"" }}</td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colspan="2"><strong>Total com valor</strong></td>
-                  <td class="text-end"><strong>{{ resumo_do_plano.total|default:"—" }}</strong></td>
-                  <td colspan="2" class="text-end">
-                    {% if resumo_do_plano.sem_valor %}{{ resumo_do_plano.sem_valor }} sem valor{% endif %}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </div>
+        {% include "pages/governanca/_assembleia_plano_cartoes.html" %}
         {% if aviso_sem_valor %}
           <p class="eithra-assembleia-nota mb-0">{{ aviso_sem_valor }}</p>
         {% endif %}
@@ -198,15 +146,17 @@
       {% endif %}
     </section>
 
+    {% include "pages/governanca/_assembleia_predio.html" %}
+
     {# 3. Pedidos dos moradores ainda sem plano #}
-    <section class="eithra-assembleia-secao" id="assembleia-pedidos" data-eithra-secao aria-label="Pedidos dos moradores ainda sem plano">
-      <h2 class="eithra-assembleia-titulo">3. Pedidos dos moradores ainda sem plano</h2>
+    <section class="eithra-assembleia-secao" id="assembleia-pedidos" data-eithra-secao {% if not pedidos_sem_plano %}data-eithra-vazia{% endif %} aria-label="Pedidos dos moradores ainda sem plano">
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">3</span> Pedidos dos moradores ainda sem plano</h2>
       {% if pedidos_sem_plano %}
         <ul class="eithra-assembleia-grupos list-unstyled mb-0">
           {% for pedido in pedidos_sem_plano %}
             <li class="eithra-assembleia-grupo">
               <div class="eithra-assembleia-grupo-texto">
-                <span class="eithra-assembleia-grupo-assunto">{{ pedido.assunto }}</span>
+                <span class="eithra-assembleia-grupo-assunto">{{ pedido.assunto_tela }}</span>
                 <span class="eithra-assembleia-grupo-contagem">
                   {{ pedido.quantidade }} pedido{{ pedido.quantidade|pluralize }}
                 </span>
@@ -222,7 +172,7 @@
                     type="submit"
                     class="btn btn-label-secondary btn-sm"
                     title="Levar ao plano"
-                    aria-label="Levar {{ pedido.assunto }} ao plano">
+                    aria-label="Levar {{ pedido.assunto_tela }} ao plano">
                     <i class="bx bx-plus-circle me-1" aria-hidden="true"></i>Levar ao plano
                   </button>
                 </form>
@@ -236,8 +186,8 @@
     </section>
 
     {# 4. O que já foi decidido e ainda falta #}
-    <section class="eithra-assembleia-secao" id="assembleia-decidido" data-eithra-secao aria-label="O que já foi decidido e ainda falta">
-      <h2 class="eithra-assembleia-titulo">4. O que já foi decidido e ainda falta</h2>
+    <section class="eithra-assembleia-secao" id="assembleia-decidido" data-eithra-secao {% if not decisoes_em_aberto and not ratificacoes %}data-eithra-vazia{% endif %} aria-label="O que já foi decidido e ainda falta">
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">4</span> O que já foi decidido e ainda falta</h2>
 
       {% if ratificacoes %}
         <div class="eithra-assembleia-ratificar">
@@ -309,8 +259,8 @@
     </section>
 
     {# 5. Quanto a taxa precisa subir #}
-    <section class="eithra-assembleia-secao" id="assembleia-taxa" data-eithra-secao aria-label="Quanto a taxa precisa subir">
-      <h2 class="eithra-assembleia-titulo">5. Quanto a taxa precisa subir</h2>
+    <section class="eithra-assembleia-secao" id="assembleia-taxa" data-eithra-secao data-eithra-oculto-padrao aria-label="Quanto a taxa precisa subir">
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">5</span> Quanto a taxa precisa subir</h2>
 
       {% if aviso_de_fracoes %}
         <div class="eithra-assembleia-aviso" role="alert">
@@ -356,7 +306,7 @@
                     {% if degrau.tipos %}
                       <ul class="eithra-assembleia-tipos list-unstyled mb-0">
                         {% for tipo in degrau.tipos %}
-                          <li>{{ tipo.rotulo }}: <strong>{{ tipo.valor }}</strong></li>
+                          <li><span class="eithra-assembleia-tipo-nome">{{ tipo.rotulo }}</span><strong>{{ tipo.valor }}</strong></li>
                         {% endfor %}
                       </ul>
                     {% else %}
@@ -383,7 +333,7 @@
 
     {# 6. Convocação: o que a reunião exige antes de acontecer e quem vota. #}
     <section class="eithra-assembleia-secao" id="assembleia-convocacao" data-eithra-secao data-eithra-privado aria-label="Convocação e quórum">
-      <h2 class="eithra-assembleia-titulo">6. Convocação</h2>
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">6</span> Convocação</h2>
 
       {% if convocacao.regras %}
         <p class="text-body-secondary">
@@ -485,8 +435,8 @@
     </section>
 
     {# 7. Para ratificar: as obras urgentes que a assembleia precisa confirmar. #}
-    <section class="eithra-assembleia-secao" id="assembleia-ratificar" data-eithra-secao aria-label="Obras urgentes para ratificar">
-      <h2 class="eithra-assembleia-titulo">7. Para ratificar</h2>
+    <section class="eithra-assembleia-secao" id="assembleia-ratificar" data-eithra-secao {% if not para_ratificar %}data-eithra-vazia{% endif %} aria-label="Obras urgentes para ratificar">
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">7</span> Para ratificar</h2>
       {% if para_ratificar %}
         <p class="text-body-secondary">Obras necessárias tocadas acima do limite da convenção: a assembleia confirma a decisão.</p>
         <ul class="list-unstyled mb-0">
@@ -549,7 +499,7 @@
                   <dt>Fonte do valor</dt><dd>{{ projeto.fonte }}</dd>
                   {% if projeto.identificacao %}<dt>Documento / proposta</dt><dd>{{ projeto.identificacao }}</dd>{% endif %}
                   {% if projeto.descricao %}<dt>Descrição</dt><dd>{{ projeto.descricao }}</dd>{% endif %}
-                  {% if projeto.observacao %}<dt>Observação</dt><dd>{{ projeto.observacao }}</dd>{% endif %}
+                  {% if projeto.observacao %}<dt class="eithra-so-gestao">Observação</dt><dd class="eithra-so-gestao">{{ projeto.observacao }}</dd>{% endif %}
                 </dl>
               {% endif %}
             {% endfor %}
@@ -782,15 +732,136 @@
       .eithra-assembleia-cartao, .eithra-numero, .eithra-assembleia-falta { box-shadow: none; }
       .eithra-assembleia-secao { break-inside: avoid; }
     }
+    /* ===== 70 — assembleia fofinha, olhinhos e o prédio ===== */
+    .eithra-assembleia-secao {
+      background: #fff; border-radius: 1.125rem; padding: 1.375rem 1.5rem;
+      box-shadow: 0 2px 10px rgba(38, 43, 67, .06);
+    }
+    .eithra-assembleia-titulo { display: flex; align-items: center; gap: .625rem; }
+    .eithra-secao-numero {
+      flex: 0 0 2rem; height: 2rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+      background: rgba(105, 108, 255, .12); color: #696cff; font-size: 1rem; font-weight: 700;
+    }
+    .eithra-secao-numero--predio { background: #e8f6f4; color: #0f6b65; }
+
+    /* Olhinhos: só a gestão vê, e só no modo "Escolher" ou quando algo está escondido. */
+    .eithra-olho-lugar { margin-inline-start: auto; }
+    .eithra-olho {
+      display: none; align-items: center; gap: .3rem; border: 0; border-radius: 999px;
+      padding: .25rem .75rem; font-size: .75rem; font-weight: 600; background: #eef0f3; color: #556;
+    }
+    [data-eithra-ocultavel] { position: relative; }
+    [data-eithra-ocultavel]:not(section) > .eithra-olho { position: absolute; top: .5rem; right: .5rem; z-index: 2; }
+    html.eithra-escolhendo .eithra-olho { display: inline-flex; }
+    .eithra-oculto > .eithra-olho, .eithra-oculto > .eithra-assembleia-titulo .eithra-olho { display: inline-flex; background: rgba(232, 52, 78, .1); color: #d0334a; }
+    .eithra-oculto { opacity: .4; outline: 2px dashed #d8dce3; outline-offset: 2px; box-shadow: none; }
+    [data-eithra-vazia] { opacity: .45; }
+    [data-eithra-vazia] .eithra-assembleia-titulo::after {
+      content: "vazia · não aparece no telão"; margin-inline-start: auto; font-size: .75rem; font-weight: 600;
+      color: #8592a3; background: #f1f3f6; border-radius: 999px; padding: .2rem .7rem;
+    }
+    html.eithra-apresentacao .eithra-oculto,
+    html.eithra-apresentacao [data-eithra-vazia],
+    html.eithra-apresentacao .eithra-olho,
+    html.eithra-apresentacao .eithra-grupos-detalhe { display: none !important; }
+    html.eithra-apresentacao .tooltip { display: none !important; }
+    html.eithra-apresentacao .eithra-assembleia-detalhe { width: min(44rem, 96vw); }
+    @media print {
+      .eithra-oculto, [data-eithra-vazia], .eithra-olho, .eithra-grupos-detalhe { display: none !important; }
+    }
+    .eithra-assembleia-contas:has(> .eithra-assembleia-falta.eithra-oculto) { grid-template-columns: 1fr; }
+
+    /* 0 — caixa e contas */
+    .eithra-caixa-destaque {
+      display: flex; align-items: center; gap: 1rem; border-radius: 1rem; padding: 1rem 1.25rem; margin-bottom: .875rem;
+      background: linear-gradient(135deg, #e8f6f4, #f2f9f8);
+    }
+    .eithra-caixa-icone { font-size: 2rem; color: #0f6b65; background: #fff; border-radius: .875rem; padding: .5rem .625rem; line-height: 1; }
+    .eithra-caixa-rotulo { font-size: .8125rem; color: #5d6b79; }
+    .eithra-caixa-valor { font-size: 1.875rem; font-weight: 700; color: #0f6b65; font-variant-numeric: tabular-nums; }
+    .eithra-contas-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .625rem; }
+    .eithra-conta-cartao {
+      display: flex; flex-direction: column; gap: .25rem; border: 1px solid rgba(38, 43, 67, .08);
+      border-radius: .875rem; padding: .75rem .875rem; cursor: default;
+    }
+    .eithra-conta-icone { align-self: flex-start; font-size: 1.25rem; color: #696cff; background: rgba(105, 108, 255, .1); border-radius: .625rem; padding: .3rem .4rem; line-height: 1; }
+    .eithra-conta-nome { font-size: .8125rem; color: #8592a3; margin-top: .25rem; }
+    .eithra-conta-valor { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .eithra-grupos-detalhe { margin-top: .75rem; }
+    .eithra-grupos-detalhe summary { color: #696cff; font-size: .875rem; cursor: pointer; list-style: none; }
+    .eithra-grupos-detalhe summary::-webkit-details-marker { display: none; }
+
+    /* 2 — plano em cartões */
+    .eithra-plano-grupo { margin-bottom: .875rem; }
+    .eithra-plano-grupo-titulo { display: flex; align-items: center; gap: .4rem; font-size: .8125rem; font-weight: 700; margin-bottom: .5rem; }
+    .eithra-plano-ponto { width: .625rem; height: .625rem; border-radius: 50%; background: #8592a3; }
+    .eithra-plano-ponto--critica { background: #e8344e; }
+    .eithra-plano-ponto--necessaria { background: #f0a500; }
+    .eithra-plano-cartoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .625rem; }
+    .eithra-plano-cartao {
+      border: 1px solid rgba(38, 43, 67, .08); border-left: 4px solid #8592a3; border-radius: .875rem;
+      padding: .7rem .8rem; background: #fff;
+    }
+    .eithra-plano-cartao--critica { border-left-color: #e8344e; }
+    .eithra-plano-cartao--necessaria { border-left-color: #f0a500; }
+    .eithra-plano-cartao-abre {
+      display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; width: 100%;
+      background: none; border: 0; padding: 0; text-align: start; font: inherit; color: inherit;
+    }
+    .eithra-plano-cartao-nome { font-weight: 600; font-size: .9rem; padding-inline-end: 1.5rem; }
+    .eithra-plano-dica { color: #a0a8b3; margin-inline-start: .25rem; }
+    .eithra-plano-cartao-valor { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .eithra-plano-cartao-fonte { font-size: .75rem; color: #8592a3; }
+    .eithra-chip-sem-valor {
+      display: inline-flex; align-items: center; gap: .3rem; border-radius: 999px; padding: .15rem .7rem;
+      font-size: .75rem; font-weight: 600; background: #fff7e6; color: #a86b00; border: 1px dashed #f0c36d;
+    }
+    .eithra-plano-recolhidos summary { list-style: none; cursor: pointer; }
+    .eithra-plano-recolhidos summary::-webkit-details-marker { display: none; }
+    .eithra-plano-total {
+      display: flex; justify-content: space-between; background: #f6f7fb; border-radius: .75rem;
+      padding: .75rem 1rem; margin-top: .25rem; font-weight: 700; font-variant-numeric: tabular-nums;
+    }
+
+    /* 5 — tipos em grade */
+    .eithra-assembleia-tipos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; min-width: 22rem; }
+    .eithra-assembleia-tipos li { background: #f6f7fb; border-radius: .625rem; padding: .4rem .6rem; display: flex; flex-direction: column; }
+    .eithra-assembleia-tipo-nome { font-size: .7rem; color: #8592a3; }
+    .eithra-assembleia-degrau-numero { background: rgba(105, 108, 255, .12); color: #696cff; }
+
+    /* O prédio hoje */
+    .eithra-assembleia-predio { display: flex; gap: 1.25rem; align-items: flex-start; }
+    .eithra-assembleia-predio-desenho { flex: 0 0 min(320px, 40%); }
+    .eithra-assembleia-predio-desenho svg { width: 100%; height: auto; border-radius: 1rem; }
+    .eithra-assembleia-predio-lista { flex: 1; display: grid; gap: .6rem; align-content: start; }
+    .eithra-predio-nivel-cartao { display: flex; gap: .75rem; align-items: center; border: 1px solid rgba(38, 43, 67, .08); border-radius: .875rem; padding: .6rem .875rem; }
+    .eithra-predio-sigla { min-width: 3.25rem; text-align: center; border-radius: .625rem; padding: .35rem .25rem; font-weight: 700; font-size: .8125rem; }
+    .eithra-predio-sigla--urgente { background: rgba(232, 52, 78, .12); color: #d0334a; }
+    .eithra-predio-sigla--atencao { background: #fff4dc; color: #b07a00; }
+    .eithra-predio-nivel-titulo { font-weight: 600; font-size: .9rem; }
+    .eithra-predio-nivel-sub { font-size: .78rem; color: #8592a3; }
+    .eithra-predio-tudo-ok { display: flex; gap: .5rem; align-items: center; color: #0f6b65; font-size: .85rem; background: #eef8f6; border-radius: .75rem; padding: .55rem .875rem; }
+    @media (max-width: 767.98px) {
+      .eithra-assembleia-predio { flex-direction: column; }
+      .eithra-assembleia-predio-desenho { flex-basis: auto; width: 100%; }
+      .eithra-assembleia-tipos { grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; }
+    }
+    /* No telão: cartões maiores para ler de longe. */
+    html.eithra-apresentacao .eithra-plano-cartao-nome { font-size: 1.05rem; }
+    html.eithra-apresentacao .eithra-predio-nivel-titulo { font-size: 1.1rem; }
   </style>
   <script>
     // Três comportamentos, tudo sem servidor: apresentar a tela seção a seção,
     // abrir o detalhe de um número no painel lateral e exportar a página.
     document.addEventListener("DOMContentLoaded", function () {
       var raiz = document.documentElement;
-      var secoes = Array.prototype.slice.call(
-        document.querySelectorAll("[data-eithra-secao]:not([data-eithra-privado])")
-      );
+      var secoes = [];
+      function secoesDoTelao() {
+        return Array.prototype.slice.call(
+          document.querySelectorAll("[data-eithra-secao]:not([data-eithra-privado]):not([data-eithra-vazia]):not(.eithra-oculto)")
+        );
+      }
+      secoes = secoesDoTelao();
       var botao = document.querySelector("[data-eithra-apresentar]");
       var controle = document.querySelector("[data-eithra-controle]");
       var contador = document.querySelector("[data-eithra-contador]");
@@ -820,6 +891,10 @@
       }
 
       function entrar() {
+        secoes = secoesDoTelao();
+        if (!secoes.length) {
+          return;
+        }
         raiz.classList.add("eithra-apresentacao");
         if (controle) {
           controle.removeAttribute("hidden");
@@ -837,7 +912,7 @@
         });
       }
 
-      if (botao && secoes.length) {
+      if (botao) {
         botao.addEventListener("click", entrar);
         if (sair) {
           sair.addEventListener("click", fechar);
@@ -888,4 +963,5 @@
       }
     });
   </script>
+  <script src="{% static 'js/eithra-assembleia-mostrar.js' %}"></script>
 {% endblock %}

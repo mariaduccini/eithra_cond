@@ -9,6 +9,7 @@ abre a ata na página certa.
 Os dados são genéricos: Condomínio A, Usuário Gestão, nomes e valores de teste.
 """
 from datetime import date
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.test import TestCase
@@ -33,6 +34,7 @@ from apps.governanca.models import (
     ItemAta,
     Projeto,
     ProjetoDemanda,
+    ProjetoItem,
 )
 from apps.governanca.tests.apoio import criar_documento
 
@@ -175,7 +177,12 @@ class PedidosSemPlanoTests(TestCase):
 
 
 class PlanoSemClasseTests(TestCase):
-    """A grade do plano: projeto sem classe cobra a escolha, não cai em melhoria."""
+    """A seção 2 em cartões: projeto sem classe cobra a escolha, não cai em melhoria.
+
+    No 70 o plano virou cartões por classe e o que está sem orçamento fica
+    recolhido num chip. O "+ classe" vive nos cartões com valor, então o projeto
+    deste teste precisa de um orçamento para aparecer como cartão.
+    """
 
     def setUp(self):
         self.condominio = criar_condominio("Alpha")
@@ -185,10 +192,13 @@ class PlanoSemClasseTests(TestCase):
         preencher(self.condominio, self.gestao, 12, receita=1000, despesa=800)
 
     def test_projeto_sem_classe_mostra_o_chip_de_classe(self):
-        Projeto.objects.create(
+        projeto = Projeto.objects.create(
             condominio=self.condominio,
             nome="Regularizar o AVCB 2ª etapa",
             criado_por=self.gestao,
+        )
+        ProjetoItem.objects.create(
+            projeto=projeto, nome="Etapa", valor_previsto=Decimal("1000")
         )
         resposta = self.client.get(
             f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}"
