@@ -21,6 +21,7 @@
   var COR_DA_ONDA = "#ff9ecb";
 
   var CORES = {
+    nivel: "#E8EEF5",
     local: "#5DCAA5",
     equipamento: "#7F77DD",
     fornecedor: "#D85A30",
@@ -34,6 +35,7 @@
   };
 
   var ROTULOS = {
+    nivel: "Nível",
     local: "Local",
     equipamento: "Equipamento",
     fornecedor: "Fornecedor",

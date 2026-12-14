@@ -72,6 +72,9 @@ def _montar(condominio) -> dict:
     from apps.governanca.models import (ContratoEquipamento, ContratoFornecedor, ContratoLocal,
                                         DocumentoOperacional, ProjetoDemanda)
     from apps.manutencoes.models import Manutencao, PlanoPreventivo
+    from apps.cadastros.models import Dependencia
+    from apps.cadastros.niveis import andar_do_nome
+    from apps.core.predio import TITULOS
 
     g = _Grafo()
     hoje = timezone.localdate()
@@ -79,8 +82,22 @@ def _montar(condominio) -> dict:
     reforco = lambda data: 2 if data and data >= recente else 1  # noqa: E731
 
     locais = {}
+    andar_do_local = {}
+    niveis_nos = {}
+
+    def no_do_nivel(chave):
+        if chave not in niveis_nos:
+            niveis_nos[chave] = g.no("nivel", chave, TITULOS.get(chave, chave), nivel=chave)
+        return niveis_nos[chave]
+
     for l in LocalOperacional.objects.filter(condominio=condominio, ativo=True):
-        locais[l.pk] = g.no("local", l.pk, l.nome, nivel=nivel_do_local(l.nome))
+        chave_nivel = nivel_do_local(l.nome)
+        locais[l.pk] = g.no("local", l.pk, l.nome, nivel=chave_nivel)
+        andar_do_local[l.pk] = andar_do_nome(l.nome)
+        g.liga(locais[l.pk], no_do_nivel(chave_nivel), "fica em")
+    for chave_nivel in list(niveis_nos):
+        if chave_nivel != "predio":
+            g.liga(niveis_nos[chave_nivel], no_do_nivel("predio"), "parte de")
     for e in Equipamento.objects.filter(condominio=condominio).select_related("local"):
         if str(e.nome).lower().startswith("dvr"):
             continue
@@ -144,6 +161,20 @@ def _montar(condominio) -> dict:
         k = g.no("obra", pd.projeto_id, pd.projeto.nome, aberto=True,
                  url=_url("projetos:detalhe", pd.projeto_id))
         g.liga(k, f"demanda:{pd.demanda_id}", "inclui")
+    for dep in Dependencia.objects.do_condominio(condominio).valendo():
+        origem = (f"equipamento:{dep.origem_equipamento_id}" if dep.origem_equipamento_id
+                  else locais.get(dep.origem_local_id))
+        rotulo = f"alimenta ({dep.get_tipo_display().lower()})"
+        if dep.destino_equipamento_id:
+            g.liga(origem, f"equipamento:{dep.destino_equipamento_id}", rotulo, 2)
+        elif dep.destino_local_id:
+            g.liga(origem, locais.get(dep.destino_local_id), rotulo, 2)
+        elif dep.andar_de:
+            ate = dep.andar_ate or dep.andar_de
+            for pk, andar in andar_do_local.items():
+                if andar and dep.andar_de <= andar <= ate:
+                    g.liga(origem, locais[pk], rotulo, 2)
+
     saidas = Counter()
     for mov in (MovimentacaoEstoque.objects.do_condominio(condominio)
                 .filter(criado_em__date__gte=recente).select_related("item")):
@@ -201,10 +232,10 @@ def grafo(condominio, *, foco=None, profundidade=1, tipos=None, nivel=None,
                     fila.append((v, d + 1))
     else:
         escolhidos = {k for k, v in nos.items()
-                      if v["tipo"] in ("local", "equipamento", "obra") or v["aberto"]}
+                      if v["tipo"] in ("nivel", "local", "equipamento", "obra") or v["aberto"]}
 
     if tipos:
-        escolhidos = {k for k in escolhidos if nos[k]["tipo"] in tipos or k == foco}
+        escolhidos = {k for k in escolhidos if nos[k]["tipo"] in tipos or nos[k]["tipo"] == "nivel" or k == foco}
     if nivel:
         escolhidos = {k for k in escolhidos if nos[k]["nivel"] == nivel or k == foco}
     if so_abertos:
