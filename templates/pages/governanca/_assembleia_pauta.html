@@ -1,0 +1,73 @@
+{% comment %}
+9. Outros assuntos da pauta — o que a síndica incluiu (com ou sem dinheiro).
+No telão aparece só a lista ativa. As ferramentas de incluir, editar, tirar e ordenar
+só existem para quem opera e somem no modo Apresentar e no PDF (classe eithra-so-gestao).
+{% endcomment %}
+<section class="eithra-assembleia-secao" id="assembleia-pauta" data-eithra-secao aria-label="Outros assuntos da pauta">
+  <h2 class="eithra-assembleia-titulo">9. Outros assuntos da pauta</h2>
+
+  {% if pauta %}
+    <ol class="eithra-pauta list-unstyled mb-3">
+      {% for item in pauta %}
+        <li class="eithra-pauta-item eithra-pauta-item--{{ item.tipo }}">
+          <span class="eithra-pauta-numero" aria-hidden="true">{{ forloop.counter }}</span>
+          <div class="eithra-pauta-corpo">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <strong class="eithra-pauta-titulo">{{ item.titulo }}</strong>
+            <span class="eithra-pauta-chip eithra-pauta-chip--{{ item.tipo }}"><i class="bx {% if item.tipo == 'votacao' %}bx-check-square{% else %}bx-info-circle{% endif %}" aria-hidden="true"></i>{% if item.tipo == 'votacao' %}Para votar{% else %}Informe{% endif %}</span>
+            {% if item.tipo == "votacao" %}<span class="eithra-pauta-quorum"><i class="bx bx-group" aria-hidden="true"></i>{{ item.get_quorum_display }}</span>{% endif %}
+          </div>
+          {% if item.proposta %}<p class="eithra-pauta-proposta mb-0">{{ item.proposta|linebreaksbr }}</p>{% endif %}
+          {% if pode_operar %}
+            <div class="eithra-so-gestao d-flex flex-wrap gap-1 mt-1">
+              <form method="post" action="{% url 'governanca:mover_item_de_pauta' item.pk %}">{% csrf_token %}
+                <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}"><input type="hidden" name="direcao" value="subir">
+                <button class="btn btn-sm btn-icon btn-text-secondary" title="Subir" aria-label="Subir"{% if forloop.first %} disabled{% endif %}><i class="bx bx-chevron-up"></i></button>
+              </form>
+              <form method="post" action="{% url 'governanca:mover_item_de_pauta' item.pk %}">{% csrf_token %}
+                <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}"><input type="hidden" name="direcao" value="descer">
+                <button class="btn btn-sm btn-icon btn-text-secondary" title="Descer" aria-label="Descer"{% if forloop.last %} disabled{% endif %}><i class="bx bx-chevron-down"></i></button>
+              </form>
+              <button type="button" class="btn btn-sm btn-text-secondary" data-bs-toggle="collapse" data-bs-target="#pauta-editar-{{ item.pk }}"><i class="bx bx-edit-alt me-1"></i>Editar</button>
+              <form method="post" action="{% url 'governanca:alternar_item_de_pauta' item.pk %}">{% csrf_token %}
+                <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                <button class="btn btn-sm btn-text-danger"><i class="bx bx-x me-1"></i>Tirar da pauta</button>
+              </form>
+            </div>
+            <div class="collapse eithra-so-gestao" id="pauta-editar-{{ item.pk }}">
+              {% include "pages/governanca/_assembleia_pauta_form.html" with acao="editar" item=item %}
+            </div>
+          {% endif %}
+          </div>
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <p class="text-body-secondary">Nenhum outro assunto na pauta.</p>
+  {% endif %}
+
+  {% if pode_operar %}
+    <div class="eithra-so-gestao">
+      <button type="button" class="btn btn-sm btn-label-primary" data-bs-toggle="collapse" data-bs-target="#pauta-novo"><i class="bx bx-plus me-1"></i>Incluir assunto</button>
+      <div class="collapse mt-2" id="pauta-novo">
+        {% include "pages/governanca/_assembleia_pauta_form.html" with acao="criar" item=None %}
+      </div>
+      {% if pauta_fora %}
+        <details class="mt-3">
+          <summary class="small text-body-secondary">{{ pauta_fora|length }} assunto{{ pauta_fora|length|pluralize }} fora da pauta</summary>
+          <ul class="list-unstyled mt-2 mb-0">
+            {% for item in pauta_fora %}
+              <li class="d-flex align-items-center gap-2 mb-1">
+                <span>{{ item.titulo }}</span>
+                <form method="post" action="{% url 'governanca:alternar_item_de_pauta' item.pk %}">{% csrf_token %}
+                  <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                  <button class="btn btn-sm btn-text-primary">Devolver à pauta</button>
+                </form>
+              </li>
+            {% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>

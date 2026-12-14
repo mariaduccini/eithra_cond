@@ -102,15 +102,18 @@ from .models import (
     HistoricoItemAta,
     ImportacaoAta,
     ItemAta,
+    ItemDePauta,
     OcorrenciaRegimento,
     Projeto,
     ProjetoDemanda,
     ProjetoItem,
     ProcuracaoAssembleia,
     PropostaFornecedor,
+    QuorumDaPauta,
     RegrasDaConvencao,
     TipoContrato,
     TipoDocumento,
+    TipoItemDePauta,
     UnidadeEmAtraso,
     VinculoDocumentoTecnico,
     _sem_cpf,
@@ -2478,6 +2481,8 @@ def _render_assembleia(request, visiveis, atual):
         "pode_operar": pode_operar(request.user, atual),
         "base": base,
         "dinheiro": assembleia_dinheiro.onde_esta_o_dinheiro(atual),
+        "pauta": list(ItemDePauta.objects.filter(condominio=atual, ativo=True).order_by("ordem", "criado_em")),
+        "pauta_fora": list(ItemDePauta.objects.filter(condominio=atual, ativo=False).order_by("-atualizado_em")),
         "contas": _contas_para_tela(base),
         "barras_da_falta": _barras_para_tela(base),
         "aviso_taxa_extra": _aviso_taxa_para_tela(atual, base),
@@ -5003,3 +5008,84 @@ def _destino_da_importacao(importacao_em_vista) -> str:
 def _destino_das_decisoes(ata) -> str:
     """Volta para o acompanhamento, no condomínio da ata."""
     return _destino("governanca:decisoes", ata.condominio)
+
+
+def _pauta_para_operar(request):
+    visiveis = _condominios_dos_projetos(request)
+    atual = _condominio_atual(request, visiveis)
+    if not pode_operar(request.user, atual):
+        raise PermissionDenied("Esta pessoa não mantém a pauta deste condomínio.")
+    return atual
+
+
+def _dados_da_pauta(request):
+    titulo = (request.POST.get("titulo") or "").strip()[:160]
+    proposta = (request.POST.get("proposta") or "").strip()
+    tipo = request.POST.get("tipo") or TipoItemDePauta.VOTACAO
+    quorum = request.POST.get("quorum") or QuorumDaPauta.SIMPLES
+    if tipo not in TipoItemDePauta.values:
+        tipo = TipoItemDePauta.VOTACAO
+    if quorum not in QuorumDaPauta.values:
+        quorum = QuorumDaPauta.SIMPLES
+    return titulo, proposta, tipo, quorum
+
+
+@login_required
+@require_POST
+def criar_item_de_pauta(request):
+    """Põe um assunto na pauta. Vai para o fim da lista."""
+    atual = _pauta_para_operar(request)
+    titulo, proposta, tipo, quorum = _dados_da_pauta(request)
+    if not titulo:
+        messages.error(request, "Escreva o assunto.")
+        return redirect(_destino("governanca:assembleia", atual) + "#assembleia-pauta")
+    ultima = ItemDePauta.objects.filter(condominio=atual).order_by("-ordem").values_list("ordem", flat=True).first()
+    ItemDePauta.objects.create(
+        condominio=atual, titulo=titulo, proposta=proposta, tipo=tipo, quorum=quorum,
+        ordem=(ultima or 0) + 1, criado_por=request.user,
+    )
+    messages.success(request, "Assunto incluído na pauta.")
+    return redirect(_destino("governanca:assembleia", atual) + "#assembleia-pauta")
+
+
+@login_required
+@require_POST
+def editar_item_de_pauta(request, pk):
+    atual = _pauta_para_operar(request)
+    item = get_object_or_404(ItemDePauta, pk=pk, condominio=atual)
+    titulo, proposta, tipo, quorum = _dados_da_pauta(request)
+    if titulo:
+        item.titulo, item.proposta, item.tipo, item.quorum = titulo, proposta, tipo, quorum
+        item.save(update_fields=["titulo", "proposta", "tipo", "quorum", "atualizado_em"])
+        messages.success(request, "Assunto atualizado.")
+    return redirect(_destino("governanca:assembleia", atual) + "#assembleia-pauta")
+
+
+@login_required
+@require_POST
+def alternar_item_de_pauta(request, pk):
+    """Tira da pauta (ou devolve). Nada se apaga."""
+    atual = _pauta_para_operar(request)
+    item = get_object_or_404(ItemDePauta, pk=pk, condominio=atual)
+    item.ativo = not item.ativo
+    item.save(update_fields=["ativo", "atualizado_em"])
+    messages.success(request, "Assunto devolvido à pauta." if item.ativo else "Assunto tirado da pauta.")
+    return redirect(_destino("governanca:assembleia", atual) + "#assembleia-pauta")
+
+
+@login_required
+@require_POST
+def mover_item_de_pauta(request, pk):
+    """Sobe ou desce um assunto na ordem (direcao=subir|descer)."""
+    atual = _pauta_para_operar(request)
+    itens = list(ItemDePauta.objects.filter(condominio=atual, ativo=True).order_by("ordem", "criado_em"))
+    indice = next((i for i, it in enumerate(itens) if str(it.pk) == str(pk)), None)
+    if indice is not None:
+        alvo = indice - 1 if request.POST.get("direcao") == "subir" else indice + 1
+        if 0 <= alvo < len(itens):
+            itens[indice], itens[alvo] = itens[alvo], itens[indice]
+            for posicao, it in enumerate(itens, start=1):
+                if it.ordem != posicao:
+                    it.ordem = posicao
+                    it.save(update_fields=["ordem", "atualizado_em"])
+    return redirect(_destino("governanca:assembleia", atual) + "#assembleia-pauta")

@@ -25,6 +25,10 @@ urlpatterns = [
         views.registrar_procuracao,
         name="registrar_procuracao",
     ),
+    path("assembleia/pauta/incluir/", views.criar_item_de_pauta, name="criar_item_de_pauta"),
+    path("assembleia/pauta/<uuid:pk>/editar/", views.editar_item_de_pauta, name="editar_item_de_pauta"),
+    path("assembleia/pauta/<uuid:pk>/alternar/", views.alternar_item_de_pauta, name="alternar_item_de_pauta"),
+    path("assembleia/pauta/<uuid:pk>/mover/", views.mover_item_de_pauta, name="mover_item_de_pauta"),
     path("ocorrencias/", views.tela_ocorrencias, name="ocorrencias"),
     path(
         "ocorrencias/registrar/",

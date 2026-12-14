@@ -3605,3 +3605,47 @@ class OcorrenciaRegimento(models.Model):
     def aplicada(self) -> bool:
         """Diz se a ocorrência já virou advertência ou multa."""
         return self.aplicada_em is not None
+
+
+class TipoItemDePauta(models.TextChoices):
+    INFORME = "informe", "Informe (sem votação)"
+    VOTACAO = "votacao", "Para votar"
+
+
+class QuorumDaPauta(models.TextChoices):
+    SIMPLES = "simples", "Maioria simples dos presentes"
+    DOIS_TERCOS = "dois_tercos", "2/3 dos condôminos"
+    UNANIMIDADE = "unanimidade", "Unanimidade"
+
+
+class ItemDePauta(models.Model):
+    """Um assunto que a síndica põe na pauta da assembleia — com ou sem dinheiro.
+
+    Entra e sai quando ela quiser: remover só desliga (``ativo``), nada se apaga.
+    O texto aparece no telão da assembleia: nunca nome de morador nem unidade.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio, on_delete=models.PROTECT, related_name="itens_de_pauta", verbose_name="Condomínio"
+    )
+    titulo = models.CharField("Assunto", max_length=160)
+    proposta = models.TextField("O que se propõe", blank=True, default="")
+    tipo = models.CharField("Tipo", max_length=12, choices=TipoItemDePauta.choices, default=TipoItemDePauta.VOTACAO)
+    quorum = models.CharField("Quórum", max_length=12, choices=QuorumDaPauta.choices, default=QuorumDaPauta.SIMPLES)
+    ordem = models.PositiveIntegerField("Ordem", default=0)
+    ativo = models.BooleanField("Na pauta", default=True)
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="itens_de_pauta_criados",
+        verbose_name="Criado por",
+    )
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+    atualizado_em = models.DateTimeField("Atualizado em", auto_now=True)
+
+    class Meta:
+        verbose_name = "Item de pauta"
+        verbose_name_plural = "Itens de pauta"
+        ordering = ["ordem", "criado_em"]
+
+    def __str__(self) -> str:
+        return self.titulo

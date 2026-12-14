@@ -1,0 +1,26 @@
+{% comment %}Formulário de um assunto da pauta: incluir (acao=criar) ou editar (acao=editar). Sem nome de morador.{% endcomment %}
+<form method="post" class="eithra-pauta-form border rounded p-3 mt-2"
+      action="{% if acao == 'editar' %}{% url 'governanca:editar_item_de_pauta' item.pk %}{% else %}{% url 'governanca:criar_item_de_pauta' %}{% endif %}">
+  {% csrf_token %}
+  <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+  <div class="mb-2">
+    <label class="form-label small">Assunto</label>
+    <input type="text" name="titulo" class="form-control" maxlength="160" required value="{{ item.titulo|default:'' }}" placeholder="Ex.: Regras para aluguel por temporada">
+  </div>
+  <div class="mb-2">
+    <label class="form-label small">O que se propõe (aparece no telão — sem nome de morador)</label>
+    <textarea name="proposta" class="form-control" rows="3">{{ item.proposta|default:'' }}</textarea>
+  </div>
+  <div class="d-flex flex-wrap gap-2 mb-2">
+    <select name="tipo" class="form-select form-select-sm w-auto">
+      <option value="votacao"{% if not item or item.tipo == "votacao" %} selected{% endif %}>Para votar</option>
+      <option value="informe"{% if item and item.tipo == "informe" %} selected{% endif %}>Informe (sem votação)</option>
+    </select>
+    <select name="quorum" class="form-select form-select-sm w-auto">
+      <option value="simples"{% if not item or item.quorum == "simples" %} selected{% endif %}>Maioria simples dos presentes</option>
+      <option value="dois_tercos"{% if item and item.quorum == "dois_tercos" %} selected{% endif %}>2/3 dos condôminos</option>
+      <option value="unanimidade"{% if item and item.quorum == "unanimidade" %} selected{% endif %}>Unanimidade</option>
+    </select>
+  </div>
+  <button class="btn btn-sm btn-primary">{% if acao == "editar" %}Salvar{% else %}Incluir na pauta{% endif %}</button>
+</form>
