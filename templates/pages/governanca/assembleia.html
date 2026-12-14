@@ -144,6 +144,7 @@
       {% else %}
         <p class="eithra-assembleia-vazio mb-0">Nada no plano ainda.</p>
       {% endif %}
+      {% if pode_operar %}{% include "pages/governanca/_assembleia_simular.html" %}{% endif %}
     </section>
 
     {% include "pages/governanca/_assembleia_predio.html" %}
@@ -849,6 +850,32 @@
     /* No telão: cartões maiores para ler de longe. */
     html.eithra-apresentacao .eithra-plano-cartao-nome { font-size: 1.05rem; }
     html.eithra-apresentacao .eithra-predio-nivel-titulo { font-size: 1.1rem; }
+
+    /* ===== 71 — Simular na seção 2 (só na tela, nada gravado) ===== */
+    .eithra-sim { margin-top: 1rem; }
+    .eithra-sim-barra { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+    .eithra-sim-total {
+      background: rgba(105, 108, 255, .1); color: #4b4dc9; border-radius: 999px; padding: .35rem 1rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .eithra-sim-total strong { font-size: 1.15rem; }
+    .eithra-sim-de { color: #8592a3; font-size: .8125rem; margin-inline-start: .35rem; }
+    .eithra-sim-painel { margin-top: .75rem; background: #f8f8ff; border: 1px dashed rgba(105, 108, 255, .35); border-radius: .875rem; padding: .875rem 1rem; }
+    .eithra-sim-ajuda { font-size: .8125rem; color: #6b7785; }
+    .eithra-sim-form { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .eithra-sim-form input[name="nome"] { flex: 2 1 14rem; }
+    .eithra-sim-form .eithra-sim-valor { flex: 1 1 9rem; }
+    .eithra-sim-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .75rem; }
+    .eithra-sim-aviso { font-size: .8125rem; color: #0f6b65; white-space: pre-line; }
+    .eithra-sim-chave { display: none; align-items: center; gap: .35rem; margin-top: .4rem; font-size: .75rem; color: #5d6b79; cursor: pointer; }
+    html.eithra-simulando .eithra-sim-chave { display: inline-flex; }
+    .eithra-sim-fora { opacity: .45; }
+    .eithra-sim-fora .eithra-plano-cartao-nome, .eithra-sim-fora .eithra-plano-cartao-valor { text-decoration: line-through; }
+    .eithra-sim-incluido { border-style: dashed; border-left: 4px dashed #696cff; display: flex; flex-direction: column; gap: .25rem; position: relative; }
+    .eithra-sim-selo { font-size: .7rem; font-weight: 600; color: #5f61e6; }
+    .eithra-sim-tirar { position: absolute; top: .35rem; right: .35rem; border: 0; background: none; color: #a0a8b3; font-size: 1.1rem; line-height: 1; }
+    @media print { .eithra-sim { display: none !important; } }
+    html.eithra-apresentacao .eithra-sim-total strong { font-size: 1.4rem; }
   </style>
   <script>
     // Três comportamentos, tudo sem servidor: apresentar a tela seção a seção,
@@ -964,4 +991,5 @@
     });
   </script>
   <script src="{% static 'js/eithra-assembleia-mostrar.js' %}"></script>
+  <script src="{% static 'js/eithra-assembleia-simular.js' %}"></script>
 {% endblock %}

@@ -8,7 +8,7 @@ número de apartamento (assembleia_tela.sem_unidade). Clique abre o detalhe.
     <div class="eithra-plano-grupo-titulo"><span class="eithra-plano-ponto eithra-plano-ponto--{{ grupo.tom }}"></span>{{ grupo.titulo }}</div>
     <div class="eithra-plano-cartoes">
       {% for item in grupo.itens %}
-        <div class="eithra-plano-cartao eithra-plano-cartao--{{ grupo.tom }}" data-eithra-ocultavel="projeto-{{ item.id }}">
+        <div class="eithra-plano-cartao eithra-plano-cartao--{{ grupo.tom }}" data-eithra-ocultavel="projeto-{{ item.id }}"{% if not item.sem_valor %} data-eithra-valor="{{ item.valor_bruto }}"{% endif %}>
           <button type="button" class="eithra-plano-cartao-abre" data-eithra-detalhe="projeto-{{ item.id }}">
             <span class="eithra-plano-cartao-nome">
               {{ item.nome }}

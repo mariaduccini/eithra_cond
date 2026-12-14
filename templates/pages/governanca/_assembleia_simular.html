@@ -1,0 +1,31 @@
+{% comment %}
+71 — Simular na seção 2. Só na tela: liga e desliga projetos, inclui itens com
+valor aproximado e soma na hora. Não grava nada; recarregou, volta ao normal.
+Funciona também no modo Apresentar. Sem valor por apartamento (isso é fevereiro).
+{% endcomment %}
+<div class="eithra-sim" data-eithra-sim>
+  <div class="eithra-sim-barra">
+    <button type="button" class="btn btn-sm btn-label-primary" data-eithra-sim-ligar aria-pressed="false">
+      <i class="bx bx-calculator me-1" aria-hidden="true"></i><span>Simular</span>
+    </button>
+    <div class="eithra-sim-total" data-eithra-sim-total-caixa hidden>
+      Total escolhido: <strong data-eithra-sim-total>R$ 0,00</strong>
+      <span class="eithra-sim-de">de <span data-eithra-sim-tudo>R$ 0,00</span></span>
+    </div>
+  </div>
+
+  <div class="eithra-sim-painel" data-eithra-sim-painel hidden>
+    <p class="eithra-sim-ajuda mb-2">Desligue o que fica de fora e inclua o que for sugerido. É só uma conta na tela: nada é gravado.</p>
+    <form class="eithra-sim-form" data-eithra-sim-form autocomplete="off">
+      <input type="text" class="form-control form-control-sm" name="nome" maxlength="80" placeholder="Item sugerido (ex.: pintura do hall)" required>
+      <input type="text" class="form-control form-control-sm eithra-sim-valor" name="valor" inputmode="decimal" placeholder="Valor aproximado (R$)" required>
+      <button type="submit" class="btn btn-sm btn-primary"><i class="bx bx-plus me-1" aria-hidden="true"></i>Incluir</button>
+    </form>
+    <div class="eithra-plano-cartoes mt-2" data-eithra-sim-incluidos></div>
+    <div class="eithra-sim-acoes">
+      <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-sim-copiar><i class="bx bx-copy me-1" aria-hidden="true"></i>Copiar a simulação</button>
+      <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-sim-limpar><i class="bx bx-reset me-1" aria-hidden="true"></i>Recomeçar</button>
+      <span class="eithra-sim-aviso" data-eithra-sim-aviso aria-live="polite"></span>
+    </div>
+  </div>
+</div>

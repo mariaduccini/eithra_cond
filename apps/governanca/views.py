@@ -2826,6 +2826,7 @@ def _plano_para_tela(blocos) -> list[dict]:
                     "classe_titulo": bloco.titulo,
                     "classe_chip": CHIP_POR_CLASSE.get(item.classe, ""),
                     "falta_pagar": "" if item.sem_valor else _moeda(item.valor),
+                    "valor_bruto": "" if item.sem_valor else f"{item.valor:.2f}",
                     "sem_valor": item.sem_valor,
                     "sem_classe": item.sem_classe,
                     "fonte_rotulo": item.fonte_rotulo,
