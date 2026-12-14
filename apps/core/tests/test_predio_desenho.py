@@ -41,3 +41,8 @@ class DesenhoDasDemandasTests(BaseDoPredioTests):
     def test_meio_do_selo_e_inteiro(self):
         from apps.core.predio_desenho import selo
         self.assertIsInstance(selo(1, 0)["meio"], int)
+
+    def test_icones_do_desenho_tem_nome(self):
+        resposta = self.get_predio(self.gestao)
+        self.assertContains(resposta, 'class="icone-alvo" data-nivel="g3"')
+        self.assertContains(resposta, "<title>Lavanderia</title>")

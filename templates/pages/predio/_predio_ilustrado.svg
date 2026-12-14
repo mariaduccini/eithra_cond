@@ -128,7 +128,25 @@
 <rect class="area" data-nivel="baixos" data-andar="3" x="0" y="342" width="380" height="16" fill="transparent"/>
 <rect class="area" data-nivel="baixos" data-andar="2" x="0" y="358" width="380" height="16" fill="transparent"/>
 <rect class="area" data-nivel="baixos" data-andar="1" x="0" y="374" width="380" height="16" fill="transparent"/>
-</g><g class="locais">
+</g>
+<g class="icones" aria-label="O que é cada ícone">
+<rect class="icone-alvo" data-nivel="cobertura" data-procura="reservat|maquina|cobertura" x="150" y="40" width="80" height="50" rx="4"><title>Reservatórios superiores e casa de máquinas</title></rect>
+<rect class="icone-alvo" data-nivel="playground" data-procura="piscina" x="90" y="402" width="124" height="22" rx="4"><title>Piscina (borda infinita)</title></rect>
+<rect class="icone-alvo" data-nivel="playground" data-procura="deck|bar|gourmet" x="214" y="399" width="34" height="24" rx="4"><title>Deck e bar</title></rect>
+<rect class="icone-alvo" data-nivel="playground" data-procura="jardim|paisag" x="255" y="403" width="36" height="22" rx="4"><title>Jardim</title></rect>
+<rect class="icone-alvo" data-nivel="g1" data-procura="guarita|portaria" x="88" y="434" width="38" height="30" rx="4"><title>Guarita (portaria)</title></rect>
+<rect class="icone-alvo" data-nivel="g1" data-procura="entrada|hall|recep" x="138" y="436" width="18" height="28" rx="4"><title>Entrada</title></rect>
+<rect class="icone-alvo" data-nivel="g1" data-procura="elevador social|elevador" x="168" y="434" width="22" height="30" rx="4"><title>Elevador social</title></rect>
+<rect class="icone-alvo" data-nivel="g1" data-procura="elevador de servico|elevador" x="192" y="434" width="22" height="30" rx="4"><title>Elevador de serviço</title></rect>
+<rect class="icone-alvo" data-nivel="g1" data-procura="portao|port" x="232" y="436" width="60" height="28" rx="4"><title>Portão da garagem</title></rect>
+<rect class="icone-alvo" data-nivel="g1" data-procura="quadro|subesta|qgs" x="293" y="437" width="16" height="22" rx="4"><title>Quadro elétrico / subestação</title></rect>
+<rect class="icone-alvo" data-nivel="g2" data-procura="gerador" x="213" y="477" width="34" height="24" rx="4"><title>Gerador</title></rect>
+<rect class="icone-alvo" data-nivel="g2" data-procura="bomba.*piscina|casa de bombas" x="249" y="479" width="26" height="20" rx="4"><title>Bombas da piscina</title></rect>
+<rect class="icone-alvo" data-nivel="g3" data-procura="lavanderia" x="219" y="518" width="26" height="26" rx="4"><title>Lavanderia</title></rect>
+<rect class="icone-alvo" data-nivel="g4" data-procura="recalque" x="210" y="564" width="38" height="20" rx="4"><title>Bombas de recalque</title></rect>
+<rect class="icone-alvo" data-nivel="g4" data-procura="reservat|cisterna" x="249" y="559" width="46" height="28" rx="4"><title>Reservatório inferior</title></rect>
+</g>
+<g class="locais">
 <g class="local-pin" data-nivel="cobertura" data-local="Reservatórios superiores e bombas de pressão" data-emergencia="0"><path d="M166 61 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="166" cy="51" r="2" fill="#fff"/></g>
 <g class="local-pin" data-nivel="cobertura" data-local="Casa de máquinas dos elevadores" data-emergencia="0"><path d="M214 61 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="214" cy="51" r="2" fill="#fff"/></g>
 <g class="local-pin" data-nivel="playground" data-local="Piscina (borda infinita) e deck" data-emergencia="0"><path d="M150 418 l-5 -7 a6 6 0 1 1 10 0 z" fill="#1D9E75" stroke="#fff" stroke-width="1.5"/><circle cx="150" cy="408" r="2" fill="#fff"/></g>

@@ -9340,3 +9340,32 @@ a:not(.btn):not(.menu-link):hover {
 }
 .eithra-predio .area.selecionado { fill: rgba(105, 108, 255, .035); }
 .eithra-predio .predio-ilustrado.tem-selecao .area:not(.selecionado) { fill: rgba(255, 255, 255, .14); }
+
+/* 66d — fundo discreto na tela do Prédio e lateral em branco puro */
+.content-wrapper:has(.eithra-predio-layout) {
+  background: linear-gradient(180deg, #eef2f7 0%, #f3f5f9 100%);
+}
+@media (min-width: 992px) {
+  .eithra-predio-layout .eithra-predio-painel {
+    background: #fff;
+    border: 1px solid rgba(38, 43, 67, .06);
+    box-shadow: 0 6px 24px rgba(38, 43, 67, .10);
+  }
+  .eithra-predio-layout .eithra-predio-desenho svg {
+    border-radius: 16px;
+    box-shadow: 0 6px 24px rgba(38, 43, 67, .10);
+  }
+}
+[data-bs-theme="dark"] .content-wrapper:has(.eithra-predio-layout) { background: none; }
+[data-bs-theme="dark"] .eithra-predio-layout .eithra-predio-painel { background: var(--bs-body-bg); }
+
+/* 66d — ícones do desenho: alvo invisível, contorno ao passar o mouse */
+.predio-ilustrado .icone-alvo { fill: transparent; cursor: pointer; }
+.predio-ilustrado .icone-alvo:hover,
+.predio-ilustrado .icone-alvo:focus { stroke: #696cff; stroke-width: 1.5; stroke-dasharray: 3 2; }
+.eithra-predio-andar--achado { animation: eithra-achado 1.8s ease-out; border-radius: 8px; }
+@keyframes eithra-achado { 0% { background: rgba(105, 108, 255, .18); } 100% { background: transparent; } }
+.eithra-predio-sem-cadastro {
+  background: rgba(240, 160, 32, .1); border-left: 3px solid #f0a020; border-radius: 8px;
+  padding: .5rem .75rem; font-size: .8125rem; margin: .75rem 0;
+}
