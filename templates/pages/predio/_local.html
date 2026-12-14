@@ -32,17 +32,7 @@ dentro do nível — o que muda é só a moldura em volta.
   </p>
 {% endif %}
 
-{% if local.demandas %}
-  <p class="eithra-predio-rotulo">Demandas abertas</p>
-  <ul class="eithra-predio-lista">
-    {% for demanda in local.demandas %}
-      <li>
-        <a href="{{ demanda.url }}">{{ demanda.titulo }}</a>
-      </li>
-    {% endfor %}
-  </ul>
-{% endif %}
-
+{% comment %}As demandas do local já estão no "Agora", no alto do nível.{% endcomment %}
 {% if local.documentos_tecnicos %}
   <p class="eithra-predio-rotulo">Documentos técnicos</p>
   <ul class="eithra-predio-lista">
@@ -60,4 +50,9 @@ dentro do nível — o que muda é só a moldura em volta.
       </li>
     {% endfor %}
   </ul>
+{% endif %}
+
+{% if local.se_parar %}
+  <p class="eithra-predio-rotulo">Se parar</p>
+  <p class="eithra-predio-dados"><span>{{ local.se_parar }}</span></p>
 {% endif %}

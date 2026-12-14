@@ -1,12 +1,16 @@
 <svg class="predio-ilustrado" viewBox="0 0 380 600" width="100%" role="img" aria-label="Desenho do prédio">
+<defs>
+<linearGradient id="pi-ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#CFE7F8"/><stop offset=".75" stop-color="#EAF4FB"/><stop offset="1" stop-color="#F6FAFD"/></linearGradient>
+<linearGradient id="pi-mar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9ED4EF"/><stop offset="1" stop-color="#C9E8F6"/></linearGradient>
+<linearGradient id="pi-chao" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F3ECE0"/><stop offset="1" stop-color="#E9DFCF"/></linearGradient>
+</defs>
 <g class="cenario">
-<rect x="0" y="0" width="380" height="462" fill="#D6E9F7"/>
-<circle cx="330" cy="46" r="22" fill="#FBE3A3"/>
+<rect x="0" y="0" width="380" height="464" fill="url(#pi-ceu)"/>
+<circle cx="330" cy="46" r="32" fill="#FBE3A3" opacity=".3"/><circle cx="330" cy="46" r="22" fill="#FBE3A3"/>
 <g fill="#ffffff"><ellipse cx="58" cy="92" rx="30" ry="12"/><ellipse cx="78" cy="84" rx="20" ry="13"/><ellipse cx="306" cy="160" rx="26" ry="10"/><ellipse cx="322" cy="154" rx="16" ry="10"/><ellipse cx="46" cy="214" rx="22" ry="9"/></g>
 <path class="anima-bob" d="M276 112 q5 -5 10 0 q5 -5 10 0" stroke="#6E7B88" stroke-width="1.5" fill="none"/>
-<rect x="6" y="286" width="44" height="130" rx="10" fill="#E8EEF3"/><rect x="332" y="266" width="44" height="150" rx="10" fill="#E8EEF3"/>
-<g stroke="#C5D0DA" stroke-width="3" stroke-linecap="round"><line x1="16" y1="306" x2="40" y2="306"/><line x1="16" y1="321" x2="40" y2="321"/><line x1="16" y1="336" x2="40" y2="336"/><line x1="342" y1="286" x2="366" y2="286"/><line x1="342" y1="301" x2="366" y2="301"/><line x1="342" y1="316" x2="366" y2="316"/></g>
-<rect x="0" y="388" width="380" height="30" fill="#BFE0F2"/>
+<path d="M0 330 l20 0 l0 -34 l26 0 l0 34 l10 0 l0 48 l-56 0 z" fill="#DCE8F2" opacity=".5"/><path d="M326 378 l0 -80 l22 0 l0 -24 l24 0 l0 104 z" fill="#DCE8F2" opacity=".5"/>
+<rect x="0" y="374" width="380" height="24" fill="url(#pi-mar)"/><path d="M0 379 q12 -4 24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0" stroke="#fff" stroke-width="1.2" fill="none" opacity=".7"/><rect x="0" y="396" width="380" height="68" fill="#F5EEDF"/>
 <rect x="138" y="58" width="10" height="196" rx="2" fill="#E9E4DA"/>
 <g class="topo"><line x1="190" y1="18" x2="190" y2="42" stroke="#8A96A3" stroke-width="2"/><circle cx="190" cy="17" r="2.5" fill="#8A96A3"/>
 <path d="M150 90 V68 q0 -28 40 -28 q40 0 40 28 V90 Z" fill="#ECEFF4"/>
@@ -55,16 +59,16 @@
 <g class="sinal-fora" data-sinal="elevador-servico" {% if "elevador-servico" not in sinais_acesos %}visibility="hidden"{% endif %}>{% for item in fora_de_uso %}{% if item.sinal == "elevador-servico" %}<title>{{ item.titulo }}</title>{% endif %}{% endfor %}<circle cx="212" cy="436" r="6" fill="#E24B4A"/><path d="M209 433 l6 6 M215 433 l-6 6" stroke="#fff" stroke-width="1.5"/></g>
 <g><rect x="234" y="438" width="56" height="24" rx="2" fill="#B8C1C9"/><line x1="242" y1="438" x2="242" y2="462" stroke="#9AA4AE"/><line x1="250" y1="438" x2="250" y2="462" stroke="#9AA4AE"/><line x1="258" y1="438" x2="258" y2="462" stroke="#9AA4AE"/><line x1="266" y1="438" x2="266" y2="462" stroke="#9AA4AE"/><line x1="274" y1="438" x2="274" y2="462" stroke="#9AA4AE"/><line x1="282" y1="438" x2="282" y2="462" stroke="#9AA4AE"/></g>
 <g transform="translate(296 440)"><rect width="10" height="16" rx="2" fill="#7F8A94"/><path d="M3 6 l3 -3 l-1 4 l3 0 l-4 6 l1 -5 z" fill="#FBE3A3"/></g>
-<rect x="0" y="464" width="380" height="136" fill="#E9DFCF"/>
-<rect x="78" y="472" width="224" height="34" rx="8" fill="#DCCFB9"/>
+<rect x="0" y="464" width="380" height="136" fill="url(#pi-chao)"/>
+<rect x="78" y="472" width="224" height="34" rx="8" fill="#E7DDCC" stroke="#D6C9B3" stroke-width="1"/>
 <g><rect x="92" y="481" width="30" height="13" rx="5" fill="#F2A7A0"/><rect x="98" y="476" width="16" height="8" rx="3" fill="#F2A7A0"/><circle cx="99" cy="495" r="3" fill="#555"/><circle cx="115" cy="495" r="3" fill="#555"/></g>
 <g><rect x="132" y="481" width="30" height="13" rx="5" fill="#A9C9EE"/><rect x="138" y="476" width="16" height="8" rx="3" fill="#A9C9EE"/><circle cx="139" cy="495" r="3" fill="#555"/><circle cx="155" cy="495" r="3" fill="#555"/></g>
 <g><rect x="172" y="481" width="30" height="13" rx="5" fill="#F6D38A"/><rect x="178" y="476" width="16" height="8" rx="3" fill="#F6D38A"/><circle cx="179" cy="495" r="3" fill="#555"/><circle cx="195" cy="495" r="3" fill="#555"/></g>
-<rect x="78" y="514" width="224" height="34" rx="8" fill="#DCCFB9"/>
+<rect x="78" y="514" width="224" height="34" rx="8" fill="#E7DDCC" stroke="#D6C9B3" stroke-width="1"/>
 <g><rect x="92" y="523" width="30" height="13" rx="5" fill="#F6D38A"/><rect x="98" y="518" width="16" height="8" rx="3" fill="#F6D38A"/><circle cx="99" cy="537" r="3" fill="#555"/><circle cx="115" cy="537" r="3" fill="#555"/></g>
 <g><rect x="132" y="523" width="30" height="13" rx="5" fill="#B5DDB0"/><rect x="138" y="518" width="16" height="8" rx="3" fill="#B5DDB0"/><circle cx="139" cy="537" r="3" fill="#555"/><circle cx="155" cy="537" r="3" fill="#555"/></g>
 <g><rect x="172" y="523" width="30" height="13" rx="5" fill="#CDB8EE"/><rect x="178" y="518" width="16" height="8" rx="3" fill="#CDB8EE"/><circle cx="179" cy="537" r="3" fill="#555"/><circle cx="195" cy="537" r="3" fill="#555"/></g>
-<rect x="78" y="556" width="224" height="34" rx="8" fill="#DCCFB9"/>
+<rect x="78" y="556" width="224" height="34" rx="8" fill="#E7DDCC" stroke="#D6C9B3" stroke-width="1"/>
 <g><rect x="92" y="565" width="30" height="13" rx="5" fill="#CDB8EE"/><rect x="98" y="560" width="16" height="8" rx="3" fill="#CDB8EE"/><circle cx="99" cy="579" r="3" fill="#555"/><circle cx="115" cy="579" r="3" fill="#555"/></g>
 <g><rect x="132" y="565" width="30" height="13" rx="5" fill="#F2A7A0"/><rect x="138" y="560" width="16" height="8" rx="3" fill="#F2A7A0"/><circle cx="139" cy="579" r="3" fill="#555"/><circle cx="155" cy="579" r="3" fill="#555"/></g>
 <g><rect x="172" y="565" width="30" height="13" rx="5" fill="#A9C9EE"/><rect x="178" y="560" width="16" height="8" rx="3" fill="#A9C9EE"/><circle cx="179" cy="579" r="3" fill="#555"/><circle cx="195" cy="579" r="3" fill="#555"/></g>
@@ -73,6 +77,32 @@
 <g class="equip" data-equip="lavanderia"><rect x="222" y="521" width="20" height="20" rx="3" fill="#FFFFFF" stroke="#C9BFAE"/><circle cx="232" cy="532" r="6" fill="#BFE0F2" stroke="#9AA4AE"/></g>
 <g class="equip" data-equip="bombas-recalque"><circle cx="220" cy="574" r="7" fill="#7F8A94"/><circle cx="238" cy="574" r="7" fill="#7F8A94"/><circle cx="220" cy="574" r="2.5" fill="#C9D3DC"/><circle cx="238" cy="574" r="2.5" fill="#C9D3DC"/></g>
 <g class="equip" data-equip="reservatorio-inferior"><rect x="252" y="562" width="40" height="22" rx="6" fill="#9CCBE6"/><path d="M256 570 q6 -4 12 0 q6 4 12 0 q4 -3 8 0" stroke="#FFFFFF" fill="none"/></g>
+</g>
+<g class="destaques" aria-hidden="true">
+{% if niveis.cobertura.selo %}<rect class="destaque destaque-{{ niveis.cobertura.selo.tom }}" x="146" y="36" width="88" height="56" rx="18"/>{% endif %}
+{% with t=niveis.duplex.andares_tom.10 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="150" y="204" width="80" height="19" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.duplex.andares_tom.11 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="150" y="185" width="80" height="19" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.duplex.andares_tom.12 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="150" y="166" width="80" height="19" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.duplex.andares_tom.13 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="150" y="147" width="80" height="19" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.duplex.andares_tom.14 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="150" y="128" width="80" height="19" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.duplex.andares_tom.15 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="150" y="109" width="80" height="19" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.duplex.andares_tom.16 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="150" y="90" width="80" height="19" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.duplex.andares_tom.9 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="142" y="220" width="96" height="42" rx="4"/>{% endif %}{% endwith %}
+{% if niveis.duplex.selo and not niveis.duplex.andares_tom %}<rect class="destaque destaque-{{ niveis.duplex.selo.tom }}" x="140" y="86" width="100" height="176" rx="6"/>{% endif %}
+{% with t=niveis.baixos.andares_tom.1 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="102" y="374" width="176" height="16" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.baixos.andares_tom.2 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="102" y="358" width="176" height="16" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.baixos.andares_tom.3 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="102" y="342" width="176" height="16" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.baixos.andares_tom.4 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="102" y="326" width="176" height="16" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.baixos.andares_tom.5 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="102" y="310" width="176" height="16" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.baixos.andares_tom.6 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="102" y="294" width="176" height="16" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.baixos.andares_tom.7 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="102" y="278" width="176" height="16" rx="3"/>{% endif %}{% endwith %}
+{% with t=niveis.baixos.andares_tom.8 %}{% if t %}<rect class="destaque destaque-{{ t }}" x="102" y="262" width="176" height="16" rx="3"/>{% endif %}{% endwith %}
+{% if niveis.baixos.selo and not niveis.baixos.andares_tom %}<rect class="destaque destaque-{{ niveis.baixos.selo.tom }}" x="94" y="258" width="192" height="138" rx="6"/>{% endif %}
+{% if niveis.playground.selo %}<rect class="destaque destaque-{{ niveis.playground.selo.tom }}" x="76" y="396" width="228" height="36" rx="8"/>{% endif %}
+{% if niveis.g1.selo %}<rect class="destaque destaque-{{ niveis.g1.selo.tom }}" x="76" y="430" width="228" height="34" rx="8"/>{% endif %}
+{% if niveis.g2.selo %}<rect class="destaque destaque-{{ niveis.g2.selo.tom }}" x="76" y="470" width="228" height="38" rx="8"/>{% endif %}
+{% if niveis.g3.selo %}<rect class="destaque destaque-{{ niveis.g3.selo.tom }}" x="76" y="512" width="228" height="38" rx="8"/>{% endif %}
+{% if niveis.g4.selo %}<rect class="destaque destaque-{{ niveis.g4.selo.tom }}" x="76" y="554" width="228" height="38" rx="8"/>{% endif %}
 </g>
 <g class="rotulos" style="font-family:inherit" font-size="12" fill="#4A5866" font-weight="500"><text x="14" y="62">Cobertura</text><text x="14" y="140">10º a 16º</text><text x="14" y="154" font-size="10" font-weight="400">16º · 1601</text><text x="14" y="246">9º · 901 e 902</text><text x="14" y="276">1º a 8º</text><text x="10" y="420">Playground</text><text x="10" y="452">G1 · térreo</text><text x="24" y="494">G2</text><text x="24" y="536">G3</text><text x="24" y="578">G4</text></g>
 <g class="areas">
@@ -125,5 +155,6 @@
 <g class="ponto ponto-{{ niveis.g3.status|default:"ok" }}" data-nivel="g3"><circle class="onda" cx="318" cy="531" r="7"/><circle class="miolo" cx="318" cy="531" r="7"/></g>
 <g class="ponto ponto-{{ niveis.g4.status|default:"ok" }}" data-nivel="g4"><circle class="onda" cx="318" cy="573" r="7"/><circle class="miolo" cx="318" cy="573" r="7"/></g>
 </g>
+<g class="selos">{% for nivel in niveis_lista %}{% if nivel.selo and nivel.selo.y %}<g class="selo selo-{{ nivel.selo.tom }}" data-nivel="{{ nivel.chave }}" transform="translate({{ nivel.selo.x }} {{ nivel.selo.y }})"><title>{{ nivel.titulo }}: {{ nivel.selo.texto }}</title><rect y="-10" width="{{ nivel.selo.largura }}" height="20" rx="10"/><text x="{{ nivel.selo.meio }}" y="4" text-anchor="middle">{{ nivel.selo.texto }}</text></g>{% endif %}{% endfor %}</g>
 <g class="marcadores-agora"></g>
 </g></svg>

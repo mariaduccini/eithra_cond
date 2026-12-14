@@ -48,9 +48,12 @@
     {{ locais_do_desenho|json_script:"eithra-predio-locais" }}
 
     <ul class="eithra-predio-legenda" aria-label="Legenda do desenho">
-      <li><span class="eithra-bolinha eithra-bolinha-urgente" aria-hidden="true"></span> Urgente</li>
-      <li><span class="eithra-bolinha eithra-bolinha-atencao" aria-hidden="true"></span> Vence logo</li>
-      <li><span class="eithra-bolinha eithra-bolinha-ok" aria-hidden="true"></span> Em dia</li>
+      <li><span class="eithra-bolinha eithra-bolinha-urgente" aria-hidden="true"></span> Demanda urgente</li>
+      <li><span class="eithra-bolinha eithra-bolinha-atencao" aria-hidden="true"></span> Demanda em aberto</li>
+      <li class="text-body-secondary">Sem marca: nada em aberto</li>
+      {% if vencidas_no_predio %}
+        <li><a href="{% url 'manutencoes:planos' %}{% if condominio_atual %}?condominio={{ condominio_atual.pk }}{% endif %}"><i class="bx bx-calendar-exclamation" aria-hidden="true"></i> {{ vencidas_no_predio }} preventiva{{ vencidas_no_predio|pluralize }} vencida{{ vencidas_no_predio|pluralize }}</a></li>
+      {% endif %}
     </ul>
 
     <p class="eithra-predio-atualizado text-body-secondary small">Atualizado às {% now "H:i" %}</p>

@@ -463,6 +463,10 @@ def predio(request):
 
     leitura = niveis_do_predio(condominio)
 
+    from apps.core.predio_desenho import preparar_para_o_desenho
+
+    vencidas_no_predio = preparar_para_o_desenho(leitura, condominio)
+
     # A pergunta é bem-vinda só para quem responde pelo condomínio — síndica,
     # administradora e supervisão. Para os demais, o parâmetro é ignorado: o
     # campo nem aparece, e nada é respondido.
@@ -493,6 +497,7 @@ def predio(request):
             "niveis": leitura.niveis,
             "niveis_lista": leitura.lista,
             "sem_local": leitura.sem_local,
+            "vencidas_no_predio": vencidas_no_predio,
             # O que está parado agora — a piscina e os elevadores — acende o
             # sinal no desenho, e o motivo viaja junto para aparecer no hover.
             "sinais_acesos": sinais_acesos(condominio),

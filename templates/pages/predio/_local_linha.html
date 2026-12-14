@@ -1,0 +1,13 @@
+{% comment %}
+Uma linha da lista "O que tem aqui": o andar ou o local, que abre no toque.
+Com demanda, a bolinha leva a cor da demanda e a contagem aparece à direita;
+sem demanda, a cor do que vence (preventiva, ronda). Abre sozinha quando há
+demanda — o resto vem recolhido.
+{% endcomment %}
+<details class="eithra-predio-andar" data-andar="{{ local.andar|default:'' }}"{% if local.tom_demanda %} open{% endif %}>
+  <summary class="eithra-predio-andar-topo">
+    <span class="eithra-bolinha eithra-bolinha-{% if local.tom_demanda == 'urgente' %}urgente{% elif local.tom_demanda %}atencao{% else %}{{ local.status }}{% endif %}" aria-hidden="true"></span>{{ local.nome }}
+    {% if local.qtd_demandas %}<span class="eithra-predio-andar-conta">{{ local.qtd_demandas }} demanda{{ local.qtd_demandas|pluralize }}</span>{% endif %}
+  </summary>
+  {% include "pages/predio/_local.html" %}
+</details>

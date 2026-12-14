@@ -113,25 +113,53 @@ na página, e o toque é instantâneo.
           </a>
         </div>
 
+        {% if nivel.agora %}
+          <p class="eithra-predio-secao-rotulo">Agora · {{ nivel.agora|length }} demanda{{ nivel.agora|length|pluralize }}</p>
+          {% for demanda in nivel.agora %}
+            <a class="eithra-predio-demanda eithra-predio-demanda--{{ demanda.tom }}" href="{{ demanda.url }}">
+              <span class="eithra-predio-demanda-titulo">{{ demanda.titulo }}</span>
+              <span class="eithra-predio-demanda-meta">
+                <span class="eithra-predio-tom eithra-predio-tom--{{ demanda.tom }}">{% if demanda.tom == "urgente" %}Urgente{% else %}Em aberto{% endif %}</span>
+                {% if demanda.onde %}<span>{{ demanda.onde }}</span>{% endif %}
+                {% if demanda.dias is not None %}<span>{% if demanda.dias == 0 %}aberta hoje{% else %}aberta há {{ demanda.dias }} dia{{ demanda.dias|pluralize }}{% endif %}</span>{% endif %}
+                {% if demanda.prazo %}<span{% if demanda.prazo_vencido %} class="text-danger fw-semibold"{% endif %}>{% if demanda.prazo_vencido %}prazo vencido {% else %}prazo {% endif %}{{ demanda.prazo|date:"d/m" }}</span>{% endif %}
+                {% if demanda.responsavel %}<span>{{ demanda.responsavel }}</span>{% endif %}
+              </span>
+            </a>
+          {% endfor %}
+        {% endif %}
+
+        {% if nivel.programado %}
+          <p class="eithra-predio-secao-rotulo">Programado</p>
+          {% for item in nivel.programado %}
+            <div class="eithra-predio-programado eithra-predio-programado--{{ item.tom }}">
+              <i class="bx {% if item.tom == 'urgente' %}bx-error-circle{% else %}bx-calendar{% endif %}" aria-hidden="true"></i>
+              <span>{{ item.texto }}</span>
+            </div>
+          {% endfor %}
+        {% endif %}
+
+        {% if nivel.locais %}
+          <p class="eithra-predio-secao-rotulo">O que tem aqui</p>
+        {% endif %}
         {% for local in nivel.locais %}
-          {% if nivel.por_andar %}
-            {% comment %}Nos níveis de andar, cada andar é uma linha que abre no
-            toque: o que está em dia vem recolhido; o resto, aberto.{% endcomment %}
-            <details class="eithra-predio-andar" data-andar="{{ local.andar|default:'' }}"{% if local.status != "ok" %} open{% endif %}>
-              <summary class="eithra-predio-andar-topo">
-                <span class="eithra-bolinha eithra-bolinha-{{ local.status }}" aria-hidden="true"></span>{{ local.nome }}
-              </summary>
-              {% include "pages/predio/_local.html" %}
-            </details>
-          {% else %}
-            <article class="eithra-predio-local">
-              <h3 class="eithra-predio-local-nome">{{ local.nome }}</h3>
-              {% include "pages/predio/_local.html" %}
-            </article>
+          {% if local.pendente %}
+            {% include "pages/predio/_local_linha.html" %}
           {% endif %}
-        {% empty %}
-          <p class="text-body-secondary small">Nada cadastrado neste nível.</p>
         {% endfor %}
+        {% if nivel.sem_pendencia %}
+          <details class="eithra-predio-recolhidos">
+            <summary>+ {{ nivel.sem_pendencia }} {% if nivel.por_andar %}andar{{ nivel.sem_pendencia|pluralize:"es" }}{% else %}lugar{{ nivel.sem_pendencia|pluralize:"es" }}{% endif %} sem pendência</summary>
+            {% for local in nivel.locais %}
+              {% if not local.pendente %}
+                {% include "pages/predio/_local_linha.html" %}
+              {% endif %}
+            {% endfor %}
+          </details>
+        {% endif %}
+        {% if not nivel.locais %}
+          <p class="text-body-secondary small">Nada cadastrado neste nível.</p>
+        {% endif %}
       </section>
     {% endfor %}
   </div>

@@ -9257,3 +9257,70 @@ a:not(.btn):not(.menu-link):hover {
   }
 }
 
+
+/* ============================================================
+   66 — Prédio: fundo novo, destaque das demandas e lateral
+   (fica no FIM do arquivo para valer sobre as regras antigas)
+   ============================================================ */
+
+/* As bolinhas de status saem do desenho da gestão (continuam no HTML: o script
+   e a portaria usam a posição delas). */
+.eithra-predio .marcadores-status { display: none; }
+
+/* O contorno que acende o andar ou o nível com demanda. */
+.predio-ilustrado .destaque { fill: none; stroke-width: 2.2; pointer-events: none; }
+.predio-ilustrado .destaque-aberta { stroke: #f0a020; filter: drop-shadow(0 0 3px rgba(255, 176, 32, .9)); }
+.predio-ilustrado .destaque-urgente {
+  stroke: #e8344e;
+  filter: drop-shadow(0 0 4px rgba(255, 59, 85, .85));
+  animation: eithra-destaque-pulso 2.4s ease-in-out infinite;
+}
+@keyframes eithra-destaque-pulso { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: .45; } }
+
+/* O selo com a contagem, na coluna da direita. */
+.predio-ilustrado .selo { cursor: pointer; }
+.predio-ilustrado .selo rect { stroke: #fff; stroke-width: 1.5; }
+.predio-ilustrado .selo text { font-size: 10.5px; font-weight: 700; }
+.predio-ilustrado .selo-aberta rect { fill: #f0a020; }
+.predio-ilustrado .selo-aberta text { fill: #3a2a00; }
+.predio-ilustrado .selo-urgente rect { fill: #e8344e; }
+.predio-ilustrado .selo-urgente text { fill: #fff; }
+
+/* O nível tocado fica levemente marcado e o resto do desenho, um pouco apagado. */
+.eithra-predio .area.selecionado { fill: rgba(105, 108, 255, .07); }
+.eithra-predio .predio-ilustrado.tem-selecao .area:not(.selecionado) { fill: rgba(255, 255, 255, .28); }
+
+@media (prefers-reduced-motion: reduce) {
+  .predio-ilustrado .destaque-urgente { animation: none; }
+}
+
+/* Lateral: Agora · Programado · O que tem aqui */
+.eithra-predio-secao-rotulo {
+  font-size: .6875rem; letter-spacing: .06em; font-weight: 700; text-transform: uppercase;
+  color: var(--bs-secondary-color, #8592a3); margin: 1rem 0 .5rem;
+}
+.eithra-predio-demanda {
+  display: block; border-left: 4px solid; border-radius: 10px; padding: .6rem .75rem;
+  margin-bottom: .5rem; text-decoration: none; color: inherit;
+}
+.eithra-predio-demanda:hover { filter: brightness(.98); color: inherit; }
+.eithra-predio-demanda--urgente { background: rgba(232, 52, 78, .08); border-color: #e8344e; }
+.eithra-predio-demanda--aberta { background: rgba(240, 160, 32, .1); border-color: #f0a020; }
+.eithra-predio-demanda-titulo { display: block; font-weight: 700; font-size: .875rem; margin-bottom: .2rem; }
+.eithra-predio-demanda-meta {
+  display: flex; gap: .5rem; flex-wrap: wrap; align-items: center;
+  font-size: .75rem; color: var(--bs-secondary-color, #6b7785);
+}
+.eithra-predio-tom { border-radius: 10px; padding: 0 .45rem; font-size: .6875rem; font-weight: 700; }
+.eithra-predio-tom--urgente { background: #e8344e; color: #fff; }
+.eithra-predio-tom--aberta { background: #f0a020; color: #3a2a00; }
+.eithra-predio-programado {
+  display: flex; gap: .5rem; align-items: center; margin-bottom: .375rem;
+  background: var(--bs-tertiary-bg, #f6f7f9); border-radius: 10px; padding: .5rem .75rem; font-size: .8125rem;
+}
+.eithra-predio-programado--urgente .bx { color: #e8344e; }
+.eithra-predio-programado--atencao .bx { color: #f0a020; }
+.eithra-predio-andar-conta { margin-left: auto; font-size: .75rem; color: var(--bs-primary, #696cff); font-weight: 600; }
+.eithra-predio-recolhidos > summary {
+  font-size: .8125rem; color: var(--bs-secondary-color, #8592a3); cursor: pointer; padding: .5rem 0;
+}

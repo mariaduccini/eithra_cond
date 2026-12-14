@@ -33,6 +33,10 @@
     Array.prototype.forEach.call(raiz.querySelectorAll("[data-nivel]"), function (el) {
       el.classList.toggle("selecionado", el.getAttribute("data-nivel") === nivel);
     });
+    var desenhoSvg = raiz.querySelector(".predio-ilustrado");
+    if (desenhoSvg) {
+      desenhoSvg.classList.toggle("tem-selecao", nivel !== "predio");
+    }
     nivelAtual = nivel;
   }
 
@@ -110,7 +114,7 @@
         return false;
       }
       var nome = secao.querySelector(".eithra-predio-nivel-titulo");
-      var demandas = secao.querySelectorAll(".eithra-predio-local .eithra-predio-lista a");
+      var demandas = secao.querySelectorAll(".eithra-predio-demanda .eithra-predio-demanda-titulo");
       dica.textContent = "";
       var titulo = document.createElement("strong");
       titulo.textContent = nome ? nome.textContent : nivel;
