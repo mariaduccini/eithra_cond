@@ -9369,3 +9369,7 @@ a:not(.btn):not(.menu-link):hover {
   background: rgba(240, 160, 32, .1); border-left: 3px solid #f0a020; border-radius: 8px;
   padding: .5rem .75rem; font-size: .8125rem; margin: .75rem 0;
 }
+
+/* 68 — Assembleia: em palco, a seção privada não aparece; no PDF, nem ela nem o roteiro */
+.eithra-apresentacao [data-eithra-privado] { display: none !important; }
+@media print { .eithra-assembleia-roteiro, [data-eithra-privado] { display: none !important; } }

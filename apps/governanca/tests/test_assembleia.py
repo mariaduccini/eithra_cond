@@ -732,3 +732,34 @@ class AssembleiaViewTests(TestCase):
         )
         resposta = self.client.get(self._url())
         self.assertNotContains(resposta, "Revisar o portão da garagem")
+
+
+class FolhaDaSindicaTests(TestCase):
+    """O que entra na assembleia de 15/12: onde está o dinheiro, o que mudou e
+    o roteiro privado. O roteiro é de quem opera; a convocação (nomes de
+    procuração) fica fora do palco."""
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = entrar_como(
+            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
+        )
+        criar_unidade(self.condominio, "Ap 1", Decimal("0.5"))
+        criar_unidade(self.condominio, "Ap 2", Decimal("0.5"))
+        preencher(self.condominio, self.gestao, 12, receita=1000, despesa=800)
+
+    def _url(self):
+        return f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}"
+
+    def test_a_gestao_ve_o_dinheiro_o_que_mudou_e_o_roteiro(self):
+        resposta = self.client.get(self._url())
+        self.assertContains(resposta, "Onde está o dinheiro")
+        self.assertContains(resposta, "O que mudou")
+        self.assertContains(resposta, "Roteiro da síndica")
+
+    def test_a_convocacao_fica_fora_do_modo_apresentar(self):
+        resposta = self.client.get(self._url())
+        self.assertContains(
+            resposta,
+            'id="assembleia-convocacao" data-eithra-secao data-eithra-privado',
+        )

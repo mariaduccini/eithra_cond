@@ -24,6 +24,11 @@
       </div>
       <div class="d-flex flex-wrap align-items-center gap-2">
         {% include "pages/cadastros/_seletor_condominio.html" %}
+        {% if pode_operar %}
+          <button type="button" class="btn btn-label-primary" data-bs-toggle="offcanvas" data-bs-target="#assembleia-roteiro" aria-controls="assembleia-roteiro">
+            <i class="bx bx-notepad me-1" aria-hidden="true"></i> Roteiro
+          </button>
+        {% endif %}
         <button
           type="button"
           class="btn btn-label-secondary"
@@ -45,6 +50,7 @@
 
     {# Os atalhos do topo: uma âncora por seção. Em apresentação, somem. #}
     <nav class="eithra-assembleia-atalhos" aria-label="Seções da assembleia">
+      <a href="#assembleia-dinheiro">0 · Dinheiro</a>
       <a href="#assembleia-contas">1 · Contas</a>
       <a href="#assembleia-plano">2 · O que fazer</a>
       <a href="#assembleia-pedidos">3 · Pedidos</a>
@@ -52,7 +58,10 @@
       <a href="#assembleia-taxa">5 · Taxa</a>
       <a href="#assembleia-convocacao">6 · Convocação</a>
       <a href="#assembleia-ratificar">7 · Para ratificar</a>
+      <a href="#assembleia-mudou">8 · O que mudou</a>
     </nav>
+
+    {% include "pages/governanca/_assembleia_dinheiro.html" %}
 
     {# 1. Como estão as contas #}
     <section class="eithra-assembleia-secao" id="assembleia-contas" data-eithra-secao aria-label="Como estão as contas">
@@ -372,7 +381,7 @@
     </section>
 
     {# 6. Convocação: o que a reunião exige antes de acontecer e quem vota. #}
-    <section class="eithra-assembleia-secao" id="assembleia-convocacao" data-eithra-secao aria-label="Convocação e quórum">
+    <section class="eithra-assembleia-secao" id="assembleia-convocacao" data-eithra-secao data-eithra-privado aria-label="Convocação e quórum">
       <h2 class="eithra-assembleia-titulo">6. Convocação</h2>
 
       {% if convocacao.regras %}
@@ -492,6 +501,8 @@
       {% endif %}
     </section>
 
+    {% include "pages/governanca/_assembleia_mudou.html" %}
+
     <footer class="eithra-assembleia-rodape">
       <p class="mb-1">Valores marcados como estimativa podem mudar com os orçamentos. Rateio por fração ideal, conforme a convenção.</p>
       {% if condominio_atual.isencao_sindica %}
@@ -499,8 +510,9 @@
       {% endif %}
     </footer>
 
-    {# O painel de detalhes: abre por cima, sem sair da tela — inclusive em
-       apresentação. Cada bloco já vem montado; o toque só escolhe qual mostrar. #}
+    {% comment %} O painel de detalhes: abre por cima, sem sair da tela — inclusive em
+       apresentação. Cada bloco já vem montado; o toque só escolhe qual mostrar. {% endcomment %}
+    {% if pode_operar %}{% include "pages/governanca/_assembleia_roteiro.html" %}{% endif %}
     <div class="offcanvas offcanvas-end eithra-assembleia-detalhe" tabindex="-1" id="assembleia-detalhe" aria-labelledby="assembleia-detalhe-titulo">
       <div class="offcanvas-header">
         <h2 class="offcanvas-title h5" id="assembleia-detalhe-titulo">Detalhe</h2>
@@ -774,7 +786,7 @@
     document.addEventListener("DOMContentLoaded", function () {
       var raiz = document.documentElement;
       var secoes = Array.prototype.slice.call(
-        document.querySelectorAll("[data-eithra-secao]")
+        document.querySelectorAll("[data-eithra-secao]:not([data-eithra-privado])")
       );
       var botao = document.querySelector("[data-eithra-apresentar]");
       var controle = document.querySelector("[data-eithra-controle]");
