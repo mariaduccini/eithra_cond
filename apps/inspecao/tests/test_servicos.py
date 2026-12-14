@@ -9,6 +9,11 @@ from django.test import TestCase
 from django.utils import timezone
 from datetime import timedelta
 
+from apps.cadastros.models import (
+    Dependencia,
+    TipoDeDependencia,
+)
+from apps.comunidade.models import Unidade
 from apps.condominios.constants import Papel
 from apps.demandas.constants import OrigemDemanda
 from apps.inspecao import servicos
@@ -23,6 +28,8 @@ from apps.inspecao.tests.apoio import (
     BackupJaVerificadoMixin,
     criar_condominio,
     criar_documento,
+    criar_equipamento,
+    criar_local,
     criar_pessoa,
     criar_tipo_documento,
     criar_vinculo,
@@ -181,3 +188,132 @@ class ResumoDaHomeTests(BaseDoServicoTests):
         self.assertEqual(resumo["total_urgentes"], 3)
         self.assertEqual(len(resumo["itens"]), 2)
         self.assertTrue(resumo["tem_mais"])
+
+
+class RedeDosAchadosTests(BaseDoServicoTests):
+    """O que para na rede quando o equipamento de um achado falha.
+
+    A bomba alimenta o reservatório, o reservatório alimenta o VRP e o VRP
+    alimenta do 3º ao 10º andar. Um achado sobre a bomba alcança essa faixa —
+    e a faixa é o mais longe que o texto pode chegar: nunca um apartamento.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.bomba = criar_equipamento(self.condominio, "Bomba de recalque")
+        self.caixa = criar_local(self.condominio, "Reservatório superior")
+        self.vrp = criar_local(self.condominio, "10º andar · VRP")
+        for andar in range(3, 11):
+            Unidade.objects.create(
+                condominio=self.condominio, identificador=f"{andar}01", andar=str(andar)
+            )
+        Dependencia.objects.create(
+            condominio=self.condominio,
+            tipo=TipoDeDependencia.AGUA,
+            origem_equipamento=self.bomba,
+            destino_local=self.caixa,
+        )
+        Dependencia.objects.create(
+            condominio=self.condominio,
+            tipo=TipoDeDependencia.AGUA,
+            origem_local=self.caixa,
+            destino_local=self.vrp,
+        )
+        Dependencia.objects.create(
+            condominio=self.condominio,
+            tipo=TipoDeDependencia.AGUA,
+            origem_local=self.vrp,
+            andar_de=3,
+            andar_ate=10,
+        )
+
+    def _achado(self, objeto_tipo, objeto_id):
+        return AchadoInspecao.objects.create(
+            condominio=self.condominio,
+            chave=f"geral:preventiva_vencida:{objeto_tipo}:{objeto_id}",
+            ficha=Ficha.GERAL,
+            regra="preventiva_vencida",
+            gravidade=Gravidade.ATENCAO,
+            titulo="Bomba: preventiva vencida",
+            motivo="Preventiva vencida",
+            objeto_tipo=objeto_tipo,
+            objeto_id=str(objeto_id),
+        )
+
+    def test_achado_que_aponta_o_equipamento_mostra_o_impacto(self):
+        achado = self._achado("equipamento", self.bomba.pk)
+
+        rede = servicos.rede_dos_achados(self.condominio, [achado])
+
+        self.assertEqual(rede[achado.pk]["frase"], "Sem água: 3º ao 10º andar.")
+        self.assertEqual(rede[achado.pk]["unidades"], 8)
+
+    def test_achado_de_preventiva_casa_pelo_termo(self):
+        achado = self._achado("equipamento", "bomba")
+
+        rede = servicos.rede_dos_achados(self.condominio, [achado])
+
+        self.assertIn(achado.pk, rede)
+        self.assertEqual(rede[achado.pk]["frase"], "Sem água: 3º ao 10º andar.")
+
+    def test_a_frase_nao_cita_apartamento(self):
+        achado = self._achado("equipamento", self.bomba.pk)
+
+        frase = servicos.rede_dos_achados(self.condominio, [achado])[achado.pk]["frase"]
+
+        self.assertNotIn("01", frase)
+
+    def test_achado_de_documento_fica_de_fora(self):
+        achado = self._achado("tipo_documento", "1")
+
+        rede = servicos.rede_dos_achados(self.condominio, [achado])
+
+        self.assertEqual(rede, {})
+
+    def test_equipamento_sem_ligacao_nao_aparece(self):
+        solto = criar_equipamento(self.condominio, "Bomba solta")
+        achado = self._achado("equipamento", solto.pk)
+
+        rede = servicos.rede_dos_achados(self.condominio, [achado])
+
+        self.assertEqual(rede, {})
+
+    def test_achado_sobre_destino_mostra_as_causas(self):
+        destino = criar_equipamento(self.condominio, "Elevador de serviço")
+        Dependencia.objects.create(
+            condominio=self.condominio,
+            tipo=TipoDeDependencia.ENERGIA,
+            origem_equipamento=self.bomba,
+            destino_equipamento=destino,
+        )
+        achado = self._achado("equipamento", destino.pk)
+
+        rede = servicos.rede_dos_achados(self.condominio, [achado])
+
+        self.assertEqual(rede[achado.pk]["causas"], ["Bomba de recalque"])
+        self.assertNotIn("frase", rede[achado.pk])
+
+    def test_as_causas_sao_limitadas(self):
+        destino = criar_equipamento(self.condominio, "Elevador de serviço")
+        anterior = self.bomba
+        for indice in range(1, 5):
+            atual = criar_equipamento(self.condominio, f"Bomba {indice}")
+            Dependencia.objects.create(
+                condominio=self.condominio,
+                tipo=TipoDeDependencia.AGUA,
+                origem_equipamento=anterior,
+                destino_equipamento=atual,
+            )
+            anterior = atual
+        Dependencia.objects.create(
+            condominio=self.condominio,
+            tipo=TipoDeDependencia.AGUA,
+            origem_equipamento=anterior,
+            destino_equipamento=destino,
+        )
+        achado = self._achado("equipamento", destino.pk)
+
+        rede = servicos.rede_dos_achados(self.condominio, [achado])
+
+        self.assertEqual(len(rede[achado.pk]["causas"]), servicos.LIMITE_DE_CAUSAS)
+        self.assertEqual(rede[achado.pk]["mais_causas"], 2)

@@ -206,3 +206,100 @@ def resumo_para_home(condominio, limite: int = 3) -> dict:
         "itens": ordenados[:limite],
         "tem_mais": len(ordenados) > limite,
     }
+
+
+LIMITE_DE_CAUSAS = 3
+
+
+def rede_dos_achados(condominio, achados) -> dict:
+    """O que a rede do prédio diz sobre cada achado: o que para e o que explica.
+
+    A régua já disse o que é problema; a rede diz até onde ele alcança e o que
+    pode estar por trás. Só os achados que apontam para um equipamento
+    participam — o resto sai sem conta nenhuma.
+
+    Quando o equipamento alimenta algo, sai o **impacto**: a frase do aviso e a
+    contagem de unidades. Quando algo o alimenta, saem as **causas prováveis**
+    (o que, acima, pode explicar a falta). Um achado de preventiva agrupa vários
+    equipamentos do mesmo tipo: o impacto é a união do que cada um sustenta. O
+    resultado nunca cita o número de um apartamento.
+    """
+    from apps.cadastros import dependencias
+    from apps.cadastros.models import Dependencia, Equipamento
+
+    alvos = [
+        achado
+        for achado in achados
+        if achado.objeto_id
+        and achado.objeto_tipo in ("equipamento", "tipo_equipamento")
+    ]
+    if not alvos or not Dependencia.objects.filter(condominio=condominio).exists():
+        return {}
+
+    origens = {
+        str(pk)
+        for pk in Dependencia.objects.filter(condominio=condominio)
+        .exclude(origem_equipamento__isnull=True)
+        .values_list("origem_equipamento_id", flat=True)
+    }
+
+    equipamentos = list(
+        Equipamento.objects.filter(condominio=condominio, ativo=True).select_related(
+            "tipo_equipamento"
+        )
+    )
+    por_pk = {str(item.pk): item for item in equipamentos}
+
+    resultado = {}
+    for achado in alvos:
+        equipamentos_do_achado = _equipamentos_do_achado(achado, equipamentos, por_pk)
+        if not equipamentos_do_achado:
+            continue
+
+        faixas, tipos, tem = [], [], False
+        causas = []
+        for equipamento in equipamentos_do_achado:
+            if str(equipamento.pk) in origens:
+                afetados = dependencias.afetados(condominio, equipamento=equipamento)
+                if afetados["tem"]:
+                    tem = True
+                    faixas.extend(afetados["faixas"])
+                    tipos.extend(t for t in afetados["tipos"] if t not in tipos)
+            for causa in dependencias.causas_provaveis(condominio, equipamento=equipamento):
+                if causa["nome"] not in causas:
+                    causas.append(causa["nome"])
+
+        info = {}
+        if tem:
+            faixas = dependencias.juntar_faixas(faixas)
+            texto = dependencias.frase(
+                condominio,
+                {"tem": True, "tipos": tipos, "faixas": faixas, "locais": [], "equipamentos": []},
+            )
+            if texto:
+                # Só reserva ou ligação que diverge: nada para na prática.
+                info["frase"] = texto
+                info["unidades"] = dependencias.contar_unidades(condominio, faixas)
+        if causas:
+            info["causas"] = causas[:LIMITE_DE_CAUSAS]
+            info["mais_causas"] = max(0, len(causas) - LIMITE_DE_CAUSAS)
+        if info:
+            resultado[achado.pk] = info
+    return resultado
+
+
+def _equipamentos_do_achado(achado, equipamentos, por_pk):
+    """Os equipamentos que um achado cobre: o pk direto ou o termo que agrupa."""
+    if achado.objeto_tipo == "tipo_equipamento":
+        return [
+            item
+            for item in equipamentos
+            if str(item.tipo_equipamento_id) == str(achado.objeto_id)
+        ]
+    if achado.objeto_id in por_pk:
+        return [por_pk[achado.objeto_id]]
+    return [
+        item
+        for item in equipamentos
+        if regras._contem(regras._texto_do_equipamento(item), [achado.objeto_id])
+    ]

@@ -90,6 +90,7 @@ def painel(request):
         atual, abertos, recorte=recorte, sistema=sistema, termo=termo
     )
     pagina = paginar_do_pedido(visiveis, request.GET)
+    rede = servicos.rede_dos_achados(atual, pagina)
 
     contexto = {
         "condominios": condominios,
@@ -109,7 +110,7 @@ def painel(request):
         "recorte": recorte,
         "sistema": sistema,
         "listagem_chip_limpar_url": _limpar_url(request) if (recorte or sistema) else "",
-        "achados": [_achado_para_tela(achado) for achado in pagina],
+        "achados": [_achado_para_tela(achado, rede.get(achado.pk)) for achado in pagina],
         "pagina_achados": pagina,
     }
     return render(request, "pages/inspecao/painel.html", contexto)
@@ -271,8 +272,13 @@ def _chips_de_sistema(request, abertos, recorte, ativo) -> list[dict]:
     return chips
 
 
-def _achado_para_tela(achado) -> dict:
-    """Um achado como a linha da grade o lê, com as suas ações."""
+def _achado_para_tela(achado, rede=None) -> dict:
+    """Um achado como a linha da grade o lê, com as suas ações.
+
+    ``rede`` é o que a rede do prédio diz do achado, quando há: a frase do que
+    para e a contagem de unidades, e/ou os nomes das causas prováveis. Sem
+    ligação, chega vazio e a linha não muda.
+    """
     titulo = achado.titulo or ""
     situacao_rotulo, tom = _situacao_do_achado(achado)
     return {
@@ -286,6 +292,7 @@ def _achado_para_tela(achado) -> dict:
         "desde": _quando(achado.primeira_vez_em, com_hora=False),
         "pode_agir": achado.situacao == SituacaoAchado.ABERTO,
         "demanda": achado.demanda_id,
+        "rede": rede,
         "url_demanda": (
             reverse("demandas:detalhe", args=[achado.demanda_id])
             if achado.demanda_id

@@ -9,13 +9,22 @@ da Home também entra: ele é de quem responde pelo condomínio.
 from django.test import TestCase
 from django.urls import reverse
 
+from apps.cadastros.models import Dependencia, TipoDeDependencia
 from apps.condominios.constants import Papel
 from apps.demandas.models import Demanda
 from apps.inspecao import servicos
-from apps.inspecao.models import AchadoInspecao, OrigemInspecao, SituacaoAchado
+from apps.inspecao.models import (
+    AchadoInspecao,
+    Ficha,
+    Gravidade,
+    OrigemInspecao,
+    SituacaoAchado,
+)
 from apps.inspecao.tests.apoio import (
     BackupJaVerificadoMixin,
     criar_condominio,
+    criar_equipamento,
+    criar_local,
     criar_pessoa,
     criar_tipo_documento,
     criar_vinculo,
@@ -167,3 +176,66 @@ class BlocoDaHomeTests(BaseDaTelaTests):
 
         self.assertNotContains(resposta, "Urgentes do inspetor")
         self.assertNotContains(resposta, "A conferência do prédio")
+
+
+class ImpactoNaRedeTests(BaseDaTelaTests):
+    """O achado de um equipamento que alimenta o prédio mostra o seu alcance."""
+
+    def setUp(self):
+        super().setUp()
+        self.bomba = criar_equipamento(self.condominio, "Bomba de recalque")
+        caixa = criar_local(self.condominio, "Reservatório superior")
+        Dependencia.objects.create(
+            condominio=self.condominio,
+            tipo=TipoDeDependencia.AGUA,
+            origem_equipamento=self.bomba,
+            destino_local=caixa,
+        )
+        Dependencia.objects.create(
+            condominio=self.condominio,
+            tipo=TipoDeDependencia.AGUA,
+            origem_local=caixa,
+            andar_de=3,
+            andar_ate=10,
+        )
+        AchadoInspecao.objects.create(
+            condominio=self.condominio,
+            chave="geral:preventiva_vencida:equipamento:bomba",
+            ficha=Ficha.GERAL,
+            regra="preventiva_vencida",
+            gravidade=Gravidade.ATENCAO,
+            titulo="Bombas: preventiva vencida",
+            motivo="Preventiva vencida",
+            objeto_tipo="equipamento",
+            objeto_id="bomba",
+        )
+        self.client.force_login(self.sindica)
+
+    def test_painel_mostra_o_alcance_do_achado(self):
+        resposta = self.client.get(self.url_painel())
+
+        self.assertContains(resposta, "Sem água: 3º ao 10º andar.")
+
+    def test_painel_mostra_as_causas_provaveis(self):
+        destino = criar_equipamento(self.condominio, "Elevador de serviço")
+        Dependencia.objects.create(
+            condominio=self.condominio,
+            tipo=TipoDeDependencia.ENERGIA,
+            origem_equipamento=self.bomba,
+            destino_equipamento=destino,
+        )
+        AchadoInspecao.objects.create(
+            condominio=self.condominio,
+            chave="geral:preventiva_vencida:equipamento:elevador",
+            ficha=Ficha.GERAL,
+            regra="preventiva_vencida",
+            gravidade=Gravidade.ATENCAO,
+            titulo="Elevador de serviço: preventiva vencida",
+            motivo="Preventiva vencida",
+            objeto_tipo="equipamento",
+            objeto_id=str(destino.pk),
+        )
+
+        resposta = self.client.get(self.url_painel())
+
+        self.assertContains(resposta, "Pode vir de: Bomba de recalque")

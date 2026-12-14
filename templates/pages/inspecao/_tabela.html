@@ -37,6 +37,12 @@ Variáveis: achados, pode_gerenciar e condominio_atual.
             </td>
             <td class="eithra-col-motivo small text-body-secondary">
               <div class="eithra-duas-linhas" title="{{ achado.motivo }}">{{ achado.motivo }}</div>
+              {% if achado.rede.frase %}
+                <div class="eithra-duas-linhas text-body" title="O que para na rede do prédio se isto falhar"><i class="bx bx-git-branch" aria-hidden="true"></i> {{ achado.rede.frase }}{% if achado.rede.unidades %} · {{ achado.rede.unidades }} unidade{{ achado.rede.unidades|pluralize }}{% endif %}</div>
+              {% endif %}
+              {% if achado.rede.causas %}
+                <div class="eithra-duas-linhas text-body-secondary" title="O que, na rede do prédio, pode explicar esta falta"><i class="bx bx-up-arrow-alt" aria-hidden="true"></i> Pode vir de: {{ achado.rede.causas|join:", " }}{% if achado.rede.mais_causas %} e mais {{ achado.rede.mais_causas }}{% endif %}</div>
+              {% endif %}
             </td>
             <td class="eithra-col-desde small text-body-secondary">{{ achado.desde }}</td>
             <td class="eithra-col-acoes text-end">
@@ -56,6 +62,12 @@ Variáveis: achados, pode_gerenciar e condominio_atual.
             <span class="badge bg-label-{{ achado.tom }}">{{ achado.situacao_rotulo }}</span>
             <div class="fw-medium eithra-duas-linhas mt-1">{{ achado.titulo_curto }}</div>
             <div class="small text-body-secondary">{{ achado.sistema }} · {{ achado.motivo }}</div>
+            {% if achado.rede.frase %}
+              <div class="small text-body"><i class="bx bx-git-branch" aria-hidden="true"></i> {{ achado.rede.frase }}{% if achado.rede.unidades %} · {{ achado.rede.unidades }} unidade{{ achado.rede.unidades|pluralize }}{% endif %}</div>
+            {% endif %}
+            {% if achado.rede.causas %}
+              <div class="small text-body-secondary"><i class="bx bx-up-arrow-alt" aria-hidden="true"></i> Pode vir de: {{ achado.rede.causas|join:", " }}{% if achado.rede.mais_causas %} e mais {{ achado.rede.mais_causas }}{% endif %}</div>
+            {% endif %}
             <div class="small text-body-secondary">Desde {{ achado.desde }}</div>
           </div>
           <div class="flex-shrink-0 d-flex align-items-center gap-1">
