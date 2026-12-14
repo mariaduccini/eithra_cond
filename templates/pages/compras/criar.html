@@ -23,7 +23,7 @@
           <h2 class="h5 mb-1">Enviar documento</h2>
           <p class="text-body-secondary small mb-0">PDF, foto ou imagem da compra</p>
         </div>
-        <form method="post" enctype="multipart/form-data" novalidate>
+        <form method="post" enctype="multipart/form-data" data-eithra-processando="Lendo a nota…" novalidate>
           {% csrf_token %}
           <div class="card-body">
             {% if mostrar_condominio %}

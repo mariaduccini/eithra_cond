@@ -380,6 +380,7 @@
             method="post"
             enctype="multipart/form-data"
             action="{% url 'governanca:anexar_arquivo' item_arquivos.pk %}"
+            data-eithra-processando="Lendo o documento…"
             novalidate>
             {% csrf_token %}
             <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">

@@ -245,7 +245,7 @@
             <h5 class="modal-title" id="importar-ata-titulo">Importar ata</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
           </div>
-          <form method="post" action="{% url 'governanca:importar_ata' %}?condominio={{ condominio_atual.pk }}" enctype="multipart/form-data" novalidate>
+          <form method="post" action="{% url 'governanca:importar_ata' %}?condominio={{ condominio_atual.pk }}" enctype="multipart/form-data" data-eithra-processando="Lendo o documento…" novalidate>
             {% csrf_token %}
             <div class="modal-body">
               <p class="text-body-secondary small">

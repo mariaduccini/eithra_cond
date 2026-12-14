@@ -306,6 +306,7 @@
         method="post"
         action="{% url 'balancos:importar' %}"
         enctype="multipart/form-data"
+        data-eithra-processando="Lendo o balancete…"
         novalidate>
         {% csrf_token %}
         <div class="modal-header">

@@ -2017,12 +2017,13 @@
         if (campoCondominio) {
           dados.append("condominio", campoCondominio.value);
         }
-        fetch(blocoFoto.dataset.eithraEtiquetaUrl, {
+        var esperar = window.EithraProcessando ? window.EithraProcessando.durante : function (p) { return p; };
+        esperar(fetch(blocoFoto.dataset.eithraEtiquetaUrl, {
           method: "POST",
           headers: { "X-CSRFToken": tokenCsrf.value },
           body: dados,
           credentials: "same-origin"
-        })
+        }), "Lendo a etiqueta…")
           .then(function (resposta) {
             return resposta.ok ? resposta.json() : null;
           })
@@ -2795,12 +2796,13 @@
         if (campoCondominio) {
           dados.append("condominio", campoCondominio.value);
         }
-        fetch(blocoFoto.dataset.eithraEtiquetaUrl, {
+        var esperar = window.EithraProcessando ? window.EithraProcessando.durante : function (p) { return p; };
+        esperar(fetch(blocoFoto.dataset.eithraEtiquetaUrl, {
           method: "POST",
           headers: { "X-CSRFToken": tokenCsrf.value },
           body: dados,
           credentials: "same-origin"
-        })
+        }), "Lendo a etiqueta…")
           .then(function (resposta) { return resposta.json(); })
           .then(function (lido) {
             if (lido.erro) {
@@ -3253,11 +3255,12 @@
           botao.disabled = true;
         }
         destino.innerHTML = "";
-        fetch(formulario.action, {
+        var esperar = window.EithraProcessando ? window.EithraProcessando.durante : function (p) { return p; };
+        esperar(fetch(formulario.action, {
           method: "POST",
           headers: { "X-CSRFToken": token ? token.value : "" },
           body: new FormData(formulario),
-        })
+        }), "Lendo o print…")
           .then(function (resposta) { return resposta.text(); })
           .then(function (html) {
             destino.innerHTML = html;

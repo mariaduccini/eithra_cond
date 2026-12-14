@@ -121,7 +121,7 @@ manda a decisão ao domínio, sempre por POST.
           <div class="card-body">
             <h2 class="h6 mb-1">Revisar comunicado</h2>
             <p class="text-body-secondary small mb-3">Depois de revisar, gere o card de novo para atualizar a arte.</p>
-            <form method="post" action="{% url 'comunicacao:editar' comunicacao.pk %}" novalidate>
+            <form method="post" action="{% url 'comunicacao:editar' comunicacao.pk %}" data-eithra-processando="Montando o comunicado…" novalidate>
               {% csrf_token %}
               {{ formulario.condominio }}
               {% if comunicacao.e_do_predio %}

@@ -5,7 +5,7 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
 {% endcomment %}
 <div class="eithra-propostas">
   {% if bloco.pode_operar %}
-    <form class="d-flex flex-wrap gap-2 align-items-center mb-3" method="post" action="{{ bloco.anexar_url }}" enctype="multipart/form-data">
+    <form class="d-flex flex-wrap gap-2 align-items-center mb-3" method="post" action="{{ bloco.anexar_url }}" enctype="multipart/form-data" data-eithra-processando="Lendo a proposta…">
       {% csrf_token %}
       <input
         type="file"

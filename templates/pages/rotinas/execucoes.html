@@ -664,7 +664,8 @@
           window.location.href = destino;
           return;
         }
-        Promise.all(
+        var esperar = window.EithraProcessando ? window.EithraProcessando.durante : function (p) { return p; };
+        esperar(Promise.all(
           formularios.map(function (formulario) {
             var dados = new FormData(formulario);
             dados.set("status", "concluido");
@@ -674,7 +675,7 @@
               credentials: "same-origin",
             });
           })
-        ).then(function () {
+        ), "Registrando…").then(function () {
           window.location.href = destino;
         });
       });

@@ -355,11 +355,12 @@
       }
       avisar(TEXTO_TRANSCREVENDO, "");
 
-      fetch(botao.dataset.eithraDitarUrl, {
+      var esperar = window.EithraProcessando ? window.EithraProcessando.durante : function (p) { return p; };
+      esperar(fetch(botao.dataset.eithraDitarUrl, {
         method: "POST",
         body: dados,
         headers: token ? { "X-CSRFToken": token.value } : {}
-      })
+      }), "Transcrevendo o áudio…")
         .then(function (resposta) {
           if (!resposta.ok) {
             throw new Error("falha");

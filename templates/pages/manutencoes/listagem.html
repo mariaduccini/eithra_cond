@@ -983,11 +983,12 @@
           dados.append("condominio", condominio.value);
         }
         var token = form.querySelector("input[name='csrfmiddlewaretoken']");
-        fetch(URL_INTERPRETAR, {
+        var esperar = window.EithraProcessando ? window.EithraProcessando.durante : function (p) { return p; };
+        esperar(fetch(URL_INTERPRETAR, {
           method: "POST",
           body: dados,
           headers: token ? { "X-CSRFToken": token.value } : {}
-        })
+        }), "Entendendo o relato…")
           .then(function (resposta) {
             if (!resposta.ok) {
               throw new Error("falha");

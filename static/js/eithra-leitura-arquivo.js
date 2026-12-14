@@ -197,11 +197,12 @@
     elemento.disabled = true;
     avisar(recado, LENDO);
 
-    fetch(url, {
+    var esperar = window.EithraProcessando ? window.EithraProcessando.durante : function (p) { return p; };
+    esperar(fetch(url, {
       method: "POST",
       body: dados,
       headers: token ? { "X-CSRFToken": token.value } : {}
-    })
+    }), "Lendo o documento…")
       .then(function (resposta) {
         return resposta.json().then(function (corpo) {
           return { ok: resposta.ok, corpo: corpo || {} };

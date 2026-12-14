@@ -43,7 +43,7 @@ Os campos antigos (modelo, orientação, local, data, público) ficam recolhidos
       <div class="card-body">
         <h2 class="h6 mb-1">{{ pronto.nome }}</h2>
         <p class="text-body-secondary small mb-3">Complete o que falta — o comunicado já vem escrito.</p>
-        <form method="post" action="{% url 'comunicacao:criar' %}" novalidate>
+        <form method="post" action="{% url 'comunicacao:criar' %}" data-eithra-processando="Montando o comunicado…" novalidate>
           {% csrf_token %}
           {% if origem.origem_demanda %}<input type="hidden" name="demanda" value="{{ origem.origem_demanda.pk }}">{% endif %}
           {% if origem.origem_manutencao %}<input type="hidden" name="manutencao" value="{{ origem.origem_manutencao.pk }}">{% endif %}
@@ -105,7 +105,7 @@ Os campos antigos (modelo, orientação, local, data, público) ficam recolhidos
     </div>
   {% endif %}
 
-  <form method="post" action="{% url 'comunicacao:criar' %}" novalidate>
+  <form method="post" action="{% url 'comunicacao:criar' %}" data-eithra-processando="Montando o comunicado…" novalidate>
     {% csrf_token %}
     {% comment %}A origem viaja escondida: quem a decidiu foi a view, dentro dos
     condomínios desta pessoa. O navegador só a transporta de volta.{% endcomment %}
