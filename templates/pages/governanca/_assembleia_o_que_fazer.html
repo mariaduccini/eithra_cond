@@ -37,19 +37,27 @@ Os projetos já em estudo continuam aqui, escondidos por padrão no olhinho.
                   {{ linha.quantidade }} pendência{{ linha.quantidade|pluralize }}
                   <span class="eithra-pend-marcadas" data-eithra-sinal-nivel hidden></span>
                 </span>
-                <span class="eithra-predio-nivel-sub">{{ linha.titulo }}{% if linha.andares %} · {{ linha.andares }}{% endif %} · {{ linha.tipos }}</span>
+                <span class="eithra-predio-nivel-sub">{{ linha.titulo }}{% if linha.andares %} · {{ linha.andares }}{% endif %} · {{ linha.locais }}</span>
               </span>
             </summary>
-            <ul class="eithra-pend-itens list-unstyled mb-0">
-              {% for item in linha.itens %}
-                <li class="eithra-pend-item" data-eithra-item="{{ item.pk }}">
-                  <button type="button" class="eithra-sinal" data-eithra-sinal="{{ item.pk }}" data-titulo="{{ item.titulo }}" data-nivel-titulo="{{ linha.titulo }}" aria-pressed="false" title="Sinalizar para o plano de 2027" aria-label="Sinalizar: {{ item.titulo }}">
-                    <i class="bx bx-star" aria-hidden="true"></i>
-                  </button>
-                  <span class="eithra-pend-texto">{{ item.titulo }}</span>
-                </li>
+            <div class="eithra-pend-itens">
+              {% regroup linha.itens by onde as grupos %}
+              {% for grupo in grupos %}
+                <div class="eithra-pend-grupo">
+                  <div class="eithra-pend-grupo-titulo"><i class="bx bx-map-pin" aria-hidden="true"></i> {{ grupo.grouper }} <span class="eithra-fx-meta">{{ grupo.list|length }}</span></div>
+                  <ul class="list-unstyled mb-0">
+                    {% for item in grupo.list %}
+                      <li class="eithra-pend-item" data-eithra-item="{{ item.pk }}">
+                        <button type="button" class="eithra-sinal" data-eithra-sinal="{{ item.pk }}" data-titulo="{{ item.titulo }}" data-nivel-titulo="{{ grupo.grouper }}" aria-pressed="false" title="Sinalizar para o plano de 2027" aria-label="Sinalizar: {{ item.titulo }}">
+                          <i class="bx bx-star" aria-hidden="true"></i>
+                        </button>
+                        <span class="eithra-pend-texto">{{ item.titulo }}</span>
+                      </li>
+                    {% endfor %}
+                  </ul>
+                </div>
               {% endfor %}
-            </ul>
+            </div>
           </details>
         {% empty %}
           <div class="eithra-predio-tudo-ok"><i class="bx bx-check-circle" aria-hidden="true"></i> Nenhuma pendência aberta no prédio.</div>

@@ -142,6 +142,19 @@ def predio_para_assembleia(condominio, leitura=None) -> dict:
         if nivel["chave"] in (BAIXOS, DUPLEX) and nivel.get("andares_tom"):
             numeros = sorted(int(a) for a in nivel["andares_tom"])
             andares = " e ".join(f"{n}º" for n in numeros) + (" andares" if len(numeros) > 1 else " andar")
+        itens = sorted(
+            (
+                {
+                    "pk": str(d["pk"]),
+                    "titulo": sem_unidade(d.get("titulo") or ""),
+                    "onde": sem_unidade(d.get("onde") or "") or "Outros locais",
+                }
+                for d in demandas
+            ),
+            key=lambda i: (i["onde"] == "Outros locais", i["onde"].lower(), i["titulo"].lower()),
+        )
+        locais = list(dict.fromkeys(i["onde"] for i in itens))
+        resumo_locais = " · ".join(locais[:4]) + (f" e mais {len(locais) - 4}" if len(locais) > 4 else "")
         linhas.append({
             "chave": nivel["chave"],
             "sigla": SIGLA.get(nivel["chave"], nivel["titulo"]),
@@ -151,13 +164,8 @@ def predio_para_assembleia(condominio, leitura=None) -> dict:
             "urgentes": 0,
             "tom": "atencao",
             "tipos": " · ".join(tipos),
-            "itens": [
-                {
-                    "pk": str(d["pk"]),
-                    "titulo": sem_unidade(d.get("titulo") or ""),
-                }
-                for d in demandas
-            ],
+            "itens": itens,
+            "locais": resumo_locais,
         })
     linhas.sort(key=lambda l: _ORDEM.get(l["chave"], 99))
 

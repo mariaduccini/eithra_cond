@@ -50,6 +50,23 @@ class PendenciasDoNivelTests(TestCase):
         self.assertNotIn("urgente", nivel["selo"]["texto"])
         self.assertEqual(nivel["selo"]["y"], 40)
 
+    def test_itens_agrupados_pelo_local(self):
+        leitura = SimpleNamespace(niveis={}, lista=[{
+            "chave": "playground",
+            "titulo": "Playground",
+            "demandas": [],
+            "agora": [
+                {"pk": uuid.uuid4(), "titulo": "Trocar torneira", "tom": "aberta", "onde": "Piscina"},
+                {"pk": uuid.uuid4(), "titulo": "Caixa sem espelho", "tom": "aberta", "onde": "Portaria"},
+                {"pk": uuid.uuid4(), "titulo": "Sem lugar", "tom": "aberta", "onde": ""},
+                {"pk": uuid.uuid4(), "titulo": "Anti derrapante", "tom": "aberta", "onde": "Piscina"},
+            ],
+        }])
+        linha = predio_para_assembleia(self.condominio, leitura)["linhas"][0]
+        self.assertEqual([i["onde"] for i in linha["itens"]], ["Piscina", "Piscina", "Portaria", "Outros locais"])
+        self.assertEqual(linha["itens"][0]["titulo"], "Anti derrapante")
+        self.assertEqual(linha["locais"], "Piscina · Portaria · Outros locais")
+
 
 class SecaoDoisTests(TestCase):
     def setUp(self):

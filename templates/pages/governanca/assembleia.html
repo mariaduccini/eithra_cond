@@ -805,7 +805,10 @@
     .eithra-pend-nivel > summary::-webkit-details-marker { display: none; }
     .eithra-pend-nivel[open] > summary { border-color: #7c3aed; box-shadow: 0 0 0 2px rgba(124, 58, 237, .12); }
     .eithra-pend-marcadas { margin-left: .4rem; font-size: .75rem; color: #b07a00; font-weight: 700; }
-    .eithra-pend-itens { padding: .35rem .25rem .5rem 4rem; display: grid; gap: .2rem; }
+    .eithra-pend-itens { padding: .35rem .25rem .5rem 4rem; display: grid; gap: .55rem; }
+    .eithra-pend-grupo-titulo { font-size: .78rem; font-weight: 700; color: #5d6b79; text-transform: none; display: flex; align-items: center; gap: .3rem; margin-bottom: .1rem; }
+    .eithra-pend-grupo ul { display: grid; gap: .15rem; padding-left: .2rem; }
+    .eithra-pendencias.so-sinalizados .eithra-pend-grupo:not(:has(.is-sinalizado)) { display: none; }
     .eithra-pend-item { display: flex; align-items: center; gap: .5rem; font-size: .875rem; }
     .eithra-sinal { border: 0; background: transparent; padding: .15rem; line-height: 1; font-size: 1.15rem; color: #a0a8b3; cursor: pointer; border-radius: .4rem; }
     .eithra-sinal:hover, .eithra-sinal:focus-visible { color: #e6a700; background: #fff7e0; }
