@@ -4386,6 +4386,9 @@ def _demanda_para_tela(demanda, usuario=None):
     situacao, tom = _situacao_do_prazo(demanda.prazo, demanda.esta_encerrada, hoje)
     rotulo_situacao, tom_situacao = _situacao_humana(demanda, hoje)
     sinal = _sinal_do_acompanhamento(demanda)
+    # O chip já diz "Aguardando fornecedor": o mesmo texto embaixo só repete.
+    if sinal[0] and sinal[0].casefold() == str(rotulo_situacao).casefold():
+        sinal = ("", "")
     # Concluir não vive no menu da linha: ele tem o próprio ícone, e só aparece
     # para quem tem a conclusão entre as situações que alcança. A mesma marca
     # decide se a linha entra na conclusão em lote. O aviso de manutenção aberta

@@ -522,6 +522,20 @@ class TelaDaDemandaTests(BaseDoAcompanhamento):
         self.assertNotIn(">Previsão</th>", conteudo)
         self.assertNotIn(">Impedimento</th>", conteudo)
 
+    def test_listagem_nao_repete_o_sinal_igual_ao_chip(self):
+        # Só o tipo, sem descrição: o chip da situação e o sinal do
+        # acompanhamento dizem exatamente o mesmo, e a linha fala uma vez só.
+        atualizar_acompanhamento(
+            demanda=self.demanda,
+            usuario=self.gestao,
+            aguardando_tipo=AguardandoTipo.FORNECEDOR,
+        )
+
+        conteudo = self.client.get(reverse("demandas:listagem")).content.decode()
+        corpo = conteudo.split("<tbody", 1)[1].split("</tbody>", 1)[0]
+
+        self.assertEqual(corpo.count("Aguardando fornecedor"), 1)
+
     def test_listagem_sinaliza_previsao_vencida(self):
         atualizar_acompanhamento(
             demanda=self.demanda,
