@@ -41,24 +41,6 @@
       </details>
     {% endif %}
 
-    {% if dinheiro.marcos %}
-      <div data-eithra-ocultavel="caixa-no-tempo" data-eithra-oculto-padrao>
-        <h3 class="eithra-assembleia-subtitulo mt-4">O caixa ao longo do tempo</h3>
-        <ul class="eithra-barras list-unstyled mb-3">
-          {% for marco in dinheiro.marcos %}
-            <li class="eithra-barra">
-              <span class="eithra-barra-rotulo">{{ marco.mes }} · {{ marco.rotulo }}</span>
-              <span class="eithra-barra-trilho" aria-hidden="true"><span class="eithra-barra-preenchida{% if marco.negativo %} eithra-barra-preenchida--negativa{% endif %}" style="width: {{ marco.largura }}%"></span></span>
-              <span class="eithra-barra-valor">{{ marco.valor }}</span>
-            </li>
-          {% endfor %}
-        </ul>
-        <ul class="mb-0">
-          <li>Entre nov/2025 e abr/2026 foram pagas as obras aprovadas na AGE de 06/11/2025 (fachada, piscina, gerador, cobertura) e a compra emergencial das bombas, quando o prédio ficou sem água.</li>
-          <li>O dinheiro que existe de fato é o caixa acima, somado nas contas.</li>
-        </ul>
-      </div>
-    {% endif %}
     <p class="small text-body-secondary mt-2 mb-0">Calculado dos {{ dinheiro.meses_lidos }} balanços confirmados no sistema.</p>
   {% else %}
     <p class="text-body-secondary mb-0">Sem balanços confirmados para mostrar o caixa.</p>
