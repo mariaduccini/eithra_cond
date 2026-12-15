@@ -514,7 +514,6 @@ class TelaDaDemandaTests(BaseDoAcompanhamento):
             "Demanda",
             "Local",
             "Prioridade",
-            "Responsável",
             "Situação",
             "Ações",
         ):

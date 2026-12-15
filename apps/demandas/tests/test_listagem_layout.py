@@ -77,12 +77,12 @@ class ListagemDeDemandasTests(TestCase):
         resposta = self._abrir()
 
         # O código e a descrição saíram de colunas próprias; o que resta é o
-        # que muda a decisão de quem olha a lista.
+        # que muda a decisão de quem olha a lista. O responsável também saiu:
+        # ele fica no detalhe, não na grade.
         for coluna in (
             "eithra-col-demanda",
             "eithra-col-local",
             "eithra-col-prioridade",
-            "eithra-col-responsavel",
             "eithra-col-situacao",
             "eithra-col-acoes",
         ):
@@ -108,13 +108,11 @@ class ListagemDeDemandasTests(TestCase):
     # ela mostra menos: o que sai primeiro é o que menos decide. Estes testes
     # travam a ordem da saída, não a medida exata de cada faixa.
 
-    def test_o_responsavel_cede_espaco_abaixo_de_xl(self):
-        """O responsável é a coluna que sai primeiro quando a largura aperta."""
+    def test_o_responsavel_nao_entra_na_grade(self):
+        """O responsável não é coluna da lista: ele aparece no detalhe."""
         self._demanda()
         resposta = self._abrir()
-        self.assertContains(
-            resposta, 'class="eithra-col-responsavel d-none d-xl-table-cell"'
-        )
+        self.assertNotContains(resposta, "eithra-col-responsavel")
 
     def test_a_situacao_nunca_deixa_a_grade(self):
         """A situação permanece em todas as faixas: é ela que diz onde a demanda está."""

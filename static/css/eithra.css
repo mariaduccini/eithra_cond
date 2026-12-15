@@ -2170,10 +2170,6 @@
     inline-size: 10%;
   }
 
-  .eithra-operational-table .eithra-col-responsavel {
-    inline-size: 10%;
-  }
-
   .eithra-operational-table .eithra-col-situacao {
     inline-size: 13%;
   }
@@ -2205,10 +2201,6 @@
 
   .eithra-operational-table .eithra-col-prazo {
     inline-size: 8%;
-  }
-
-  .eithra-operational-table .eithra-col-responsavel {
-    inline-size: 9%;
   }
 
   .eithra-operational-table .eithra-col-situacao {
