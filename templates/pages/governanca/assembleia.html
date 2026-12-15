@@ -911,6 +911,14 @@
       .eithra-etapa:not(:last-child)::after { display: none; }
       .eithra-etapa-rotulo { margin-top: 0; }
     }
+
+    /* ===== 75 — O que mudou em 4 cartões ===== */
+    .eithra-mudou-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .75rem; }
+    .eithra-mudou-cartao { border: 1px solid rgba(38, 43, 67, .08); border-radius: .875rem; padding: .875rem 1rem; font-size: .875rem; }
+    .eithra-mudou-cartao ul { padding-inline-start: 1.1rem; }
+    .eithra-mudou-cartao li + li { margin-top: .25rem; }
+    .eithra-mudou-titulo { display: flex; align-items: center; gap: .4rem; font-weight: 700; color: #0f6b65; margin-bottom: .45rem; }
+    .eithra-mudou-titulo i { font-size: 1.15rem; background: #e8f6f4; border-radius: .5rem; padding: .2rem; }
   </style>
   <script>
     // Três comportamentos, tudo sem servidor: apresentar a tela seção a seção,
