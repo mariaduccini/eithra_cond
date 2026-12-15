@@ -60,7 +60,11 @@ from apps.estoque.services import (
     material_da_demanda,
 )
 from apps.governanca import acervo
-from apps.governanca.permissoes import pode_gerenciar_acervo, pode_ver_acervo
+from apps.governanca.permissoes import (
+    pode_gerenciar_acervo,
+    pode_ver_acervo,
+    pode_ver_governanca,
+)
 from apps.manutencoes.constants import StatusConferencia, TipoManutencao
 from apps.manutencoes.models import SITUACOES_ENCERRADAS, Manutencao
 from apps.manutencoes.permissoes import pode_criar_manutencao
@@ -2200,15 +2204,17 @@ def _render_listagem(
     # que nasceu sem demanda continua na lista dele, e o número aparece aqui
     # como o convite para ir vê-lo.
     base_sem_grupo = _base_sem_grupo(request, condominios, filtros)
+    # O contador de cada porta segue a aba em vigor: a porta do grupo preserva a
+    # aba no endereço, então o número tem que ser o que ela mostrará — aberto ou
+    # encerrado, como a própria lista.
+    if _aba_da_listagem(request) == "concluidas":
+        base_do_grupo = base_sem_grupo.encerradas()
+    else:
+        base_do_grupo = base_sem_grupo.abertas()
     contagem_obras = (
-        base_sem_grupo.filter(projetos_vinculados__isnull=False)
-        .abertas()
-        .distinct()
-        .count()
+        base_do_grupo.filter(projetos_vinculados__isnull=False).distinct().count()
     )
-    contagem_gestao = (
-        base_sem_grupo.filter(area=AreaDemanda.ADMINISTRATIVA).abertas().count()
-    )
+    contagem_gestao = base_do_grupo.filter(area=AreaDemanda.ADMINISTRATIVA).count()
     contagem_avulsos = (
         Manutencao.objects.filter(
             condominio__in=condominios,
@@ -2350,7 +2356,7 @@ def _render_detalhe(
     provas = [item for evento in historico for item in evento["evidencias"]]
     alvos = _alvos_para_tela(demanda)
     alvos_pendentes = sum(1 for item in alvos if item["pendente"])
-    demanda_ctx = _demanda_para_detalhe(demanda)
+    demanda_ctx = _demanda_para_detalhe(demanda, request.user)
     # As ações e os atalhos que o topo desenha como ícones. São calculados uma
     # vez, e o mesmo resultado alimenta o cabeçalho e a barra do celular.
     proximo_passo = _proximo_passo(demanda, request.user, manutencao)
@@ -4293,13 +4299,19 @@ def _avaliacao_do_morador_para_tela(demanda):
     }
 
 
-def _projeto_do_vinculo(demanda):
+def _projeto_do_vinculo(demanda, usuario=None):
     """O projeto a que a demanda pertence, quando houver.
 
     Uma demanda pode alimentar mais de um projeto; na tela cabe o primeiro, sem
     virar coluna — é um chip discreto, ao lado do resto. Nada aparece quando não
     há vínculo.
+
+    O chip é uma porta para a tela do projeto, e essa tela só existe para quem
+    acompanha projetos. Para quem não acompanha — o operacional, por exemplo —
+    o vínculo não vira porta: sem chip, não há clique que leve a um 403.
     """
+    if not usuario or not pode_ver_governanca(usuario, demanda.condominio):
+        return None
     vinculo = next(iter(demanda.projetos_vinculados.all()), None)
     if vinculo is None:
         return None
@@ -4441,8 +4453,9 @@ def _demanda_para_tela(demanda, usuario=None):
         # O aviso da janela de conclusão: há serviço em curso ligado à demanda.
         "manutencao_aberta": pode_concluir and _manutencao_da_demanda(demanda) is not None,
         # O projeto a que a demanda pertence, quando houver: um chip discreto
-        # na linha e no detalhe, e o endereço para abri-lo.
-        "projeto": _projeto_do_vinculo(demanda),
+        # na linha e no topo do detalhe, e o endereço para abri-lo — só para
+        # quem acompanha projetos.
+        "projeto": _projeto_do_vinculo(demanda, usuario),
         # O menu de três pontos guarda só o que é raro — as mesmas ações, com os
         # mesmos ícones, do topo do detalhe.
         "acoes": _acoes_da_linha(demanda, usuario),
@@ -4794,7 +4807,7 @@ def _frase_da_demanda(demanda, historico) -> str:
     return f"Ninguém registrou novidade desde {demanda['criada_em']}."
 
 
-def _demanda_para_detalhe(demanda):
+def _demanda_para_detalhe(demanda, usuario=None):
     """A demanda como a página dela precisa: os dados e o que dá para fazer.
 
     Além do que a lista mostra, entra o contexto que qualifica o problema — onde
@@ -4802,7 +4815,7 @@ def _demanda_para_detalhe(demanda):
     sem resposta não vira linha vazia na tela.
     """
     area = area_do_contexto(demanda.local, demanda.equipamento)
-    dados = _demanda_para_tela(demanda)
+    dados = _demanda_para_tela(demanda, usuario)
     # O que os balanços já pagaram por esta demanda. O pagamento liga à demanda
     # ou à manutenção que ela gerou — nunca aos dois —, então não há soma dupla:
     # o valor da manutenção é mostrado à parte, só para a gestão saber onde está.

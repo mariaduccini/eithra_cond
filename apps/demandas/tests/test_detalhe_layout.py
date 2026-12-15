@@ -293,3 +293,15 @@ class ProjetoNaDemandaTests(TestCase):
         self.assertIn(
             reverse("projetos:detalhe", args=[self.projeto.pk]), conteudo
         )
+
+    def test_o_operacional_nao_ve_o_chip_do_projeto(self):
+        # Sem acompanhar projetos, o topo não abre a porta que daria 403.
+        ProjetoDemanda.objects.create(projeto=self.projeto, demanda=self.demanda)
+        operacional = criar_pessoa("operacional@exemplo.test", "Operação")
+        criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
+        self.client.force_login(operacional)
+        conteudo = self._abrir()
+        self.assertNotIn("Projeto: Regularização do AVCB", conteudo)
+        self.assertNotIn(
+            reverse("projetos:detalhe", args=[self.projeto.pk]), conteudo
+        )

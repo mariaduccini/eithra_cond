@@ -549,13 +549,33 @@ class ProjetoNaListagemTests(TestCase):
 
     def test_o_chip_do_projeto_aparece_na_linha(self):
         # A demanda ligada a projeto saiu da lista padrão: o chip aparece quando
-        # o projeto é escolhido no filtro, que é a porta para essa demanda.
+        # o projeto é escolhido no filtro, que é a porta para essa demanda — na
+        # tabela e no cartão do celular, a mesma porta nos dois.
         self.assertContains(
             self._abrir(projeto=str(self.projeto.pk)),
             "Projeto: Regularização do AVCB",
+            count=2,
         )
 
     def test_o_filtro_de_projeto_recorta_a_lista(self):
         resposta = self._abrir(projeto=str(self.projeto.pk))
         self.assertContains(resposta, "Reunir pranchas do AVCB")
         self.assertNotContains(resposta, "Trocar lâmpada do corredor")
+
+    def test_o_operacional_nao_recebe_o_chip_do_projeto(self):
+        # Quem não acompanha projetos não ganha a porta: o clique levaria ao 403
+        # da tela do projeto. A demanda continua na lista.
+        operacional = criar_pessoa("operacional@exemplo.test", "Operação")
+        criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
+        self.client.force_login(operacional)
+        resposta = self._abrir(projeto=str(self.projeto.pk))
+        self.assertContains(resposta, "Reunir pranchas do AVCB")
+        self.assertNotContains(resposta, "Projeto: Regularização do AVCB")
+
+    def test_o_contador_de_obras_segue_a_aba(self):
+        # A porta "De obras" preserva a aba; o número tem que casar com o que
+        # ela mostrará — aberta na operação, encerrada nas concluídas.
+        self.assertEqual(self._abrir().context["contagem_obras"], 1)
+        self.assertEqual(
+            self._abrir(aba="concluidas").context["contagem_obras"], 0
+        )

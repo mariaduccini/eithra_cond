@@ -173,6 +173,13 @@
             {% if demanda.descricao_curta %}
               <div class="eithra-demanda-contexto small text-body-secondary eithra-duas-linhas mt-1" title="{{ demanda.descricao_completa }}">{{ demanda.descricao_curta }}</div>
             {% endif %}
+            {% comment %}O vínculo com um projeto também no cartão: o mesmo chip
+            discreto da tabela, para o celular não perder a porta para a obra.{% endcomment %}
+            {% if demanda.projeto %}
+              <a class="eithra-chip eithra-chip--neutro eithra-demanda-projeto small" href="{{ demanda.projeto.url }}">
+                <i class="bx bx-briefcase-alt-2" aria-hidden="true"></i>Projeto: {{ demanda.projeto.nome }}
+              </a>
+            {% endif %}
             <div class="mt-1 d-flex flex-wrap align-items-center gap-2">
               <span class="badge bg-label-{{ demanda.situacao_tom }}">{{ demanda.situacao_rotulo }}</span>
               {% if demanda.avaliacao_morador %}
