@@ -878,6 +878,16 @@
     .eithra-sim-tirar { position: absolute; top: .35rem; right: .35rem; border: 0; background: none; color: #a0a8b3; font-size: 1.1rem; line-height: 1; }
     @media print { .eithra-sim { display: none !important; } }
     html.eithra-apresentacao .eithra-sim-total strong { font-size: 1.4rem; }
+
+    /* ===== 73 — esclarecimentos na seção 0 ===== */
+    .eithra-esclarecimentos { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: .75rem; margin-top: 1rem; }
+    .eithra-esclarecimento {
+      background: #f7f9fc; border: 1px solid rgba(38, 43, 67, .08); border-left: 4px solid #0f6b65;
+      border-radius: .875rem; padding: .875rem 1rem; font-size: .875rem;
+    }
+    .eithra-esclarecimento-titulo { display: flex; align-items: center; gap: .4rem; font-weight: 700; color: #0f6b65; margin-bottom: .4rem; padding-inline-end: 5.5rem; }
+    .eithra-esclarecimento ul { padding-inline-start: 1.1rem; }
+    .eithra-esclarecimento li + li { margin-top: .2rem; }
   </style>
   <script>
     // Três comportamentos, tudo sem servidor: apresentar a tela seção a seção,

@@ -1,0 +1,28 @@
+{% comment %}
+73 — Esclarecimentos antecipados na seção 0. Visíveis desde o início, cada um
+com olhinho (pode esconder se a Solução responder diferente). Sem nome de
+pessoa, sem unidade. O caixa oficial vem calculado (dinheiro.caixa / dinheiro.mes).
+O cartão do Bradesco traz a posição do extrato de 14/12/2026: depois da reunião,
+este cartão deve ser revisto ou retirado.
+{% endcomment %}
+{% if dinheiro %}
+  <div class="eithra-esclarecimentos">
+    <div class="eithra-esclarecimento" data-eithra-ocultavel="esclarece-portal" data-eithra-oculto-padrao>
+      <div class="eithra-esclarecimento-titulo"><i class="bx bx-info-circle" aria-hidden="true"></i> Os números do portal da Solução</div>
+      <ul class="mb-0">
+        <li>O portal começa em <strong>maio/2026</strong>, quando a Solução assumiu. Janeiro a abril, quando foram pagas as obras da AGE e as bombas, não estão nele.</li>
+        <li>Novembro e dezembro ainda <strong>não estão fechados</strong>: as receitas já entraram e parte das contas ainda não foi lançada.</li>
+        <li>O "saldo" do portal é uma <strong>conta</strong> (caixa de abril + recebido − pago lançado), <strong>não o extrato do banco</strong>.</li>
+        <li>O saldo oficial é o do balancete fechado: <strong>{{ dinheiro.caixa }} em {{ dinheiro.mes }}</strong>. A conciliação conta por conta foi pedida à Solução.</li>
+      </ul>
+    </div>
+    <div class="eithra-esclarecimento" data-eithra-ocultavel="esclarece-bradesco" data-eithra-oculto-padrao>
+      <div class="eithra-esclarecimento-titulo"><i class="bx bxs-bank" aria-hidden="true"></i> A conta antiga no Bradesco</div>
+      <ul class="mb-0">
+        <li>As aplicações do condomínio continuam no Bradesco: <strong>R$ 35,2 mil em 14/12/2026</strong> (extrato do banco).</li>
+        <li>Esse dinheiro <strong>já entra no caixa do balancete</strong> (os cartões CDB e Invest Fácil acima).</li>
+        <li>A conta ainda recebe alguns pagamentos e paga o seguro do prédio. Pedimos à Solução a identificação de cada entrada, a transferência para a conta principal e o encerramento.</li>
+      </ul>
+    </div>
+  </div>
+{% endif %}
