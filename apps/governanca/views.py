@@ -2487,11 +2487,21 @@ def _render_assembleia(request, visiveis, atual):
         linha["nome"] = assembleia_tela.sem_unidade(linha["nome"])
         descricao = (detalhes_dos_projetos.get(str(linha["id"])) or {}).get("descricao") or ""
         linha["dica"] = descricao[:160]
+    from apps.demandas.constants import OrigemDemanda
+
+    ids_dos_pedidos = [pk for pedido in pedidos for pk in pedido.ids]
+    de_morador = {
+        str(pk)
+        for pk in Demanda.objects.filter(pk__in=ids_dos_pedidos)
+        .filter(Q(origem=OrigemDemanda.MORADOR) | Q(solicitante__isnull=False))
+        .values_list("pk", flat=True)
+    }
     pedidos_para_tela = [
         {
             "assunto": pedido.assunto,
             "assunto_tela": assembleia_tela.sem_unidade(pedido.assunto),
             "quantidade": pedido.quantidade,
+            "de_moradores": sum(1 for pk in pedido.ids if str(pk) in de_morador),
             "ids": pedido.ids,
         }
         for pedido in pedidos

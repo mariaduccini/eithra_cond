@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from apps.cadastros.tests.apoio import entrar_como
 from apps.condominios.constants import Papel
+from apps.demandas.models import Demanda
 from apps.governanca.assembleia_tela import plano_em_grupos, sem_unidade, separar_saldos
 from apps.governanca.constants import ClasseProjeto
 from apps.governanca.models import Projeto
@@ -78,3 +79,23 @@ class TelaDaAssembleia70Tests(TestCase):
         self.assertContains(resposta, "data-eithra-pode-escolher")
         self.assertContains(resposta, "Escolher o que mostrar")
         self.assertContains(resposta, 'id="assembleia-taxa"')
+
+    def test_sugestao_da_gestao_entra_sem_o_selo_de_morador(self):
+        # A seção 3 lista o que a gestão marcou para o plano, venha de morador
+        # ou não. Aberta pela gestão (sem solicitante, origem não-morador), a
+        # linha aparece — mas sem o selo "de morador".
+        Demanda.objects.create(
+            condominio=self.condominio,
+            titulo="Revisar o contrato de portaria",
+            criado_por=self.gestao,
+            sugestao_para_plano=True,
+            assunto_do_plano="Contrato de portaria",
+        )
+        conteudo = self._get().content.decode()
+        secao = conteudo.split('id="assembleia-pedidos"', 1)[1].split(
+            "assembleia-decidido", 1
+        )[0]
+        self.assertIn("Sugestões para o plano", secao)
+        self.assertIn("Contrato de portaria", secao)
+        self.assertIn("1 demanda", secao)
+        self.assertNotIn("eithra-chip--teal", secao)

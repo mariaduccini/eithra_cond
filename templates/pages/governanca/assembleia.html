@@ -57,7 +57,7 @@
       <a href="#assembleia-contas">1 · Contas</a>
       <a href="#assembleia-plano">2 · O que fazer</a>
       <a href="#assembleia-predio">Prédio</a>
-      <a href="#assembleia-pedidos">3 · Pedidos</a>
+      <a href="#assembleia-pedidos">3 · Sugestões</a>
       <a href="#assembleia-decidido">4 · Já decidido</a>
       <a href="#assembleia-taxa">5 · Taxa</a>
       <a href="#assembleia-convocacao">6 · Convocação</a>
@@ -149,9 +149,10 @@
 
     {% include "pages/governanca/_assembleia_predio.html" %}
 
-    {# 3. Pedidos dos moradores ainda sem plano #}
-    <section class="eithra-assembleia-secao" id="assembleia-pedidos" data-eithra-secao data-eithra-oculto-padrao {% if not pedidos_sem_plano %}data-eithra-vazia{% endif %} aria-label="Pedidos dos moradores ainda sem plano">
-      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">3</span> Pedidos dos moradores ainda sem plano</h2>
+    {# 3. Sugestões para o plano #}
+    <section class="eithra-assembleia-secao" id="assembleia-pedidos" data-eithra-secao data-eithra-oculto-padrao {% if not pedidos_sem_plano %}data-eithra-vazia{% endif %} aria-label="Sugestões para o plano">
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">3</span> Sugestões para o plano</h2>
+      <p class="text-body-secondary small mb-3">Demandas marcadas para entrar no plano. O selo mostra as que vieram de moradores.</p>
       {% if pedidos_sem_plano %}
         <ul class="eithra-assembleia-grupos list-unstyled mb-0">
           {% for pedido in pedidos_sem_plano %}
@@ -159,7 +160,8 @@
               <div class="eithra-assembleia-grupo-texto">
                 <span class="eithra-assembleia-grupo-assunto">{{ pedido.assunto_tela }}</span>
                 <span class="eithra-assembleia-grupo-contagem">
-                  {{ pedido.quantidade }} pedido{{ pedido.quantidade|pluralize }}
+                  {{ pedido.quantidade }} demanda{{ pedido.quantidade|pluralize }}
+                  {% if pedido.de_moradores %}<span class="eithra-chip eithra-chip--teal ms-1"><i class="bx bx-user" aria-hidden="true"></i>{{ pedido.de_moradores }} de morador{{ pedido.de_moradores|pluralize:"es" }}</span>{% endif %}
                 </span>
               </div>
               {% if pode_operar %}
@@ -182,7 +184,7 @@
           {% endfor %}
         </ul>
       {% else %}
-        <p class="eithra-assembleia-vazio mb-0">Todos os pedidos dos moradores já estão no plano.</p>
+        <p class="eithra-assembleia-vazio mb-0">Todas as sugestões já estão no plano.</p>
       {% endif %}
     </section>
 
