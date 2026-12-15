@@ -1,0 +1,83 @@
+{% comment %}
+83 — As contas mês a mês, na versão dos moradores (apps/governanca/assembleia_mes.py).
+Escolher o mês recarrega a página e volta para esta seção. Sem nome, sem unidade,
+sem histórico do banco: só o grupo do balancete.
+{% endcomment %}
+{% if mes_a_mes %}
+<div class="eithra-prestacao" id="assembleia-mes" data-eithra-ocultavel="mes-a-mes">
+  <div class="eithra-prestacao-cabeca">
+    <div>
+      <div class="eithra-prestacao-titulo"><i class="bx bx-calendar" aria-hidden="true"></i> Contas · {{ mes_a_mes.titulo }}</div>
+      <div class="eithra-prestacao-fonte">{{ mes_a_mes.periodo }} · versão dos moradores</div>
+    </div>
+    <form method="get" action="#assembleia-mes" class="eithra-mes-filtro">
+      <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+      {% if prazo %}<input type="hidden" name="prazo" value="{{ prazo }}">{% endif %}
+      <label class="visually-hidden" for="eithra-mes-escolha">Mês</label>
+      <select id="eithra-mes-escolha" name="mes" class="form-select form-select-sm" onchange="this.form.submit()">
+        {% for opcao in mes_a_mes.opcoes %}
+          <option value="{{ opcao.valor }}"{% if opcao.valor == mes_a_mes.escolha %} selected{% endif %}>{{ opcao.rotulo }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button type="submit" class="btn btn-sm btn-label-secondary">Ver</button></noscript>
+    </form>
+  </div>
+
+  <div class="eithra-prestacao-fluxo">
+    <div class="eithra-prestacao-passo"><span>{{ mes_a_mes.inicio_rotulo }}</span><strong>{{ mes_a_mes.saldo_inicial }}</strong></div>
+    <div class="eithra-prestacao-sinal" aria-hidden="true">+</div>
+    <div class="eithra-prestacao-passo eithra-prestacao-passo--entra"><span>Entrou</span><strong>{{ mes_a_mes.entrou }}</strong>{% if mes_a_mes.entrou_mes %}<small>{{ mes_a_mes.entrou_mes }}/mês</small>{% endif %}</div>
+    <div class="eithra-prestacao-sinal" aria-hidden="true">−</div>
+    <div class="eithra-prestacao-passo eithra-prestacao-passo--sai"><span>Saiu</span><strong>{{ mes_a_mes.saiu }}</strong>{% if mes_a_mes.saiu_mes %}<small>{{ mes_a_mes.saiu_mes }}/mês</small>{% endif %}</div>
+    <div class="eithra-prestacao-sinal" aria-hidden="true">=</div>
+    <div class="eithra-prestacao-passo eithra-prestacao-passo--final"><span>{{ mes_a_mes.fim_rotulo }}</span><strong>{{ mes_a_mes.saldo_final }}</strong><small>resultado {{ mes_a_mes.resultado }}</small></div>
+  </div>
+
+  <div class="eithra-prestacao-duas{% if not mes_a_mes.de_onde %} eithra-prestacao-duas--uma{% endif %}">
+    {% if mes_a_mes.de_onde %}
+      <div>
+        <h3 class="eithra-prestacao-sub">De onde veio</h3>
+        <ul class="eithra-prestacao-barras list-unstyled mb-0">
+          {% for linha in mes_a_mes.de_onde %}
+            <li><span>{{ linha.nome }}</span><span class="eithra-pb"><span style="width:{{ linha.largura|stringformat:'s' }}%"></span></span><strong>{{ linha.valor }}</strong></li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    <div>
+      <h3 class="eithra-prestacao-sub">Para onde foi</h3>
+      {% if mes_a_mes.para_onde %}
+        <ul class="eithra-prestacao-barras eithra-prestacao-barras--sai list-unstyled mb-0">
+          {% for linha in mes_a_mes.para_onde %}
+            <li>
+              {% if linha.grupos %}
+                <details class="eithra-mes-grupos">
+                  <summary>{{ linha.nome }}</summary>
+                  <ul class="list-unstyled mb-0">
+                    {% for grupo in linha.grupos %}<li><span>{{ grupo.nome }}</span><strong>{{ grupo.valor }}</strong></li>{% endfor %}
+                  </ul>
+                </details>
+              {% else %}
+                <span>{{ linha.nome }}</span>
+              {% endif %}
+              <span class="eithra-pb"><span style="width:{{ linha.largura|stringformat:'s' }}%"></span></span><strong>{{ linha.valor }}</strong>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="small text-body-secondary mb-0">Sem despesas por categoria neste período.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if mes_a_mes.contas %}
+    <div class="eithra-prestacao-contas">
+      <span class="eithra-prestacao-sub mb-0">Onde estava o dinheiro no fim de {{ mes_a_mes.fim_mes }}:</span>
+      {% for conta in mes_a_mes.contas %}<span{% if conta.negativo %} class="text-danger"{% endif %}>{{ conta.nome }} {{ conta.valor }}</span>{% endfor %}
+    </div>
+  {% endif %}
+  {% if mes_a_mes.faltou_numero %}
+    <p class="small text-body-secondary mt-2 mb-0">Algum balancete do período está sem o total de receitas ou de despesas: a soma pode estar incompleta.</p>
+  {% endif %}
+</div>
+{% endif %}

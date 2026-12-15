@@ -52,6 +52,7 @@ from . import (
     arquivos,
     assembleia,
     assembleia_dinheiro,
+    assembleia_mes,
     atas,
     convencao,
     importacao,
@@ -2514,11 +2515,20 @@ def _render_assembleia(request, visiveis, atual):
         logging.getLogger(__name__).exception("assembleia: prédio hoje falhou")
         predio_hoje = None
 
+    try:
+        mes_a_mes = assembleia_mes.visao(atual, request.GET.get("mes"))
+    except Exception:  # o mês a mês nunca derruba a assembleia
+        import logging
+
+        logging.getLogger(__name__).exception("assembleia: mês a mês falhou")
+        mes_a_mes = None
+
     contexto = {
         **_base_dos_projetos(visiveis, atual),
         "pode_operar": pode_operar(request.user, atual),
         "base": base,
         "dinheiro": assembleia_tela.separar_saldos(assembleia_dinheiro.onde_esta_o_dinheiro(atual)),
+        "mes_a_mes": mes_a_mes,
         "pauta": list(ItemDePauta.objects.filter(condominio=atual, ativo=True).order_by("ordem", "criado_em")),
         "pauta_fora": list(ItemDePauta.objects.filter(condominio=atual, ativo=False).order_by("-atualizado_em")),
         "contas": _contas_para_tela(base),

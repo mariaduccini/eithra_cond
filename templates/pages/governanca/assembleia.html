@@ -944,6 +944,15 @@
     .eithra-pb span { display: block; height: 100%; background: #0f6b65; border-radius: 99px; }
     .eithra-prestacao-barras--sai .eithra-pb span { background: #8592a3; }
     .eithra-prestacao-contas { display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: center; margin-top: .875rem; font-size: .78rem; color: #5d6b79; }
+    .eithra-prestacao-cabeca { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    .eithra-mes-filtro { display: flex; gap: .4rem; align-items: center; }
+    .eithra-mes-filtro .form-select { min-width: 13rem; }
+    .eithra-prestacao-duas--uma { grid-template-columns: 1fr; }
+    .eithra-mes-grupos summary { cursor: pointer; list-style: none; }
+    .eithra-mes-grupos summary::-webkit-details-marker { display: none; }
+    .eithra-mes-grupos summary::before { content: "▸ "; color: #a0a8b3; }
+    .eithra-mes-grupos[open] summary::before { content: "▾ "; }
+    .eithra-mes-grupos ul li { display: flex; justify-content: space-between; gap: .75rem; grid-template-columns: none; font-size: .72rem; color: #5d6b79; padding: .1rem 0 .1rem .9rem; }
     @media (max-width: 767.98px) { .eithra-prestacao-duas { grid-template-columns: 1fr; } .eithra-prestacao-sinal { display: none; } }
   </style>
   <script>
