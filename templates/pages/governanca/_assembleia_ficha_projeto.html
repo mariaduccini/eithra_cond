@@ -5,8 +5,8 @@ Só leitura. Sem observação interna, sem responsável, sem apartamento, sem bo
 <div class="eithra-ficha">
   <div class="eithra-ficha-topo">
     <span class="eithra-ficha-chip">{{ ficha.situacao }}</span>
-    {% if ficha.codigo %}<span class="eithra-ficha-codigo">{{ ficha.codigo }}</span>{% endif %}
-    {% if ficha.periodo %}<span class="eithra-ficha-codigo"><i class="bx bx-calendar" aria-hidden="true"></i> {{ ficha.periodo }}</span>{% endif %}
+    {% if ficha.codigo %}<span class="eithra-fx-meta">{{ ficha.codigo }}</span>{% endif %}
+    {% if ficha.periodo %}<span class="eithra-fx-meta"><i class="bx bx-calendar" aria-hidden="true"></i> {{ ficha.periodo }}</span>{% endif %}
   </div>
   {% if ficha.descricao %}<p class="eithra-ficha-descricao">{{ ficha.descricao|linebreaksbr }}</p>{% endif %}
 
@@ -31,15 +31,16 @@ Só leitura. Sem observação interna, sem responsável, sem apartamento, sem bo
           <div class="eithra-ficha-etapa">
             <i class="bx {% if etapa.feita %}bx-check-circle{% else %}bx-radio-circle{% endif %}" aria-hidden="true"></i>
             <strong>{{ etapa.nome }}</strong>
-            {% if etapa.situacao %}<span class="eithra-ficha-codigo">{{ etapa.situacao }}</span>{% endif %}
-            {% if etapa.pago != "—" %}<span class="eithra-ficha-pago">pago {{ etapa.pago }}</span>{% endif %}
+            {% if etapa.situacao %}<span class="eithra-fx-meta">{{ etapa.situacao }}</span>{% endif %}
+            <span class="eithra-fx-valores">{% if etapa.valor != "—" %}<span>{{ etapa.valor }}</span>{% endif %}{% if etapa.pago != "—" %}<span class="eithra-ficha-pago">pago {{ etapa.pago }}</span>{% endif %}</span>
           </div>
           {% if etapa.entregas %}
             <ul class="list-unstyled mb-0">
               {% for entrega in etapa.entregas %}
                 <li class="{% if entrega.feita %}is-feita{% endif %}">
                   <i class="bx {% if entrega.feita %}bx-check{% else %}bx-minus{% endif %}" aria-hidden="true"></i>
-                  {{ entrega.nome }} <span class="eithra-ficha-codigo">{{ entrega.situacao }}</span>
+                  <span class="eithra-fx-nome">{{ entrega.nome }} <span class="eithra-fx-meta">{{ entrega.situacao }}</span></span>
+                  <span class="eithra-fx-valores">{% if entrega.valor != "—" %}<span>{{ entrega.valor }}</span>{% endif %}{% if entrega.pago != "—" %}<span class="eithra-ficha-pago">pago {{ entrega.pago }}</span>{% endif %}</span>
                 </li>
               {% endfor %}
             </ul>

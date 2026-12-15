@@ -60,21 +60,32 @@ def ficha(projeto) -> dict:
         else:
             soltas.append(item)
 
+    def _valor(item) -> Decimal:
+        """O valor da linha: o contratado; sem contratado, o previsto."""
+        if item.valor_contratado is not None:
+            return item.valor_contratado
+        return item.valor_previsto or ZERO
+
     def _entrega(item) -> dict:
         return {
             "nome": sem_unidade(item.nome),
             "situacao": item.get_status_display(),
             "feita": item.status == StatusProjeto.CONCLUIDO,
             "cancelada": item.status == StatusProjeto.CANCELADO,
+            "valor": _moeda(_valor(item)),
+            "pago": _moeda(_pago_do_item(item)),
         }
 
     linhas_de_etapa = []
     for etapa in etapas:
         entregas = [e for e in entregas_por_etapa.get(etapa.pk, []) if e.status != StatusProjeto.CANCELADO]
+        subtotal = _valor(etapa) if etapa.valor_contratado is not None or etapa.valor_previsto is not None else ZERO
+        subtotal += sum((_valor(e) for e in entregas), ZERO)
         linhas_de_etapa.append({
             "nome": sem_unidade(etapa.nome),
             "situacao": etapa.get_status_display(),
             "feita": etapa.status == StatusProjeto.CONCLUIDO,
+            "valor": _moeda(subtotal),
             "pago": _moeda(_pago_do_item(etapa)),
             "entregas": [_entrega(e) for e in entregas],
         })
@@ -83,6 +94,7 @@ def ficha(projeto) -> dict:
             "nome": "Outros itens",
             "situacao": "",
             "feita": False,
+            "valor": _moeda(sum((_valor(e) for e in soltas if e.status != StatusProjeto.CANCELADO), ZERO)),
             "pago": "—",
             "entregas": [_entrega(e) for e in soltas if e.status != StatusProjeto.CANCELADO],
         })

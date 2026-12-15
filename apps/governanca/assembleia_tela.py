@@ -85,6 +85,30 @@ SIGLA = {"cobertura": "Cob.", "duplex": "9º–16º", "baixos": "1º–8º", "pl
          "g1": "G1", "g2": "G2", "g3": "G3", "g4": "G4", PREDIO: "Todo"}
 
 
+def _sem_criticidade(leitura) -> None:
+    """Na assembleia ninguém vê "urgente": todo nível com pendência fica no mesmo tom.
+
+    Quem escolhe o que é prioridade são os moradores. O desenho perde o vermelho
+    (ponto, destaque e selo) e o selo diz só quantas pendências há.
+    """
+    from apps.core.predio import ATENCAO, OK
+    from apps.core.predio_desenho import ABERTA, selo
+
+    for nivel in leitura.lista:
+        agora = nivel.get("agora") or []
+        nivel["status"] = ATENCAO if agora else OK
+        for item in agora:
+            item["tom"] = ABERTA
+        if nivel.get("andares_tom"):
+            nivel["andares_tom"] = {andar: ABERTA for andar in nivel["andares_tom"]}
+        antigo = nivel.get("selo")
+        if antigo:
+            novo = selo(0, len(agora)) if agora else None
+            if novo is not None:
+                novo["y"] = antigo.get("y")
+            nivel["selo"] = novo
+
+
 def predio_para_assembleia(condominio, leitura=None) -> dict:
     """Os níveis com pendência aberta, para a seção "O prédio hoje".
 
@@ -99,6 +123,8 @@ def predio_para_assembleia(condominio, leitura=None) -> dict:
 
         leitura = niveis_do_predio(condominio)
         preparar_para_o_desenho(leitura, condominio)
+
+    _sem_criticidade(leitura)
 
     pks = {d["pk"] for nivel in leitura.lista for d in nivel.get("agora") or nivel["demandas"]}
     tipo_por_pk = dict(
@@ -122,19 +148,18 @@ def predio_para_assembleia(condominio, leitura=None) -> dict:
             "titulo": nivel["titulo"],
             "andares": andares,
             "quantidade": len(demandas),
-            "urgentes": urgentes,
-            "tom": "urgente" if urgentes else "atencao",
+            "urgentes": 0,
+            "tom": "atencao",
             "tipos": " · ".join(tipos),
             "itens": [
                 {
                     "pk": str(d["pk"]),
                     "titulo": sem_unidade(d.get("titulo") or ""),
-                    "urgente": d.get("tom") == URGENTE,
                 }
                 for d in demandas
             ],
         })
-    linhas.sort(key=lambda l: (l["tom"] != "urgente", _ORDEM.get(l["chave"], 99)))
+    linhas.sort(key=lambda l: _ORDEM.get(l["chave"], 99))
 
     parados = [{"sinal": item["sinal"], "titulo": "Fechada"} for item in fora_de_uso(condominio) if item["sinal"] == "piscina"]
     return {

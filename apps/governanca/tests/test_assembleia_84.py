@@ -17,7 +17,7 @@ class PendenciasDoNivelTests(TestCase):
     def setUp(self):
         self.condominio = criar_condominio("Alpha")
 
-    def test_itens_saem_sem_unidade_e_com_urgencia(self):
+    def test_itens_saem_sem_unidade_e_sem_criticidade(self):
         leitura = SimpleNamespace(niveis={}, lista=[{
             "chave": "g1",
             "titulo": "Garagem G1",
@@ -31,9 +31,24 @@ class PendenciasDoNivelTests(TestCase):
         itens = dados["linhas"][0]["itens"]
         self.assertEqual(len(itens), 2)
         self.assertNotIn("301", itens[0]["titulo"])
-        self.assertTrue(itens[0]["urgente"])
-        self.assertFalse(itens[1]["urgente"])
+        self.assertNotIn("urgente", itens[0])
         self.assertIsInstance(itens[0]["pk"], str)
+        self.assertEqual(dados["linhas"][0]["tom"], "atencao")
+        self.assertEqual(dados["linhas"][0]["urgentes"], 0)
+
+    def test_desenho_perde_o_vermelho(self):
+        nivel = {
+            "chave": "g1", "titulo": "Garagem G1", "demandas": [], "status": URGENTE,
+            "andares_tom": {}, "selo": {"tom": URGENTE, "texto": "2 urgentes", "y": 40},
+            "agora": [{"pk": uuid.uuid4(), "titulo": "A", "tom": URGENTE},
+                      {"pk": uuid.uuid4(), "titulo": "B", "tom": URGENTE}],
+        }
+        leitura = SimpleNamespace(niveis={"g1": nivel}, lista=[nivel])
+        predio_para_assembleia(self.condominio, leitura)
+        self.assertNotEqual(nivel["status"], URGENTE)
+        self.assertNotEqual(nivel["selo"]["tom"], URGENTE)
+        self.assertNotIn("urgente", nivel["selo"]["texto"])
+        self.assertEqual(nivel["selo"]["y"], 40)
 
 
 class SecaoDoisTests(TestCase):

@@ -4,6 +4,7 @@ de cada nível. Clicar num nível (no desenho ou na lista) abre as pendências d
 A estrela marca o que os moradores sinalizarem: fica só neste navegador
 (eithra-assembleia-pendencias.js), não é votação e não grava nada no sistema.
 Títulos sempre por sem_unidade; nunca nome, unidade ou responsável.
+Sem criticidade: nada de urgente, vermelho ou ordem por gravidade — quem escolhe são os moradores.
 Os projetos já em estudo continuam aqui, escondidos por padrão no olhinho.
 {% endcomment %}
 <section class="eithra-assembleia-secao" id="assembleia-plano" data-eithra-secao aria-label="O que precisa ser feito">
@@ -30,10 +31,10 @@ Os projetos já em estudo continuam aqui, escondidos por padrão no olhinho.
         {% for linha in predio_hoje.linhas %}
           <details class="eithra-pend-nivel" data-nivel="{{ linha.chave }}">
             <summary class="eithra-predio-nivel-cartao">
-              <span class="eithra-predio-sigla eithra-predio-sigla--{{ linha.tom }}">{{ linha.sigla }}</span>
+              <span class="eithra-predio-sigla eithra-predio-sigla--neutra">{{ linha.sigla }}</span>
               <span>
                 <span class="eithra-predio-nivel-titulo">
-                  {{ linha.quantidade }} pendência{{ linha.quantidade|pluralize }}{% if linha.urgentes %} · {{ linha.urgentes }} urgente{{ linha.urgentes|pluralize }}{% endif %}
+                  {{ linha.quantidade }} pendência{{ linha.quantidade|pluralize }}
                   <span class="eithra-pend-marcadas" data-eithra-sinal-nivel hidden></span>
                 </span>
                 <span class="eithra-predio-nivel-sub">{{ linha.titulo }}{% if linha.andares %} · {{ linha.andares }}{% endif %} · {{ linha.tipos }}</span>
@@ -46,7 +47,6 @@ Os projetos já em estudo continuam aqui, escondidos por padrão no olhinho.
                     <i class="bx bx-star" aria-hidden="true"></i>
                   </button>
                   <span class="eithra-pend-texto">{{ item.titulo }}</span>
-                  {% if item.urgente %}<span class="eithra-pend-urgente">urgente</span>{% endif %}
                 </li>
               {% endfor %}
             </ul>
