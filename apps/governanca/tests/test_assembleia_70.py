@@ -75,7 +75,7 @@ class TelaDaAssembleia70Tests(TestCase):
 
     def test_predio_hoje_e_escolher_aparecem_para_a_gestao(self):
         resposta = self._get()
-        self.assertContains(resposta, "O prédio hoje")
+        self.assertContains(resposta, "data-eithra-pendencias")
         self.assertContains(resposta, "data-eithra-pode-escolher")
         self.assertContains(resposta, "Escolher o que mostrar")
         self.assertContains(resposta, 'id="assembleia-taxa"')

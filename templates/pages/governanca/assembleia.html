@@ -133,21 +133,8 @@
       {% endif %}
     </section>
 
-    {# 2. O que precisa ser feito #}
-    <section class="eithra-assembleia-secao" id="assembleia-plano" data-eithra-secao aria-label="O que precisa ser feito">
-      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">2</span> O que precisa ser feito</h2>
-      {% if linhas_do_plano %}
-        {% include "pages/governanca/_assembleia_plano_cartoes.html" %}
-        {% if aviso_sem_valor %}
-          <p class="eithra-assembleia-nota mb-0">{{ aviso_sem_valor }}</p>
-        {% endif %}
-      {% else %}
-        <p class="eithra-assembleia-vazio mb-0">Nada no plano ainda.</p>
-      {% endif %}
-      {% if pode_operar %}{% include "pages/governanca/_assembleia_simular.html" %}{% endif %}
-    </section>
-
-    {% include "pages/governanca/_assembleia_predio.html" %}
+    {# 2. O que precisa ser feito — o prédio com as pendências (84) #}
+    {% include "pages/governanca/_assembleia_o_que_fazer.html" %}
 
     {# 3. Sugestões para o plano #}
     <section class="eithra-assembleia-secao" id="assembleia-pedidos" data-eithra-secao data-eithra-oculto-padrao {% if not pedidos_sem_plano %}data-eithra-vazia{% endif %} aria-label="Sugestões para o plano">
@@ -843,6 +830,27 @@
     .eithra-predio-sigla { min-width: 3.25rem; text-align: center; border-radius: .625rem; padding: .35rem .25rem; font-weight: 700; font-size: .8125rem; }
     .eithra-predio-sigla--urgente { background: rgba(232, 52, 78, .12); color: #d0334a; }
     .eithra-predio-sigla--atencao { background: #fff4dc; color: #b07a00; }
+    /* 84 — seção 2: prédio + pendências por nível + estrela */
+    .eithra-pendencias .eithra-assembleia-predio-desenho [data-nivel] { cursor: pointer; transition: opacity .2s; }
+    .eithra-pendencias .eithra-assembleia-predio-desenho.tem-ativo [data-nivel]:not(.eithra-nivel-ativo) { opacity: .45; }
+    .eithra-pendencias .eithra-nivel-ativo { filter: drop-shadow(0 0 3px #7c3aed) drop-shadow(0 0 6px rgba(124, 58, 237, .6)); }
+    .eithra-sinal-barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; font-size: .85rem; padding: .25rem 0 .5rem; }
+    .eithra-sinal-barra .bxs-star { color: #e6a700; }
+    .eithra-sinal-acoes { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .eithra-pend-nivel > summary { cursor: pointer; list-style: none; }
+    .eithra-pend-nivel > summary::-webkit-details-marker { display: none; }
+    .eithra-pend-nivel[open] > summary { border-color: #7c3aed; box-shadow: 0 0 0 2px rgba(124, 58, 237, .12); }
+    .eithra-pend-marcadas { margin-left: .4rem; font-size: .75rem; color: #b07a00; font-weight: 700; }
+    .eithra-pend-itens { padding: .35rem .25rem .5rem 4rem; display: grid; gap: .2rem; }
+    .eithra-pend-item { display: flex; align-items: center; gap: .5rem; font-size: .875rem; }
+    .eithra-sinal { border: 0; background: transparent; padding: .15rem; line-height: 1; font-size: 1.15rem; color: #a0a8b3; cursor: pointer; border-radius: .4rem; }
+    .eithra-sinal:hover, .eithra-sinal:focus-visible { color: #e6a700; background: #fff7e0; }
+    .eithra-sinal.is-ligado { color: #e6a700; }
+    .eithra-pend-item.is-sinalizado .eithra-pend-texto { font-weight: 600; }
+    .eithra-pend-urgente { font-size: .7rem; font-weight: 700; color: #d0334a; background: rgba(232, 52, 78, .1); border-radius: 99px; padding: .05rem .45rem; }
+    .eithra-pendencias.so-sinalizados .eithra-pend-nivel:not(.tem-sinalizado),
+    .eithra-pendencias.so-sinalizados .eithra-pend-item:not(.is-sinalizado),
+    .eithra-pendencias.so-sinalizados .eithra-predio-tudo-ok { display: none; }
     .eithra-predio-nivel-titulo { font-weight: 600; font-size: .9rem; }
     .eithra-predio-nivel-sub { font-size: .78rem; color: #8592a3; }
     .eithra-predio-tudo-ok { display: flex; gap: .5rem; align-items: center; color: #0f6b65; font-size: .85rem; background: #eef8f6; border-radius: .75rem; padding: .55rem .875rem; }
@@ -1070,4 +1078,5 @@
   </script>
   <script src="{% static 'js/eithra-assembleia-mostrar.js' %}"></script>
   <script src="{% static 'js/eithra-assembleia-simular.js' %}"></script>
+  <script src="{% static 'js/eithra-assembleia-pendencias.js' %}"></script>
 {% endblock %}

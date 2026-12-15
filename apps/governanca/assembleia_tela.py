@@ -125,6 +125,14 @@ def predio_para_assembleia(condominio, leitura=None) -> dict:
             "urgentes": urgentes,
             "tom": "urgente" if urgentes else "atencao",
             "tipos": " · ".join(tipos),
+            "itens": [
+                {
+                    "pk": str(d["pk"]),
+                    "titulo": sem_unidade(d.get("titulo") or ""),
+                    "urgente": d.get("tom") == URGENTE,
+                }
+                for d in demandas
+            ],
         })
     linhas.sort(key=lambda l: (l["tom"] != "urgente", _ORDEM.get(l["chave"], 99)))
 

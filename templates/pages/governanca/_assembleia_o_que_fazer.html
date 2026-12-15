@@ -1,0 +1,79 @@
+{% comment %}
+84 — Seção 2 "O que precisa ser feito": o prédio desenhado e, ao lado, as pendências
+de cada nível. Clicar num nível (no desenho ou na lista) abre as pendências dele.
+A estrela marca o que os moradores sinalizarem: fica só neste navegador
+(eithra-assembleia-pendencias.js), não é votação e não grava nada no sistema.
+Títulos sempre por sem_unidade; nunca nome, unidade ou responsável.
+Os projetos já em estudo continuam aqui, escondidos por padrão no olhinho.
+{% endcomment %}
+<section class="eithra-assembleia-secao" id="assembleia-plano" data-eithra-secao aria-label="O que precisa ser feito">
+  <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">2</span> O que precisa ser feito</h2>
+
+  {% if predio_hoje %}
+    <div class="eithra-assembleia-predio eithra-pendencias" data-eithra-pendencias data-eithra-condominio="{{ condominio_atual.pk }}">
+      <div class="eithra-predio-desenho eithra-assembleia-predio-desenho">
+        {% with niveis=predio_hoje.niveis niveis_lista=predio_hoje.niveis_lista fora_de_uso=predio_hoje.fora_de_uso sinais_acesos=predio_hoje.sinais_acesos %}
+          {% include "pages/predio/_predio_ilustrado.svg" %}
+        {% endwith %}
+      </div>
+
+      <div class="eithra-assembleia-predio-lista">
+        <div class="eithra-sinal-barra">
+          <span><i class="bx bxs-star" aria-hidden="true"></i> <strong data-eithra-sinal-total>0</strong> sinalizado(s) pelos moradores</span>
+          <span class="eithra-sinal-acoes">
+            <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-sinal-ver aria-pressed="false">Ver só sinalizados</button>
+            <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-sinal-copiar>Copiar lista</button>
+            <button type="button" class="btn btn-sm btn-label-secondary" data-eithra-sinal-limpar>Limpar</button>
+          </span>
+        </div>
+
+        {% for linha in predio_hoje.linhas %}
+          <details class="eithra-pend-nivel" data-nivel="{{ linha.chave }}">
+            <summary class="eithra-predio-nivel-cartao">
+              <span class="eithra-predio-sigla eithra-predio-sigla--{{ linha.tom }}">{{ linha.sigla }}</span>
+              <span>
+                <span class="eithra-predio-nivel-titulo">
+                  {{ linha.quantidade }} pendência{{ linha.quantidade|pluralize }}{% if linha.urgentes %} · {{ linha.urgentes }} urgente{{ linha.urgentes|pluralize }}{% endif %}
+                  <span class="eithra-pend-marcadas" data-eithra-sinal-nivel hidden></span>
+                </span>
+                <span class="eithra-predio-nivel-sub">{{ linha.titulo }}{% if linha.andares %} · {{ linha.andares }}{% endif %} · {{ linha.tipos }}</span>
+              </span>
+            </summary>
+            <ul class="eithra-pend-itens list-unstyled mb-0">
+              {% for item in linha.itens %}
+                <li class="eithra-pend-item" data-eithra-item="{{ item.pk }}">
+                  <button type="button" class="eithra-sinal" data-eithra-sinal="{{ item.pk }}" data-titulo="{{ item.titulo }}" data-nivel-titulo="{{ linha.titulo }}" aria-pressed="false" title="Sinalizar para o plano de 2027" aria-label="Sinalizar: {{ item.titulo }}">
+                    <i class="bx bx-star" aria-hidden="true"></i>
+                  </button>
+                  <span class="eithra-pend-texto">{{ item.titulo }}</span>
+                  {% if item.urgente %}<span class="eithra-pend-urgente">urgente</span>{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </details>
+        {% empty %}
+          <div class="eithra-predio-tudo-ok"><i class="bx bx-check-circle" aria-hidden="true"></i> Nenhuma pendência aberta no prédio.</div>
+        {% endfor %}
+        {% if predio_hoje.linhas %}
+          <div class="eithra-predio-tudo-ok"><i class="bx bx-check-circle" aria-hidden="true"></i> Os outros andares e áreas estão sem pendência aberta.</div>
+        {% endif %}
+      </div>
+    </div>
+    <p class="eithra-assembleia-nota mb-0">Toque num andar ou área para ver as pendências. A estrela marca o que os moradores sinalizarem: é a lista para estudar o plano de 2027, não é votação.</p>
+  {% else %}
+    <p class="text-body-secondary mb-0">Sem leitura do prédio.</p>
+  {% endif %}
+
+  <div class="mt-4" data-eithra-ocultavel="projetos-em-estudo" data-eithra-oculto-padrao>
+    <h3 class="eithra-prestacao-sub">Projetos já em estudo</h3>
+    {% if linhas_do_plano %}
+      {% include "pages/governanca/_assembleia_plano_cartoes.html" %}
+      {% if aviso_sem_valor %}
+        <p class="eithra-assembleia-nota mb-0">{{ aviso_sem_valor }}</p>
+      {% endif %}
+    {% else %}
+      <p class="eithra-assembleia-vazio mb-0">Nada no plano ainda.</p>
+    {% endif %}
+    {% if pode_operar %}{% include "pages/governanca/_assembleia_simular.html" %}{% endif %}
+  </div>
+</section>
