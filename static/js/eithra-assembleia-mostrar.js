@@ -28,10 +28,14 @@
       return;
     }
 
-    var chave = "eithra-assembleia-oculto:" + (raiz.getAttribute("data-eithra-condominio") || "");
+    // A chave leva versão: quando os padrões mudam, a escolha antiga guardada no
+    // navegador não pode continuar mandando na tela.
+    var chave = "eithra-assembleia-oculto:v2:" + (raiz.getAttribute("data-eithra-condominio") || "");
     var alvos = [];
 
-    raiz.querySelectorAll("[data-eithra-secao]:not([data-eithra-privado])").forEach(function (secao) {
+    // A seção privada (convocação) também ganha olhinho: ela nunca entra no
+    // telão, mas some e volta nesta tela como as outras.
+    raiz.querySelectorAll("[data-eithra-secao]").forEach(function (secao) {
       if (secao.id && !secao.hasAttribute("data-eithra-vazia")) {
         secao.setAttribute("data-eithra-ocultavel", secao.id);
       }
