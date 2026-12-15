@@ -10,11 +10,11 @@ sem histórico do banco: só o grupo do balancete.
       <div class="eithra-prestacao-titulo"><i class="bx bx-calendar" aria-hidden="true"></i> Contas · {{ mes_a_mes.titulo }}</div>
       <div class="eithra-prestacao-fonte">{{ mes_a_mes.periodo }} · versão dos moradores</div>
     </div>
-    <form method="get" action="#assembleia-mes" class="eithra-mes-filtro">
+    <form method="get" action="#assembleia-mes" class="eithra-mes-filtro" data-eithra-processando="Abrindo as contas do mês…">
       <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
       {% if prazo %}<input type="hidden" name="prazo" value="{{ prazo }}">{% endif %}
       <label class="visually-hidden" for="eithra-mes-escolha">Mês</label>
-      <select id="eithra-mes-escolha" name="mes" class="form-select form-select-sm" onchange="this.form.submit()">
+      <select id="eithra-mes-escolha" name="mes" class="form-select form-select-sm" onchange="if (this.form.requestSubmit) { this.form.requestSubmit(); } else { this.form.submit(); }">
         {% for opcao in mes_a_mes.opcoes %}
           <option value="{{ opcao.valor }}"{% if opcao.valor == mes_a_mes.escolha %} selected{% endif %}>{{ opcao.rotulo }}</option>
         {% endfor %}

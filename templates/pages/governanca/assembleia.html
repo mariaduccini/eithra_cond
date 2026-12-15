@@ -224,6 +224,7 @@
           <a
             href="?condominio={{ condominio_atual.pk }}&prazo={{ opcao }}"
             class="btn btn-sm {% if opcao == prazo %}btn-primary{% else %}btn-label-secondary{% endif %}"
+            data-eithra-processando="Recalculando…"
             {% if opcao == prazo %}aria-current="true"{% endif %}>
             {{ opcao }} meses
           </a>

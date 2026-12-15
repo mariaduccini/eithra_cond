@@ -167,14 +167,40 @@
     }, 0);
   });
 
+  function linkQueNavega(el) {
+    if (!el || el.tagName !== "A") return false;
+    var href = el.getAttribute("href") || "";
+    if (!href || href.charAt(0) === "#" || href.toLowerCase().indexOf("javascript:") === 0) return false;
+    if (el.hasAttribute("data-bs-toggle") || el.hasAttribute("data-eithra-sem-espera")) return false;
+    try {
+      var destino = new URL(el.href, window.location.href);
+      if (destino.origin !== window.location.origin) return false;
+      // Mesmo endereço, só com âncora diferente: não navega.
+      if (destino.pathname === window.location.pathname && destino.search === window.location.search && destino.hash) return false;
+    } catch (erro) {
+      return false;
+    }
+    return true;
+  }
+
   document.addEventListener("click", function (evento) {
     // Só links que navegam. Botão que chama fetch usa EithraProcessando.durante().
-    var el = evento.target.closest && evento.target.closest("a[data-eithra-processando]");
+    if (!evento.target.closest) return;
+    var el = evento.target.closest("a[data-eithra-processando]");
+    var mensagem = el ? el.getAttribute("data-eithra-processando") : "";
+    if (!el && document.documentElement.classList.contains("eithra-modo-reuniao")) {
+      // 88 — no modo reunião, todo link interno avisa que está abrindo.
+      var link = evento.target.closest("a[href]");
+      if (linkQueNavega(link)) {
+        el = link;
+        mensagem = "Abrindo…";
+      }
+    }
     if (!el) return;
     if (ehDownload(el) || el.getAttribute("target") === "_blank") return;
     if (evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.button !== 0) return;
     setTimeout(function () {
-      if (!evento.defaultPrevented) mostrar(el.getAttribute("data-eithra-processando"), ATRASO_MS);
+      if (!evento.defaultPrevented) mostrar(mensagem, ATRASO_MS);
     }, 0);
   });
 
