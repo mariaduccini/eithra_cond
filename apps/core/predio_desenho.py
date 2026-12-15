@@ -82,7 +82,7 @@ def preparar_para_o_desenho(leitura, condominio, hoje=None) -> int:
     extras = {}
     if pks:
         for linha in Demanda.objects.filter(pk__in=pks).values(
-            "pk", "criado_em", "prazo", "local__nome", "responsavel__full_name"
+            "pk", "criado_em", "prazo", "local__nome"
         ):
             extras[linha["pk"]] = linha
 
@@ -105,7 +105,6 @@ def preparar_para_o_desenho(leitura, condominio, hoje=None) -> int:
             extra = extras.get(item["pk"], {})
             criado = extra.get("criado_em")
             prazo = extra.get("prazo")
-            nome = (extra.get("responsavel__full_name") or "").split()
             agora.append(
                 {
                     **item,
@@ -114,7 +113,6 @@ def preparar_para_o_desenho(leitura, condominio, hoje=None) -> int:
                     "dias": (hoje - timezone.localtime(criado).date()).days if criado else None,
                     "prazo": prazo,
                     "prazo_vencido": bool(prazo and prazo < hoje),
-                    "responsavel": nome[0] if nome else "",
                 }
             )
         agora.sort(key=lambda d: (d["tom"] != URGENTE, not d["prazo_vencido"], -(d["dias"] or 0)))

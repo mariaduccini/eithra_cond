@@ -123,7 +123,6 @@ na página, e o toque é instantâneo.
                 {% if demanda.onde %}<span>{{ demanda.onde }}</span>{% endif %}
                 {% if demanda.dias is not None %}<span>{% if demanda.dias == 0 %}aberta hoje{% else %}aberta há {{ demanda.dias }} dia{{ demanda.dias|pluralize }}{% endif %}</span>{% endif %}
                 {% if demanda.prazo %}<span{% if demanda.prazo_vencido %} class="text-danger fw-semibold"{% endif %}>{% if demanda.prazo_vencido %}prazo vencido {% else %}prazo {% endif %}{{ demanda.prazo|date:"d/m" }}</span>{% endif %}
-                {% if demanda.responsavel %}<span>{{ demanda.responsavel }}</span>{% endif %}
               </span>
             </a>
           {% endfor %}
