@@ -150,7 +150,7 @@
     {% include "pages/governanca/_assembleia_predio.html" %}
 
     {# 3. Pedidos dos moradores ainda sem plano #}
-    <section class="eithra-assembleia-secao" id="assembleia-pedidos" data-eithra-secao {% if not pedidos_sem_plano %}data-eithra-vazia{% endif %} aria-label="Pedidos dos moradores ainda sem plano">
+    <section class="eithra-assembleia-secao" id="assembleia-pedidos" data-eithra-secao data-eithra-oculto-padrao {% if not pedidos_sem_plano %}data-eithra-vazia{% endif %} aria-label="Pedidos dos moradores ainda sem plano">
       <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">3</span> Pedidos dos moradores ainda sem plano</h2>
       {% if pedidos_sem_plano %}
         <ul class="eithra-assembleia-grupos list-unstyled mb-0">
@@ -333,7 +333,7 @@
     </section>
 
     {# 6. Convocação: o que a reunião exige antes de acontecer e quem vota. #}
-    <section class="eithra-assembleia-secao" id="assembleia-convocacao" data-eithra-secao data-eithra-privado aria-label="Convocação e quórum">
+    <section class="eithra-assembleia-secao" id="assembleia-convocacao" data-eithra-secao data-eithra-privado data-eithra-ocultavel="assembleia-convocacao" data-eithra-oculto-padrao aria-label="Convocação e quórum">
       <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">6</span> Convocação</h2>
 
       {% if convocacao.regras %}
@@ -436,7 +436,7 @@
     </section>
 
     {# 7. Para ratificar: as obras urgentes que a assembleia precisa confirmar. #}
-    <section class="eithra-assembleia-secao" id="assembleia-ratificar" data-eithra-secao {% if not para_ratificar %}data-eithra-vazia{% endif %} aria-label="Obras urgentes para ratificar">
+    <section class="eithra-assembleia-secao" id="assembleia-ratificar" data-eithra-secao data-eithra-oculto-padrao {% if not para_ratificar %}data-eithra-vazia{% endif %} aria-label="Obras urgentes para ratificar">
       <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">7</span> Para ratificar</h2>
       {% if para_ratificar %}
         <p class="text-body-secondary">Obras necessárias tocadas acima do limite da convenção: a assembleia confirma a decisão.</p>

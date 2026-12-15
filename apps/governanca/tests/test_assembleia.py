@@ -761,5 +761,6 @@ class FolhaDaSindicaTests(TestCase):
         resposta = self.client.get(self._url())
         self.assertContains(
             resposta,
-            'id="assembleia-convocacao" data-eithra-secao data-eithra-privado',
+            'id="assembleia-convocacao" data-eithra-secao data-eithra-privado '
+            'data-eithra-ocultavel="assembleia-convocacao" data-eithra-oculto-padrao',
         )
