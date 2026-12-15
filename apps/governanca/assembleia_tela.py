@@ -128,7 +128,7 @@ def predio_para_assembleia(condominio, leitura=None) -> dict:
         })
     linhas.sort(key=lambda l: (l["tom"] != "urgente", _ORDEM.get(l["chave"], 99)))
 
-    parados = [{"sinal": item["sinal"], "titulo": "Parado para manutenção"} for item in fora_de_uso(condominio)]
+    parados = [{"sinal": item["sinal"], "titulo": "Fechada"} for item in fora_de_uso(condominio) if item["sinal"] == "piscina"]
     return {
         "linhas": linhas,
         "total": sum(l["quantidade"] for l in linhas),
