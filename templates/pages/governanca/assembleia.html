@@ -499,6 +499,8 @@
           </div>
         {% endfor %}
 
+        {% include "pages/governanca/_assembleia_obras_painel.html" %}
+
         {% comment %}Um bloco por item de ata: trecho, página e o atalho para a ata.{% endcomment %}
         {% for decisao in decisoes_em_aberto %}
           <div class="eithra-assembleia-detalhe-bloco" data-eithra-detalhe-bloco="item-{{ decisao.pk }}" hidden>
@@ -561,6 +563,8 @@
         </div>
       </div>
     </div>
+
+    {{ obras_json|json_script:"eithra-obras-no-predio" }}
 
     {# Barra do modo de apresentação: só aparece com a tela em modo de palco. #}
     <div class="eithra-assembleia-controle" data-eithra-controle hidden>
@@ -962,6 +966,31 @@
     .eithra-mes-grupos[open] summary::before { content: "▾ "; }
     .eithra-mes-grupos ul li { display: flex; justify-content: space-between; gap: .75rem; grid-template-columns: none; font-size: .72rem; color: #5d6b79; padding: .1rem 0 .1rem .9rem; }
     @media (max-width: 767.98px) { .eithra-prestacao-duas { grid-template-columns: 1fr; } .eithra-prestacao-sinal { display: none; } }
+    /* 85 — ficha do projeto no painel */
+    .eithra-assembleia-detalhe.offcanvas-end { --bs-offcanvas-width: min(640px, 94vw); }
+    .eithra-ficha { display: grid; gap: .75rem; }
+    .eithra-ficha-topo { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+    .eithra-ficha-chip { background: #efe6ff; color: #6d28d9; border-radius: 99px; padding: .15rem .6rem; font-size: .78rem; font-weight: 700; }
+    .eithra-ficha-codigo { color: #8592a3; font-size: .78rem; }
+    .eithra-ficha-descricao { font-size: .9rem; margin: 0; }
+    .eithra-ficha-numeros { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+    .eithra-ficha-numeros div { background: #f6f7f9; border-radius: .75rem; padding: .5rem .65rem; display: flex; flex-direction: column; }
+    .eithra-ficha-numeros span { font-size: .72rem; color: #8592a3; }
+    .eithra-ficha-numeros strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+    .eithra-ficha-andamento { display: grid; gap: .3rem; font-size: .8rem; color: #5d6b79; }
+    .eithra-ficha-sub { font-size: .8125rem; font-weight: 700; color: #5d6b79; margin: .25rem 0 0; }
+    .eithra-ficha-etapas > li { border-left: 2px solid #e4e7ec; padding: .1rem 0 .5rem .75rem; }
+    .eithra-ficha-etapas > li.is-feita { border-left-color: #0f6b65; }
+    .eithra-ficha-etapa { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .9rem; }
+    .eithra-ficha-etapa .bx-check-circle { color: #0f6b65; }
+    .eithra-ficha-etapa .bx-radio-circle { color: #a0a8b3; }
+    .eithra-ficha-pago { font-size: .75rem; color: #0f6b65; font-weight: 600; }
+    .eithra-ficha-etapas ul { padding: .2rem 0 0 1.4rem; font-size: .82rem; color: #5d6b79; }
+    .eithra-ficha-etapas ul li.is-feita { color: #0f6b65; }
+    .eithra-ficha-demandas { font-size: .82rem; color: #5d6b79; padding-left: 1.1rem; }
+    .eithra-pendencias .eithra-tem-obra { cursor: pointer; }
+    .eithra-pendencias .local-pin.eithra-tem-obra path { stroke: #7c3aed; stroke-width: 2.5; }
+    .eithra-pendencias .icone-alvo.eithra-tem-obra { stroke: #7c3aed; stroke-width: 2; stroke-dasharray: 4 2; }
   </style>
   <script>
     // Três comportamentos, tudo sem servidor: apresentar a tela seção a seção,
@@ -1079,4 +1108,5 @@
   <script src="{% static 'js/eithra-assembleia-mostrar.js' %}"></script>
   <script src="{% static 'js/eithra-assembleia-simular.js' %}"></script>
   <script src="{% static 'js/eithra-assembleia-pendencias.js' %}"></script>
+  <script src="{% static 'js/eithra-assembleia-obras.js' %}"></script>
 {% endblock %}

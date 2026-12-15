@@ -2523,12 +2523,24 @@ def _render_assembleia(request, visiveis, atual):
         logging.getLogger(__name__).exception("assembleia: mês a mês falhou")
         mes_a_mes = None
 
+    try:
+        from apps.governanca import assembleia_projeto
+
+        obras_no_predio = assembleia_projeto.obras_no_predio(atual)
+    except Exception:  # a camada de obras nunca derruba a assembleia
+        import logging
+
+        logging.getLogger(__name__).exception("assembleia: obras no prédio falhou")
+        obras_no_predio = []
+
     contexto = {
         **_base_dos_projetos(visiveis, atual),
         "pode_operar": pode_operar(request.user, atual),
         "base": base,
         "dinheiro": assembleia_tela.separar_saldos(assembleia_dinheiro.onde_esta_o_dinheiro(atual)),
         "mes_a_mes": mes_a_mes,
+        "obras_no_predio": obras_no_predio,
+        "obras_json": [{"id": obra["id"], "locais": obra["locais"]} for obra in obras_no_predio],
         "pauta": list(ItemDePauta.objects.filter(condominio=atual, ativo=True).order_by("ordem", "criado_em")),
         "pauta_fora": list(ItemDePauta.objects.filter(condominio=atual, ativo=False).order_by("-atualizado_em")),
         "contas": _contas_para_tela(base),

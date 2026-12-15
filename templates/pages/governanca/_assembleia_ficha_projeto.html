@@ -1,0 +1,59 @@
+{% comment %}
+85 — Ficha do projeto no painel da assembleia (apps/governanca/assembleia_projeto.py).
+Só leitura. Sem observação interna, sem responsável, sem apartamento, sem botão que grave.
+{% endcomment %}
+<div class="eithra-ficha">
+  <div class="eithra-ficha-topo">
+    <span class="eithra-ficha-chip">{{ ficha.situacao }}</span>
+    {% if ficha.codigo %}<span class="eithra-ficha-codigo">{{ ficha.codigo }}</span>{% endif %}
+    {% if ficha.periodo %}<span class="eithra-ficha-codigo"><i class="bx bx-calendar" aria-hidden="true"></i> {{ ficha.periodo }}</span>{% endif %}
+  </div>
+  {% if ficha.descricao %}<p class="eithra-ficha-descricao">{{ ficha.descricao|linebreaksbr }}</p>{% endif %}
+
+  <div class="eithra-ficha-numeros">
+    <div><span>Previsto</span><strong>{{ ficha.previsto }}</strong></div>
+    <div><span>Contratado</span><strong>{{ ficha.contratado }}</strong></div>
+    <div><span>Pago</span><strong>{{ ficha.pago }}</strong></div>
+  </div>
+
+  {% if ficha.entregas_total %}
+    <div class="eithra-ficha-andamento">
+      <span>Andamento: {{ ficha.entregas_feitas }} de {{ ficha.entregas_total }} entrega{{ ficha.entregas_total|pluralize }}</span>
+      <span class="eithra-pb"><span style="width:{{ ficha.progresso|stringformat:'s' }}%"></span></span>
+    </div>
+  {% endif %}
+
+  {% if ficha.etapas %}
+    <h4 class="eithra-ficha-sub">Etapas</h4>
+    <ol class="eithra-ficha-etapas list-unstyled mb-0">
+      {% for etapa in ficha.etapas %}
+        <li class="{% if etapa.feita %}is-feita{% endif %}">
+          <div class="eithra-ficha-etapa">
+            <i class="bx {% if etapa.feita %}bx-check-circle{% else %}bx-radio-circle{% endif %}" aria-hidden="true"></i>
+            <strong>{{ etapa.nome }}</strong>
+            {% if etapa.situacao %}<span class="eithra-ficha-codigo">{{ etapa.situacao }}</span>{% endif %}
+            {% if etapa.pago != "—" %}<span class="eithra-ficha-pago">pago {{ etapa.pago }}</span>{% endif %}
+          </div>
+          {% if etapa.entregas %}
+            <ul class="list-unstyled mb-0">
+              {% for entrega in etapa.entregas %}
+                <li class="{% if entrega.feita %}is-feita{% endif %}">
+                  <i class="bx {% if entrega.feita %}bx-check{% else %}bx-minus{% endif %}" aria-hidden="true"></i>
+                  {{ entrega.nome }} <span class="eithra-ficha-codigo">{{ entrega.situacao }}</span>
+                </li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+  {% endif %}
+
+  {% if ficha.demandas_total %}
+    <h4 class="eithra-ficha-sub">Resolve {{ ficha.demandas_total }} pendência{{ ficha.demandas_total|pluralize }} do prédio</h4>
+    <ul class="eithra-ficha-demandas mb-0">
+      {% for titulo in ficha.demandas %}<li>{{ titulo }}</li>{% endfor %}
+      {% if ficha.demandas_resto %}<li>e mais {{ ficha.demandas_resto }}…</li>{% endif %}
+    </ul>
+  {% endif %}
+</div>

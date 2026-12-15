@@ -1,0 +1,14 @@
+{% comment %}
+85 — Obras que a síndica marcou no prédio ("[prédio] <local>" na observação do projeto).
+Cada uma vira um bloco do painel #assembleia-detalhe; o desenho da seção 2 abre o bloco
+ao clicar no local (eithra-assembleia-obras.js). Só a ficha: sem observação, sem responsável.
+{% endcomment %}
+{% for obra in obras_no_predio %}
+  <div class="eithra-assembleia-detalhe-bloco" data-eithra-detalhe-bloco="obra-{{ obra.id }}" hidden>
+    <h3 class="eithra-assembleia-detalhe-titulo">{{ obra.nome }}</h3>
+    {% include "pages/governanca/_assembleia_ficha_projeto.html" with ficha=obra %}
+    <a class="btn btn-label-secondary btn-sm mt-3 eithra-so-gestao" href="{% url 'projetos:detalhe' obra.id %}">
+      <i class="bx bx-link-external me-1" aria-hidden="true"></i>Abrir projeto
+    </a>
+  </div>
+{% endfor %}
