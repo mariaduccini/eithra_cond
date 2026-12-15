@@ -9410,3 +9410,4 @@ html.eithra-modo-reuniao .eithra-navbar-pergunte {
 .eithra-reuniao-botao { display: inline-flex; align-items: center; border-radius: 999px; padding-inline: .75rem !important; }
 .eithra-reuniao-botao.eithra-reuniao-ligado { background: rgba(105, 108, 255, .14); color: #5f61e6 !important; font-weight: 600; }
 @media print { [data-eithra-modo-reuniao], [data-eithra-recolher-menu] { display: none !important; } }
+html.eithra-modo-reuniao .eithra-grupos-detalhe { display: none !important; }

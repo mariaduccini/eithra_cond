@@ -3180,7 +3180,7 @@ def _frases_das_contas(condominio, base) -> list:
             f"{_moeda(-base.resultado_recorrente)} por mês."
         )
     frases.append(
-        f"A reserva mínima é de {_moeda(base.reserva_minima)} — um mês de despesa."
+        f"A folga recomendada é de {_moeda(base.reserva_minima)}: um mês de despesa do dia a dia, sem obras. É um parâmetro do sistema, não uma regra da convenção."
     )
     return frases
 

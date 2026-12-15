@@ -91,13 +91,13 @@
               </span>
               <span class="eithra-numero-nota">{% if contas.resultado_negativo %}falta todo mês{% else %}sobra todo mês{% endif %}</span>
             </button>
-            <button type="button" class="eithra-numero{% if contas.caixa_abaixo_da_reserva %} eithra-numero--atencao{% endif %}" data-eithra-detalhe="contas">
+            <button type="button" class="eithra-numero" data-eithra-detalhe="contas">
               <span class="eithra-numero-rotulo">Caixa hoje</span>
               <span class="eithra-numero-valor">{{ contas.caixa }}</span>
               <span class="eithra-numero-barra" aria-hidden="true">
                 <span class="eithra-numero-barra-preenchida" style="width: {{ contas.caixa_percentual }}%"></span>
               </span>
-              <span class="eithra-numero-nota">reserva mínima {{ contas.reserva }}</span>
+              <span class="eithra-numero-nota">folga recomendada {{ contas.reserva }}</span>
             </button>
           </div>
 

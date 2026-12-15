@@ -421,8 +421,9 @@ def _taxa_extra_recente(meses, taxa_extra_media: Decimal) -> Decimal:
 def base_financeira(condominio) -> BaseFinanceira:
     """Como o condomínio fecha o mês, e com quanto caixa pode contar.
 
-    A reserva mínima é um mês de despesa média: é o que se guarda para não
-    depender de sorte. Só o que passa dela pode abater o que precisa ser feito.
+    A folga recomendada é um mês de despesa do dia a dia (sem obras e
+    extraordinárias): é o que se guarda para não depender de sorte. Só o que
+    passa dela pode abater o que precisa ser feito.
     """
     escolhidos = _balancos_do_condominio(condominio)
     if not escolhidos:
@@ -443,7 +444,7 @@ def base_financeira(condominio) -> BaseFinanceira:
         + _decimal(ultimo.receitas_total)
         - _decimal(ultimo.despesas_total)
     )
-    reserva_minima = despesa_media
+    reserva_minima = max(ZERO, despesa_recorrente)  # folga recomendada: um mês do dia a dia, sem obras
 
     return BaseFinanceira(
         meses_usados=len(meses),
