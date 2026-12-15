@@ -57,13 +57,12 @@
       <a href="#assembleia-contas">1 · Contas</a>
       <a href="#assembleia-plano">2 · O que fazer</a>
       <a href="#assembleia-predio">Prédio</a>
-      <a href="#assembleia-pedidos">3 · Sugestões</a>
-      <a href="#assembleia-decidido">4 · Já decidido</a>
-      <a href="#assembleia-taxa">5 · Taxa</a>
-      <a href="#assembleia-convocacao">6 · Convocação</a>
-      <a href="#assembleia-ratificar">7 · Para ratificar</a>
-      <a href="#assembleia-mudou">8 · O que mudou</a>
-      <a href="#assembleia-pauta">9 · Pauta</a>
+      <a href="#assembleia-decidido">3 · Já decidido</a>
+      <a href="#assembleia-taxa">4 · Taxa</a>
+      <a href="#assembleia-convocacao">5 · Convocação</a>
+      <a href="#assembleia-ratificar">6 · Para ratificar</a>
+      <a href="#assembleia-mudou">7 · O que mudou</a>
+      <a href="#assembleia-pauta">8 · Pauta</a>
     </nav>
 
     {% include "pages/governanca/_assembleia_dinheiro.html" %}
@@ -136,48 +135,9 @@
     {# 2. O que precisa ser feito — o prédio com as pendências (84) #}
     {% include "pages/governanca/_assembleia_o_que_fazer.html" %}
 
-    {# 3. Sugestões para o plano #}
-    <section class="eithra-assembleia-secao" id="assembleia-pedidos" data-eithra-secao data-eithra-oculto-padrao {% if not pedidos_sem_plano %}data-eithra-vazia{% endif %} aria-label="Sugestões para o plano">
-      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">3</span> Sugestões para o plano</h2>
-      <p class="text-body-secondary small mb-3">Demandas marcadas para entrar no plano. O selo mostra as que vieram de moradores.</p>
-      {% if pedidos_sem_plano %}
-        <ul class="eithra-assembleia-grupos list-unstyled mb-0">
-          {% for pedido in pedidos_sem_plano %}
-            <li class="eithra-assembleia-grupo">
-              <div class="eithra-assembleia-grupo-texto">
-                <span class="eithra-assembleia-grupo-assunto">{{ pedido.assunto_tela }}</span>
-                <span class="eithra-assembleia-grupo-contagem">
-                  {{ pedido.quantidade }} demanda{{ pedido.quantidade|pluralize }}
-                  {% if pedido.de_moradores %}<span class="eithra-chip eithra-chip--teal ms-1"><i class="bx bx-user" aria-hidden="true"></i>{{ pedido.de_moradores }} de morador{{ pedido.de_moradores|pluralize:"es" }}</span>{% endif %}
-                </span>
-              </div>
-              {% if pode_operar %}
-                <form method="post" action="{% url 'governanca:levar_para_o_plano' %}">
-                  {% csrf_token %}
-                  <input type="hidden" name="assunto" value="{{ pedido.assunto }}">
-                  {% for id in pedido.ids %}
-                    <input type="hidden" name="ids" value="{{ id }}">
-                  {% endfor %}
-                  <button
-                    type="submit"
-                    class="btn btn-label-secondary btn-sm"
-                    title="Levar ao plano"
-                    aria-label="Levar {{ pedido.assunto_tela }} ao plano">
-                    <i class="bx bx-plus-circle me-1" aria-hidden="true"></i>Levar ao plano
-                  </button>
-                </form>
-              {% endif %}
-            </li>
-          {% endfor %}
-        </ul>
-      {% else %}
-        <p class="eithra-assembleia-vazio mb-0">Todas as sugestões já estão no plano.</p>
-      {% endif %}
-    </section>
-
-    {# 4. O que já foi decidido e ainda falta #}
+    {# 3. O que já foi decidido e ainda falta #}
     <section class="eithra-assembleia-secao" id="assembleia-decidido" data-eithra-secao {% if not decisoes_em_aberto and not ratificacoes %}data-eithra-vazia{% endif %} aria-label="O que já foi decidido e ainda falta">
-      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">4</span> O que já foi decidido e ainda falta</h2>
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">3</span> O que já foi decidido e ainda falta</h2>
 
       {% if ratificacoes %}
         <div class="eithra-assembleia-ratificar">
@@ -248,9 +208,9 @@
       {% endif %}
     </section>
 
-    {# 5. Quanto a taxa precisa subir #}
+    {# 4. Quanto a taxa precisa subir #}
     <section class="eithra-assembleia-secao" id="assembleia-taxa" data-eithra-secao data-eithra-oculto-padrao aria-label="Quanto a taxa precisa subir">
-      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">5</span> Quanto a taxa precisa subir</h2>
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">4</span> Quanto a taxa precisa subir</h2>
 
       {% if aviso_de_fracoes %}
         <div class="eithra-assembleia-aviso" role="alert">
@@ -321,9 +281,9 @@
       {% endif %}
     </section>
 
-    {# 6. Convocação: o que a reunião exige antes de acontecer e quem vota. #}
+    {# 5. Convocação: o que a reunião exige antes de acontecer e quem vota. #}
     <section class="eithra-assembleia-secao" id="assembleia-convocacao" data-eithra-secao data-eithra-privado data-eithra-ocultavel="assembleia-convocacao" data-eithra-oculto-padrao aria-label="Convocação e quórum">
-      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">6</span> Convocação</h2>
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">5</span> Convocação</h2>
 
       {% if convocacao.regras %}
         <p class="text-body-secondary">
@@ -424,9 +384,9 @@
       {% endif %}
     </section>
 
-    {# 7. Para ratificar: as obras urgentes que a assembleia precisa confirmar. #}
+    {# 6. Para ratificar: as obras urgentes que a assembleia precisa confirmar. #}
     <section class="eithra-assembleia-secao" id="assembleia-ratificar" data-eithra-secao data-eithra-oculto-padrao {% if not para_ratificar %}data-eithra-vazia{% endif %} aria-label="Obras urgentes para ratificar">
-      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">7</span> Para ratificar</h2>
+      <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">6</span> Para ratificar</h2>
       {% if para_ratificar %}
         <p class="text-body-secondary">Obras necessárias tocadas acima do limite da convenção: a assembleia confirma a decisão.</p>
         <ul class="list-unstyled mb-0">

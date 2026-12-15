@@ -1,10 +1,10 @@
 """A tela nova da assembleia: pedidos só quando marcados, sem dado pessoal.
 
-A seção 3 deixou de listar qualquer demanda aberta de morador. Só entra o que a
-gestão marcou como sugestão para o plano, agrupado pelo assunto curto — nunca o
-título, a descrição ou a unidade. É o que estes testes vigiam, além da grade do
-plano (projeto sem classe pede "+ classe") e do detalhe do item de ata, que
-abre a ata na página certa.
+A seção de sugestões saiu da Assembleia (o agrupamento continua em
+``assembleia.pedidos_sem_plano``), então nada de demanda aparece na página —
+nem o título, nem a descrição, nem a unidade. É o que estes testes vigiam, além
+da grade do plano (projeto sem classe pede "+ classe") e do detalhe do item de
+ata, que abre a ata na página certa.
 
 Os dados são genéricos: Condomínio A, Usuário Gestão, nomes e valores de teste.
 """
@@ -79,7 +79,7 @@ def criar_ata_com_pdf(condominio, autor, *, pagina=7):
 
 
 class PedidosSemPlanoTests(TestCase):
-    """A seção 3: só o que foi marcado, agrupado, e nunca o texto da demanda."""
+    """O agrupamento de pedidos continua (pedidos_sem_plano), mas a seção saiu da tela."""
 
     def setUp(self):
         self.condominio = criar_condominio("Alpha")
@@ -93,7 +93,10 @@ class PedidosSemPlanoTests(TestCase):
     def _url(self):
         return f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}"
 
-    def test_demanda_sem_a_marca_nao_aparece(self):
+    def test_secao_de_sugestoes_saiu_e_sem_dado_pessoal(self):
+        # A seção "Sugestões para o plano" saiu da Assembleia. A demanda aberta
+        # continua na seção 2 (por nível, sem unidade), mas o texto livre da
+        # descrição nunca aparece.
         Demanda.objects.create(
             condominio=self.condominio,
             titulo="Consertar a torneira da área comum",
@@ -104,10 +107,13 @@ class PedidosSemPlanoTests(TestCase):
         )
         self.assertEqual(assembleia.pedidos_sem_plano(self.condominio), ())
         resposta = self.client.get(self._url())
-        self.assertNotContains(resposta, "Consertar a torneira da área comum")
+        self.assertNotContains(resposta, 'id="assembleia-pedidos"')
+        self.assertNotContains(resposta, "A moradora do apto 104 avisou.")
         self.assertNotContains(resposta, "apto")
 
-    def test_demanda_marcada_aparece_agrupada_por_assunto(self):
+    def test_demanda_marcada_e_agrupada_mas_nao_aparece_na_pagina(self):
+        # A seção saiu da Assembleia: o agrupamento segue calculado em
+        # pedidos_sem_plano, mas o assunto agrupado não é mais mostrado.
         for titulo in ("Pedido A", "Pedido B"):
             Demanda.objects.create(
                 condominio=self.condominio,
@@ -123,8 +129,8 @@ class PedidosSemPlanoTests(TestCase):
         self.assertEqual(grupos[0].assunto, "Academia")
         self.assertEqual(grupos[0].quantidade, 2)
         resposta = self.client.get(self._url())
-        self.assertContains(resposta, "Academia")
-        self.assertNotContains(resposta, "Pedido A")
+        self.assertNotContains(resposta, "Academia")
+        self.assertNotContains(resposta, 'id="assembleia-pedidos"')
 
     def test_a_pagina_nao_mostra_o_texto_da_demanda(self):
         Demanda.objects.create(
@@ -138,8 +144,7 @@ class PedidosSemPlanoTests(TestCase):
             assunto_do_plano="Iluminação da garagem",
         )
         resposta = self.client.get(self._url())
-        self.assertContains(resposta, "Iluminação da garagem")
-        self.assertNotContains(resposta, "Trocar as lâmpadas da garagem")
+        self.assertNotContains(resposta, "Iluminação da garagem")
         self.assertNotContains(resposta, "A moradora do apto 104 pediu pelo portão.")
         self.assertNotContains(resposta, "apto")
 

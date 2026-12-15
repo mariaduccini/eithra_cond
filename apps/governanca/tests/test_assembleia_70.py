@@ -80,10 +80,9 @@ class TelaDaAssembleia70Tests(TestCase):
         self.assertContains(resposta, "Escolher o que mostrar")
         self.assertContains(resposta, 'id="assembleia-taxa"')
 
-    def test_sugestao_da_gestao_entra_sem_o_selo_de_morador(self):
-        # A seção 3 lista o que a gestão marcou para o plano, venha de morador
-        # ou não. Aberta pela gestão (sem solicitante, origem não-morador), a
-        # linha aparece — mas sem o selo "de morador".
+    def test_secao_de_sugestoes_saiu_da_assembleia(self):
+        # A seção "Sugestões para o plano" saiu da assembleia: mesmo com uma
+        # demanda marcada para o plano, a seção não aparece mais na tela.
         Demanda.objects.create(
             condominio=self.condominio,
             titulo="Revisar o contrato de portaria",
@@ -91,11 +90,6 @@ class TelaDaAssembleia70Tests(TestCase):
             sugestao_para_plano=True,
             assunto_do_plano="Contrato de portaria",
         )
-        conteudo = self._get().content.decode()
-        secao = conteudo.split('id="assembleia-pedidos"', 1)[1].split(
-            "assembleia-decidido", 1
-        )[0]
-        self.assertIn("Sugestões para o plano", secao)
-        self.assertIn("Contrato de portaria", secao)
-        self.assertIn("1 demanda", secao)
-        self.assertNotIn("eithra-chip--teal", secao)
+        resposta = self._get()
+        self.assertNotContains(resposta, "Sugestões para o plano")
+        self.assertNotContains(resposta, 'id="assembleia-pedidos"')
