@@ -2539,10 +2539,7 @@ def _render_assembleia(request, visiveis, atual):
             from apps.governanca import assembleia_projeto
 
             projetos_para_escolher = assembleia_projeto.projetos_para_escolher(atual)
-            locais_do_predio = list(
-                LocalOperacional.objects.filter(condominio=atual, ativo=True)
-                .order_by("nome").values_list("nome", flat=True)
-            )
+            locais_do_predio = assembleia_projeto.locais_do_desenho()
         except Exception:
             import logging
 
@@ -5187,8 +5184,8 @@ def obra_no_predio(request):
     projeto = get_object_or_404(Projeto, pk=request.POST.get("projeto"), condominio=atual)
     local = (request.POST.get("local") or "").strip()
     conhecido = local in assembleia_projeto.locais_marcados(projeto)
-    if local and not conhecido and not LocalOperacional.objects.filter(condominio=atual, nome=local).exists():
-        messages.error(request, "Escolha um local da lista.")
+    if local and not conhecido and local not in assembleia_projeto.locais_do_desenho():
+        messages.error(request, "Escolha um lugar do desenho.")
         return redirect(_destino("governanca:assembleia", atual) + "#assembleia-plano")
     discreta = request.POST.get("discreta") == "1"
     assembleia_projeto.definir_local_no_predio(projeto, local, discreta=discreta)

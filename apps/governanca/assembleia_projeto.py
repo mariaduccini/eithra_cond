@@ -196,3 +196,18 @@ def projetos_para_escolher(condominio) -> list[dict]:
         }
         for projeto in projetos
     ]
+
+
+def locais_do_desenho() -> list[str]:
+    """90 — Os lugares que têm ponto clicável no desenho do prédio, lidos do próprio SVG."""
+    from django.template.loader import get_template
+
+    try:
+        caminho = get_template("pages/predio/_predio_ilustrado.svg").origin.name
+        with open(caminho, encoding="utf-8") as arquivo:
+            texto = arquivo.read()
+    except Exception:
+        return []
+    nomes = re.findall(r'data-local="([^"{}]+)"', texto)
+    nomes += re.findall(r'class="icone-alvo"[^>]*>\s*<title>([^<{}]+)</title>', texto)
+    return sorted(dict.fromkeys(nome.strip() for nome in nomes if nome.strip()), key=str.lower)

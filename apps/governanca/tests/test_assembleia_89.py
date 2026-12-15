@@ -62,3 +62,12 @@ class EscolherObrasTests(TestCase):
         resposta = self.client.get(f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}")
         self.assertContains(resposta, "Escolher as obras que abrem no desenho")
         self.assertContains(resposta, 'class="eithra-so-gestao eithra-obras-escolher')
+
+    def test_lista_so_os_lugares_do_desenho(self):
+        from apps.governanca.assembleia_projeto import locais_do_desenho
+
+        locais = locais_do_desenho()
+        self.assertIn("Piscina (borda infinita) e deck", locais)
+        self.assertIn("Elevador social", locais)
+        self.assertIn("Quadro elétrico / subestação", locais)
+        self.assertFalse(any("{" in local for local in locais))
