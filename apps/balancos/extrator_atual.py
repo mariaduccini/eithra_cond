@@ -825,6 +825,11 @@ class _Varredura:
     # RESERVA, EXTRAORDINÁRIA, ESPAÇOS). Servem de leitura de receita quando o
     # documento não traz a seção de receitas por linha.
     creditos_do_resumo: dict[str, str] = field(default_factory=dict)
+    # 81: receitas fechadas por grupo num "Resumo de Receitas" — usadas quando o documento não traz
+    # o demonstrativo de receitas nem um total único.
+    receitas_do_resumo_por_grupo: list[ReceitaExtraida] = field(default_factory=list)
+    totais_do_resumo_de_receitas: list[str] = field(default_factory=list)
+    receitas_total_somado: bool = False
     saldos: list[SaldoExtraido] = field(default_factory=list)
     saldo_anterior: str | None = None
     saldo_final: str | None = None
@@ -881,6 +886,11 @@ def _varrer(linhas: list[tuple[int, int, str]]) -> _Varredura:
     # mas os números dela são guardados, na ordem em que aparecem, para devolver
     # a cada despesa já lida o número que o documento lhe deu.
     numeros_do_bloco_repetido: list[tuple[str | None, str]] = []
+    # 81: dentro de um "Resumo de Receitas", linha com valor é receita do grupo e "Total" fecha o grupo.
+    # O grupo é o rótulo solto (sem valor) que vem logo antes do bloco.
+    em_resumo_de_receitas = False
+    grupo_do_resumo: str | None = None
+    ultimo_rotulo_solto: str | None = None
 
     for pagina, coluna, linha in linhas:
         linha = _sem_moldura_no_fim(linha, moldura)
@@ -922,7 +932,11 @@ def _varrer(linhas: list[tuple[int, int, str]]) -> _Varredura:
                 )
                 if nome not in varredura.secoes:
                     varredura.secoes.append(nome)
+                em_resumo_de_receitas = chave.startswith("resumo de receita")
+                if em_resumo_de_receitas:
+                    grupo_do_resumo = ultimo_rotulo_solto
                 continue
+            ultimo_rotulo_solto = linha
             # Um título que anuncia saldos abre o bloco: daqui para baixo, o que
             # tem valor é conta, fundo ou movimento. Movimentação de conta não é
             # despesa do condomínio, e contá-la como despesa inflaria o mês.
@@ -974,6 +988,26 @@ def _varrer(linhas: list[tuple[int, int, str]]) -> _Varredura:
         descricao = _descricao_da_linha(linha)
         chave_desc = chave_de_comparacao(descricao)
         procedencia = _procedencia(pagina, secao, linha)
+
+        if em_resumo_de_receitas and secao == "resumo" and not em_bloco_de_saldo:
+            if chave_desc in ("total", "total geral", "subtotal"):
+                varredura.totais_do_resumo_de_receitas.append(token)
+            else:
+                valor = texto_para_decimal(token)
+                if valor is not None and descricao:
+                    varredura.receitas_do_resumo_por_grupo.append(
+                        ReceitaExtraida(
+                            descricao_original=descricao,
+                            descricao_normalizada=chave_desc,
+                            valor=decimal_para_texto(valor),
+                            origem=ORIGEM_RESUMO,
+                            categoria_original=grupo_do_resumo,
+                            interna=eh_movimentacao_interna(descricao),
+                            confianca=Confianca.ALTA,
+                            procedencia=procedencia,
+                        )
+                    )
+            continue
 
         # Dentro de um bloco de saldo o valor é de conta, de fundo ou de
         # movimento — nunca lançamento de despesa. A exceção é a linha que fecha
@@ -1103,7 +1137,9 @@ def _varrer(linhas: list[tuple[int, int, str]]) -> _Varredura:
         varredura.despesas.append(despesa)
         depois_de_lancamento = True
 
+    _receitas_pelo_resumo_por_grupo(varredura)
     _fechar_saldo_final(varredura)
+    _conferir_receitas_somadas(varredura)
     _aplicar_precedencia(varredura)
     _aplicar_numeros_do_bloco_repetido(varredura, numeros_do_bloco_repetido)
     return varredura
@@ -1167,6 +1203,47 @@ def _fechar_saldo_final(varredura: _Varredura) -> None:
                 varredura.saldo_final = candidato
                 return
     varredura.saldo_final = candidatos[-1]
+
+
+def _receitas_pelo_resumo_por_grupo(varredura: _Varredura) -> None:
+    """Sem total único de receitas, soma os totais de cada "Resumo de Receitas".
+
+    Há demonstrativo que fecha as receitas por grupo (ORDINÁRIA, FUNDO DE RESERVA,
+    EXTRAORDINÁRIA), cada um com o seu "Total", e não imprime a soma. A soma desses
+    totais é o que o documento diz ter entrado. As linhas do resumo só viram
+    receitas quando o documento não trouxe o demonstrativo de receitas.
+    """
+    if not varredura.receitas and varredura.receitas_do_resumo_por_grupo:
+        varredura.receitas.extend(varredura.receitas_do_resumo_por_grupo)
+    if varredura.receitas_total is None and varredura.totais_do_resumo_de_receitas:
+        soma = _somar_valores(varredura.totais_do_resumo_de_receitas)
+        varredura.receitas_total = decimal_para_texto(soma)
+        varredura.receitas_total_somado = True
+
+
+def _conferir_receitas_somadas(varredura: _Varredura) -> None:
+    """O total somado precisa fechar com os saldos; se não fechar, a gestão é avisada."""
+    if not varredura.receitas_total_somado:
+        return
+    anterior = texto_para_decimal(varredura.saldo_anterior or "")
+    final = texto_para_decimal(varredura.saldo_final or "")
+    receitas = texto_para_decimal(varredura.receitas_total or "")
+    despesas = texto_para_decimal(varredura.despesas_total or "")
+    if None in (anterior, final, receitas, despesas):
+        return
+    if abs(anterior + receitas - despesas - final) <= LIMITE_DO_SUBTOTAL:
+        return
+    varredura.inconsistencias.append(
+        Inconsistencia(
+            tipo=TipoInconsistencia.TOTAL_DIVERGENTE,
+            severidade=Severidade.ALTA,
+            mensagem=(
+                "O documento não traz um total único de receitas; a soma dos totais de cada "
+                "grupo não fecha com os saldos. Confira antes de confirmar."
+            ),
+            referencia="receitas_total",
+        )
+    )
 
 
 def _aplicar_precedencia(varredura: _Varredura) -> None:

@@ -1395,6 +1395,33 @@ class PontosDeAtencaoTests(TestCase):
         self.assertIn(TipoInconsistencia.LINHA_INCOMPLETA, tipos)
 
 
+class ReceitasFechadasPorGrupoTests(TestCase):
+    def test_soma_os_totais_de_cada_resumo_de_receitas(self):
+        linhas = [
+            (1, 0, "Demonstrativo de Contas"),
+            (1, 0, "ORDINARIA"),
+            (1, 0, "Resumo de Receitas"),
+            (1, 0, "Cota Condominial 1.000,00"),
+            (1, 0, "Multa 10,00"),
+            (1, 0, "Total 1.010,00"),
+            (1, 0, "FUNDO DE RESERVA"),
+            (1, 0, "Resumo de Receitas"),
+            (1, 0, "Cota Fundo de Reserva 50,00"),
+            (1, 0, "Total 50,00"),
+            (1, 0, "Demonstrativo de Despesas"),
+            (1, 0, "Energia Elétrica 300,00"),
+            (1, 0, "TOTAL DAS DESPESAS 300,00"),
+        ]
+        varredura = _varrer(linhas)
+        from decimal import Decimal
+        from apps.balancos.normalizadores import texto_para_decimal
+        self.assertEqual(texto_para_decimal(varredura.receitas_total), Decimal("1060.00"))
+        self.assertEqual(len(varredura.receitas), 3)
+        self.assertEqual({r.categoria_original for r in varredura.receitas}, {"ORDINARIA", "FUNDO DE RESERVA"})
+        self.assertFalse(any("Cota Condominial" in d.descricao_original for d in varredura.despesas))
+        self.assertFalse(any("Cota Condominial" in d.descricao_original for d in varredura.despesas_de_resumo))
+
+
 # -- Persistência da leitura ----------------------------------------------------
 
 
