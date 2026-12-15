@@ -60,6 +60,8 @@ from apps.estoque.services import (
     material_da_demanda,
 )
 from apps.governanca import acervo
+from apps.governanca.constants import StatusProjeto
+from apps.governanca.models import ProjetoDemanda
 from apps.governanca.permissoes import (
     pode_gerenciar_acervo,
     pode_ver_acervo,
@@ -2212,7 +2214,7 @@ def _render_listagem(
     else:
         base_do_grupo = base_sem_grupo.abertas()
     contagem_obras = (
-        base_do_grupo.filter(projetos_vinculados__isnull=False).distinct().count()
+        base_do_grupo.filter(pk__in=_demandas_com_projeto_vivo()).distinct().count()
     )
     contagem_gestao = base_do_grupo.filter(area=AreaDemanda.ADMINISTRATIVA).count()
     contagem_avulsos = (
@@ -2713,6 +2715,18 @@ def _base_sem_grupo(request, condominios, filtros):
     return queryset
 
 
+def _demandas_com_projeto_vivo():
+    """Os ids das demandas que ainda estão presas a uma obra de pé.
+
+    O vínculo conta enquanto o projeto continua de pé. Um projeto cancelado
+    deixa de segurar a demanda: ela volta à lista do dia a dia em vez de ficar
+    escondida numa porta que não leva a nada.
+    """
+    return ProjetoDemanda.objects.exclude(
+        projeto__status=StatusProjeto.CANCELADO
+    ).values("demanda_id")
+
+
 def _aplicar_grupo(queryset, request, filtros):
     """O recorte da porta por onde a lista está sendo lida.
 
@@ -2723,15 +2737,16 @@ def _aplicar_grupo(queryset, request, filtros):
     não o cruzamento com a porta.
     """
     grupo = _grupo_da_listagem(request)
+    com_obra = _demandas_com_projeto_vivo()
     if grupo == "obras":
-        return queryset.filter(projetos_vinculados__isnull=False).distinct()
+        return queryset.filter(pk__in=com_obra).distinct()
     if grupo == "gestao":
         return queryset.filter(area=AreaDemanda.ADMINISTRATIVA)
     if filtros.is_valid() and (
         filtros.cleaned_data.get("area") or filtros.cleaned_data.get("projeto")
     ):
         return queryset
-    return queryset.filter(projetos_vinculados__isnull=True).exclude(
+    return queryset.exclude(pk__in=com_obra).exclude(
         area=AreaDemanda.ADMINISTRATIVA
     )
 
@@ -4309,10 +4324,20 @@ def _projeto_do_vinculo(demanda, usuario=None):
     O chip é uma porta para a tela do projeto, e essa tela só existe para quem
     acompanha projetos. Para quem não acompanha — o operacional, por exemplo —
     o vínculo não vira porta: sem chip, não há clique que leve a um 403.
+
+    Projeto cancelado também não vira chip: a demanda já voltou à lista do dia
+    a dia, e não faz sentido abrir a porta de uma obra que não vai acontecer.
     """
     if not usuario or not pode_ver_governanca(usuario, demanda.condominio):
         return None
-    vinculo = next(iter(demanda.projetos_vinculados.all()), None)
+    vinculo = next(
+        (
+            item
+            for item in demanda.projetos_vinculados.all()
+            if item.projeto.status != StatusProjeto.CANCELADO
+        ),
+        None,
+    )
     if vinculo is None:
         return None
     return {

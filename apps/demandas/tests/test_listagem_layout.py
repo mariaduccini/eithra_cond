@@ -29,6 +29,7 @@ from apps.demandas.tests.apoio import (
     criar_pessoa,
     criar_vinculo,
 )
+from apps.governanca.constants import StatusProjeto
 from apps.governanca.models import Projeto, ProjetoDemanda
 
 TITULO_LONGO = (
@@ -579,3 +580,14 @@ class ProjetoNaListagemTests(TestCase):
         self.assertEqual(
             self._abrir(aba="concluidas").context["contagem_obras"], 0
         )
+
+    def test_projeto_cancelado_devolve_a_demanda_a_lista(self):
+        # Cancelar não é excluir: o vínculo fica, mas deixa de segurar a demanda.
+        # Ela volta ao dia a dia, sai de "De obras" e perde o chip.
+        self.projeto.status = StatusProjeto.CANCELADO
+        self.projeto.save(update_fields=["status"])
+        padrao = self._abrir()
+        self.assertContains(padrao, "Reunir pranchas do AVCB")
+        self.assertNotContains(padrao, "Projeto: Regularização do AVCB")
+        self.assertEqual(padrao.context["contagem_obras"], 0)
+        self.assertNotContains(self._abrir(grupo="obras"), "Reunir pranchas do AVCB")
