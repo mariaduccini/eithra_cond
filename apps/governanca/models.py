@@ -3649,3 +3649,10 @@ class ItemDePauta(models.Model):
 
     def __str__(self) -> str:
         return self.titulo
+
+    @property
+    def partes(self) -> dict:
+        """74 — o texto livre e as etapas ("- [x] …" / "- [ ] …") da proposta."""
+        from .assembleia_tela import partes_da_proposta
+
+        return partes_da_proposta(self.proposta)

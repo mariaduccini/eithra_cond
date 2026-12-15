@@ -17,7 +17,21 @@ só existem para quem opera e somem no modo Apresentar e no PDF (classe eithra-s
             <span class="eithra-pauta-chip eithra-pauta-chip--{{ item.tipo }}"><i class="bx {% if item.tipo == 'votacao' %}bx-check-square{% else %}bx-info-circle{% endif %}" aria-hidden="true"></i>{% if item.tipo == 'votacao' %}Para votar{% else %}Informe{% endif %}</span>
             {% if item.tipo == "votacao" %}<span class="eithra-pauta-quorum"><i class="bx bx-group" aria-hidden="true"></i>{{ item.get_quorum_display }}</span>{% endif %}
           </div>
-          {% if item.proposta %}<p class="eithra-pauta-proposta mb-0">{{ item.proposta|linebreaksbr }}</p>{% endif %}
+          {% with partes=item.partes %}
+            {% if partes.texto %}<p class="eithra-pauta-proposta mb-0">{{ partes.texto|linebreaksbr }}</p>{% endif %}
+            {% if partes.etapas %}
+              <ol class="eithra-etapas" aria-label="Etapas">
+                {% for etapa in partes.etapas %}
+                  <li class="eithra-etapa {% if etapa.feito %}eithra-etapa--feita{% else %}eithra-etapa--pendente{% endif %}{% if etapa.antes_de_pendente %} eithra-etapa--antes-pendente{% endif %}">
+                    <span class="eithra-etapa-marca" aria-hidden="true"><i class="bx {% if etapa.feito %}bx-check{% else %}bx-right-arrow-alt{% endif %}"></i></span>
+                    <span class="eithra-etapa-rotulo">{{ etapa.rotulo }}</span>
+                    {% if etapa.legenda %}<span class="eithra-etapa-legenda">{{ etapa.legenda }}</span>{% endif %}
+                    <span class="visually-hidden">{% if etapa.feito %}feita{% else %}a fazer{% endif %}</span>
+                  </li>
+                {% endfor %}
+              </ol>
+            {% endif %}
+          {% endwith %}
           {% if pode_operar %}
             <div class="eithra-so-gestao d-flex flex-wrap gap-1 mt-1">
               <form method="post" action="{% url 'governanca:mover_item_de_pauta' item.pk %}">{% csrf_token %}

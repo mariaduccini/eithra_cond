@@ -888,6 +888,29 @@
     .eithra-esclarecimento-titulo { display: flex; align-items: center; gap: .4rem; font-weight: 700; color: #0f6b65; margin-bottom: .4rem; padding-inline-end: 5.5rem; }
     .eithra-esclarecimento ul { padding-inline-start: 1.1rem; }
     .eithra-esclarecimento li + li { margin-top: .2rem; }
+
+    /* ===== 74 — etapas de um assunto da pauta ===== */
+    .eithra-etapas { list-style: none; display: flex; margin: 1rem 0 .25rem; padding: 0; }
+    .eithra-etapa { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; position: relative; padding: 0 .35rem; min-width: 0; }
+    .eithra-etapa:not(:last-child)::after {
+      content: ""; position: absolute; top: 1.05rem; left: calc(50% + 1.25rem); right: calc(-50% + 1.25rem);
+      height: 3px; border-radius: 2px; background: #0f6b65;
+    }
+    .eithra-etapa--antes-pendente::after,
+    .eithra-etapa--pendente:not(:last-child)::after { background: repeating-linear-gradient(90deg, #c9cdf8 0 6px, transparent 6px 11px); }
+    .eithra-etapa-marca { width: 2.25rem; height: 2.25rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; z-index: 1; }
+    .eithra-etapa--feita .eithra-etapa-marca { background: #e8f6f4; color: #0f6b65; border: 2px solid #0f6b65; }
+    .eithra-etapa--pendente .eithra-etapa-marca { background: #fff; color: #696cff; border: 2px dashed #696cff; }
+    .eithra-etapa-rotulo { font-size: .8125rem; font-weight: 600; margin-top: .5rem; line-height: 1.3; }
+    .eithra-etapa--pendente .eithra-etapa-rotulo { color: #5f61e6; }
+    .eithra-etapa-legenda { font-size: .75rem; color: #8592a3; }
+    html.eithra-apresentacao .eithra-etapa-rotulo { font-size: 1rem; }
+    @media (max-width: 767.98px) {
+      .eithra-etapas { flex-direction: column; gap: .75rem; }
+      .eithra-etapa { flex-direction: row; text-align: start; gap: .6rem; align-items: center; }
+      .eithra-etapa:not(:last-child)::after { display: none; }
+      .eithra-etapa-rotulo { margin-top: 0; }
+    }
   </style>
   <script>
     // Três comportamentos, tudo sem servidor: apresentar a tela seção a seção,

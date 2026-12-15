@@ -161,3 +161,30 @@ def plano_em_grupos(linhas) -> list[dict]:
         else:
             grupo["itens"].append(linha)
     return grupos
+
+
+# 74 — Etapas no texto de um assunto da pauta. Uma etapa por linha:
+#   - [x] Aprovada na AGE | nov/2025      → feita
+#   - [ ] Decisão: laudo ou acordo | próximo passo   → a fazer
+# O que vem depois de " | " é a legenda curta. As outras linhas continuam texto.
+_ETAPA = re.compile(r"^\s*[-*]\s*\[( |x|X)\]\s*(.+?)\s*$")
+
+
+def partes_da_proposta(texto) -> dict:
+    """Separa o texto livre das etapas. Sem etapa, volta só o texto, como antes."""
+    linhas_de_texto, etapas = [], []
+    for linha in str(texto or "").splitlines():
+        achado = _ETAPA.match(linha)
+        if not achado:
+            linhas_de_texto.append(linha)
+            continue
+        rotulo, _, legenda = achado.group(2).partition(" | ")
+        etapas.append({
+            "rotulo": rotulo.strip(),
+            "legenda": legenda.strip(),
+            "feito": achado.group(1).lower() == "x",
+            "antes_de_pendente": False,
+        })
+    for atual, seguinte in zip(etapas, etapas[1:]):
+        atual["antes_de_pendente"] = not seguinte["feito"]
+    return {"texto": "\n".join(linhas_de_texto).strip(), "etapas": etapas}
