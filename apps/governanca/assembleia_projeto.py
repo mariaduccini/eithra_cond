@@ -127,12 +127,23 @@ def ficha(projeto) -> dict:
     }
 
 
-MARCA_DO_PREDIO = re.compile(r"^\s*\[pr[ée]dio\]\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
+# Uma linha por local: "[prédio] Piscina" (com destaque no desenho) ou
+# "[prédio:discreta] Piscina" (sem destaque: só abre se a síndica clicar ali).
+MARCA_DO_PREDIO = re.compile(r"^\s*\[pr[ée]dio(:discreta)?\]\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
 
 
 def locais_marcados(projeto) -> list[str]:
     """Os locais em que a síndica pôs o projeto: linhas "[prédio] <local>" na observação."""
-    return [achado.strip() for achado in MARCA_DO_PREDIO.findall(projeto.observacao or "") if achado.strip()]
+    return [
+        achado.group(2).strip()
+        for achado in MARCA_DO_PREDIO.finditer(projeto.observacao or "")
+        if achado.group(2).strip()
+    ]
+
+
+def obra_discreta(projeto) -> bool:
+    """A obra abre no desenho, mas sem destaque: ninguém vê que ela está ali."""
+    return any(achado.group(1) for achado in MARCA_DO_PREDIO.finditer(projeto.observacao or ""))
 
 
 def obras_no_predio(condominio) -> list[dict]:
@@ -143,10 +154,45 @@ def obras_no_predio(condominio) -> list[dict]:
     """
     obras = []
     consulta = Projeto.objects.filter(
-        condominio=condominio, observacao__iregex=r"\[pr[ée]dio\]"
+        condominio=condominio, observacao__iregex=r"\[pr[ée]dio"
     ).exclude(status=StatusProjeto.CANCELADO)
     for projeto in consulta.order_by("nome"):
         locais = locais_marcados(projeto)
         if locais:
-            obras.append({**ficha(projeto), "locais": locais})
+            obras.append({**ficha(projeto), "locais": locais, "discreta": obra_discreta(projeto)})
     return obras
+
+
+def definir_local_no_predio(projeto, local: str, discreta: bool = False) -> None:
+    """Põe o projeto num local do desenho, ou tira (local vazio). Só a linha "[prédio]" muda.
+
+    O resto da observação fica exatamente como estava.
+    """
+    linhas = [
+        linha for linha in (projeto.observacao or "").splitlines()
+        if not MARCA_DO_PREDIO.match(linha)
+    ]
+    local = " ".join((local or "").split())[:120]
+    if local:
+        linhas.append(f"[prédio{':discreta' if discreta else ''}] {local}")
+    projeto.observacao = "\n".join(linhas).strip()
+    projeto.save(update_fields=["observacao", "atualizado_em"])
+
+
+def projetos_para_escolher(condominio) -> list[dict]:
+    """Os projetos que podem aparecer no desenho, com o local escolhido de cada um."""
+    projetos = (
+        Projeto.objects.filter(condominio=condominio)
+        .exclude(status=StatusProjeto.CANCELADO)
+        .order_by("nome")
+    )
+    return [
+        {
+            "pk": str(projeto.pk),
+            "nome": projeto.nome,
+            "situacao": projeto.get_status_display(),
+            "local": (locais_marcados(projeto) or [""])[0],
+            "discreta": obra_discreta(projeto),
+        }
+        for projeto in projetos
+    ]

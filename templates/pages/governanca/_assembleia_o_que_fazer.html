@@ -68,6 +68,43 @@ Os projetos já em estudo continuam aqui, escondidos por padrão no olhinho.
       </div>
     </div>
     <p class="eithra-assembleia-nota mb-0">Toque num andar ou área para ver as pendências. A estrela marca o que os moradores sinalizarem: é a lista para estudar o plano de 2027, não é votação.</p>
+
+  {% if pode_operar and projetos_para_escolher %}
+    {% comment %}89 — só a gestão vê; some no modo reunião e no PDF (eithra-so-gestao).{% endcomment %}
+    <details class="eithra-so-gestao eithra-obras-escolher mt-3">
+      <summary><i class="bx bx-map-pin" aria-hidden="true"></i> Escolher as obras que abrem no desenho ({{ obras_no_predio|length }} escolhida{{ obras_no_predio|length|pluralize }})</summary>
+      <p class="small text-body-secondary mt-2 mb-2">Escolha o local de cada obra que deve abrir ao clicar no desenho. "Não mostrar" tira a obra do desenho. "Só se pedirem": a obra abre se você clicar no local, mas o desenho não mostra destaque, e ninguém sabe que ela está ali.</p>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <tbody>
+            {% for projeto in projetos_para_escolher %}
+              <tr{% if projeto.local %} class="is-escolhida"{% endif %}>
+                <td>{{ projeto.nome }} <span class="eithra-fx-meta">{{ projeto.situacao }}{% if projeto.discreta %} · só se pedirem{% endif %}</span></td>
+                <td>
+                  <form method="post" action="{% url 'governanca:obra_no_predio' %}" class="d-flex gap-2 align-items-center" data-eithra-processando="Salvando…">
+                    {% csrf_token %}
+                    <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                    <input type="hidden" name="projeto" value="{{ projeto.pk }}">
+                    <select name="local" class="form-select form-select-sm" aria-label="Local de {{ projeto.nome }}">
+                      <option value="">— Não mostrar —</option>
+                      {% if projeto.local and projeto.local not in locais_do_predio %}<option value="{{ projeto.local }}" selected>{{ projeto.local }}</option>{% endif %}
+                      {% for local in locais_do_predio %}
+                        <option value="{{ local }}"{% if local == projeto.local %} selected{% endif %}>{{ local }}</option>
+                      {% endfor %}
+                    </select>
+                    <label class="form-check-label small text-nowrap d-flex align-items-center gap-1" title="A obra abre se você clicar no local, mas o desenho não mostra destaque nenhum.">
+                      <input class="form-check-input mt-0" type="checkbox" name="discreta" value="1"{% if projeto.discreta %} checked{% endif %}> Só se pedirem
+                    </label>
+                    <button type="submit" class="btn btn-sm btn-label-primary">Salvar</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  {% endif %}
   {% else %}
     <p class="text-body-secondary mb-0">Sem leitura do prédio.</p>
   {% endif %}

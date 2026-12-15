@@ -29,6 +29,7 @@ urlpatterns = [
     path("assembleia/pauta/<uuid:pk>/editar/", views.editar_item_de_pauta, name="editar_item_de_pauta"),
     path("assembleia/pauta/<uuid:pk>/alternar/", views.alternar_item_de_pauta, name="alternar_item_de_pauta"),
     path("assembleia/pauta/<uuid:pk>/mover/", views.mover_item_de_pauta, name="mover_item_de_pauta"),
+    path("assembleia/obra-no-predio/", views.obra_no_predio, name="obra_no_predio"),
     path("ocorrencias/", views.tela_ocorrencias, name="ocorrencias"),
     path(
         "ocorrencias/registrar/",

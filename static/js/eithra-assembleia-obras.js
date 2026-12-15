@@ -63,8 +63,10 @@
     }
 
     // Marca no desenho onde há obra, para a síndica saber onde clicar.
+    // 89 — obra "só se pedirem" (discreta) abre no clique, mas não ganha destaque.
     desenho.querySelectorAll(".local-pin, .icone-alvo, [data-sinal], [data-equip]").forEach(function (el) {
-      if (obrasDoElemento(el).length) {
+      var visiveis = obrasDoElemento(el).filter(function (obra) { return !obra.discreta; });
+      if (visiveis.length) {
         el.classList.add("eithra-tem-obra");
       }
     });

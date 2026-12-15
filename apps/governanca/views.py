@@ -2533,6 +2533,21 @@ def _render_assembleia(request, visiveis, atual):
         logging.getLogger(__name__).exception("assembleia: obras no prédio falhou")
         obras_no_predio = []
 
+    projetos_para_escolher, locais_do_predio = [], []
+    if pode_operar(request.user, atual):
+        try:
+            from apps.governanca import assembleia_projeto
+
+            projetos_para_escolher = assembleia_projeto.projetos_para_escolher(atual)
+            locais_do_predio = list(
+                LocalOperacional.objects.filter(condominio=atual, ativo=True)
+                .order_by("nome").values_list("nome", flat=True)
+            )
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception("assembleia: escolher obras falhou")
+
     contexto = {
         **_base_dos_projetos(visiveis, atual),
         "pode_operar": pode_operar(request.user, atual),
@@ -2540,7 +2555,9 @@ def _render_assembleia(request, visiveis, atual):
         "dinheiro": assembleia_tela.separar_saldos(assembleia_dinheiro.onde_esta_o_dinheiro(atual)),
         "mes_a_mes": mes_a_mes,
         "obras_no_predio": obras_no_predio,
-        "obras_json": [{"id": obra["id"], "locais": obra["locais"]} for obra in obras_no_predio],
+        "obras_json": [{"id": obra["id"], "locais": obra["locais"], "discreta": obra.get("discreta", False)} for obra in obras_no_predio],
+        "projetos_para_escolher": projetos_para_escolher,
+        "locais_do_predio": locais_do_predio,
         "pauta": list(ItemDePauta.objects.filter(condominio=atual, ativo=True).order_by("ordem", "criado_em")),
         "pauta_fora": list(ItemDePauta.objects.filter(condominio=atual, ativo=False).order_by("-atualizado_em")),
         "contas": _contas_para_tela(base),
@@ -5158,3 +5175,27 @@ def mover_item_de_pauta(request, pk):
                     it.ordem = posicao
                     it.save(update_fields=["ordem", "atualizado_em"])
     return redirect(_destino("governanca:assembleia", atual) + "#assembleia-pauta")
+
+
+@login_required
+@require_POST
+def obra_no_predio(request):
+    """89 — Escolhe em que local do desenho da assembleia uma obra abre (ou tira)."""
+    from apps.governanca import assembleia_projeto
+
+    atual = _pauta_para_operar(request)
+    projeto = get_object_or_404(Projeto, pk=request.POST.get("projeto"), condominio=atual)
+    local = (request.POST.get("local") or "").strip()
+    conhecido = local in assembleia_projeto.locais_marcados(projeto)
+    if local and not conhecido and not LocalOperacional.objects.filter(condominio=atual, nome=local).exists():
+        messages.error(request, "Escolha um local da lista.")
+        return redirect(_destino("governanca:assembleia", atual) + "#assembleia-plano")
+    discreta = request.POST.get("discreta") == "1"
+    assembleia_projeto.definir_local_no_predio(projeto, local, discreta=discreta)
+    if local and discreta:
+        messages.success(request, f"{projeto.nome} abre em {local}, sem destaque: só se você clicar ali.")
+    elif local:
+        messages.success(request, f"{projeto.nome} abre no desenho em: {local}.")
+    else:
+        messages.success(request, f"{projeto.nome} não aparece mais no desenho.")
+    return redirect(_destino("governanca:assembleia", atual) + "#assembleia-plano")
