@@ -921,6 +921,30 @@
     .eithra-mudou-cartao li + li { margin-top: .25rem; }
     .eithra-mudou-titulo { display: flex; align-items: center; gap: .4rem; font-weight: 700; color: #0f6b65; margin-bottom: .45rem; }
     .eithra-mudou-titulo i { font-size: 1.15rem; background: #e8f6f4; border-radius: .5rem; padding: .2rem; }
+
+    /* ===== 80 — prestação de contas oficial na seção 0 ===== */
+    .eithra-prestacao { border: 1px solid rgba(38, 43, 67, .08); border-radius: 1rem; padding: 1rem 1.125rem; margin-bottom: 1rem; background: #fbfcfe; }
+    .eithra-prestacao-titulo { display: flex; align-items: center; gap: .4rem; font-weight: 700; font-size: 1rem; }
+    .eithra-prestacao-fonte { font-size: .75rem; color: #8592a3; }
+    .eithra-prestacao-fluxo { display: flex; align-items: stretch; gap: .5rem; margin: .875rem 0; flex-wrap: wrap; }
+    .eithra-prestacao-passo { flex: 1 1 9rem; display: flex; flex-direction: column; gap: .1rem; background: #fff; border: 1px solid rgba(38, 43, 67, .08); border-radius: .75rem; padding: .6rem .75rem; }
+    .eithra-prestacao-passo span { font-size: .75rem; color: #8592a3; }
+    .eithra-prestacao-passo strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+    .eithra-prestacao-passo small { font-size: .7rem; color: #8592a3; }
+    .eithra-prestacao-passo--entra strong { color: #0f6b65; }
+    .eithra-prestacao-passo--sai strong { color: #b42318; }
+    .eithra-prestacao-passo--final { background: linear-gradient(135deg, #e8f6f4, #f2f9f8); }
+    .eithra-prestacao-passo--final strong { color: #0f6b65; font-size: 1.2rem; }
+    .eithra-prestacao-sinal { align-self: center; font-size: 1.25rem; font-weight: 700; color: #a0a8b3; }
+    .eithra-prestacao-duas { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+    .eithra-prestacao-sub { font-size: .8125rem; font-weight: 700; color: #5d6b79; margin-bottom: .5rem; }
+    .eithra-prestacao-barras li { display: grid; grid-template-columns: minmax(0, 11rem) 1fr 6.5rem; gap: .5rem; align-items: center; font-size: .78rem; padding: .18rem 0; }
+    .eithra-prestacao-barras li strong { text-align: right; font-variant-numeric: tabular-nums; }
+    .eithra-pb { height: .5rem; background: #eef1f4; border-radius: 99px; overflow: hidden; }
+    .eithra-pb span { display: block; height: 100%; background: #0f6b65; border-radius: 99px; }
+    .eithra-prestacao-barras--sai .eithra-pb span { background: #8592a3; }
+    .eithra-prestacao-contas { display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: center; margin-top: .875rem; font-size: .78rem; color: #5d6b79; }
+    @media (max-width: 767.98px) { .eithra-prestacao-duas { grid-template-columns: 1fr; } .eithra-prestacao-sinal { display: none; } }
   </style>
   <script>
     // Três comportamentos, tudo sem servidor: apresentar a tela seção a seção,

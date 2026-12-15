@@ -5,7 +5,9 @@
 {% endcomment %}
 <section class="eithra-assembleia-secao" id="assembleia-dinheiro" data-eithra-secao aria-label="Onde está o dinheiro">
   <h2 class="eithra-assembleia-titulo"><span class="eithra-secao-numero">0</span> Onde está o dinheiro</h2>
+  {% include "pages/governanca/_assembleia_prestacao.html" %}
   {% if dinheiro %}
+    <div data-eithra-ocultavel="caixa-balancete">
     <div class="eithra-caixa-destaque">
       <span class="eithra-caixa-icone"><i class="bx bx-wallet" aria-hidden="true"></i></span>
       <div>
@@ -28,6 +30,7 @@
         <p class="small text-body-secondary mt-2 mb-0">As contas acima somam um valor diferente do caixa calculado: confira o balancete de {{ dinheiro.mes }}.</p>
       {% endif %}
     {% endif %}
+    </div>
 
     {% include "pages/governanca/_assembleia_esclarecimentos.html" %}
 
