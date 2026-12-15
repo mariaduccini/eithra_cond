@@ -9021,7 +9021,7 @@ a:not(.btn):not(.menu-link):hover {
 @media (min-width: 992px) {
   .eithra-portaria-dupla {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem);
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 30rem);
     align-items: start;
     gap: 1rem;
     margin-block-end: 1rem;
