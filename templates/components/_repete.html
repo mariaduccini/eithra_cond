@@ -69,6 +69,18 @@ Uso:
         {% endfor %}
       </div>
     </div>
+
+    {% comment %}De quanto em quanto tempo a semana volta: toda semana, ou a cada
+    N semanas. Só aparece quando a repetição é semanal.{% endcomment %}
+    <div class="mt-3" data-repete-detalhe="semanas_intervalo" hidden>
+      <label class="form-label small text-body-secondary" for="{{ prefixo }}-semanas">A cada</label>
+      <select class="form-select" id="{{ prefixo }}-semanas" data-repete-entrada="semanas">
+        <option value="1">1 semana</option>
+        <option value="2">2 semanas</option>
+        <option value="3">3 semanas</option>
+        <option value="4">4 semanas</option>
+      </select>
+    </div>
   {% endif %}
 
   {% comment %}O dia do mês, quando a repetição cai num dia fixo.{% endcomment %}
@@ -248,7 +260,7 @@ Uso:
         var tipo = campo.tipo.value;
         if (tipo === "diaria") return n === 1 ? "dia" : "outra";
         if (tipo === "intervalo_dias") return "outra";
-        if (tipo === "semanal") return n === 1 ? "semana" : "outra";
+        if (tipo === "semanal") return n >= 1 && n <= 4 ? "semana" : "outra";
         if (tipo === "mensal") {
           if (n === 1) return "mes";
           if (n === 3) return "3meses";
@@ -299,6 +311,7 @@ Uso:
         mostrar("dia_mes", mostraDiaMes);
         mostrar("ano", mostraAno);
         mostrar("outra", mostraOutra);
+        if (modo === "rotina") mostrar("semanas_intervalo", chave === "semana");
 
         escrever(chave);
         prever(chave);
@@ -344,7 +357,9 @@ Uso:
           campo.tipo.value = "diaria"; campo.intervalo.value = 1;
           campo.dia_semana.value = ""; campo.dia_mes.value = ""; campo.mes_ano.value = "";
         } else if (chave === "semana") {
-          campo.tipo.value = "semanal"; campo.intervalo.value = 1; campo.dia_semana.value = dow;
+          campo.tipo.value = "semanal";
+          campo.intervalo.value = parseInt(entrada.semanas && entrada.semanas.value, 10) || 1;
+          campo.dia_semana.value = dow;
           campo.dia_mes.value = ""; campo.mes_ano.value = "";
         } else if (chave === "mes") {
           campo.tipo.value = "mensal"; campo.intervalo.value = 1; campo.dia_mes.value = dia;
@@ -405,7 +420,12 @@ Uso:
         if (chave === "dia") {
           cfg = { n: 1 }; texto = "Todo dia"; alvo = "dia";
         } else if (chave === "semana") {
-          cfg = { n: 1, dow: valorDia() }; texto = "Toda " + DIAS_MIN[cfg.dow]; alvo = "semana";
+          var semanas = parseInt(entrada.semanas && entrada.semanas.value, 10) || 1;
+          cfg = { n: semanas, dow: valorDia() };
+          texto = semanas === 1
+            ? "Toda " + DIAS_MIN[cfg.dow]
+            : "A cada " + semanas + " semanas, " + DIAS_MIN[cfg.dow];
+          alvo = "semana";
         } else if (chave === "mes") {
           cfg = { n: 1, dia: diaDoMes(hoje().getDate()) }; texto = "Todo dia " + cfg.dia; alvo = "meses";
         } else if (chave === "3meses") {
@@ -471,6 +491,12 @@ Uso:
       if (entrada.ano_dia) entrada.ano_dia.value = campo.dia_mes && campo.dia_mes.value !== "" ? campo.dia_mes.value : hoje().getDate();
       if (entrada.ano_mes) entrada.ano_mes.value = campo.mes_ano && campo.mes_ano.value !== "" ? campo.mes_ano.value : hoje().getMonth() + 1;
       if (entrada.n) entrada.n.value = numero(campo.intervalo, 1);
+      if (entrada.semanas) {
+        // Reabre "a cada 2 semanas" com o valor guardado; fora de 1–4, o
+        // componente antigo usa "Outra", e aqui fica 1 só como padrão visível.
+        var semanasGuardadas = numero(campo.intervalo, 1);
+        entrada.semanas.value = String(semanasGuardadas >= 1 && semanasGuardadas <= 4 ? semanasGuardadas : 1);
+      }
       if (entrada.unidade) {
         // No plano a unidade vem do próprio formulário; na atividade programada
         // ela é deduzida do tipo, para reabrir "a cada 2 semanas" como semanas.

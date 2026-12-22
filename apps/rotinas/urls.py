@@ -42,6 +42,7 @@ urlpatterns = [
         name="reabrir_modelo_preventivo",
     ),
     path("execucoes/", views.execucoes, name="execucoes"),
+    path("limpeza/", views.limpeza_dia, name="limpeza_dia"),
     path("execucoes/<uuid:pk>/", views.execucao_detalhe, name="execucao"),
     path(
         "execucoes/<uuid:execucao_pk>/itens/<uuid:item_pk>/",

@@ -23,6 +23,7 @@ from apps.demandas.models import Demanda
 from apps.demandas.permissoes import condominios_para_ver as demandas_que_vejo
 from apps.manutencoes.models import Manutencao
 from apps.manutencoes.permissoes import condominios_para_ver as manutencoes_que_vejo
+from apps.rotinas.constants import CategoriaRotina
 from apps.rotinas.models import ExecucaoRotina
 from apps.rotinas.permissoes import condominios_para_ver as rotinas_que_vejo
 
@@ -83,12 +84,14 @@ def perfil_so_operacional(usuario) -> bool:
 TIPO_ROTINA = "rotina"
 TIPO_MANUTENCAO = "manutencao"
 TIPO_DEMANDA = "demanda"
+TIPO_LIMPEZA = "limpeza"
 
 # O ícone que o cartão mostra, por tipo de item. A tela não escolhe: lê daqui.
 _ICONE = {
     TIPO_ROTINA: "bx-calendar-check",
     TIPO_MANUTENCAO: "bx-wrench",
     TIPO_DEMANDA: "bx-task",
+    TIPO_LIMPEZA: "bx-brush-alt",
 }
 
 
@@ -218,7 +221,11 @@ def _item(tipo, titulo, local, referencia, hoje, destino) -> ItemDoMeuDia:
 
 
 def _das_rotinas(usuario, condominio, hoje) -> list[ItemDoMeuDia]:
-    """As ocorrências de rotina pendentes, minhas, previstas até hoje."""
+    """As ocorrências de rotina pendentes, minhas, previstas até hoje.
+
+    A limpeza não aparece folha a folha: as folhas de dias anteriores ainda
+    pendentes viram uma linha só, que leva à tela do dia.
+    """
     if not rotinas_que_vejo(usuario).filter(pk=condominio.pk).exists():
         return []
     execucoes = (
@@ -228,7 +235,14 @@ def _das_rotinas(usuario, condominio, hoje) -> list[ItemDoMeuDia]:
         .select_related("rotina", "rotina__local")
     )
     itens = []
+    folhas_sem_lancar = 0
+    mais_antiga = None
     for execucao in execucoes:
+        if execucao.rotina.categoria == CategoriaRotina.LIMPEZA:
+            if execucao.data_prevista < hoje:
+                folhas_sem_lancar += 1
+                mais_antiga = mais_antiga or execucao.data_prevista
+            continue
         local = execucao.rotina.local
         itens.append(
             _item(
@@ -238,6 +252,17 @@ def _das_rotinas(usuario, condominio, hoje) -> list[ItemDoMeuDia]:
                 execucao.data_prevista,
                 hoje,
                 reverse("rotinas:execucao", args=[execucao.pk]),
+            )
+        )
+    if folhas_sem_lancar:
+        itens.append(
+            _item(
+                TIPO_LIMPEZA,
+                f"Folhas de limpeza sem lançar: {folhas_sem_lancar}",
+                "",
+                mais_antiga,
+                hoje,
+                reverse("rotinas:limpeza_dia"),
             )
         )
     return itens

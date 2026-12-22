@@ -16,10 +16,12 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
+from apps.comunidade.models import Pessoa
 from apps.condominios.models import Condominio
 from apps.core.constants import Prioridade
 
 from .constants import (
+    CategoriaRotina,
     DiaSemana,
     Periodicidade,
     ResultadoExecucao,
@@ -93,6 +95,17 @@ def _escolhas_do_condominio(modelo, condominio, atual=None):
     return queryset.ativos()
 
 
+def _pessoas_do_condominio(condominio, atual=None):
+    """As pessoas do condomínio oferecidas como executante.
+
+    ``Pessoa`` não tem "ativo": a lista é a do condomínio inteiro, em ordem de
+    nome. Quem já é o executante continua entre elas, porque é do condomínio.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return Pessoa.objects.none()
+    return Pessoa.objects.filter(condominio=condominio).order_by("nome")
+
+
 class RotinaForm(forms.Form):
     """Cria ou edita a regra de uma rotina.
 
@@ -133,6 +146,13 @@ class RotinaForm(forms.Form):
         label="Tipo",
         choices=TipoRotina.choices,
         initial=TipoRotina.OPERACIONAL,
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    categoria = forms.ChoiceField(
+        label="Categoria",
+        choices=CategoriaRotina.choices,
+        initial=CategoriaRotina.GERAL,
+        required=False,
         widget=forms.Select(attrs={"class": "form-select"}),
     )
     periodicidade_tipo = forms.ChoiceField(
@@ -222,6 +242,13 @@ class RotinaForm(forms.Form):
         empty_label="Sem responsável",
         widget=forms.Select(attrs={"class": "form-select"}),
     )
+    executante = forms.ModelChoiceField(
+        label="Quem faz (sem acesso ao app)",
+        queryset=Pessoa.objects.none(),
+        required=False,
+        empty_label="Sem executante",
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
     checklist_modelo = forms.ModelChoiceField(
         label="Checklist",
         queryset=ModeloChecklist.objects.none(),
@@ -278,6 +305,9 @@ class RotinaForm(forms.Form):
             ModeloChecklist, atual, getattr(escolhido, "checklist_modelo", None)
         )
         self.fields["responsavel"].queryset = usuarios_elegiveis_como_responsavel(atual)
+        self.fields["executante"].queryset = _pessoas_do_condominio(
+            atual, getattr(escolhido, "executante", None)
+        )
 
     def _condominio_escolhido(self, permitidos):
         """Qual condomínio vale para montar as listas de escolha.
@@ -303,6 +333,10 @@ class RotinaForm(forms.Form):
 
     def clean_descricao(self):
         return (self.cleaned_data["descricao"] or "").strip()
+
+    def clean_categoria(self):
+        """Uma atividade sem categoria declarada é geral — nunca vazia."""
+        return self.cleaned_data.get("categoria") or CategoriaRotina.GERAL
 
     def clean(self):
         """Recusa combinações que só aparecem juntando dois campos.
@@ -503,6 +537,42 @@ class ItemDoChecklistForm(forms.Form):
         initial=True,
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
     )
+    local = forms.ModelChoiceField(
+        label="Local",
+        queryset=LocalOperacional.objects.none(),
+        required=False,
+        empty_label="Sem local",
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    horario_sugerido = forms.TimeField(
+        label="Horário sugerido",
+        required=False,
+        widget=forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
+    )
+    minutos = forms.IntegerField(
+        label="Minutos",
+        required=False,
+        min_value=0,
+        widget=forms.NumberInput(attrs={"class": "form-control", "min": "0"}),
+    )
+    olhe_tambem = forms.CharField(
+        label="Olhe também",
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "class": "form-control",
+                "rows": 2,
+                "placeholder": "Como fazer, com o quê, a quem avisar na hora",
+            }
+        ),
+    )
+
+    def __init__(self, *args, condominio=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if condominio is not None and getattr(condominio, "pk", None):
+            self.fields["local"].queryset = LocalOperacional.objects.filter(
+                condominio=condominio, ativo=True
+            ).order_by("nome")
 
     def clean_descricao(self):
         descricao = " ".join(self.cleaned_data["descricao"].split())
@@ -737,6 +807,12 @@ class FiltroDeRotinasForm(forms.Form):
         required=False,
         widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
     )
+    categoria = forms.ChoiceField(
+        label="Categoria",
+        choices=(),
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
+    )
     responsavel = forms.ModelChoiceField(
         label="Responsável",
         queryset=User.objects.none(),
@@ -797,6 +873,9 @@ class FiltroDeRotinasForm(forms.Form):
             condominios if condominios is not None else Condominio.objects.none()
         )
         self.fields["tipo"].choices = [("", "Todos os tipos")] + list(TipoRotina.choices)
+        self.fields["categoria"].choices = [("", "Todas as categorias")] + list(
+            CategoriaRotina.choices
+        )
         self.fields["responsavel"].queryset = (
             responsaveis if responsaveis is not None else User.objects.none()
         )

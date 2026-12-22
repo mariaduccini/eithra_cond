@@ -120,6 +120,12 @@
             {{ filtros.tipo }}
           </div>
           <div class="col-6 col-lg-2">
+            <label class="form-label small text-body-secondary" for="{{ filtros.categoria.id_for_label }}">
+              {{ filtros.categoria.label }}
+            </label>
+            {{ filtros.categoria }}
+          </div>
+          <div class="col-6 col-lg-2">
             <label class="form-label small text-body-secondary" for="{{ filtros.responsavel.id_for_label }}">
               {{ filtros.responsavel.label }}
             </label>
@@ -459,7 +465,7 @@
 
             {# O resto não precisa estar à vista para registrar. Abre sozinho se
                algum campo de dentro tiver erro. #}
-            {% with detalhes_com_erro=formulario_rotina|tem_erro:"descricao,tipo,prioridade,equipamento,fornecedor,checklist_modelo,data_fim,gera_manutencao" %}
+            {% with detalhes_com_erro=formulario_rotina|tem_erro:"descricao,tipo,categoria,executante,prioridade,equipamento,fornecedor,checklist_modelo,data_fim,gera_manutencao" %}
               <div class="mt-4">
                 <button
                   type="button"
@@ -469,7 +475,7 @@
                   aria-expanded="{% if detalhes_com_erro %}true{% else %}false{% endif %}"
                   aria-controls="mais-detalhes-rotina">
                   + Mais detalhes
-                  <span class="text-body-secondary fw-normal small">(descrição, tipo, prioridade, equipamento, fornecedor, checklist, fim)</span>
+                  <span class="text-body-secondary fw-normal small">(descrição, tipo, categoria, quem faz, prioridade, equipamento, fornecedor, checklist, fim)</span>
                   <i class="bx bx-chevron-down" aria-hidden="true"></i>
                 </button>
                 <div class="collapse{% if detalhes_com_erro %} show{% endif %} mt-3" id="mais-detalhes-rotina">
@@ -478,6 +484,8 @@
                       {% include "pages/cadastros/_campo.html" with campo=formulario_rotina.descricao voz_url=url_da_transcricao %}
                     </div>
                     <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.tipo %}</div>
+                    <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.categoria %}</div>
+                    <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.executante %}</div>
                     <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.prioridade %}</div>
                     <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.equipamento %}</div>
                     <div class="col-12 col-sm-6">{% include "pages/cadastros/_campo.html" with campo=formulario_rotina.fornecedor %}</div>

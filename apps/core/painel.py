@@ -34,7 +34,7 @@ from apps.estoque.models import ItemEstoque
 from apps.governanca.vencimentos import vencimentos_proximos
 from apps.manutencoes.atencao import TipoAtencao, obter_atencoes_de_manutencoes
 from apps.portaria.models import LiberacaoPermanente
-from apps.rotinas.constants import SITUACOES_PENDENTES
+from apps.rotinas.constants import CategoriaRotina, SITUACOES_PENDENTES, StatusExecucao
 from apps.rotinas.models import ExecucaoRotina
 
 # A ação de cada linha, e a prioridade entre elas quando o mesmo item chega por
@@ -493,8 +493,13 @@ def _das_manutencoes(usuario, condominio, hoje):
 
 
 def _das_rotinas(condominio, hoje):
-    """As ocorrências de rotina atrasadas — agrupadas pela rotina de origem."""
-    execucoes = (
+    """As ocorrências de rotina atrasadas — agrupadas pela rotina de origem.
+
+    A limpeza não aparece folha a folha: são muitas e a leitura certa é a
+    contagem. As folhas de dias anteriores ficam em uma linha só ("sem
+    lançar") e o dia de hoje vira a linha-resumo das folhas lançadas.
+    """
+    execucoes = list(
         ExecucaoRotina.objects.filter(
             status__in=SITUACOES_PENDENTES,
             condominio=condominio,
@@ -504,11 +509,17 @@ def _das_rotinas(condominio, hoje):
         .order_by("data_prevista")
     )
 
+    linhas = [
+        *_limpeza_de_hoje(condominio, hoje),
+        *_limpeza_sem_lancar(hoje, execucoes),
+    ]
+
     grupos: dict = {}
     for execucao in execucoes:
+        if execucao.rotina.categoria == CategoriaRotina.LIMPEZA:
+            continue
         grupos.setdefault(execucao.rotina_id, []).append(execucao)
 
-    linhas = []
     for do_grupo in grupos.values():
         mais_antiga = do_grupo[0]
         rotina = mais_antiga.rotina
@@ -531,6 +542,58 @@ def _das_rotinas(condominio, hoje):
             )
         )
     return linhas
+
+
+def _limpeza_de_hoje(condominio, hoje):
+    """Uma linha só para a limpeza de hoje: quantas folhas já foram lançadas."""
+    status = list(
+        ExecucaoRotina.objects.filter(
+            condominio=condominio,
+            data_prevista=hoje,
+            rotina__categoria=CategoriaRotina.LIMPEZA,
+        ).values_list("status", flat=True)
+    )
+    if not status:
+        return []
+    lancadas = status.count(StatusExecucao.CONCLUIDA)
+    return [
+        _linha(
+            tipo="Limpeza",
+            pk=condominio.pk,
+            titulo=f"Limpeza de hoje: {lancadas} de {len(status)} folhas lançadas",
+            local="",
+            quando="",
+            atrasado=False,
+            acao="Fazer",
+            url=reverse("rotinas:limpeza_dia"),
+            dias=0,
+        )
+    ]
+
+
+def _limpeza_sem_lancar(hoje, execucoes):
+    """As folhas de limpeza de dias anteriores ainda pendentes, em uma linha."""
+    pendentes = [
+        execucao
+        for execucao in execucoes
+        if execucao.rotina.categoria == CategoriaRotina.LIMPEZA
+    ]
+    if not pendentes:
+        return []
+    dias = (pendentes[0].data_prevista - hoje).days
+    return [
+        _linha(
+            tipo="Limpeza sem lançar",
+            pk=None,
+            titulo=f"Folhas de limpeza sem lançar: {len(pendentes)}",
+            local="",
+            quando="de dias anteriores",
+            atrasado=True,
+            acao="Fazer",
+            url=reverse("rotinas:limpeza_dia"),
+            dias=dias,
+        )
+    ]
 
 
 def _dos_itens_sem_minimo(condominio):

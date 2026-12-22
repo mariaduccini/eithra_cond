@@ -13,6 +13,7 @@ existência já é legítima, a decisão não é. A operação não alcança o c
 rotinas: o que ela vê são as ocorrências atribuídas a ela, na mesma rota, com o
 conteúdo filtrado.
 """
+from datetime import date
 from itertools import groupby
 
 from django.contrib import messages
@@ -51,7 +52,12 @@ from .biblioteca import (
     modelos_para_condominio,
     reabrir_modelo,
 )
-from .constants import Periodicidade, StatusExecucao, StatusItemChecklist
+from .constants import (
+    CategoriaRotina,
+    Periodicidade,
+    StatusExecucao,
+    StatusItemChecklist,
+)
 from .forms import (
     AtivacaoModeloForm,
     ChecklistForm,
@@ -202,6 +208,7 @@ def criar(request):
             criado_por=request.user,
             titulo=dados["titulo"],
             tipo=dados["tipo"],
+            categoria=dados["categoria"],
             descricao=dados["descricao"],
             periodicidade_tipo=dados["periodicidade_tipo"],
             intervalo=dados["intervalo"],
@@ -211,6 +218,7 @@ def criar(request):
             data_inicio=dados["data_inicio"],
             data_fim=dados["data_fim"],
             responsavel=dados["responsavel"],
+            executante=dados["executante"],
             local=dados["local"],
             equipamento=dados["equipamento"],
             fornecedor=dados["fornecedor"],
@@ -328,6 +336,7 @@ def editar(request, pk):
             rotina=rotina,
             titulo=dados["titulo"],
             tipo=dados["tipo"],
+            categoria=dados["categoria"],
             descricao=dados["descricao"],
             periodicidade_tipo=dados["periodicidade_tipo"],
             intervalo=dados["intervalo"],
@@ -337,6 +346,7 @@ def editar(request, pk):
             data_inicio=dados["data_inicio"],
             data_fim=dados["data_fim"],
             responsavel=dados["responsavel"],
+            executante=dados["executante"],
             local=dados["local"],
             equipamento=dados["equipamento"],
             fornecedor=dados["fornecedor"],
@@ -477,7 +487,7 @@ def checklist_alternar(request, pk):
 def checklist_item_criar(request, pk):
     """Acrescenta uma tarefa ao modelo, no fim da lista quando a ordem não vem."""
     checklist = _checklist_para_editar(request, pk)
-    formulario = ItemDoChecklistForm(request.POST)
+    formulario = ItemDoChecklistForm(request.POST, condominio=checklist.condominio)
     if not formulario.is_valid():
         messages.error(request, _primeiro_erro(formulario))
         return redirect("rotinas:checklist", pk=checklist.pk)
@@ -488,6 +498,10 @@ def checklist_item_criar(request, pk):
             descricao=formulario.cleaned_data["descricao"],
             ordem=formulario.cleaned_data["ordem"],
             obrigatorio=formulario.cleaned_data["obrigatorio"],
+            local=formulario.cleaned_data["local"],
+            horario_sugerido=formulario.cleaned_data["horario_sugerido"],
+            minutos=formulario.cleaned_data["minutos"],
+            olhe_tambem=formulario.cleaned_data["olhe_tambem"],
         )
     except ErroDeRotina as erro:
         messages.error(request, str(erro))
@@ -504,7 +518,7 @@ def checklist_item_editar(request, pk, item_pk):
     checklist = _checklist_para_editar(request, pk)
     item = _item_do_modelo_autorizado(request, checklist, item_pk)
 
-    formulario = ItemDoChecklistForm(request.POST)
+    formulario = ItemDoChecklistForm(request.POST, condominio=checklist.condominio)
     if not formulario.is_valid():
         messages.error(request, _primeiro_erro(formulario))
         return redirect("rotinas:checklist", pk=checklist.pk)
@@ -515,6 +529,10 @@ def checklist_item_editar(request, pk, item_pk):
             descricao=formulario.cleaned_data["descricao"],
             ordem=formulario.cleaned_data["ordem"] or 0,
             obrigatorio=formulario.cleaned_data["obrigatorio"],
+            local=formulario.cleaned_data["local"],
+            horario_sugerido=formulario.cleaned_data["horario_sugerido"],
+            minutos=formulario.cleaned_data["minutos"],
+            olhe_tambem=formulario.cleaned_data["olhe_tambem"],
         )
     except ErroDeRotina as erro:
         messages.error(request, str(erro))
@@ -560,6 +578,33 @@ def executar_geracao(request, pk):
 def execucoes(request):
     """A lista de trabalho: o que está atrasado, o que cai hoje e o que vem."""
     return _render_execucoes(request, _condominios_para_ver(request))
+
+
+@login_required
+def limpeza_dia(request):
+    """A limpeza do dia: uma seção por folha prevista para a data.
+
+    Tela de leitura nesta etapa — lista as ocorrências de limpeza da data, com
+    o executante, o título e quantas tarefas já foram tratadas. As ações de
+    marcar, lançar e imprimir chegam em seguida.
+    """
+    condominios = _condominios_para_ver(request)
+    condominio = _condominio_do_dia(request, condominios)
+    data = _data_da_limpeza(request)
+    execucoes = (
+        ExecucaoRotina.objects.do_condominio(condominio)
+        .filter(data_prevista=data, rotina__categoria=CategoriaRotina.LIMPEZA)
+        .select_related("rotina", "rotina__executante", "rotina__local")
+        .prefetch_related("itens")
+        .order_by("rotina__titulo")
+    )
+    contexto = {
+        "data": data,
+        "condominio": condominio,
+        "secoes": [_secao_de_limpeza(execucao) for execucao in execucoes],
+        "mostrar_condominio": condominios.count() > 1,
+    }
+    return render(request, "pages/rotinas/limpeza_dia.html", contexto)
 
 
 @login_required
@@ -790,6 +835,49 @@ def _condominios_para_ver(request):
     if not condominios.exists():
         raise Http404("Nenhuma rotina disponível para consulta.")
     return condominios
+
+
+def _condominio_do_dia(request, condominios):
+    """O condomínio em vista na tela do dia — o pedido ou o único que há."""
+    informado = (request.GET.get("condominio") or "").strip()
+    if informado:
+        condominio = condominios.filter(pk=informado).first()
+        if condominio is None:
+            raise Http404("Condomínio não encontrado.")
+        return condominio
+    return condominios.order_by("nome").first()
+
+
+def _data_da_limpeza(request):
+    """A data em vista na tela da limpeza — o parâmetro informado ou hoje."""
+    informada = (request.GET.get("data") or "").strip()
+    if informada:
+        try:
+            return date.fromisoformat(informada)
+        except ValueError:
+            pass
+    return timezone.localdate()
+
+
+def _secao_de_limpeza(execucao) -> dict:
+    """Uma folha de limpeza como a tela do dia precisa dela."""
+    rotina = execucao.rotina
+    itens = list(execucao.itens.all())
+    tratados = sum(1 for item in itens if item.esta_tratado)
+    executante = rotina.executante
+    return {
+        "pk": execucao.pk,
+        "titulo": rotina.titulo,
+        "executante": executante.nome if executante else "",
+        "local": rotina.local.nome if rotina.local_id else "",
+        "situacao": execucao.get_status_display(),
+        "situacao_valor": execucao.status,
+        "situacao_tom": TOM_POR_STATUS.get(execucao.status, "secondary"),
+        "atrasada": execucao.esta_atrasada,
+        "tratados": tratados,
+        "total": len(itens),
+        "itens": itens,
+    }
 
 
 def _rotina_autorizada(request, pk):
@@ -1538,6 +1626,8 @@ def _rotinas_filtradas(request, condominios, filtros):
             queryset = queryset.filter(condominio=dados["condominio"])
         if dados["tipo"]:
             queryset = queryset.filter(tipo=dados["tipo"])
+        if dados["categoria"]:
+            queryset = queryset.filter(categoria=dados["categoria"])
         if dados["responsavel"]:
             queryset = queryset.filter(responsavel=dados["responsavel"])
         if dados["local"]:
@@ -1575,7 +1665,9 @@ def _planos_filtrados(request, condominios, filtros):
 
     if filtros.is_valid():
         dados = filtros.cleaned_data
-        if dados["tipo"]:
+        if dados["tipo"] or dados["categoria"]:
+            # Nem o tipo nem a categoria são atributos do plano preventivo:
+            # pedir por eles é pedir por uma classificação que ele não tem.
             return consulta.none()
         if dados["condominio"]:
             consulta = consulta.filter(condominio=dados["condominio"])
@@ -1756,6 +1848,7 @@ def _iniciais_da_rotina(rotina) -> dict:
         "titulo": rotina.titulo,
         "descricao": rotina.descricao,
         "tipo": rotina.tipo,
+        "categoria": rotina.categoria,
         "periodicidade_tipo": rotina.periodicidade_tipo,
         "intervalo": rotina.intervalo,
         "dia_semana": rotina.dia_semana,
@@ -1768,6 +1861,7 @@ def _iniciais_da_rotina(rotina) -> dict:
         "equipamento": rotina.equipamento_id,
         "fornecedor": rotina.fornecedor_id,
         "responsavel": rotina.responsavel_id,
+        "executante": rotina.executante_id,
         "checklist_modelo": rotina.checklist_modelo_id,
         "gera_manutencao": rotina.gera_manutencao,
     }
@@ -2452,7 +2546,10 @@ def _render_checklist_detalhe(request, checklist, *, formulario=None, modal=None
             condominio=checklist.condominio,
             initial=_iniciais_do_checklist(checklist),
         ),
-        "formulario_item": ItemDoChecklistForm(),
+        "formulario_item": ItemDoChecklistForm(condominio=checklist.condominio),
+        "locais_do_checklist": LocalOperacional.objects.filter(
+            condominio=checklist.condominio, ativo=True
+        ).order_by("nome"),
         "item_em_edicao": item_em_edicao,
         "modal_aberto": modal,
     }

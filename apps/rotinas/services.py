@@ -39,6 +39,7 @@ from apps.manutencoes.services import criar_manutencao
 from .constants import (
     SITUACOES_PENDENTES,
     STATUS_QUE_TRATAM_O_ITEM,
+    CategoriaRotina,
     Periodicidade,
     ResultadoExecucao,
     StatusExecucao,
@@ -199,6 +200,7 @@ def criar_rotina(
     titulo: str,
     data_inicio,
     tipo: str = TipoRotina.OPERACIONAL,
+    categoria: str = CategoriaRotina.GERAL,
     descricao: str = "",
     periodicidade_tipo: str = Periodicidade.MENSAL,
     intervalo: int = 1,
@@ -207,6 +209,7 @@ def criar_rotina(
     mes_ano=None,
     data_fim=None,
     responsavel=None,
+    executante=None,
     local=None,
     equipamento=None,
     fornecedor=None,
@@ -224,6 +227,7 @@ def criar_rotina(
         titulo=_texto(titulo),
         descricao=_texto_longo(descricao),
         tipo=tipo,
+        categoria=categoria,
         periodicidade_tipo=periodicidade_tipo,
         intervalo=intervalo,
         dia_semana=dia_semana,
@@ -232,6 +236,7 @@ def criar_rotina(
         data_inicio=data_inicio,
         data_fim=data_fim,
         responsavel=responsavel,
+        executante=executante,
         local=local,
         equipamento=equipamento,
         fornecedor=fornecedor,
@@ -255,6 +260,7 @@ def editar_rotina(
     titulo: str,
     data_inicio,
     tipo: str,
+    categoria: str = CategoriaRotina.GERAL,
     descricao: str = "",
     periodicidade_tipo: str,
     intervalo: int = 1,
@@ -263,6 +269,7 @@ def editar_rotina(
     mes_ano=None,
     data_fim=None,
     responsavel=None,
+    executante=None,
     local=None,
     equipamento=None,
     fornecedor=None,
@@ -280,6 +287,7 @@ def editar_rotina(
     rotina.titulo = _texto(titulo)
     rotina.descricao = _texto_longo(descricao)
     rotina.tipo = tipo
+    rotina.categoria = categoria
     rotina.periodicidade_tipo = periodicidade_tipo
     rotina.intervalo = intervalo
     rotina.dia_semana = dia_semana
@@ -288,6 +296,7 @@ def editar_rotina(
     rotina.data_inicio = data_inicio
     rotina.data_fim = data_fim
     rotina.responsavel = responsavel
+    rotina.executante = executante
     rotina.local = local
     rotina.equipamento = equipamento
     rotina.fornecedor = fornecedor
@@ -368,6 +377,10 @@ def criar_item_do_checklist(
     descricao: str,
     ordem: int | None = None,
     obrigatorio: bool = True,
+    local=None,
+    horario_sugerido=None,
+    minutos=None,
+    olhe_tambem: str = "",
 ) -> ItemModeloChecklist:
     """Acrescenta uma tarefa ao modelo, no fim da lista quando a ordem não vem."""
     item = ItemModeloChecklist(
@@ -375,6 +388,10 @@ def criar_item_do_checklist(
         descricao=_texto(descricao),
         ordem=_proxima_ordem(checklist) if ordem is None else ordem,
         obrigatorio=bool(obrigatorio),
+        local=local,
+        horario_sugerido=horario_sugerido,
+        minutos=minutos,
+        olhe_tambem=_texto_longo(olhe_tambem),
     )
     _validar(item)
     item.save()
@@ -388,11 +405,19 @@ def editar_item_do_checklist(
     descricao: str,
     ordem: int = 0,
     obrigatorio: bool = True,
+    local=None,
+    horario_sugerido=None,
+    minutos=None,
+    olhe_tambem: str = "",
 ) -> ItemModeloChecklist:
     """Atualiza a tarefa do modelo: o que fazer, em que posição e se é obrigatória."""
     item.descricao = _texto(descricao)
     item.ordem = ordem
     item.obrigatorio = bool(obrigatorio)
+    item.local = local
+    item.horario_sugerido = horario_sugerido
+    item.minutos = minutos
+    item.olhe_tambem = _texto_longo(olhe_tambem)
     _validar(item)
     item.save()
     return item
@@ -470,6 +495,10 @@ def _copiar_checklist(rotina: RotinaRecorrente, execucao: ExecucaoRotina) -> Non
             descricao=item.descricao,
             ordem=item.ordem,
             obrigatorio=item.obrigatorio,
+            local=item.local,
+            horario_sugerido=item.horario_sugerido,
+            minutos=item.minutos,
+            olhe_tambem=item.olhe_tambem,
             status=StatusItemChecklist.PENDENTE,
         )
         for item in rotina.checklist_modelo.itens.filter(ativo=True)

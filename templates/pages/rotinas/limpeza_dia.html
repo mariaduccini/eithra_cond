@@ -1,0 +1,62 @@
+{% extends "layouts/app.html" %}
+
+{# A limpeza do dia: uma folha por seção, com o executante, o local e quantas
+   tarefas já foram tratadas. Tela de leitura nesta etapa — as ações de marcar,
+   lançar e imprimir chegam em seguida. #}
+
+{% block title %}Limpeza · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <a
+        href="{% url 'rotinas:listagem' %}"
+        class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-1">
+        <i class="bx bx-chevron-left" aria-hidden="true"></i> Atividades programadas
+      </a>
+      <h1 class="h4 mb-1">Limpeza</h1>
+      <p class="text-body-secondary mb-0">
+        {{ data|date:"d/m/Y" }}{% if condominio %} · {{ condominio.nome }}{% endif %}
+      </p>
+    </div>
+    <a href="{% url 'rotinas:limpeza_dia' %}" class="btn btn-label-secondary">
+      <i class="bx bx-calendar me-1" aria-hidden="true"></i> Hoje
+    </a>
+  </div>
+
+  {% if secoes %}
+    <div class="d-flex flex-column gap-3">
+      {% for secao in secoes %}
+        <div class="card">
+          <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+              <h2 class="h6 mb-0">{{ secao.titulo }}</h2>
+              <span class="text-body-secondary small">
+                {% if secao.executante %}{{ secao.executante }}{% endif %}
+                {% if secao.local %}{% if secao.executante %} · {% endif %}{{ secao.local }}{% endif %}
+              </span>
+            </div>
+            <div class="d-flex align-items-center gap-3">
+              <span class="badge bg-label-{{ secao.situacao_tom }}">{{ secao.situacao }}</span>
+              <span class="text-body-secondary small">{{ secao.tratados }} de {{ secao.total }}</span>
+            </div>
+          </div>
+          <ul class="list-group list-group-flush">
+            {% for item in secao.itens %}
+              <li class="list-group-item d-flex align-items-center justify-content-between gap-3">
+                <span>{{ item.descricao }}</span>
+                <span class="badge bg-label-{% if item.esta_tratado %}success{% else %}secondary{% endif %}">
+                  {{ item.get_status_display }}
+                </span>
+              </li>
+            {% empty %}
+              <li class="list-group-item text-body-secondary small">Sem tarefas.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    {% include "components/state.html" with state_icon="bx-brush-alt" state_title="Nenhuma limpeza para este dia" state_message="Não há folha de limpeza prevista para esta data." %}
+  {% endif %}
+{% endblock %}

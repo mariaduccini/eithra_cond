@@ -34,6 +34,20 @@ class TipoRotina(models.TextChoices):
     OUTRA = "outra", "Outra"
 
 
+class CategoriaRotina(models.TextChoices):
+    """A que família de trabalho a atividade pertence.
+
+    Não muda o que a atividade faz — é um recorte para agrupar e filtrar: a
+    limpeza do prédio, a portaria, a zeladoria. "Geral" serve a tudo o mais e é
+    o que uma atividade sem categoria declarada assume.
+    """
+
+    GERAL = "geral", "Geral"
+    LIMPEZA = "limpeza", "Limpeza"
+    PORTARIA = "portaria", "Portaria"
+    ZELADORIA = "zeladoria", "Zeladoria"
+
+
 class DiaSemana(models.IntegerChoices):
     """O dia da semana de uma rotina semanal.
 

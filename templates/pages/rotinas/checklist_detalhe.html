@@ -127,6 +127,36 @@
                   <i class="bx bx-plus me-1" aria-hidden="true"></i> Acrescentar
                 </button>
               </div>
+
+              <div class="col-12">
+                <button
+                  class="btn btn-link p-0 text-decoration-none small d-inline-flex align-items-center gap-1"
+                  type="button"
+                  data-bs-toggle="collapse"
+                  data-bs-target="#mais-detalhes-item"
+                  aria-expanded="false"
+                  aria-controls="mais-detalhes-item">
+                  + Mais detalhes
+                  <span class="text-body-secondary fw-normal">(local, horário, minutos, olhe também)</span>
+                  <i class="bx bx-chevron-down" aria-hidden="true"></i>
+                </button>
+                <div class="collapse mt-3" id="mais-detalhes-item">
+                  <div class="row g-3">
+                    <div class="col-12 col-sm-6">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_item.local %}
+                    </div>
+                    <div class="col-6 col-sm-3">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_item.horario_sugerido %}
+                    </div>
+                    <div class="col-6 col-sm-3">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_item.minutos %}
+                    </div>
+                    <div class="col-12">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_item.olhe_tambem %}
+                    </div>
+                  </div>
+                </div>
+              </div>
             </form>
           </div>
         {% endif %}
@@ -271,6 +301,46 @@
                     {{ formulario_item.obrigatorio.label }}
                   </label>
                 </div>
+              </div>
+            </div>
+
+            <div class="row g-3 mt-3">
+              <div class="col-12">
+                <label class="form-label" for="id_item_local">{{ formulario_item.local.label }}</label>
+                <select name="local" id="id_item_local" class="form-select">
+                  <option value="">Sem local</option>
+                  {% for local in locais_do_checklist %}
+                    <option value="{{ local.pk }}"{% if item_em_edicao.local_id == local.pk %} selected{% endif %}>{{ local.nome }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-6">
+                <label class="form-label" for="id_item_horario">{{ formulario_item.horario_sugerido.label }}</label>
+                <input
+                  type="time"
+                  name="horario_sugerido"
+                  id="id_item_horario"
+                  class="form-control"
+                  value="{{ item_em_edicao.horario_sugerido|time:'H:i' }}">
+              </div>
+              <div class="col-6">
+                <label class="form-label" for="id_item_minutos">{{ formulario_item.minutos.label }}</label>
+                <input
+                  type="number"
+                  name="minutos"
+                  id="id_item_minutos"
+                  class="form-control"
+                  min="0"
+                  value="{{ item_em_edicao.minutos|default_if_none:'' }}">
+              </div>
+              <div class="col-12">
+                <label class="form-label" for="id_item_olhe">{{ formulario_item.olhe_tambem.label }}</label>
+                <textarea
+                  name="olhe_tambem"
+                  id="id_item_olhe"
+                  class="form-control"
+                  rows="2"
+                  placeholder="Como fazer, com o quê, a quem avisar na hora">{{ item_em_edicao.olhe_tambem }}</textarea>
               </div>
             </div>
           </div>

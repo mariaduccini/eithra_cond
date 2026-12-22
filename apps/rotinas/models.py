@@ -36,6 +36,7 @@ from django.db import models
 from django.utils import timezone
 
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
+from apps.comunidade.models import Pessoa
 from apps.condominios.models import Condominio
 from apps.core.constants import Prioridade
 from apps.demandas.models import Demanda
@@ -45,6 +46,7 @@ from .constants import (
     SITUACOES_ENCERRADAS,
     SITUACOES_PENDENTES,
     STATUS_QUE_TRATAM_O_ITEM,
+    CategoriaRotina,
     DiaSemana,
     Periodicidade,
     ResultadoExecucao,
@@ -177,6 +179,32 @@ class ItemModeloChecklist(models.Model):
         "Ativo",
         default=True,
         help_text="Só as tarefas ativas são copiadas para cada nova ocorrência.",
+    )
+    local = models.ForeignKey(
+        LocalOperacional,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="itens_de_checklist",
+        verbose_name="Local",
+        help_text="Onde esta tarefa acontece, quando não é o local da atividade inteira.",
+    )
+    horario_sugerido = models.TimeField(
+        "Horário sugerido",
+        null=True,
+        blank=True,
+        help_text="Quando a tarefa costuma ser feita. Opcional.",
+    )
+    minutos = models.PositiveSmallIntegerField(
+        "Minutos",
+        null=True,
+        blank=True,
+        help_text="Quanto tempo a tarefa costuma levar. Opcional.",
+    )
+    olhe_tambem = models.TextField(
+        "Olhe também",
+        blank=True,
+        help_text="Como fazer, com o quê, a quem avisar na hora. Opcional.",
     )
     criado_em = models.DateTimeField("Criado em", auto_now_add=True)
     atualizado_em = models.DateTimeField("Atualizado em", auto_now=True)
@@ -317,6 +345,13 @@ class RotinaRecorrente(models.Model):
         choices=TipoRotina.choices,
         default=TipoRotina.OPERACIONAL,
     )
+    categoria = models.CharField(
+        "Categoria",
+        max_length=20,
+        choices=CategoriaRotina.choices,
+        default=CategoriaRotina.GERAL,
+        help_text="Recorte para agrupar e filtrar: limpeza, portaria, zeladoria.",
+    )
     periodicidade_tipo = models.CharField(
         "Periodicidade",
         max_length=20,
@@ -375,6 +410,18 @@ class RotinaRecorrente(models.Model):
         related_name="rotinas_responsavel",
         verbose_name="Responsável",
         help_text="Quem responde por ela hoje. Vira o responsável de cada nova ocorrência.",
+    )
+    executante = models.ForeignKey(
+        Pessoa,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="rotinas_como_executante",
+        verbose_name="Quem faz (sem acesso ao app)",
+        help_text=(
+            "Quem executa a atividade sem login no app — o funcionário do prédio. "
+            "O responsável continua sendo quem confere no sistema."
+        ),
     )
     local = models.ForeignKey(
         LocalOperacional,
@@ -934,6 +981,32 @@ class ItemExecucaoChecklist(models.Model):
         "Obrigatório",
         default=True,
         help_text="Uma tarefa obrigatória pendente impede a conclusão da ocorrência.",
+    )
+    local = models.ForeignKey(
+        LocalOperacional,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="itens_de_execucao",
+        verbose_name="Local",
+        help_text="Onde a tarefa acontece, copiado do modelo naquele dia.",
+    )
+    horario_sugerido = models.TimeField(
+        "Horário sugerido",
+        null=True,
+        blank=True,
+        help_text="Quando fazer, copiado do modelo naquele dia.",
+    )
+    minutos = models.PositiveSmallIntegerField(
+        "Minutos",
+        null=True,
+        blank=True,
+        help_text="Quanto tempo levar, copiado do modelo naquele dia.",
+    )
+    olhe_tambem = models.TextField(
+        "Olhe também",
+        blank=True,
+        help_text="Como fazer, com o quê, a quem avisar — copiado do modelo naquele dia.",
     )
     status = models.CharField(
         "Situação",
