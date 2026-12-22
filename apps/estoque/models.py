@@ -36,6 +36,7 @@ from .constants import (
     TIPOS_DE_SAIDA,
     TIPOS_QUE_EXIGEM_MOTIVO,
     DestinoDoItem,
+    OrigemCompra,
     StatusLeituraDocumentoCompra,
     StatusCompra,
     StatusReembolso,
@@ -716,6 +717,19 @@ class Compra(models.Model):
         verbose_name="Demanda de origem",
         help_text="A demanda que pediu esta compra, quando veio de uma. Não altera a demanda.",
     )
+    origem = models.CharField(
+        "Origem",
+        max_length=12,
+        choices=OrigemCompra.choices,
+        default=OrigemCompra.TELA,
+        help_text="Como a compra chegou ao sistema: lançada, lida de nota ou do balancete.",
+    )
+    competencia_balancete = models.DateField(
+        "Competência no balancete",
+        null=True,
+        blank=True,
+        help_text="O primeiro dia do mês do balancete que deu origem à compra.",
+    )
     confirmada_em = models.DateTimeField(
         "Confirmada em",
         null=True,
@@ -965,6 +979,15 @@ class Compra(models.Model):
     def pode_editar(self) -> bool:
         """Só o rascunho ainda muda: o que já valeu não se reescreve."""
         return self.status == StatusCompra.RASCUNHO
+
+    @property
+    def vinculo_de_balancete(self):
+        """O vínculo com a linha do balancete que virou esta compra, se houver.
+
+        É a ponte que explica uma compra importada: sem campo de origem, era
+        por aqui que ela se reconhecia. Hoje confirma o que a origem diz.
+        """
+        return self.vinculos_de_pagamento.select_related("balanco").first()
 
     def total_calculado(self):
         """A soma das linhas, calculada na hora. Zero quando não há linhas."""

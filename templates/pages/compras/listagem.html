@@ -33,6 +33,21 @@
     {% endfor %}
   </div>
 
+  {% comment %}As canceladas saem da lista principal: ficam nesta aba, à mão
+  quando a gestão precisa revê-las.{% endcomment %}
+  {% if aba_canceladas %}
+    <div class="mb-3">
+      <a
+        class="eithra-chip-filtro eithra-chip-filtro--{{ aba_canceladas.tom }}{% if aba_canceladas.ativo %} is-ativo{% endif %}{% if not aba_canceladas.total %} is-vazio{% endif %}"
+        href="{{ aba_canceladas.url }}"
+        {% if aba_canceladas.ativo %}aria-current="true"{% endif %}>
+        <i class="bx {{ aba_canceladas.icone }}" aria-hidden="true"></i>
+        <span>{{ aba_canceladas.titulo }}</span>
+        <span class="eithra-chip-filtro-contador">{{ aba_canceladas.total }}</span>
+      </a>
+    </div>
+  {% endif %}
+
   <div class="card eithra-filter-shell mb-4">
     <div class="card-body">
       <form method="get" class="row g-3 align-items-end" data-eithra-filtros>
@@ -93,7 +108,17 @@
                 <td>
                   <a
                     href="{% url 'compras:detalhe' compra.pk %}"
-                    class="fw-medium text-decoration-none">{{ compra.titulo }}</a>
+                    class="fw-medium text-decoration-none"{% if compra.data_tooltip %} title="{{ compra.data_tooltip }}"{% endif %}>{{ compra.titulo }}</a>
+                  {% if compra.origem_texto %}
+                    <div class="text-body-secondary small">
+                      <i class="bx {{ compra.origem_icone }}" aria-hidden="true"></i>
+                      {% if compra.origem_url %}
+                        <a href="{{ compra.origem_url }}" class="text-decoration-none">{{ compra.origem_texto }}</a>
+                      {% else %}
+                        {{ compra.origem_texto }}
+                      {% endif %}
+                    </div>
+                  {% endif %}
                   {% if compra.documento %}
                     <div class="text-body-secondary small">{{ compra.documento }}</div>
                   {% endif %}
@@ -191,6 +216,16 @@
             <div class="text-body-secondary small mt-1">
               {{ compra.fornecedor }}{% if compra.documento %} · {{ compra.documento }}{% endif %}
             </div>
+            {% if compra.origem_texto %}
+              <div class="text-body-secondary small">
+                <i class="bx {{ compra.origem_icone }}" aria-hidden="true"></i>
+                {% if compra.origem_url %}
+                  <a href="{{ compra.origem_url }}" class="text-decoration-none">{{ compra.origem_texto }}</a>
+                {% else %}
+                  {{ compra.origem_texto }}
+                {% endif %}
+              </div>
+            {% endif %}
             <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
               {% if mostrar_condominio %}<span class="text-body-secondary small">{{ compra.condominio }}</span>{% endif %}
               <span class="fw-medium small">{{ compra.total }}</span>

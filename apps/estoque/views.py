@@ -45,6 +45,7 @@ from apps.manutencoes.models import Manutencao
 
 from .constants import (
     DestinoDoItem,
+    OrigemCompra,
     SituacaoDoSaldo,
     StatusLeituraDocumentoCompra,
     StatusCompra,
@@ -1890,7 +1891,10 @@ def _render_compras(request, condominios, *, formulario=None, modal=None, status
         fornecedores=Fornecedor.objects.filter(condominio__in=condominios, ativo=True),
     )
     chip = _chip_da_listagem(request)
-    recorte = _compras_do_chip(_compras_filtradas(condominios, filtros), chip)
+    chips, aba_canceladas = _chips_da_listagem(request, condominios, chip)
+    recorte = _compras_do_chip(
+        _compras_filtradas(condominios, filtros, chip), chip
+    )
     pagina_compras = paginar_do_pedido(recorte, request.GET)
     pode_criar = condominios_para_criar_compras(request.user).exists()
 
@@ -1947,7 +1951,8 @@ def _render_compras(request, condominios, *, formulario=None, modal=None, status
         "formulario_compra": formulario,
         "modal_aberto": modal or request.GET.get("abrir"),
         "mostrar_condominio": condominios.count() > 1,
-        "chips": _chips_da_listagem(request, condominios, chip),
+        "chips": chips,
+        "aba_canceladas": aba_canceladas,
         "chip_ativo": chip,
         "pessoas_reembolso": (
             get_user_model()
@@ -2194,13 +2199,18 @@ def _itens_filtrados(condominios, filtros):
     return queryset.filter(ativo=True).order_by(*ordenacao)
 
 
-def _compras_filtradas(condominios, filtros):
+def _compras_filtradas(condominios, filtros, chip=""):
     """Aplica os filtros essenciais e devolve as compras com o total anotado.
 
     Fornecedor, condomínio, itens e documentos vêm já carregados: o título de
     cada linha usa a leitura guardada e o resumo usa o primeiro item, e nenhum
     dos dois pode virar uma consulta por compra na lista.
+
+    A lista principal não mostra as canceladas: elas vivem na aba própria. Só o
+    recorte "canceladas" as traz de volta.
     """
+    from apps.balancos.models import VinculoDePagamento
+
     queryset = (
         Compra.objects.filter(condominio__in=condominios)
         .com_total()
@@ -2211,9 +2221,19 @@ def _compras_filtradas(condominios, filtros):
                 queryset=DocumentoCompra.objects.order_by("-criado_em"),
                 to_attr="documentos_ordenados",
             ),
+            Prefetch(
+                "vinculos_de_pagamento",
+                queryset=VinculoDePagamento.objects.select_related("balanco"),
+                to_attr="vinculos_de_balancete",
+            ),
             "itens",
         )
     )
+
+    if chip == "canceladas":
+        queryset = queryset.filter(status=StatusCompra.CANCELADA)
+    else:
+        queryset = queryset.exclude(status=StatusCompra.CANCELADA)
 
     if filtros.is_valid():
         dados = filtros.cleaned_data
@@ -2230,7 +2250,7 @@ def _compras_filtradas(condominios, filtros):
 
 
 # Os recortes que a gestão olha primeiro na lista de compras.
-CHIPS_DE_COMPRAS = ("rascunhos", "reembolso", "confirmadas")
+CHIPS_DE_COMPRAS = ("revisao", "balancete", "lancadas", "canceladas")
 
 
 def _chip_da_listagem(request) -> str:
@@ -2241,53 +2261,62 @@ def _chip_da_listagem(request) -> str:
 
 def _compras_do_chip(queryset, chip):
     """Aplica o recorte do chip escolhido sobre a lista já filtrada."""
-    if chip == "rascunhos":
+    if chip == "revisao":
         return queryset.filter(status=StatusCompra.RASCUNHO)
-    if chip == "reembolso":
-        return queryset.filter(status_reembolso=StatusReembolso.PENDENTE)
-    if chip == "confirmadas":
-        hoje = timezone.localdate()
-        return queryset.filter(
-            status=StatusCompra.CONFIRMADA,
-            data_compra__year=hoje.year,
-            data_compra__month=hoje.month,
-        )
+    if chip == "balancete":
+        return queryset.filter(origem=OrigemCompra.BALANCETE)
+    if chip == "lancadas":
+        return queryset.filter(origem__in=(OrigemCompra.TELA, OrigemCompra.NOTA))
     return queryset
 
 
 def _chips_da_listagem(request, condominios, chip_ativo):
-    """Os três recortes, com o total de cada um e o link que os aplica."""
+    """Os recortes da lista, com o total de cada um e o link que os aplica.
+
+    "Em revisão" vem primeiro e só aparece quando há o que revisar. "Canceladas"
+    é a aba à parte: sai da lista principal, mas continua a um toque de distância.
+    """
     base = Compra.objects.filter(condominio__in=condominios)
-    hoje = timezone.localdate()
+    # A lista principal não mostra as canceladas: os contadores dela também não
+    # as contam. Só a aba "Canceladas" olha para elas.
+    ativas = base.exclude(status=StatusCompra.CANCELADA)
     definicao = (
         (
-            "rascunhos",
-            "Rascunhos",
+            "revisao",
+            "Em revisão",
             "bx-edit",
             "muted",
-            base.filter(status=StatusCompra.RASCUNHO).count(),
+            ativas.filter(status=StatusCompra.RASCUNHO).count(),
+            True,
         ),
         (
-            "reembolso",
-            "Reembolso pendente",
-            "bx-wallet",
-            "warning",
-            base.filter(status_reembolso=StatusReembolso.PENDENTE).count(),
+            "balancete",
+            "Do balancete",
+            "bx-spreadsheet",
+            "primary",
+            ativas.filter(origem=OrigemCompra.BALANCETE).count(),
+            True,
         ),
         (
-            "confirmadas",
-            "Confirmadas no mês",
-            "bx-check-circle",
+            "lancadas",
+            "Lançadas",
+            "bx-receipt",
             "success",
-            base.filter(
-                status=StatusCompra.CONFIRMADA,
-                data_compra__year=hoje.year,
-                data_compra__month=hoje.month,
-            ).count(),
+            ativas.filter(origem__in=(OrigemCompra.TELA, OrigemCompra.NOTA)).count(),
+            True,
+        ),
+        (
+            "canceladas",
+            "Canceladas",
+            "bx-x-circle",
+            "danger",
+            base.filter(status=StatusCompra.CANCELADA).count(),
+            False,
         ),
     )
-    return [
-        {
+
+    def montar(chave, titulo, icone, tom, total):
+        return {
             "chave": chave,
             "titulo": titulo,
             "icone": icone,
@@ -2296,8 +2325,16 @@ def _chips_da_listagem(request, condominios, chip_ativo):
             "ativo": chave == chip_ativo,
             "url": _url_do_chip(request, chave, chip_ativo),
         }
-        for chave, titulo, icone, tom, total in definicao
-    ]
+
+    chips = []
+    aba_canceladas = None
+    for chave, titulo, icone, tom, total, na_lista in definicao:
+        item = montar(chave, titulo, icone, tom, total)
+        if not na_lista:
+            aba_canceladas = item
+        elif chave != "revisao" or total:
+            chips.append(item)
+    return chips, aba_canceladas
 
 
 def _url_do_chip(request, chave, chip_ativo) -> str:
@@ -2625,7 +2662,12 @@ def _titulo_da_compra(compra, total=None) -> str:
     if total is None:
         total = compra.total_calculado()
     total = _dinheiro(total) if total else ""
-    data = compra.data_compra.strftime("%d/%m/%Y") if compra.data_compra else ""
+    if compra.origem == OrigemCompra.BALANCETE and compra.competencia_balancete:
+        # O dia do balancete é sempre o primeiro do mês: um dia deduzido. A
+        # tela mostra o mês, sem fingir um dia de pagamento que ninguém disse.
+        data = f"{compra.competencia_balancete:%m/%Y} (mês do balancete)"
+    else:
+        data = compra.data_compra.strftime("%d/%m/%Y") if compra.data_compra else ""
 
     if compra.status == StatusCompra.RASCUNHO and not (fornecedor and total and data):
         leitura = _leitura_guardada(compra)
@@ -2643,6 +2685,48 @@ def _titulo_da_compra(compra, total=None) -> str:
     return " · ".join(partes)
 
 
+def _data_da_compra_na_tela(compra) -> str:
+    """A data da compra como a tela a lê.
+
+    Quando a compra veio do balancete, o dia é sempre o primeiro do mês — um
+    dia que não foi informado, e sim deduzido. Nesse caso a tela mostra o mês do
+    balancete, sem fingir um dia de pagamento que ninguém disse.
+    """
+    if compra.origem == OrigemCompra.BALANCETE and compra.competencia_balancete:
+        return f"{compra.competencia_balancete:%m/%Y} (mês do balancete)"
+    return _data_por_extenso(compra.data_compra)
+
+
+def _origem_da_compra_na_tela(compra) -> dict:
+    """Como a lista explica de onde a compra veio.
+
+    "Do balancete" aponta para a tela do balancete, quando ela existe; "lida da
+    nota" fica só na palavra. A compra lançada na tela não ganha etiqueta: é o
+    caso comum e não precisa se explicar.
+    """
+    if compra.origem == OrigemCompra.BALANCETE:
+        competencia = compra.competencia_balancete
+        texto = (
+            f"Do balancete de {competencia:%m/%Y}" if competencia else "Do balancete"
+        )
+        vinculo = _vinculo_de_balancete(compra)
+        url = (
+            reverse("balancos:balanco", args=[vinculo.balanco_id]) if vinculo else ""
+        )
+        return {"origem_texto": texto, "origem_icone": "bx-spreadsheet", "origem_url": url}
+    if compra.origem == OrigemCompra.NOTA:
+        return {"origem_texto": "Lida da nota", "origem_icone": "bx-receipt", "origem_url": ""}
+    return {"origem_texto": "", "origem_icone": "", "origem_url": ""}
+
+
+def _vinculo_de_balancete(compra):
+    """O vínculo com a linha do balancete, usando o que já veio carregado."""
+    vinculos = getattr(compra, "vinculos_de_balancete", None)
+    if vinculos is not None:
+        return vinculos[0] if vinculos else None
+    return compra.vinculo_de_balancete
+
+
 def _compra_para_linha(compra, usuario=None) -> dict:
     """A compra como a linha da lista precisa dela."""
     total = getattr(compra, "total", None)
@@ -2650,7 +2734,12 @@ def _compra_para_linha(compra, usuario=None) -> dict:
         total = compra.total_calculado()
     return {
         "pk": compra.pk,
-        "data": _data_por_extenso(compra.data_compra),
+        "data": _data_da_compra_na_tela(compra),
+        "data_tooltip": (
+            "Data do pagamento não informada no balancete"
+            if compra.origem == OrigemCompra.BALANCETE and compra.competencia_balancete
+            else ""
+        ),
         "resumo": _resumo_da_compra(compra),
         "titulo": _titulo_da_compra(compra, total),
         "condominio": compra.condominio.nome,
@@ -2662,6 +2751,8 @@ def _compra_para_linha(compra, usuario=None) -> dict:
         "status": compra.get_status_display(),
         "status_valor": compra.status,
         "status_tom": TOM_POR_STATUS_COMPRA.get(compra.status, "secondary"),
+        "origem": compra.origem,
+        **_origem_da_compra_na_tela(compra),
         "pode_cancelar": usuario is not None and pode_cancelar_compra(usuario, compra),
         "pode_excluir": usuario is not None and pode_excluir_compra(usuario, compra),
         "pode_marcar_reembolso": usuario is not None
@@ -2685,6 +2776,7 @@ def _compra_para_detalhe(compra) -> dict:
                 compra.demanda_origem.titulo if compra.demanda_origem_id else ""
             ),
             "demanda_origem_pk": compra.demanda_origem_id,
+            "origem_arquivo": _arquivo_da_nota(compra),
             "confirmada_em": _momento_por_extenso(compra.confirmada_em),
             "criado_por": _nome_de(compra.criado_por),
             "criado_em": _momento_por_extenso(compra.criado_em),
@@ -2708,6 +2800,19 @@ def _compra_para_detalhe(compra) -> dict:
         }
     )
     return dados
+
+
+def _arquivo_da_nota(compra) -> str:
+    """O nome do arquivo da nota, quando a compra veio dela.
+
+    A compra "lida da nota" tem o arquivo anexado; o nome dele é o que diz de
+    qual documento a compra nasceu. Lançada na tela ou vinda do balancete, não
+    há arquivo de nota a citar.
+    """
+    if compra.origem != OrigemCompra.NOTA:
+        return ""
+    documento = compra.documentos.order_by("-criado_em").first()
+    return documento.nome_original if documento else ""
 
 
 def _linha_para_tela(linha) -> dict:

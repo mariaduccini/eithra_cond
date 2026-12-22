@@ -47,6 +47,7 @@ from apps.balancos.vinculos import criar_vinculo, linha_ja_ligada
 from apps.estoque import services as estoque
 from apps.estoque.constants import (
     DestinoDoItem,
+    OrigemCompra,
     StatusCompra,
     TipoDocumentoCompra,
     UnidadeMedida,
@@ -430,6 +431,14 @@ def _comprar_ou_completar(*, balanco, linha, dados, usuario, fornecedor, comprov
                 f"Comprovante {linha.get('documento')} do balancete "
                 f"{balanco.competencia:%m/%Y}"
             ),
+            origem=OrigemCompra.BALANCETE,
+            competencia_balancete=balanco.competencia,
+        )
+    else:
+        # O rascunho já era desta linha: ele passa a declarar que veio do
+        # balancete, sem perder o que já tinha.
+        estoque.marcar_origem_do_balancete(
+            compra=compra, competencia=balanco.competencia
         )
 
     itens = dados.get("itens") or []

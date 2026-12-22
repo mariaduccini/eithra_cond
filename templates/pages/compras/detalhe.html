@@ -137,6 +137,20 @@
               </span>
             </div>
           {% endif %}
+          {% if compra.origem_texto %}
+            <div class="d-flex justify-content-between gap-3 py-1">
+              <span class="text-body-secondary">Origem</span>
+              <span class="text-end">
+                <i class="bx {{ compra.origem_icone }}" aria-hidden="true"></i>
+                {% if compra.origem_url %}
+                  <a href="{{ compra.origem_url }}">{{ compra.origem_texto }}</a>
+                {% else %}
+                  {{ compra.origem_texto }}
+                {% endif %}
+                {% if compra.origem_arquivo %} · {{ compra.origem_arquivo }}{% endif %}
+              </span>
+            </div>
+          {% endif %}
           {% if compra.confirmada_em %}
             <div class="d-flex justify-content-between gap-3 py-1">
               <span class="text-body-secondary">Confirmada em</span>

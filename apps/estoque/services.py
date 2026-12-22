@@ -43,6 +43,7 @@ from .constants import (
     TIPOS_DE_MOVIMENTO_MANUAL,
     TIPOS_QUE_EXIGEM_MOTIVO,
     DestinoDoItem,
+    OrigemCompra,
     StatusLeituraDocumentoCompra,
     StatusCompra,
     StatusReembolso,
@@ -431,6 +432,8 @@ def criar_compra(
     manutencao_origem=None,
     demanda_origem=None,
     tem_documento: bool = False,
+    origem: str = OrigemCompra.TELA,
+    competencia_balancete=None,
 ) -> Compra:
     """Abre a compra como rascunho.
 
@@ -462,6 +465,8 @@ def criar_compra(
         observacao=_texto_longo(observacao),
         manutencao_origem=manutencao_origem,
         demanda_origem=demanda_origem,
+        origem=origem,
+        competencia_balancete=competencia_balancete,
         status=StatusCompra.RASCUNHO,
         criado_por=criado_por,
     )
@@ -511,7 +516,8 @@ def criar_compra_com_documento(
 
     Quando a nota chega de uma demanda ou de uma manutenção, a compra já nasce
     sabendo de onde veio: a origem, o vínculo e a observação entram no mesmo
-    passo. A leitura do documento não decide nada disso — ela só sugere.
+    passo. A leitura do documento não decide nada disso — ela só sugere. A
+    origem fica registrada como "lida da nota": foi o documento que a abriu.
     """
     compra = criar_compra(
         condominio=condominio,
@@ -521,6 +527,7 @@ def criar_compra_com_documento(
         manutencao_origem=manutencao_origem,
         demanda_origem=demanda_origem,
         tem_documento=True,
+        origem=OrigemCompra.NOTA,
     )
     documento = adicionar_documento_compra(
         compra=compra,
@@ -529,6 +536,22 @@ def criar_compra_com_documento(
         tipo_documento=tipo_documento,
     )
     return compra, documento
+
+
+def marcar_origem_do_balancete(*, compra: Compra, competencia) -> Compra:
+    """Diz que a compra veio do balancete, sem tocar no resto dela.
+
+    Serve quando a linha do balancete encontra um rascunho que já existia: ele
+    era da linha, e passa a declarar isso. Atualiza só a origem e o mês, para
+    não reescrever o que a gestão já revisou.
+    """
+    Compra.objects.filter(pk=compra.pk).update(
+        origem=OrigemCompra.BALANCETE,
+        competencia_balancete=competencia,
+    )
+    compra.origem = OrigemCompra.BALANCETE
+    compra.competencia_balancete = competencia
+    return compra
 
 
 @transaction.atomic

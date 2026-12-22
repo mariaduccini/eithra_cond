@@ -59,6 +59,19 @@ class StatusCompra(models.TextChoices):
     CANCELADA = "cancelada", "Cancelada"
 
 
+class OrigemCompra(models.TextChoices):
+    """De onde a compra veio.
+
+    Tela é o que a gestão lançou à mão; nota é o que nasceu de um documento
+    lido; balancete é a linha do balancete que o comprovante transformou em
+    compra. A origem é o que explica, na lista, por que a compra está ali.
+    """
+
+    TELA = "tela", "Lançada na tela"
+    NOTA = "nota", "Lida da nota"
+    BALANCETE = "balancete", "Do balancete"
+
+
 class StatusLeituraDocumentoCompra(models.TextChoices):
     """Resultado honesto da leitura local de um documento de compra."""
 
