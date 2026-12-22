@@ -402,13 +402,13 @@ class FiltrosRapidosDaListagemTests(TestCase):
     def _titulos(self, resposta):
         return [linha["titulo"] for linha in resposta.context["demandas"]]
 
-    # -- Os quatro recortes ---------------------------------------------------
+    # -- Os cinco recortes ----------------------------------------------------
 
-    def test_os_chips_trazem_os_quatro_recortes_na_ordem(self):
+    def test_os_chips_trazem_os_cinco_recortes_na_ordem(self):
         resposta = self._abrir()
         self.assertEqual(
             [chip["chave"] for chip in resposta.context["chips"]],
-            ["atrasadas", "esperando", "paradas", "concluidas"],
+            ["atrasadas", "esperando", "paradas", "concluidas", "para_comprar"],
         )
 
     def test_o_contador_do_chip_e_o_numero_de_linhas_que_ele_mostra(self):

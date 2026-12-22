@@ -1,0 +1,124 @@
+{% comment %}A lista "Para comprar": a leitura de compra da grade de demandas.
+
+As colunas são as da compra — o que comprar, onde, quando foi pedido, em que
+etapa está e quanto se estima gastar. A etapa é calculada, nunca guardada. As
+ações da linha são o ícone do carrinho (o fluxo de compra que já existe) e o de
+compartilhar, que monta o pedido de orçamento. O rodapé fecha a conta do que se
+estima gastar e imprime a lista em A4.{% endcomment %}
+{% if demandas %}
+  <div class="table-responsive d-none d-lg-block">
+    <table class="table align-middle mb-0 eithra-operational-table">
+      <caption class="visually-hidden">Demandas para comprar</caption>
+      <thead>
+        <tr>
+          <th scope="col" class="eithra-col-demanda">O que comprar</th>
+          <th scope="col" class="eithra-col-local">Onde</th>
+          <th scope="col" class="eithra-col-prioridade">Pedido em</th>
+          <th scope="col" class="eithra-col-situacao">Etapa</th>
+          <th scope="col" class="eithra-col-valor text-end">Valor estimado</th>
+          <th scope="col" class="eithra-col-acoes text-end">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for demanda in demandas %}
+          <tr data-href="{% url 'demandas:detalhe' demanda.pk %}">
+            <td class="eithra-col-demanda">
+              <a class="eithra-demanda-titulo fw-medium text-heading text-decoration-none eithra-duas-linhas" href="{% url 'demandas:detalhe' demanda.pk %}" title="{{ demanda.o_que_comprar }}">{{ demanda.o_que_comprar }}</a>
+              {% if demanda.quantidade %}
+                <div class="small text-body-secondary">{{ demanda.quantidade }}</div>
+              {% endif %}
+            </td>
+            <td class="eithra-col-local small"><div class="eithra-duas-linhas" title="{{ demanda.local }}">{{ demanda.local }}</div></td>
+            <td class="small">{{ demanda.pedido_em }}</td>
+            <td>
+              <span class="badge bg-label-{% if demanda.etapa_compra.tom == 'muted' %}secondary{% else %}{{ demanda.etapa_compra.tom }}{% endif %}">{{ demanda.etapa_compra.rotulo }}</span>
+            </td>
+            <td class="eithra-col-valor text-end small">{{ demanda.valor_estimado_texto }}</td>
+            <td class="eithra-col-acoes text-end eithra-para-comprar-acoes">
+              {% if demanda.pode_criar_compra %}
+                <a
+                  class="eithra-acao-icone"
+                  href="{{ demanda.url_registrar_compra }}"
+                  title="Registrar compra"
+                  aria-label="Registrar compra">
+                  <i class="bx bx-cart" aria-hidden="true"></i>
+                </a>
+              {% endif %}
+              <button
+                type="button"
+                class="eithra-acao-icone"
+                data-bs-toggle="modal"
+                data-bs-target="#pedir-orcamento"
+                data-eithra-orcamento-texto="{{ demanda.orcamento_texto }}"
+                data-eithra-orcamento-whatsapp="{{ demanda.orcamento_whatsapp }}"
+                title="Pedir orçamento"
+                aria-label="Pedir orçamento">
+                <i class="bx bx-share" aria-hidden="true"></i>
+              </button>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% comment %}No celular cada compra é um cartão compacto: o que comprar, a
+  etapa e as mesmas ações da tabela.{% endcomment %}
+  <div class="list-group list-group-flush d-lg-none">
+    {% for demanda in demandas %}
+      <div class="list-group-item" data-href="{% url 'demandas:detalhe' demanda.pk %}">
+        <div class="d-flex align-items-start gap-2">
+          <div class="min-w-0 flex-grow-1">
+            <a class="eithra-demanda-titulo fw-medium text-heading text-decoration-none eithra-duas-linhas" href="{% url 'demandas:detalhe' demanda.pk %}">{{ demanda.o_que_comprar }}</a>
+            {% if demanda.quantidade %}
+              <div class="small text-body-secondary">{{ demanda.quantidade }}</div>
+            {% endif %}
+            <div class="mt-1 d-flex flex-wrap align-items-center gap-2">
+              <span class="badge bg-label-{% if demanda.etapa_compra.tom == 'muted' %}secondary{% else %}{{ demanda.etapa_compra.tom }}{% endif %}">{{ demanda.etapa_compra.rotulo }}</span>
+              <span class="small text-body-secondary">{{ demanda.local }}</span>
+              <span class="small text-body-secondary">{{ demanda.valor_estimado_texto }}</span>
+            </div>
+          </div>
+          <div class="flex-shrink-0 d-flex align-items-center gap-1 eithra-para-comprar-acoes">
+            {% if demanda.pode_criar_compra %}
+              <a
+                class="eithra-acao-icone"
+                href="{{ demanda.url_registrar_compra }}"
+                title="Registrar compra"
+                aria-label="Registrar compra">
+                <i class="bx bx-cart" aria-hidden="true"></i>
+              </a>
+            {% endif %}
+            <button
+              type="button"
+              class="eithra-acao-icone"
+              data-bs-toggle="modal"
+              data-bs-target="#pedir-orcamento"
+              data-eithra-orcamento-texto="{{ demanda.orcamento_texto }}"
+              data-eithra-orcamento-whatsapp="{{ demanda.orcamento_whatsapp }}"
+              title="Pedir orçamento"
+              aria-label="Pedir orçamento">
+              <i class="bx bx-share" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="eithra-para-comprar-total d-flex justify-content-between align-items-center">
+    <span class="fw-medium">Total estimado: {{ total_estimado_para_comprar }}</span>
+    <button
+      type="button"
+      class="eithra-acao-icone"
+      data-eithra-imprimir-compras
+      title="Imprimir lista"
+      aria-label="Imprimir lista">
+      <i class="bx bx-printer" aria-hidden="true"></i>
+    </button>
+  </div>
+{% else %}
+  <div class="card-body">
+    {% include "components/state.html" with state_icon="bx-cart" state_title="Nada para comprar agora" state_message="As demandas marcadas como compra e ainda não concluídas aparecem aqui." %}
+  </div>
+{% endif %}

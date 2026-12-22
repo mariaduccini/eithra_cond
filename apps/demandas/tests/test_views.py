@@ -299,7 +299,7 @@ class ListagemEFiltrosTests(BaseDeTelas):
         self.assertNotIn("indicadores", resposta.context)
         self.assertEqual(
             [chip["chave"] for chip in resposta.context["chips"]],
-            ["atrasadas", "esperando", "paradas", "concluidas"],
+            ["atrasadas", "esperando", "paradas", "concluidas", "para_comprar"],
         )
 
     def test_o_contador_do_chip_segue_o_filtro_da_lista(self):

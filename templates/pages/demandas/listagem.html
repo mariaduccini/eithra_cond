@@ -234,6 +234,23 @@
                   <div class="col-12 col-lg-6">
                     {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.tipo_problema classe="mb-0" %}
                   </div>
+                  {% comment %}A marca da compra: o chip confirma ou desfaz a leitura
+                  do título e da natureza. Os detalhes da compra completam a lista
+                  "Para comprar" — quantidade, o que é e o valor estimado.{% endcomment %}
+                  <div class="col-12 col-lg-6">
+                    {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.e_compra classe="mb-0" %}
+                  </div>
+                  {% if formulario_demanda.e_compra.value %}
+                    <div class="col-12 col-lg-6">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.o_que_comprar classe="mb-0" %}
+                    </div>
+                    <div class="col-12 col-lg-6">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.quantidade classe="mb-0" %}
+                    </div>
+                    <div class="col-12 col-lg-6">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.valor_estimado classe="mb-0" %}
+                    </div>
+                  {% endif %}
                   <div class="col-12 col-lg-6">
                     {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.responsavel classe="mb-0" %}
                   </div>
@@ -294,6 +311,12 @@
             {{ formulario_demanda.tipo_problema.as_hidden }}
             {{ formulario_demanda.impacto.as_hidden }}
             {{ formulario_demanda.risco.as_hidden }}
+            {% comment %}A marca e os detalhes da compra atravessam a revisão
+            ocultos: o que a etapa anterior confirmou é o que será gravado.{% endcomment %}
+            {{ formulario_demanda.e_compra.as_hidden }}
+            {{ formulario_demanda.o_que_comprar.as_hidden }}
+            {{ formulario_demanda.quantidade.as_hidden }}
+            {{ formulario_demanda.valor_estimado.as_hidden }}
             <div class="modal-body">
               <h6 class="mb-3">Revisar e registrar</h6>
               {% comment %}Antes de registrar, a revisão diz se o problema já está
@@ -535,6 +558,46 @@
       </div>
     </div>
   {% endif %}
+
+  {% comment %}O pedido de orçamento é um texto pronto: quem pede copia e cola onde
+  quiser, ou abre o WhatsApp já com a mensagem escrita. O número não vem daqui —
+  o contato quem escolhe é quem está pedindo.{% endcomment %}
+  {% if chip == 'para_comprar' %}
+    <div
+      class="modal fade"
+      id="pedir-orcamento"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="pedir-orcamento-titulo"
+      aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered eithra-modal-operacional">
+        <div class="modal-content">
+          <div class="modal-header">
+            <div>
+              <h5 class="modal-title" id="pedir-orcamento-titulo">Pedir orçamento</h5>
+              <div class="eithra-modal-identidade" data-eithra-orcamento-resumo></div>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <p class="text-body-secondary small eithra-modal-nota">
+              Copie o texto e envie ao fornecedor — ou abra o WhatsApp e escolha o contato.
+            </p>
+            <label class="visually-hidden" for="id_orcamento_texto">Texto do pedido de orçamento</label>
+            <textarea class="form-control" id="id_orcamento_texto" rows="6" data-eithra-orcamento-campo readonly></textarea>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn eithra-btn-secundario" data-eithra-orcamento-copiar>
+              <i class="bx bx-copy me-1" aria-hidden="true"></i>Copiar
+            </button>
+            <a class="btn eithra-btn-primario" data-eithra-orcamento-link href="#" target="_blank" rel="noopener">
+              <i class="bx bxl-whatsapp me-1" aria-hidden="true"></i>WhatsApp
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  {% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -646,4 +709,56 @@
       })();
     </script>
   {% endif %}
+
+  <script>
+    // A lista "Para comprar" tem duas ações próprias: pedir orçamento (o texto
+    // pronto, copiável, com o WhatsApp ao lado) e imprimir em A4. O texto e o
+    // link chegam no gatilho de cada linha; a janela só os apresenta.
+    (function () {
+      var modal = document.getElementById("pedir-orcamento");
+      if (modal) {
+        var campo = modal.querySelector("[data-eithra-orcamento-campo]");
+        var link = modal.querySelector("[data-eithra-orcamento-link]");
+        var copiar = modal.querySelector("[data-eithra-orcamento-copiar]");
+
+        modal.addEventListener("show.bs.modal", function (evento) {
+          var gatilho = evento.relatedTarget;
+          if (campo) {
+            campo.value = gatilho ? gatilho.dataset.eithraOrcamentoTexto || "" : "";
+          }
+          if (link) {
+            link.setAttribute(
+              "href",
+              gatilho ? gatilho.dataset.eithraOrcamentoWhatsapp || "#" : "#"
+            );
+          }
+        });
+
+        if (copiar) {
+          copiar.addEventListener("click", function () {
+            if (!campo) {
+              return;
+            }
+            campo.select();
+            if (navigator.clipboard) {
+              navigator.clipboard.writeText(campo.value).catch(function () {});
+            }
+          });
+        }
+      }
+
+      var imprimir = document.querySelector("[data-eithra-imprimir-compras]");
+      if (imprimir) {
+        imprimir.addEventListener("click", function () {
+          document.body.setAttribute("data-eithra-imprimir-compras", "1");
+          window.print();
+        });
+        // A folha volta ao normal depois de imprimir: o atributo marca o papel,
+        // não a tela.
+        window.addEventListener("afterprint", function () {
+          document.body.removeAttribute("data-eithra-imprimir-compras");
+        });
+      }
+    })();
+  </script>
 {% endblock %}

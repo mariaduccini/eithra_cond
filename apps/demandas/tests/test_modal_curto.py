@@ -66,7 +66,9 @@ class ModalCurtoDeDemandaTests(TestCase):
         self.assertGreater(formulario.index('name="equipamento"'), referencia)
         self.assertGreater(formulario.index('name="tipo_problema"'), referencia)
         self.assertGreater(formulario.index('name="prazo"'), referencia)
-        self.assertIn("+ Mais detalhes (relato, tipo, prazo, equipamento)", formulario)
+        self.assertIn(
+            "+ Mais detalhes (relato, tipo, compra, prazo, equipamento)", formulario
+        )
 
     def test_completar_mostra_so_o_que_falta(self):
         corpo = self._abrir()

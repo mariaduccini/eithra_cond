@@ -1,4 +1,10 @@
-{% if demandas %}
+{% if chip == 'para_comprar' %}
+  {% comment %}O chip "Para comprar" muda a leitura inteira da lista: as colunas
+  passam a ser as da compra — o que comprar, onde, quando foi pedido, em que
+  etapa está e quanto se estima gastar. É uma grade própria, e por isso vive num
+  template só dela.{% endcomment %}
+  {% include "pages/demandas/_tabela_para_comprar.html" %}
+{% elif demandas %}
   <div class="table-responsive d-none d-lg-block">
     <table class="table align-middle mb-0 eithra-operational-table">
       <caption class="visually-hidden">Demandas operacionais em acompanhamento</caption>

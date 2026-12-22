@@ -223,11 +223,12 @@ class ContratosDoFluxoTests(SimpleTestCase):
         """Cancelar e o X são o mesmo gesto: `data-bs-dismiss="modal"`.
 
         Cada janela da listagem — o registro e as duas de conclusão, a de uma
-        linha e a do lote — oferece os dois caminhos de fechar, e nenhum deles
-        é um `onclick`: são dois controles por janela, quatro janelas.
+        linha e a do lote — oferece os dois caminhos de fechar; a do pedido de
+        orçamento oferece só o X, porque as ações dela são copiar e abrir o
+        WhatsApp. Nenhum deles é um `onclick`: são nove controles de fechar.
         """
         self.assertEqual(
-            self.listagem.count('data-bs-dismiss="modal"'), 8
+            self.listagem.count('data-bs-dismiss="modal"'), 9
         )
         self.assertNotIn("onclick", self.listagem)
         self.assertEqual(

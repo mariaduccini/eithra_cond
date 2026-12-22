@@ -548,7 +548,7 @@
             {% endif %}
             {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.responsavel %}
 
-            {% with detalhes_com_erro=formulario_demanda|tem_erro:"relato,equipamento,alvos,tipo_problema,prioridade,prazo,solicitante,impacto,risco" %}
+            {% with detalhes_com_erro=formulario_demanda|tem_erro:"relato,equipamento,alvos,tipo_problema,e_compra,o_que_comprar,quantidade,valor_estimado,prioridade,prazo,solicitante,impacto,risco" %}
               <a
                 class="small text-decoration-none d-inline-block"
                 data-bs-toggle="collapse"
@@ -556,7 +556,7 @@
                 role="button"
                 aria-expanded="{% if detalhes_com_erro %}true{% else %}false{% endif %}"
                 aria-controls="mais-detalhes-demanda-edicao">
-                + Mais detalhes (relato, tipo, prazo, equipamento)
+                + Mais detalhes (relato, tipo, compra, prazo, equipamento)
               </a>
               <div class="collapse mt-3{% if detalhes_com_erro %} show{% endif %}" id="mais-detalhes-demanda-edicao">
                 {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.relato %}
@@ -595,6 +595,23 @@
                 {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.alvos %}
                 {% include "pages/demandas/_atalhos_alvos.html" with atalhos_alvos=formulario_demanda.atalhos_de_alvos campo_alvos=formulario_demanda.alvos %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.tipo_problema %}
+                {% comment %}A marca da compra: o chip confirma ou desfaz a leitura
+                do título e da natureza. Os detalhes da compra só fazem sentido
+                quando a demanda é de compra.{% endcomment %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.e_compra %}
+                {% if formulario_demanda.e_compra.value %}
+                  <div class="row g-3">
+                    <div class="col-12 col-lg-6">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.o_que_comprar classe="mb-0" %}
+                    </div>
+                    <div class="col-12 col-lg-6">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.quantidade classe="mb-0" %}
+                    </div>
+                    <div class="col-12 col-lg-6">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.valor_estimado classe="mb-0" %}
+                    </div>
+                  </div>
+                {% endif %}
                 {% comment %}O peso da demanda é escolha de quem acompanha: editar traz o
                 valor de hoje e deixa quem tem permissão mudá-lo como qualquer campo.{% endcomment %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_demanda.prioridade %}

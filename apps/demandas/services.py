@@ -36,6 +36,7 @@ from .models import (
     Demanda,
     HistoricoDemanda,
     PedidoAgrupado,
+    parece_compra,
 )
 
 from . import acionamento
@@ -179,6 +180,10 @@ def criar_demanda(
     tipo_administrativo=None,
     visivel_para_morador=None,
     alvos=None,
+    e_compra=None,
+    o_que_comprar: str = "",
+    quantidade: str = "",
+    valor_estimado=None,
 ) -> Demanda:
     """Registra a demanda e nasce o primeiro evento do histórico.
 
@@ -209,6 +214,12 @@ def criar_demanda(
     if acionamento.emergencia(f"{titulo} {descricao}"):
         prioridade = PrioridadeDemanda.URGENTE
 
+    # A demanda de compra nasce marcada quando a linguagem do título ou da
+    # natureza fala de compra. A marca é uma sugestão de leitura, não um
+    # bloqueio: a gestão pode confirmá-la ou desfazê-la na mesma tela.
+    if e_compra is None:
+        e_compra = parece_compra(titulo, _rotulo(TipoProblema, tipo_problema, vazio=""))
+
     demanda = Demanda.objects.create(
         condominio=condominio,
         titulo=_texto(titulo),
@@ -228,6 +239,10 @@ def criar_demanda(
         risco=risco or None,
         classificacao_sugerida=classificacao_sugerida,
         visivel_para_morador=visivel_para_morador,
+        e_compra=bool(e_compra),
+        o_que_comprar=_texto(o_que_comprar),
+        quantidade=_texto(quantidade),
+        valor_estimado=valor_estimado or None,
         criado_por=criado_por,
         criado_em=criado_em or timezone.now(),
     )
@@ -369,6 +384,10 @@ def editar_demanda(
     area=_NAO_INFORMADO,
     tipo_administrativo=_NAO_INFORMADO,
     alvos=_NAO_INFORMADO,
+    e_compra=_NAO_INFORMADO,
+    o_que_comprar=_NAO_INFORMADO,
+    quantidade=_NAO_INFORMADO,
+    valor_estimado=_NAO_INFORMADO,
 ) -> Demanda:
     """Atualiza o conteúdo da demanda, guardando cada mudança que importa.
 
@@ -606,6 +625,38 @@ def editar_demanda(
         )
         demanda.prazo = prazo
         campos.append("prazo")
+
+    if e_compra is not _NAO_INFORMADO:
+        novo = bool(e_compra)
+        if novo != demanda.e_compra:
+            _registrar(
+                demanda,
+                usuario,
+                TipoEventoDemanda.EDICAO,
+                "É compra: " + ("sim" if novo else "não"),
+                anteriores={"e_compra": demanda.e_compra},
+                novos={"e_compra": novo},
+            )
+            demanda.e_compra = novo
+            campos.append("e_compra")
+
+    if o_que_comprar is not _NAO_INFORMADO:
+        novo = _texto(o_que_comprar)
+        if novo != (demanda.o_que_comprar or ""):
+            demanda.o_que_comprar = novo
+            campos.append("o_que_comprar")
+
+    if quantidade is not _NAO_INFORMADO:
+        novo = _texto(quantidade)
+        if novo != (demanda.quantidade or ""):
+            demanda.quantidade = novo
+            campos.append("quantidade")
+
+    if valor_estimado is not _NAO_INFORMADO:
+        novo = valor_estimado or None
+        if novo != demanda.valor_estimado:
+            demanda.valor_estimado = novo
+            campos.append("valor_estimado")
 
     demanda.save(update_fields=campos)
     if alvos is not _NAO_INFORMADO:

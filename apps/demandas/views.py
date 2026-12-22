@@ -16,7 +16,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Case, Count, F, IntegerField, Q, Value, When
+from django.db.models import Case, Count, Exists, F, IntegerField, OuterRef, Q, Sum, Value, When
 from django.http import Http404, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
@@ -61,7 +61,7 @@ from apps.estoque.services import (
 )
 from apps.governanca import acervo
 from apps.governanca.constants import StatusProjeto
-from apps.governanca.models import ProjetoDemanda
+from apps.governanca.models import ProjetoDemanda, PropostaFornecedor, VinculoDocumentoTecnico
 from apps.governanca.permissoes import (
     pode_gerenciar_acervo,
     pode_ver_acervo,
@@ -125,6 +125,7 @@ from .models import (
     PedidoAgrupado,
     RascunhoDeEvidencia,
     TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS,
+    parece_compra,
     peso_da_prioridade,
 )
 from .permissoes import (
@@ -299,7 +300,7 @@ PRIMEIRA_DIRECAO_DESCE = {"criado_em": True}
 # uma leitura nova, só escolhe entre as que a lista já faz. O contador de cada
 # um é o número exato de linhas que ele mostra — a mesma base e o mesmo recorte
 # que a lista aplica quando ele está ativo.
-CHIPS_DA_LISTAGEM = ("atrasadas", "esperando", "paradas", "concluidas")
+CHIPS_DA_LISTAGEM = ("atrasadas", "esperando", "paradas", "concluidas", "para_comprar")
 
 # Quantos dias sem atualização fazem uma demanda ser lida como parada.
 DIAS_PARA_ESTAR_PARADA = 7
@@ -321,6 +322,7 @@ CHIP_NA_TELA = {
     "esperando": {"titulo": "Esperando alguém", "icone": "bx-time-five", "tom": "warning"},
     "paradas": {"titulo": "Paradas há +7 dias", "icone": "bx-pause-circle", "tom": "muted"},
     "concluidas": {"titulo": "Concluídas no mês", "icone": "bx-check-circle", "tom": "success"},
+    "para_comprar": {"titulo": "Para comprar", "icone": "bx-cart", "tom": "primary"},
 }
 
 # O ícone de cada ação de situação, para o menu da linha e o do detalhe usarem o
@@ -432,6 +434,12 @@ def criar(request):
                     solicitante=dados.get("solicitante"),
                     classificacao_sugerida=dados.get("classificacao_sugerida"),
                     alvos=dados.get("alvos"),
+                    # No registro, o chip marcado força "É compra"; em branco, a
+                    # leitura do título e da natureza responde sozinha.
+                    e_compra=True if dados.get("e_compra") else None,
+                    o_que_comprar=dados.get("o_que_comprar") or "",
+                    quantidade=dados.get("quantidade") or "",
+                    valor_estimado=dados.get("valor_estimado"),
                 )
             if arquivos:
                 evento = registrar_evidencia_anexada(
@@ -606,9 +614,15 @@ def editar(request, pk):
             "area",
             "tipo_administrativo",
             "alvos",
+            "o_que_comprar",
+            "quantidade",
+            "valor_estimado",
         )
         if campo in request.POST
     }
+    # O chip "É compra" é um checkbox: desmarcado, o navegador não o envia. Aqui
+    # ele é lido sempre, para que desmarcar a compra de fato a tire da lista.
+    classificacao["e_compra"] = bool(dados.get("e_compra"))
     editar_demanda(
         demanda=demanda,
         usuario=request.user,
@@ -2215,7 +2229,21 @@ def _render_listagem(
     # sistema. "Concluir" não vive no menu da linha: ele tem o próprio ícone, e
     # a lista só o oferece — e só deixa selecionar para o lote — quando a pessoa
     # tem a conclusão entre as situações que alcança.
-    linhas = [_demanda_para_tela(item, request.user) for item in pagina_demandas]
+    linhas = [
+        _demanda_para_tela(item, request.user, para_comprar=chip == "para_comprar")
+        for item in pagina_demandas
+    ]
+    # O total estimado da lista "Para comprar": a soma do que foi estimado nas
+    # demandas que o recorte mostra — não só na página. Só é calculado quando o
+    # chip está ativo, porque é o único momento em que a tela o usa.
+    total_estimado_para_comprar = None
+    if chip == "para_comprar":
+        total_estimado_para_comprar = (
+            _demandas_filtradas(
+                request, condominios, filtros, aba, chave, desce, chip
+            ).aggregate(total=Sum("valor_estimado"))["total"]
+            or 0
+        )
     # Os grupos: a lista mostra demanda, e os dois lados que não são o dia a dia
     # — a obra e o escritório — têm porta e contador próprios. O serviço avulso
     # que nasceu sem demanda continua na lista dele, e o número aparece aqui
@@ -2264,6 +2292,13 @@ def _render_listagem(
         "filtros": filtros,
         "filtros_ativos": tem_filtros(filtros),
         "total": pagina_demandas.paginator.count,
+        # O rodapé da lista "Para comprar": a soma dos valores estimados, já no
+        # formato de dinheiro da tela. Vazio fora do recorte.
+        "total_estimado_para_comprar": (
+            _dinheiro(total_estimado_para_comprar)
+            if total_estimado_para_comprar is not None
+            else ""
+        ),
         # O recorte em vigor e a ordenação — o que a tela precisa para marcar a
         # aba certa e desenhar o sinal no cabeçalho da coluna que está ordenando.
         "aba": aba,
@@ -2655,7 +2690,33 @@ def _demandas_filtradas(
         queryset = queryset.no_plano().abertas()
     else:
         queryset = queryset.fora_do_plano().abertas()
+    if chip == "para_comprar":
+        # A lista "Para comprar" tem ordem própria: o que já está orçando vem
+        # antes do que ainda é só pedido, e dentro de cada etapa o mais antigo
+        # primeiro — quem espera há mais tempo aparece no topo.
+        return _ordenar_para_comprar(queryset)
     return _ordenar(queryset, aba, chave, desce)
+
+
+def _ordenar_para_comprar(queryset):
+    """Orçando à frente do pedido; dentro da etapa, o mais antigo primeiro.
+
+    A etapa é calculada, não guardada: a anotação reproduz aqui a mesma leitura
+    da propriedade ``etapa_da_compra`` — espera pelo fornecedor, proposta
+    recebida ou documento anexado põem a demanda em "Orçando".
+    """
+    orcando = (
+        Q(aguardando_tipo=AguardandoTipo.FORNECEDOR)
+        | Exists(PropostaFornecedor.objects.filter(demanda=OuterRef("pk")))
+        | Exists(VinculoDocumentoTecnico.objects.filter(demanda=OuterRef("pk")))
+    )
+    return queryset.annotate(
+        _etapa_da_compra=Case(
+            When(orcando, then=Value(0)),
+            default=Value(1),
+            output_field=IntegerField(),
+        )
+    ).order_by("_etapa_da_compra", "criado_em")
 
 
 def _base_da_listagem(request, condominios, filtros):
@@ -2816,6 +2877,10 @@ def _recorte_do_chip(queryset, chip):
             concluido_em__date__gte=inicio_mes,
             concluido_em__date__lte=hoje,
         )
+    if chip == "para_comprar":
+        # As demandas marcadas como compra que ainda não foram concluídas nem
+        # canceladas: é o que falta comprar. Reaproveita a leitura do domínio.
+        return queryset.fora_do_plano().para_comprar()
     return queryset
 
 
@@ -3126,6 +3191,12 @@ def _formulario_da_informacao(formulario, condominios, usuario):
             locais_do_relato(dados.get("relato"), dados["condominio"])
         )
 
+    # O chip da compra abre marcado quando a linguagem da demanda sustenta a
+    # leitura: quem registra confirma ou desfaz, nunca começa do zero.
+    tipo = dados.get("tipo_problema")
+    natureza = TipoProblema(tipo).label if tipo else ""
+    e_compra_sugerida = parece_compra(dados["titulo"], natureza)
+
     return DemandaForm(
         condominios=condominios,
         initial={
@@ -3150,6 +3221,12 @@ def _formulario_da_informacao(formulario, condominios, usuario):
             "tipo_problema": dados.get("tipo_problema") or "",
             "impacto": dados.get("impacto") or "",
             "risco": dados.get("risco") or "",
+            # A marca da compra abre pelo que a linguagem sustentou; os detalhes
+            # ficam em branco até quem registra os informar.
+            "e_compra": e_compra_sugerida,
+            "o_que_comprar": dados.get("o_que_comprar") or "",
+            "quantidade": dados.get("quantidade") or "",
+            "valor_estimado": dados.get("valor_estimado"),
             # Os lugares que o relato alcança — um só, ou vários andares — já
             # chegam marcados na multi-seleção.
             "alvos": alvos,
@@ -3196,6 +3273,12 @@ def _formulario_da_revisao(formulario, condominios, usuario):
             "tipo_problema": dados.get("tipo_problema") or "",
             "impacto": dados.get("impacto") or "",
             "risco": dados.get("risco") or "",
+            # A marca e os detalhes da compra atravessam a revisão ocultos: o que
+            # a etapa anterior confirmou é o que será gravado.
+            "e_compra": bool(dados.get("e_compra")),
+            "o_que_comprar": dados.get("o_que_comprar") or "",
+            "quantidade": dados.get("quantidade") or "",
+            "valor_estimado": dados.get("valor_estimado"),
             "alvos": chaves_dos_lugares(dados.get("alvos")),
             "area": dados.get("area") or "",
             "tipo_administrativo": dados.get("tipo_administrativo") or "",
@@ -4470,11 +4553,15 @@ def _pronta_para_concluir(demanda) -> bool:
     return False
 
 
-def _demanda_para_tela(demanda, usuario=None):
+def _demanda_para_tela(demanda, usuario=None, *, para_comprar=False):
     """A demanda como a linha da lista precisa dela.
 
     As ações por linha saem da mesma regra do domínio que o resto do sistema:
     a interface só desenha o que a pessoa já poderia fazer.
+
+    ``para_comprar`` liga a leitura da lista "Para comprar": só ali a etapa da
+    compra é calculada, porque é a única tela que a mostra — assim a lista
+    comum não paga por três consultas que não usa.
     """
     hoje = timezone.localdate()
     situacao, tom = _situacao_do_prazo(demanda.prazo, demanda.esta_encerrada, hoje)
@@ -4592,7 +4679,66 @@ def _demanda_para_tela(demanda, usuario=None):
         # O menu de três pontos guarda só o que é raro — as mesmas ações, com os
         # mesmos ícones, do topo do detalhe.
         "acoes": _acoes_da_linha(demanda, usuario),
+        **_compra_para_tela(demanda, usuario, hoje, para_comprar),
     }
+
+
+def _compra_para_tela(demanda, usuario, hoje, para_comprar):
+    """O que a lista "Para comprar" mostra de cada demanda.
+
+    Fora dessa lista a leitura fica vazia: o chip não está ativo, e nada disso
+    aparece na tela comum. A etapa é calculada sob demanda, para não custar três
+    consultas por linha na listagem inteira.
+    """
+    if not para_comprar:
+        return {}
+    etapa = demanda.etapa_da_compra_na_tela
+    texto_orcamento = _texto_do_orcamento(demanda, hoje)
+    return {
+        "e_compra": demanda.e_compra,
+        "o_que_comprar": demanda.o_que_comprar or demanda.titulo,
+        "quantidade": demanda.quantidade,
+        # O valor vazio vira um traço: "sem valor" é resposta, não pendência.
+        "valor_estimado_texto": (
+            _dinheiro(demanda.valor_estimado)
+            if demanda.valor_estimado is not None
+            else "—"
+        ),
+        "etapa_compra": etapa,
+        "pedido_em": _data_curta(demanda.criado_em),
+        "pode_criar_compra": bool(usuario)
+        and pode_criar_compra(usuario, demanda.condominio),
+        "url_registrar_compra": (
+            f"{reverse('demandas:detalhe', args=[demanda.pk])}?abrir=compra"
+        ),
+        "orcamento_texto": texto_orcamento,
+        # O wa.me vai sem número: quem escolhe o contato é quem pede o orçamento.
+        "orcamento_whatsapp": "https://wa.me/?text=" + quote(texto_orcamento),
+    }
+
+
+# Quantos dias de prazo entram no pedido de orçamento, quando o texto sai pronto.
+DIAS_PARA_RESPONDER_ORCAMENTO = 5
+
+
+def _texto_do_orcamento(demanda, hoje) -> str:
+    """O pedido de orçamento pronto, para copiar ou mandar por WhatsApp.
+
+    Sai do que a demanda já sabe: o condomínio, o que é preciso comprar, o
+    quanto e o local. O que não foi anotado vira uma ausência honesta, nunca um
+    dado inventado.
+    """
+    o_que = (demanda.o_que_comprar or demanda.titulo or "").strip()
+    quantidade = (demanda.quantidade or "").strip()
+    item = f"{o_que}, {quantidade}" if quantidade else o_que
+    local = demanda.local_para_exibir or "não informado"
+    prazo = (hoje + timedelta(days=DIAS_PARA_RESPONDER_ORCAMENTO)).strftime("%d/%m/%Y")
+    return (
+        f"Bom dia! Somos o Condomínio {demanda.condominio.nome}. "
+        f"Precisamos de orçamento para: {item}. "
+        f"Local: {local}. Fotos em anexo. "
+        f"Prazo para resposta: {prazo}."
+    )
 
 
 def _acoes_da_linha(demanda, usuario):
@@ -5273,7 +5419,7 @@ def _fornecedor_da_compra(compra) -> str:
 
 
 # Os termos que dizem que a demanda pede uma compra, na fala de quem a abriu.
-TERMOS_DE_COMPRA = ("compra", "comprar", "aquisição", "aquisicao")
+# A regra mora no modelo (``parece_compra``) e é reaproveitada aqui.
 
 
 def _demanda_e_de_compra(demanda) -> bool:
@@ -5283,10 +5429,7 @@ def _demanda_e_de_compra(demanda) -> bool:
     compra. Ela nunca bloqueia nada — só decide se a tela oferece registrar a
     compra junto da conclusão.
     """
-    alvo = (
-        f"{demanda.titulo or ''} {demanda.get_tipo_problema_display() or ''}".lower()
-    )
-    return any(termo in alvo for termo in TERMOS_DE_COMPRA)
+    return parece_compra(demanda.titulo, demanda.get_tipo_problema_display())
 
 
 def _resumo_da_atualizacao(

@@ -452,6 +452,50 @@ class DemandaForm(forms.Form):
         required=False,
         widget=forms.Select(attrs={"class": "form-select"}),
     )
+    # A demanda que pede uma compra entra na lista "Para comprar". A marca nasce
+    # da linguagem do relato, e o campo existe para a gestão confirmar ou
+    # desfazer a leitura. Não muda o ciclo da demanda: só diz onde acompanhá-la.
+    e_compra = forms.BooleanField(
+        label="É compra",
+        required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+    )
+    # Os detalhes da compra são opcionais e aparecem em "+ Mais detalhes": quem
+    # já sabe o que, quanto e por quanto estima escreve aqui, e o pedido de
+    # orçamento sai pronto. Em branco, a compra nasce só com o assunto.
+    o_que_comprar = forms.CharField(
+        label="O que comprar",
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "Ex.: lâmpadas de LED para a garagem",
+                "autocomplete": "off",
+            }
+        ),
+    )
+    quantidade = forms.CharField(
+        label="Quantidade",
+        max_length=60,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "Ex.: 20 unidades",
+                "autocomplete": "off",
+            }
+        ),
+    )
+    valor_estimado = forms.DecimalField(
+        label="Valor estimado (R$)",
+        required=False,
+        max_digits=12,
+        decimal_places=2,
+        widget=forms.NumberInput(
+            attrs={"class": "form-control", "step": "0.01", "min": "0"}
+        ),
+    )
     # Uma demanda nem sempre acontece num lugar só. O campo simples continua
     # sendo o primeiro lugar — e é ele que preenche o local da demanda —, e
     # esta multi-seleção acrescenta os demais. Em branco, a demanda é de um

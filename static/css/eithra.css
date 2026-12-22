@@ -9420,3 +9420,30 @@ html.eithra-modo-reuniao .eithra-navbar-pergunte {
 .eithra-reuniao-botao.eithra-reuniao-ligado { background: rgba(105, 108, 255, .14); color: #5f61e6 !important; font-weight: 600; }
 @media print { [data-eithra-modo-reuniao], [data-eithra-recolher-menu] { display: none !important; } }
 html.eithra-modo-reuniao .eithra-grupos-detalhe { display: none !important; }
+
+/* ===== 73 — lista "Para comprar": impressão em A4 ===== */
+/* O ícone da impressora põe a lista no papel: enquanto o corpo traz a marca, o
+   menu, a barra e os filtros saem de cena, e só a tabela e o total estimado
+   entram na folha. */
+@media print {
+  body[data-eithra-imprimir-compras] .layout-menu,
+  body[data-eithra-imprimir-compras] .layout-navbar,
+  body[data-eithra-imprimir-compras] .layout-overlay,
+  body[data-eithra-imprimir-compras] .eithra-pagina-topo,
+  body[data-eithra-imprimir-compras] .eithra-chips-filtro,
+  body[data-eithra-imprimir-compras] .eithra-filtros-card,
+  body[data-eithra-imprimir-compras] .eithra-para-comprar-acoes,
+  body[data-eithra-imprimir-compras] .eithra-tabela-rodape {
+    display: none !important;
+  }
+  body[data-eithra-imprimir-compras] .layout-wrapper,
+  body[data-eithra-imprimir-compras] .layout-container,
+  body[data-eithra-imprimir-compras] .layout-page,
+  body[data-eithra-imprimir-compras] .container-xxl {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
+

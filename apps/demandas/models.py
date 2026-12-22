@@ -64,6 +64,36 @@ _PESO_DA_PRIORIDADE = {
     PrioridadeDemanda.BAIXA: 3,
 }
 
+# Os termos que dizem que a demanda pede uma compra, na fala de quem a abriu.
+# A leitura é intencionalmente simples e nunca bloqueia nada: só decide se a
+# demanda entra na lista "Para comprar".
+TERMOS_DE_COMPRA = ("compra", "comprar", "aquisição", "aquisicao")
+
+
+def parece_compra(titulo: str, natureza: str = "") -> bool:
+    """Se o título ou a natureza da demanda falam de compra."""
+    alvo = f"{titulo or ''} {natureza or ''}".lower()
+    return any(termo in alvo for termo in TERMOS_DE_COMPRA)
+
+
+# As etapas da compra, calculadas — nunca guardadas. A ordem de leitura é a do
+# trabalho: primeiro o que já está orçando, depois o que ainda é só pedido.
+ETAPA_ORCANDO = "orcando"
+ETAPA_PEDIDO = "pedido"
+ETAPA_COMPRADA = "comprada"
+ETAPA_CANCELADA = "cancelada"
+ETAPA_ENCERRADA_SEM_COMPRA = "encerrada_sem_compra"
+
+PROPOSTA_EM_ETAPA = {ETAPA_ORCANDO: 0, ETAPA_PEDIDO: 1}
+
+ETAPA_DA_COMPRA_NA_TELA = {
+    ETAPA_ORCANDO: {"rotulo": "Orçando", "tom": "warning"},
+    ETAPA_PEDIDO: {"rotulo": "Pedido", "tom": "info"},
+    ETAPA_COMPRADA: {"rotulo": "Comprada", "tom": "success"},
+    ETAPA_CANCELADA: {"rotulo": "Cancelada", "tom": "muted"},
+    ETAPA_ENCERRADA_SEM_COMPRA: {"rotulo": "Encerrada sem compra", "tom": "muted"},
+}
+
 
 def peso_da_prioridade():
     """A prioridade como número, do que mais pesa ao que menos pesa.
@@ -121,6 +151,15 @@ class DemandaQuerySet(models.QuerySet):
         assembleia.
         """
         return self.exclude(sugestao_para_plano=True)
+
+    def para_comprar(self):
+        """As demandas de compra que ainda pedem ação.
+
+        É o recorte do chip "Para comprar": a demanda marcada como compra que
+        ainda não foi concluída nem cancelada. Quem já comprou ou encerrou sai
+        da lista — o que resta é o que ainda falta comprar.
+        """
+        return self.filter(e_compra=True).abertas()
 
     def vencidas(self, hoje=None):
         """Prazo já passou e a demanda continua em aberto."""
@@ -451,6 +490,39 @@ class Demanda(models.Model):
         default=True,
         help_text="Só pesa na demanda administrativa; a operacional é visível.",
     )
+    # A demanda que pede uma compra. Marcada automaticamente pela linguagem do
+    # título e da natureza, e corrigível pela gestão. Não muda o ciclo: é o que
+    # a lista "Para comprar" lê para saber o que ainda falta comprar.
+    e_compra = models.BooleanField(
+        "É compra",
+        default=False,
+        help_text="Marcada quando a demanda pede uma compra.",
+    )
+    # O que comprar é opcional: a demanda de compra pode nascer só com o
+    # assunto. Quando a gestão sabe, anota quanto e o quê, para o pedido de
+    # orçamento sair pronto.
+    o_que_comprar = models.CharField(
+        "O que comprar",
+        max_length=200,
+        blank=True,
+        default="",
+        help_text="O item ou material a comprar, quando já se sabe.",
+    )
+    quantidade = models.CharField(
+        "Quantidade",
+        max_length=60,
+        blank=True,
+        default="",
+        help_text="Quanto é preciso comprar, nas palavras da operação.",
+    )
+    valor_estimado = models.DecimalField(
+        "Valor estimado",
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Quanto se estima gastar, quando houver uma estimativa.",
+    )
 
     objects = DemandaQuerySet.as_manager()
 
@@ -518,6 +590,38 @@ class Demanda(models.Model):
     def esta_encerrada(self):
         """Concluída ou cancelada: não muda mais de situação."""
         return self.status in (StatusDemanda.CONCLUIDA, StatusDemanda.CANCELADA)
+
+    @property
+    def tem_compra_ligada(self) -> bool:
+        """Há uma compra registrada para esta demanda."""
+        return self.compras.exists()
+
+    @property
+    def etapa_da_compra(self) -> str:
+        """A etapa da compra, calculada — nunca guardada num campo.
+
+        A etapa sai do ciclo da demanda e dos fatos ligados a ela: a compra
+        registrada, a proposta do fornecedor, o documento anexado e a espera
+        pelo fornecedor. Não existe etapa de aprovação.
+        """
+        if self.status == StatusDemanda.CANCELADA:
+            return ETAPA_CANCELADA
+        if self.tem_compra_ligada:
+            return ETAPA_COMPRADA
+        if self.status == StatusDemanda.CONCLUIDA:
+            return ETAPA_ENCERRADA_SEM_COMPRA
+        if (
+            self.aguardando_tipo == AguardandoTipo.FORNECEDOR
+            or self.propostas_de_fornecedor.exists()
+            or self.documentos_tecnicos.exists()
+        ):
+            return ETAPA_ORCANDO
+        return ETAPA_PEDIDO
+
+    @property
+    def etapa_da_compra_na_tela(self) -> dict:
+        """O rótulo e o tom da etapa da compra, como a lista a mostra."""
+        return ETAPA_DA_COMPRA_NA_TELA[self.etapa_da_compra]
 
     @property
     def e_administrativa(self) -> bool:

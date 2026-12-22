@@ -27,6 +27,7 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.condominios.constants import Papel
 from apps.demandas.constants import AguardandoTipo
 from apps.demandas.excecoes import obter_excecoes_de_demandas
 from apps.demandas.models import Demanda
@@ -64,6 +65,11 @@ TOM_DA_ACAO = {
 # alguém de fora a quem se pode cobrar. A aprovação e o morador não entram aqui
 # — quem espera a própria decisão não cobra de si.
 AGUARDANDO_TERCEIRO = frozenset({AguardandoTipo.FORNECEDOR, AguardandoTipo.TERCEIRO})
+
+# Quem responde pela compra do condomínio: a síndica, a administradora e a
+# supervisão. O morador não vê a linha — a compra é decisão de quem responde
+# pelo prédio.
+PAPEIS_DA_COMPRA = frozenset({Papel.SINDICA, Papel.ADMINISTRADORA, Papel.SUPERVISORA})
 
 # O começo da frase que a portaria escreve ao acionar o fornecedor. É a marca
 # que faz a demanda subir para a gestão: quem responde pelo prédio precisa saber
@@ -108,6 +114,7 @@ def numeros_da_faixa(usuario, condominio, hoje, *, financeiro=None):
     número só aparece quando a pessoa enxerga o destino que ele abre.
     """
     from apps.balancos.permissoes import pode_importar_balanco
+    from apps.condominios.acesso import condominios_com_papel
     from apps.demandas.permissoes import condominios_para_ver as demandas_visiveis
     from apps.governanca.permissoes import pode_ver_governanca
     from apps.inspecao.servicos import resumo_para_home
@@ -144,6 +151,22 @@ def numeros_da_faixa(usuario, condominio, hoje, *, financeiro=None):
                 "valor": atrasadas,
                 "icone": "bx-error-circle",
                 "url": reverse("demandas:listagem") + "?chip=atrasadas",
+            }
+        )
+
+    if condominios_com_papel(usuario, PAPEIS_DA_COMPRA).filter(pk=condominio.pk).exists():
+        para_comprar = (
+            Demanda.objects.filter(condominio=condominio, ativo=True)
+            .fora_do_plano()
+            .para_comprar()
+            .count()
+        )
+        numeros.append(
+            {
+                "rotulo": "Para comprar",
+                "valor": para_comprar,
+                "icone": "bx-cart",
+                "url": reverse("demandas:listagem") + "?chip=para_comprar",
             }
         )
 
