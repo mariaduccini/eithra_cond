@@ -8465,6 +8465,21 @@ a:not(.btn):not(.menu-link):hover {
   font-size: 0.8125rem;
 }
 
+/* No rodapé do registro, a foto e o arquivo ficam à esquerda, sem borda, com as
+   miniaturas do que já foi escolhido ao lado — os botões de cancelar e registrar
+   continuam à direita. */
+.eithra-registro-anexos {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-inline-end: auto;
+}
+
+.eithra-registro-anexos .eithra-miniaturas {
+  margin-block-start: 0;
+}
+
 /* As miniaturas do que foi escolhido, antes de confirmar: cada uma se remove
    com um toque e some do envio. */
 .eithra-miniaturas {
