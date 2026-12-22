@@ -13,7 +13,7 @@ existência já é legítima, a decisão não é. A operação não alcança o c
 rotinas: o que ela vê são as ocorrências atribuídas a ela, na mesma rota, com o
 conteúdo filtrado.
 """
-from datetime import date
+from datetime import date, timedelta
 from itertools import groupby
 
 from django.contrib import messages
@@ -37,6 +37,12 @@ from apps.core import audio
 from apps.core.detalhe import destaque_da_linha
 from apps.core.filtros import quantos_filtros, tem_filtros
 from apps.core.paginacao import paginar_do_pedido
+from apps.demandas.evidencias import (
+    ErroDeEvidencia,
+    anexar_evidencias,
+    limites_legiveis,
+)
+from apps.demandas.services import registrar_evidencia_anexada
 from apps.estoque.permissoes import pode_ver_estoque
 from apps.estoque.services import material_da_ocorrencia
 from apps.manutencoes.forms import PlanoPreventivoForm
@@ -55,7 +61,9 @@ from .biblioteca import (
 )
 from .constants import (
     CategoriaRotina,
+    MOTIVOS_DE_LIMPEZA,
     Periodicidade,
+    ResultadoExecucao,
     StatusExecucao,
     StatusItemChecklist,
 )
@@ -84,10 +92,12 @@ from .models import (
 )
 from .permissoes import (
     checklists_para_ver,
+    condominios_da_limpeza,
     condominios_para_checklist,
     condominios_para_criar,
     condominios_para_ver,
     execucoes_para_ver,
+    pode_abrir_problema_na_limpeza,
     pode_administrar_checklist,
     pode_administrar_rotina,
     pode_cancelar_execucao,
@@ -101,7 +111,9 @@ from .permissoes import (
     pode_gerar_manutencao,
     pode_ignorar,
     pode_iniciar,
+    pode_marcar_item_da_limpeza,
     pode_tratar_item,
+    pode_ver_limpeza,
     rotinas_para_ver,
     usuarios_elegiveis_entre,
 )
@@ -289,22 +301,25 @@ def transcrever_audio(request):
 
 
 def _condominio_para_ditar(request):
-    """O condomínio em que esta pessoa pode ditar o relato de uma rotina nova.
+    """O condomínio em que esta pessoa pode ditar um relato de rotinas.
 
-    Ditar é escrever o relato, então quem dita é quem registra: a permissão é a
-    mesma de ``criar``, sem papel novo e sem regra nova. O condomínio vem do
-    próprio formulário — o que a pessoa escolheu —, conferido contra os
-    condomínios em que ela pode criar. Condomínio fora da lista autorizada não
-    existe para esta pessoa, e a resposta é 404: esconder o botão na tela nunca
-    substituiu esta checagem.
+    Ditar é escrever o relato: quem cria uma rotina dita o texto dela, e quem
+    executa a limpeza dita o problema que encontrou — a limpeza também é uma
+    atividade programada. O condomínio vem do próprio formulário — o que a
+    pessoa escolheu —, conferido contra os condomínios em que ela cria rotina ou
+    opera a limpeza. Condomínio fora da lista autorizada não existe para esta
+    pessoa, e a resposta é 404: esconder o botão na tela nunca substituiu esta
+    checagem.
     """
-    autorizados = condominios_para_criar(request.user)
+    autorizados = condominios_para_criar(request.user) | condominios_da_limpeza(
+        request.user
+    )
     if not autorizados.exists():
-        raise Http404("Nenhum condomínio disponível para registrar rotina.")
+        raise Http404("Nenhum condomínio disponível para ditar o relato.")
 
     escolhido = (request.POST.get("condominio") or "").strip()
     if not escolhido:
-        raise Http404("Informe o condomínio da rotina.")
+        raise Http404("Informe o condomínio do relato.")
 
     try:
         condominio = autorizados.filter(pk=escolhido).first()
@@ -668,27 +683,236 @@ def execucoes(request):
 def limpeza_dia(request):
     """A limpeza do dia: uma seção por folha prevista para a data.
 
-    Tela de leitura nesta etapa — lista as ocorrências de limpeza da data, com
-    o executante, o título e quantas tarefas já foram tratadas. As ações de
-    marcar, lançar e imprimir chegam em seguida.
+    É a porta do chão do prédio. Uma seção por ocorrência, com o executante, o
+    título curto, quantas tarefas já foram tratadas e a etiqueta do estado. Cada
+    linha se marca e se desmarca no toque, diz que não foi feita com um motivo,
+    ou abre uma demanda quando algo foi encontrado. Quem lança a folha é quem
+    responde ou supervisiona; quem executa não lança nem edita a rotina.
     """
-    condominios = _condominios_para_ver(request)
+    condominios = condominios_da_limpeza(request.user)
+    if not condominios.exists():
+        raise PermissionDenied("Esta pessoa não acompanha a limpeza de nenhum condomínio.")
+
     condominio = _condominio_do_dia(request, condominios)
+    if not pode_ver_limpeza(request.user, condominio):
+        raise PermissionDenied("Esta pessoa não acompanha a limpeza deste condomínio.")
+
     data = _data_da_limpeza(request)
     execucoes = (
         ExecucaoRotina.objects.do_condominio(condominio)
         .filter(data_prevista=data, rotina__categoria=CategoriaRotina.LIMPEZA)
         .select_related("rotina", "rotina__executante", "rotina__local")
-        .prefetch_related("itens")
+        .prefetch_related("itens__local")
         .order_by("rotina__titulo")
     )
     contexto = {
         "data": data,
         "condominio": condominio,
-        "secoes": [_secao_de_limpeza(execucao) for execucao in execucoes],
+        "dia_anterior": data - timedelta(days=1),
+        "dia_seguinte": data + timedelta(days=1),
+        "hoje": timezone.localdate(),
+        "secoes": [
+            _secao_de_limpeza(execucao, request.user) for execucao in execucoes
+        ],
         "mostrar_condominio": condominios.count() > 1,
+        "limites_evidencia": limites_legiveis(),
+        "transcrever_url": reverse("rotinas:transcrever"),
+        "imprimir_url": reverse("rotinas:limpeza_imprimir"),
+        "voz_disponivel": audio.disponivel(),
+        "motivos_da_limpeza": MOTIVOS_DE_LIMPEZA,
     }
+    contexto["locais_da_limpeza"] = LocalOperacional.objects.filter(
+        condominio=condominio, ativo=True
+    ).order_by("nome")
     return render(request, "pages/rotinas/limpeza_dia.html", contexto)
+
+
+@login_required
+@require_POST
+def limpeza_item_marcar(request, execucao_pk, item_pk):
+    """Marca ou desmarca uma tarefa da limpeza, no mesmo toque.
+
+    O mesmo serviço que trata a tarefa da ocorrência é usado aqui, com
+    ``reabrir`` ligado: o toque de novo devolve a tarefa ao estado inicial.
+    """
+    execucao = _execucao_da_limpeza(request, execucao_pk)
+    item = _obter_ou_404(
+        ItemExecucaoChecklist.objects.filter(execucao=execucao), item_pk
+    )
+    volta = _destino_de_volta(request) or _url_da_limpeza(request, execucao)
+
+    novo = StatusItemChecklist.PENDENTE if item.esta_tratado else StatusItemChecklist.CONCLUIDO
+    try:
+        tratar_item_checklist(
+            item=item, usuario=request.user, status=novo, reabrir=True
+        )
+    except ErroDeRotina as erro:
+        messages.error(request, str(erro))
+
+    return redirect(volta)
+
+
+@login_required
+@require_POST
+def limpeza_item_nao_feito(request, execucao_pk, item_pk):
+    """Diz que a tarefa não foi feita, com o motivo que já existe: não aplicável."""
+    execucao = _execucao_da_limpeza(request, execucao_pk)
+    item = _obter_ou_404(
+        ItemExecucaoChecklist.objects.filter(execucao=execucao), item_pk
+    )
+    volta = _destino_de_volta(request) or _url_da_limpeza(request, execucao)
+
+    motivo = (request.POST.get("motivo") or "").strip()
+    if not motivo:
+        messages.error(request, "Diga por que não foi feito.")
+        return redirect(volta)
+
+    try:
+        tratar_item_checklist(
+            item=item,
+            usuario=request.user,
+            status=StatusItemChecklist.NAO_APLICAVEL,
+            observacao=motivo,
+        )
+    except ErroDeRotina as erro:
+        messages.error(request, str(erro))
+
+    return redirect(volta)
+
+
+@login_required
+@require_POST
+def limpeza_marcar_resto(request, execucao_pk):
+    """Marca como feito tudo o que ainda está pendente nesta folha.
+
+    Não mexe no que já foi dito que não foi feito: o "não aplicável" continua
+    como está — o atalho só adianta o que falta, e nunca reescreve uma decisão.
+    """
+    execucao = _execucao_da_limpeza(request, execucao_pk)
+    pendentes = [
+        item
+        for item in execucao.itens.all()
+        if item.status == StatusItemChecklist.PENDENTE
+    ]
+    for item in pendentes:
+        tratar_item_checklist(
+            item=item, usuario=request.user, status=StatusItemChecklist.CONCLUIDO
+        )
+
+    if pendentes:
+        messages.success(request, f"{len(pendentes)} tarefa(s) marcadas como feitas.")
+    else:
+        messages.info(request, "Não havia nada pendente nesta folha.")
+    return redirect(_destino_de_volta(request) or _url_da_limpeza(request, execucao))
+
+
+@login_required
+@require_POST
+def limpeza_lancar(request, execucao_pk):
+    """Lança a folha: conclui a ocorrência pelo serviço existente.
+
+    Quem responde ou supervisiona lança; quem executa não. Nenhuma tarefa pode
+    ficar pendente — o atalho de marcar o resto existe para isso.
+    """
+    execucao = _execucao_da_limpeza(request, execucao_pk)
+    if not pode_concluir(request.user, execucao):
+        raise PermissionDenied("Esta pessoa não lança a folha de limpeza.")
+
+    try:
+        concluir_execucao(
+            execucao=execucao,
+            usuario=request.user,
+            resultado=ResultadoExecucao.OK,
+        )
+    except ErroDeRotina as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(request, "Folha lançada.")
+
+    return redirect(_destino_de_volta(request) or _url_da_limpeza(request, execucao))
+
+
+@login_required
+@require_POST
+def limpeza_problema(request, execucao_pk):
+    """Abre uma demanda a partir de um problema visto na limpeza.
+
+    É a ação de abrir demanda que já existe, com o local da linha: quem viu o
+    problema descreve em um passo, pode ditar e anexar a prova, e a demanda
+    nasce com a procedência registrada.
+    """
+    execucao = _execucao_da_limpeza(request, execucao_pk, para_problema=True)
+    volta = _destino_de_volta(request) or _url_da_limpeza(request, execucao)
+
+    formulario = DemandaDaExecucaoForm(request.POST)
+    if not formulario.is_valid():
+        messages.error(request, _primeiro_erro(formulario))
+        return redirect(volta)
+
+    local = _local_do_post(request, execucao.condominio)
+    dados = formulario.cleaned_data
+    try:
+        abrir_demanda_da_execucao(
+            execucao=execucao,
+            usuario=request.user,
+            titulo=dados["titulo"],
+            descricao=dados["descricao"],
+            prioridade=dados["prioridade"],
+            prazo=dados["prazo"],
+            local=local,
+        )
+    except ErroDeRotina as erro:
+        messages.error(request, str(erro))
+        return redirect(volta)
+
+    arquivos = request.FILES.getlist("evidencias")
+    if arquivos:
+        try:
+            evento = registrar_evidencia_anexada(
+                demanda=execucao.demanda_gerada, usuario=request.user
+            )
+            anexar_evidencias(
+                demanda=execucao.demanda_gerada,
+                arquivos=arquivos,
+                usuario=request.user,
+                evento=evento,
+            )
+        except ErroDeEvidencia as erro:
+            messages.warning(request, str(erro))
+
+    messages.success(request, "Demanda aberta a partir da limpeza.")
+    return redirect("demandas:detalhe", pk=execucao.demanda_gerada_id)
+
+
+@login_required
+def limpeza_imprimir(request):
+    """A folha de limpeza para imprimir: uma página A4 em pé por ocorrência."""
+    condominios = condominios_da_limpeza(request.user)
+    if not condominios.exists():
+        raise PermissionDenied("Esta pessoa não acompanha a limpeza de nenhum condomínio.")
+
+    condominio = _condominio_do_dia(request, condominios)
+    inicio = _data_da_impressao(request)
+    dias = _dias_da_impressao(request)
+    fim = inicio + timedelta(days=dias - 1)
+
+    execucoes = (
+        ExecucaoRotina.objects.do_condominio(condominio)
+        .filter(
+            data_prevista__range=(inicio, fim),
+            rotina__categoria=CategoriaRotina.LIMPEZA,
+        )
+        .select_related("rotina", "rotina__executante", "rotina__local")
+        .prefetch_related("itens__local")
+        .order_by("data_prevista", "rotina__titulo")
+    )
+    contexto = {
+        "condominio": condominio,
+        "inicio": inicio,
+        "dias": dias,
+        "folhas": [_folha_impressa(execucao) for execucao in execucoes],
+    }
+    return render(request, "pages/rotinas/limpeza_imprimir.html", contexto)
 
 
 @login_required
@@ -943,24 +1167,127 @@ def _data_da_limpeza(request):
     return timezone.localdate()
 
 
-def _secao_de_limpeza(execucao) -> dict:
+def _data_da_impressao(request):
+    """O primeiro dia das folhas a imprimir — ``inicio`` informado ou hoje."""
+    informada = (request.GET.get("inicio") or "").strip()
+    if informada:
+        try:
+            return date.fromisoformat(informada)
+        except ValueError:
+            pass
+    return timezone.localdate()
+
+
+def _dias_da_impressao(request) -> int:
+    """Quantos dias de folhas imprimir, entre um e trinta. Sem número, sete."""
+    informado = (request.GET.get("dias") or "").strip()
+    if informado.isdigit():
+        return max(1, min(30, int(informado)))
+    return 7
+
+
+def _execucao_da_limpeza(request, pk, *, para_problema: bool = False):
+    """Resolve a folha de limpeza e exige, no backend, o direito de mexer nela."""
+    execucao = _obter_ou_404(
+        ExecucaoRotina.objects.select_related("condominio", "rotina"), pk
+    )
+    if not execucao.rotina.categoria == CategoriaRotina.LIMPEZA:
+        raise Http404("Esta ocorrência não é de limpeza.")
+    if not pode_ver_limpeza(request.user, execucao.condominio):
+        raise PermissionDenied("Esta pessoa não acompanha a limpeza deste condomínio.")
+
+    permitido = (
+        pode_abrir_problema_na_limpeza(request.user, execucao)
+        if para_problema
+        else pode_marcar_item_da_limpeza(request.user, execucao)
+    )
+    if not permitido:
+        raise PermissionDenied("Esta pessoa não mexe nesta folha de limpeza.")
+    return execucao
+
+
+def _url_da_limpeza(request, execucao) -> str:
+    """A tela do dia da folha, para onde a ação volta depois de acontecer."""
+    return (
+        f"{reverse('rotinas:limpeza_dia')}"
+        f"?data={execucao.data_prevista.isoformat()}&condominio={execucao.condominio_id}"
+    )
+
+
+def _local_do_post(request, condominio):
+    """O local escolhido na linha, conferido contra o cadastro do condomínio."""
+    escolhido = (request.POST.get("local") or "").strip()
+    if not escolhido:
+        return None
+    return LocalOperacional.objects.filter(
+        condominio=condominio, pk=escolhido
+    ).first()
+
+
+def _secao_de_limpeza(execucao, usuario) -> dict:
     """Uma folha de limpeza como a tela do dia precisa dela."""
     rotina = execucao.rotina
-    itens = list(execucao.itens.all())
-    tratados = sum(1 for item in itens if item.esta_tratado)
+    itens = [_linha_da_limpeza(item) for item in execucao.itens.all()]
+    tratados = sum(1 for item in itens if item["tratado"])
     executante = rotina.executante
     return {
         "pk": execucao.pk,
         "titulo": rotina.titulo,
-        "executante": executante.nome if executante else "",
+        "executante": executante.nome if executante else "Sem executante definido",
         "local": rotina.local.nome if rotina.local_id else "",
-        "situacao": execucao.get_status_display(),
-        "situacao_valor": execucao.status,
-        "situacao_tom": TOM_POR_STATUS.get(execucao.status, "secondary"),
+        "lancada": execucao.status == StatusExecucao.CONCLUIDA,
+        "situacao": "Lançada" if execucao.status == StatusExecucao.CONCLUIDA else "Aberta",
+        "situacao_tom": "success" if execucao.status == StatusExecucao.CONCLUIDA else "warning",
         "atrasada": execucao.esta_atrasada,
         "tratados": tratados,
         "total": len(itens),
         "itens": itens,
+        "pode_marcar": pode_marcar_item_da_limpeza(usuario, execucao),
+        "pode_lancar": pode_concluir(usuario, execucao),
+        "tem_pendente": tratados < len(itens),
+    }
+
+
+def _linha_da_limpeza(item) -> dict:
+    """Uma tarefa da folha como a tela do dia precisa dela."""
+    return {
+        "pk": item.pk,
+        "descricao": item.descricao,
+        "horario": (
+            item.horario_sugerido.strftime("%H:%M") if item.horario_sugerido else ""
+        ),
+        "local": item.local.nome if item.local_id else "",
+        "local_id": item.local_id or "",
+        "olhe_tambem": item.olhe_tambem,
+        "observacao": item.observacao,
+        "tratado": item.esta_tratado,
+        "feito": item.status == StatusItemChecklist.CONCLUIDO,
+        "nao_feito": item.status == StatusItemChecklist.NAO_APLICAVEL,
+    }
+
+
+def _folha_impressa(execucao) -> dict:
+    """Uma folha de limpeza como a página de impressão precisa dela."""
+    rotina = execucao.rotina
+    executante = rotina.executante
+    return {
+        "data": execucao.data_prevista,
+        "executante": executante.nome if executante else "",
+        "posto": rotina.local.nome if rotina.local_id else "",
+        "titulo": rotina.titulo,
+        "linhas": [
+            {
+                "horario": (
+                    item.horario_sugerido.strftime("%H:%M")
+                    if item.horario_sugerido
+                    else ""
+                ),
+                "oque": item.descricao,
+                "onde": item.local.nome if item.local_id else "",
+                "olhe": item.olhe_tambem,
+            }
+            for item in execucao.itens.all()
+        ],
     }
 
 

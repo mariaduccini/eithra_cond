@@ -42,6 +42,15 @@ PAPEIS_QUE_OPERAM = frozenset()
 # Quem enxerga o módulo. Portaria e morador não entram nesta fase.
 PAPEIS_QUE_VEEM = PAPEIS_QUE_CRIAM | PAPEIS_QUE_OPERAM
 
+# A limpeza é feita no chão: quem executa é a operação e a portaria, e não quem
+# responde pelo condomínio. Estes papéis alcançam a tela do dia — marcar o que
+# foi feito e dizer que acharam um problema —, sem lançar a folha nem editar a
+# rotina, que continuam sendo de quem responde ou supervisiona.
+PAPEIS_DA_LIMPEZA = frozenset({Papel.OPERACIONAL, Papel.PORTEIRO})
+
+# Quem alcança a tela da limpeza: quem responde ou supervisiona e quem executa.
+PAPEIS_QUE_VEEM_A_LIMPEZA = PAPEIS_QUE_CRIAM | PAPEIS_DA_LIMPEZA
+
 
 def _com_papel(usuario, papeis: frozenset[str]) -> QuerySet[Condominio]:
     """Condomínios em que a pessoa atua com algum destes papéis.
@@ -425,3 +434,55 @@ def usuarios_elegiveis_entre(condominios) -> QuerySet:
     ).values_list("usuario_id", flat=True)
 
     return Usuario.objects.filter(pk__in=ids).distinct()
+
+
+# -- A limpeza, no dia a dia ------------------------------------------------
+#
+# A limpeza é uma categoria de atividade programada, e não um módulo à parte.
+# Ela tem, porém, uma porta própria para o chão do prédio: a tela do dia, que a
+# operação e a portaria usam para marcar o que foi feito. A regra da execução
+# continua sendo a mesma — aqui se dizem apenas quais papéis alcançam essa
+# porta, e nunca se inventa um segundo motor de permissão.
+
+
+def condominios_da_limpeza(usuario) -> QuerySet[Condominio]:
+    """Condomínios cuja limpeza do dia a pessoa alcança agora."""
+    return _com_papel(usuario, PAPEIS_QUE_VEEM_A_LIMPEZA)
+
+
+def pode_ver_limpeza_em_algum(usuario) -> bool:
+    """Diz se a pessoa enxerga a limpeza do dia em algum condomínio agora."""
+    return condominios_da_limpeza(usuario).exists()
+
+
+def pode_ver_limpeza(usuario, condominio) -> bool:
+    """Diz se a pessoa alcança a limpeza do dia deste condomínio agora."""
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+
+    return condominios_da_limpeza(usuario).filter(pk=condominio.pk).exists()
+
+
+def pode_marcar_item_da_limpeza(usuario, execucao) -> bool:
+    """Diz se a pessoa marca, nesta ocorrência, o que foi feito.
+
+    Marcar é parte de fazer a limpeza: quem alcança a tela do dia deste
+    condomínio marca enquanto a ocorrência está aberta. Encerrada a folha, o
+    retrato não se mexe mais. Sem certeza, a resposta é negar.
+    """
+    if execucao is None or not getattr(execucao, "pk", None):
+        return False
+
+    if execucao.esta_encerrada:
+        return False
+
+    return pode_ver_limpeza(usuario, getattr(execucao, "condominio", None))
+
+
+def pode_abrir_problema_na_limpeza(usuario, execucao) -> bool:
+    """Diz se a pessoa abre uma demanda a partir da limpeza do dia.
+
+    Quem marca também relata o problema que encontrou — o relato é do chão, e
+    não só de quem responde pelo condomínio.
+    """
+    return pode_marcar_item_da_limpeza(usuario, execucao)

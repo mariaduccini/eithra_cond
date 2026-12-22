@@ -129,3 +129,14 @@ RESULTADOS_QUE_PEDEM_ATENCAO = (
     ResultadoExecucao.ATENCAO,
     ResultadoExecucao.PROBLEMA,
 )
+
+# Os motivos prontos para dizer que uma tarefa da limpeza não foi feita. São
+# atalhos de quem está no chão do prédio, e não regras: o texto do motivo é
+# guardado como a anotação da tarefa, e nada impede uma explicação própria.
+MOTIVOS_DE_LIMPEZA = (
+    "Falta de material",
+    "Local ocupado",
+    "Falta de tempo",
+    "Clima não permitiu",
+    "Não se aplicava hoje",
+)

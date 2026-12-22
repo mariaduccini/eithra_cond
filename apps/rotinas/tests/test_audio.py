@@ -6,7 +6,8 @@ pessoa digitaria. Nada de interpretar, nada de sugerir periodicidade, nada de
 registrar.
 
 Estes testes prendem o essencial: a porta de áudio é a das Rotinas, a permissão
-é a do próprio módulo, o condomínio vem do formulário — e nunca de um palpite —
+é quem registra rotina ou opera a limpeza — a operação dita o problema que
+encontrou no chão —, o condomínio vem do formulário — e nunca de um palpite —
 e a resposta termina no texto (só a transcrição de Demandas diz se a fala basta
 para seguir adiante).
 
@@ -92,17 +93,21 @@ class RotinaPorAudioTests(TestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(resposta.json(), {"texto": SENTENCA})
 
-    # --- quem não pode ditar ------------------------------------------------
-
-    def test_sem_permissao_recebe_404(self):
-        """A operação não registra rotina: a porta de áudio também não se abre."""
+    def test_operacao_dita_o_relato_da_limpeza(self):
+        """A operação não cria rotina, mas dita o problema que achou na limpeza."""
         operacional = criar_pessoa("operacional@exemplo.test", "Operação")
         criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
         self.client.force_login(operacional)
 
-        resposta = self._ditar()
+        with patch("apps.core.audio.urllib.request.urlopen") as urlopen:
+            urlopen.return_value = RespostaFalsa(corpo_json({"text": SENTENCA}))
+            with override_settings(**CONFIGURADO):
+                resposta = self._ditar()
 
-        self.assertEqual(resposta.status_code, 404)
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(resposta.json(), {"texto": SENTENCA})
+
+    # --- quem não pode ditar ------------------------------------------------
 
     def test_morador_recebe_404(self):
         morador = criar_pessoa("morador@exemplo.test", "Morador")

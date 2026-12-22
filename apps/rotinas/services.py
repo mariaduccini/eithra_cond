@@ -711,6 +711,7 @@ def tratar_item_checklist(
     usuario,
     status: str | None = None,
     observacao: str = "",
+    reabrir: bool = False,
 ) -> ItemExecucaoChecklist:
     """Diz o que aconteceu com uma tarefa: concluída, não aplicável — ou só uma nota.
 
@@ -722,11 +723,18 @@ def tratar_item_checklist(
 
     Quando só se anota, sem dizer como a tarefa ficou, ela continua pendente e o
     que se guarda é o recado — o que não a dá por tratada nem libera a conclusão.
+
+    ``reabrir`` existe para o toque da tela do dia, que marca e desmarca no mesmo
+    gesto: com ele ligado, dizer "pendente" devolve a tarefa ao estado inicial.
+    Sem ele, o caminho continua sendo só para a frente.
     """
     if item is None or not getattr(item, "pk", None):
         raise ErroDeRotina("Escolha a tarefa do checklist.")
 
-    if status not in (None, "") and status not in STATUS_QUE_TRATAM_O_ITEM:
+    if status == StatusItemChecklist.PENDENTE:
+        if not reabrir:
+            raise ErroDeRotina("Diga se a tarefa foi concluída ou se não se aplicava.")
+    elif status not in (None, "") and status not in STATUS_QUE_TRATAM_O_ITEM:
         raise ErroDeRotina("Diga se a tarefa foi concluída ou se não se aplicava.")
 
     recado = _texto_longo(observacao)
@@ -738,7 +746,12 @@ def tratar_item_checklist(
         raise ErroDeRotina("Esta ocorrência já foi encerrada.")
 
     campos = ["atualizado_em"]
-    if status:
+    if status == StatusItemChecklist.PENDENTE and reabrir:
+        item.status = StatusItemChecklist.PENDENTE
+        item.concluido_por = None
+        item.concluido_em = None
+        campos += ["status", "concluido_por", "concluido_em"]
+    elif status:
         item.status = status
         item.concluido_por = usuario
         item.concluido_em = timezone.now()
@@ -840,13 +853,15 @@ def abrir_demanda_da_execucao(
     descricao: str = "",
     prioridade: str = Prioridade.NORMAL,
     prazo=None,
+    local=None,
 ):
     """Abre uma demanda a partir do que a ocorrência encontrou.
 
     Nada é automático: quem encontrou o problema descreve, e a demanda nasce com
     procedência registrada. Uma ocorrência já ligada a uma demanda não gera
     outra — o vínculo é único. Quando a rotina aponta um local, ele já vem
-    preenchido: é o lugar onde a ocorrência aconteceu.
+    preenchido: é o lugar onde a ocorrência aconteceu. ``local`` sobrepõe esse
+    padrão quando a linha da tela sabe o ponto exato do problema.
     """
     if execucao.demanda_gerada_id:
         raise ErroDeRotina("Esta ocorrência já tem uma demanda aberta.")
@@ -859,7 +874,7 @@ def abrir_demanda_da_execucao(
         origem=OrigemDemanda.SISTEMA,
         prioridade=prioridade,
         prazo=prazo,
-        local=execucao.rotina.local,
+        local=local if local is not None else execucao.rotina.local,
     )
 
     execucao.demanda_gerada = demanda

@@ -14,8 +14,18 @@ from django.utils import timezone
 from apps.comunidade.models import Pessoa
 from apps.condominios.constants import Papel
 from apps.core.painel import precisa_de_voce
-from apps.rotinas.constants import CategoriaRotina, DiaSemana, Periodicidade
-from apps.rotinas.models import ItemModeloChecklist, RotinaRecorrente
+from apps.rotinas.constants import (
+    CategoriaRotina,
+    DiaSemana,
+    Periodicidade,
+    StatusExecucao,
+    StatusItemChecklist,
+)
+from apps.rotinas.models import (
+    ExecucaoRotina,
+    ItemModeloChecklist,
+    RotinaRecorrente,
+)
 from apps.rotinas.services import (
     criar_checklist,
     criar_item_do_checklist,
@@ -292,3 +302,168 @@ class EdicaoPelaTelaTests(BaseDeLimpeza):
         item.refresh_from_db()
         self.assertRedirects(resposta, destino)
         self.assertEqual(item.descricao, "Passar pano úmido")
+
+
+class TelaDoDiaDaLimpezaTests(BaseDeLimpeza):
+    """A tela do dia: quem executa marca; quem responde lança.
+
+    A folha é a mesma ocorrência de sempre — só ganhou a porta do chão do
+    prédio. O que estes testes vigiam é que a operação marca, desmarca, diz por
+    que não fez e abre um problema, sem alcançar o lançamento nem a regra.
+    """
+
+    def setUp(self):
+        super().setUp()
+        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+        self.operador = criar_pessoa("operacao@exemplo.test", "Operação")
+        criar_vinculo(self.operador, self.condominio, papel=Papel.OPERACIONAL)
+
+        self.local = criar_local(self.condominio, nome="Hall de entrada")
+        self.checklist = criar_checklist(
+            condominio=self.condominio, criado_por=self.gestao, nome="Limpeza do salão"
+        )
+        criar_item_do_checklist(
+            checklist=self.checklist,
+            descricao="Passar pano",
+            ordem=1,
+            local=self.local,
+            horario_sugerido=time(7, 30),
+        )
+        criar_item_do_checklist(
+            checklist=self.checklist, descricao="Recolher o lixo", ordem=2
+        )
+        self.rotina = self._criar(
+            checklist_modelo=self.checklist,
+            categoria=CategoriaRotina.LIMPEZA,
+            executante=self.asg_um,
+        )
+        self.execucao = self.rotina.execucoes.get()
+        self.passar_pano, self.recolher_lixo = self.execucao.itens.order_by("ordem")
+
+    def _url_do_dia(self) -> str:
+        return (
+            f"{reverse('rotinas:limpeza_dia')}"
+            f"?data={self.execucao.data_prevista.isoformat()}"
+        )
+
+    def _marcar(self, item):
+        return self.client.post(
+            reverse("rotinas:limpeza_item_marcar", args=[self.execucao.pk, item.pk])
+        )
+
+    def _nao_feito(self, item, motivo):
+        return self.client.post(
+            reverse(
+                "rotinas:limpeza_item_nao_feito", args=[self.execucao.pk, item.pk]
+            ),
+            {"motivo": motivo},
+        )
+
+    def test_operacao_ve_a_limpeza_do_dia(self):
+        self.client.force_login(self.operador)
+
+        resposta = self.client.get(self._url_do_dia())
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, "Passar pano")
+        self.assertContains(resposta, "Recolher o lixo")
+
+    def test_marcar_e_desmarcar_no_mesmo_toque(self):
+        self.client.force_login(self.operador)
+
+        self._marcar(self.passar_pano)
+        self.passar_pano.refresh_from_db()
+        self.assertEqual(self.passar_pano.status, StatusItemChecklist.CONCLUIDO)
+
+        self._marcar(self.passar_pano)
+        self.passar_pano.refresh_from_db()
+        self.assertEqual(self.passar_pano.status, StatusItemChecklist.PENDENTE)
+        self.assertIsNone(self.passar_pano.concluido_em)
+
+    def test_nao_feito_guarda_o_motivo(self):
+        self.client.force_login(self.operador)
+
+        self._nao_feito(self.passar_pano, "Falta de material")
+
+        self.passar_pano.refresh_from_db()
+        self.assertEqual(self.passar_pano.status, StatusItemChecklist.NAO_APLICAVEL)
+        self.assertEqual(self.passar_pano.observacao, "Falta de material")
+
+    def test_nao_feito_sem_motivo_nao_trata_a_tarefa(self):
+        self.client.force_login(self.operador)
+
+        self._nao_feito(self.passar_pano, "   ")
+
+        self.passar_pano.refresh_from_db()
+        self.assertEqual(self.passar_pano.status, StatusItemChecklist.PENDENTE)
+
+    def test_marcar_resto_nao_reescreve_o_nao_aplicavel(self):
+        self.client.force_login(self.operador)
+        self._nao_feito(self.passar_pano, "Local ocupado")
+
+        self.client.post(
+            reverse("rotinas:limpeza_marcar_resto", args=[self.execucao.pk])
+        )
+
+        self.passar_pano.refresh_from_db()
+        self.recolher_lixo.refresh_from_db()
+        self.assertEqual(self.passar_pano.status, StatusItemChecklist.NAO_APLICAVEL)
+        self.assertEqual(self.recolher_lixo.status, StatusItemChecklist.CONCLUIDO)
+
+    def test_operacao_nao_lanca_a_folha(self):
+        self.client.force_login(self.operador)
+
+        resposta = self.client.post(
+            reverse("rotinas:limpeza_lancar", args=[self.execucao.pk])
+        )
+
+        self.assertEqual(resposta.status_code, 403)
+        self.execucao.refresh_from_db()
+        self.assertNotEqual(self.execucao.status, StatusExecucao.CONCLUIDA)
+
+    def test_gestao_lanca_a_folha_concluindo_a_ocorrencia(self):
+        self.client.force_login(self.operador)
+        self.client.post(
+            reverse("rotinas:limpeza_marcar_resto", args=[self.execucao.pk])
+        )
+
+        self.client.force_login(self.gestao)
+        resposta = self.client.post(
+            reverse("rotinas:limpeza_lancar", args=[self.execucao.pk])
+        )
+
+        self.assertEqual(resposta.status_code, 302)
+        self.execucao.refresh_from_db()
+        self.assertEqual(self.execucao.status, StatusExecucao.CONCLUIDA)
+
+    def test_abrir_problema_cria_demanda_com_o_local_da_linha(self):
+        self.client.force_login(self.operador)
+
+        resposta = self.client.post(
+            reverse("rotinas:limpeza_problema", args=[self.execucao.pk]),
+            {
+                "titulo": "Vazamento no hall",
+                "descricao": "Piso molhado perto do elevador.",
+                "prioridade": "alta",
+                "local": str(self.local.pk),
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 302)
+        self.execucao.refresh_from_db()
+        self.assertIsNotNone(self.execucao.demanda_gerada_id)
+        self.assertEqual(self.execucao.demanda_gerada.titulo, "Vazamento no hall")
+        self.assertEqual(self.execucao.demanda_gerada.local, self.local)
+
+    def test_folha_impressa_lista_as_tarefas(self):
+        self.client.force_login(self.gestao)
+
+        resposta = self.client.get(
+            f"{reverse('rotinas:limpeza_imprimir')}"
+            f"?inicio={self.execucao.data_prevista.isoformat()}&dias=1"
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, "Passar pano")
+        self.assertContains(resposta, "Recolher o lixo")
+        self.assertContains(resposta, "Hall de entrada")

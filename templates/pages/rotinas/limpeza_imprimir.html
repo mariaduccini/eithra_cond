@@ -1,0 +1,152 @@
+{% extends "layouts/app.html" %}
+
+{% comment %}As folhas de limpeza para o papel: uma página A4 em pé por folha
+prevista. O executante leva a folha no bolso, marca o que fez e devolve. Na
+tela, o mesmo conteúdo; no papel, sem menu, sem botões e sem sombra.{% endcomment %}
+
+{% block title %}Folhas de limpeza · Eithra{% endblock %}
+
+{% block extra_css %}
+  <style>
+    /* A folha impressa: cada ocorrência começa em uma página nova e não é
+       partida ao meio. As colunas da tarefa dão espaço para marcar à mão. */
+    @page {
+      size: A4 portrait;
+      margin: 12mm;
+    }
+    .eithra-folha {
+      break-inside: avoid;
+      break-after: page;
+    }
+    .eithra-folha:last-child {
+      break-after: auto;
+    }
+    .eithra-folha-linha {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 6px 0;
+      border-bottom: 1px solid #e6e6e6;
+    }
+    .eithra-folha-hora {
+      flex: 0 0 48px;
+      font-weight: 600;
+      color: #36545b;
+    }
+    .eithra-folha-marca {
+      flex: 0 0 18px;
+      width: 18px;
+      height: 18px;
+      border: 1.5px solid #8e7ab5;
+      border-radius: 3px;
+      align-self: flex-start;
+      margin-top: 2px;
+    }
+    .eithra-folha-onde {
+      color: #6c757d;
+      font-size: 12px;
+    }
+    .eithra-folha-olhe {
+      color: #36545b;
+      font-size: 12px;
+      font-style: italic;
+    }
+    @media print {
+      .layout-menu,
+      .layout-navbar,
+      .content-footer,
+      .layout-overlay,
+      .eithra-nao-imprime {
+        display: none !important;
+      }
+      .layout-wrapper,
+      .layout-container,
+      .layout-page,
+      .content-wrapper,
+      .container-xxl,
+      .container-p-y {
+        margin: 0 !important;
+        padding: 0 !important;
+        max-width: 100% !important;
+      }
+      body {
+        background: #fff !important;
+      }
+      .card {
+        border: 1px solid #ccc !important;
+        box-shadow: none !important;
+      }
+      a[href]:after {
+        content: "";
+      }
+    }
+  </style>
+{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-4 eithra-nao-imprime">
+    <div>
+      <a
+        href="{% url 'rotinas:limpeza_dia' %}?data={{ inicio|date:'Y-m-d' }}"
+        class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-2">
+        <i class="bx bx-chevron-left" aria-hidden="true"></i> Voltar à limpeza
+      </a>
+      <h1 class="h4 mb-1">Folhas de limpeza</h1>
+      <p class="text-body-secondary mb-0">
+        {{ condominio.nome }} · a partir de {{ inicio|date:"d/m/Y" }} · {{ dias }} dia(s)
+      </p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <a
+        href="{% url 'rotinas:limpeza_dia' %}?data={{ inicio|date:'Y-m-d' }}"
+        class="btn btn-label-secondary">
+        <i class="bx bx-brush-alt me-1" aria-hidden="true"></i> Ver na tela
+      </a>
+      <button type="button" class="btn btn-primary" onclick="window.print()">
+        <i class="bx bx-printer me-1" aria-hidden="true"></i> Imprimir / Salvar PDF
+      </button>
+    </div>
+  </div>
+
+  {% if folhas %}
+    {% for folha in folhas %}
+      <div class="card mb-4 eithra-folha">
+        <div class="card-body">
+          <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 border-bottom pb-2 mb-2">
+            <div>
+              <h2 class="h5 mb-0">{{ folha.titulo }}</h2>
+              <span class="text-body-secondary small">
+                {{ folha.executante|default:"Sem executante definido" }}{% if folha.posto %} · {{ folha.posto }}{% endif %}
+              </span>
+            </div>
+            <span class="text-body-secondary small">{{ folha.data|date:"d/m/Y" }}</span>
+          </div>
+
+          {% for linha in folha.linhas %}
+            <div class="eithra-folha-linha">
+              <span class="eithra-folha-marca" aria-hidden="true"></span>
+              <span class="eithra-folha-hora">{{ linha.horario|default:"—" }}</span>
+              <span class="flex-grow-1">
+                <span class="d-block">{{ linha.oque }}</span>
+                {% if linha.onde %}
+                  <span class="eithra-folha-onde d-block">{{ linha.onde }}</span>
+                {% endif %}
+                {% if linha.olhe %}
+                  <span class="eithra-folha-olhe d-block">Olhe também: {{ linha.olhe }}</span>
+                {% endif %}
+              </span>
+            </div>
+          {% empty %}
+            <p class="text-body-secondary small mb-0">Sem tarefas nesta folha.</p>
+          {% endfor %}
+
+          <p class="eithra-folha-onde mt-3 mb-0">
+            Marque o que foi feito. O que não foi feito volta com o motivo escrito.
+          </p>
+        </div>
+      </div>
+    {% endfor %}
+  {% else %}
+    {% include "components/state.html" with state_icon="bx-printer" state_title="Nenhuma folha para imprimir" state_message="Não há limpeza prevista neste período." %}
+  {% endif %}
+{% endblock %}

@@ -1,8 +1,10 @@
 {% extends "layouts/app.html" %}
+{% load static %}
 
-{# A limpeza do dia: uma folha por seção, com o executante, o local e quantas
-   tarefas já foram tratadas. Tela de leitura nesta etapa — as ações de marcar,
-   lançar e imprimir chegam em seguida. #}
+{% comment %}A limpeza do dia: uma seção por folha, com o executante, o posto e
+quantas tarefas já foram tratadas. Cada linha se marca e se desmarca no toque,
+diz que não foi feita com um motivo, ou abre uma demanda quando algo foi
+encontrado. Quem lança a folha é quem responde ou supervisiona.{% endcomment %}
 
 {% block title %}Limpeza · Eithra{% endblock %}
 
@@ -19,9 +21,34 @@
         {{ data|date:"d/m/Y" }}{% if condominio %} · {{ condominio.nome }}{% endif %}
       </p>
     </div>
-    <a href="{% url 'rotinas:limpeza_dia' %}" class="btn btn-label-secondary">
-      <i class="bx bx-calendar me-1" aria-hidden="true"></i> Hoje
-    </a>
+    <div class="d-flex align-items-center gap-2">
+      <div class="btn-group" role="group" aria-label="Navegar entre os dias">
+        <a
+          href="{% url 'rotinas:limpeza_dia' %}?data={{ dia_anterior|date:'Y-m-d' }}"
+          class="btn btn-icon btn-label-secondary"
+          title="Dia anterior"
+          aria-label="Dia anterior">
+          <i class="bx bx-chevron-left" aria-hidden="true"></i>
+        </a>
+        <a
+          href="{% url 'rotinas:limpeza_dia' %}{% if data != hoje %}?data={{ hoje|date:'Y-m-d' }}{% endif %}"
+          class="btn btn-label-secondary">Hoje</a>
+        <a
+          href="{% url 'rotinas:limpeza_dia' %}?data={{ dia_seguinte|date:'Y-m-d' }}"
+          class="btn btn-icon btn-label-secondary"
+          title="Dia seguinte"
+          aria-label="Dia seguinte">
+          <i class="bx bx-chevron-right" aria-hidden="true"></i>
+        </a>
+      </div>
+      <a
+        href="{{ imprimir_url }}?inicio={{ data|date:'Y-m-d' }}&dias=1"
+        class="btn btn-icon btn-label-secondary"
+        title="Imprimir as folhas do dia"
+        aria-label="Imprimir as folhas do dia">
+        <i class="bx bx-printer" aria-hidden="true"></i>
+      </a>
+    </div>
   </div>
 
   {% if secoes %}
@@ -32,25 +59,137 @@
             <div>
               <h2 class="h6 mb-0">{{ secao.titulo }}</h2>
               <span class="text-body-secondary small">
-                {% if secao.executante %}{{ secao.executante }}{% endif %}
-                {% if secao.local %}{% if secao.executante %} · {% endif %}{{ secao.local }}{% endif %}
+                {{ secao.executante }}{% if secao.local %} · {{ secao.local }}{% endif %}
               </span>
             </div>
-            <div class="d-flex align-items-center gap-3">
+            <div class="d-flex flex-wrap align-items-center gap-2">
               <span class="badge bg-label-{{ secao.situacao_tom }}">{{ secao.situacao }}</span>
               <span class="text-body-secondary small">{{ secao.tratados }} de {{ secao.total }}</span>
+              {% if secao.pode_marcar and secao.tem_pendente %}
+                <form method="post" action="{% url 'rotinas:limpeza_marcar_resto' secao.pk %}">
+                  {% csrf_token %}
+                  <button
+                    type="submit"
+                    class="btn btn-icon btn-label-primary"
+                    title="Marcar o resto como feito"
+                    aria-label="Marcar o resto como feito">
+                    <i class="bx bx-check-double" aria-hidden="true"></i>
+                  </button>
+                </form>
+              {% endif %}
+              {% if secao.pode_lancar %}
+                <form method="post" action="{% url 'rotinas:limpeza_lancar' secao.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-primary">
+                    <i class="bx bx-check me-1" aria-hidden="true"></i> Lançar folha
+                  </button>
+                </form>
+              {% endif %}
             </div>
           </div>
           <ul class="list-group list-group-flush">
             {% for item in secao.itens %}
-              <li class="list-group-item d-flex align-items-center justify-content-between gap-3">
-                <span>{{ item.descricao }}</span>
-                <span class="badge bg-label-{% if item.esta_tratado %}success{% else %}secondary{% endif %}">
-                  {{ item.get_status_display }}
-                </span>
+              <li class="list-group-item">
+                <div class="d-flex align-items-start gap-2">
+                  {% if secao.pode_marcar %}
+                    <form method="post" action="{% url 'rotinas:limpeza_item_marcar' secao.pk item.pk %}" class="flex-shrink-0">
+                      {% csrf_token %}
+                      <button
+                        type="submit"
+                        class="btn btn-icon {% if item.feito %}btn-success{% else %}btn-label-secondary{% endif %}"
+                        title="{% if item.feito %}Desmarcar{% else %}Marcar como feito{% endif %}"
+                        aria-label="{% if item.feito %}Desmarcar{% else %}Marcar como feito{% endif %}: {{ item.descricao }}"
+                        aria-pressed="{% if item.feito %}true{% else %}false{% endif %}">
+                        <i class="bx {% if item.feito %}bx-check-circle{% else %}bx-circle{% endif %}" aria-hidden="true"></i>
+                      </button>
+                    </form>
+                  {% else %}
+                    <span class="flex-shrink-0 text-body-secondary" aria-hidden="true">
+                      <i class="bx {% if item.feito %}bx-check-circle{% else %}bx-circle{% endif %}"></i>
+                    </span>
+                  {% endif %}
+
+                  <div class="flex-grow-1">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                      {% if item.horario %}
+                        <span class="badge bg-label-secondary">{{ item.horario }}</span>
+                      {% endif %}
+                      <span class="fw-medium text-body">{{ item.descricao }}</span>
+                      {% if item.nao_feito %}
+                        <span class="badge bg-label-warning">Não feito{% if item.observacao %}: {{ item.observacao }}{% endif %}</span>
+                      {% endif %}
+                    </div>
+                    {% if item.local %}
+                      <div class="small text-primary mt-1">
+                        <i class="bx bx-map me-1" aria-hidden="true"></i>{{ item.local }}
+                      </div>
+                    {% endif %}
+                  </div>
+
+                  {% if item.olhe_tambem %}
+                    <button
+                      type="button"
+                      class="btn btn-icon btn-label-info flex-shrink-0"
+                      title="Olhe também"
+                      aria-label="Olhe também: {{ item.descricao }}"
+                      data-bs-toggle="collapse"
+                      data-bs-target="#olhe-{{ secao.pk }}-{{ item.pk }}">
+                      <i class="bx bx-info-circle" aria-hidden="true"></i>
+                    </button>
+                  {% endif %}
+
+                  {% if secao.pode_marcar %}
+                    <div class="dropdown flex-shrink-0">
+                      <button
+                        type="button"
+                        class="btn btn-icon btn-label-secondary"
+                        data-bs-toggle="dropdown"
+                        aria-expanded="false"
+                        title="Mais opções"
+                        aria-label="Mais opções para {{ item.descricao }}">
+                        <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+                      </button>
+                      <ul class="dropdown-menu dropdown-menu-end">
+                        <li class="dropdown-header small">Não foi feito</li>
+                        {% for motivo in motivos_da_limpeza %}
+                          <li>
+                            <form method="post" action="{% url 'rotinas:limpeza_item_nao_feito' secao.pk item.pk %}">
+                              {% csrf_token %}
+                              <input type="hidden" name="motivo" value="{{ motivo }}">
+                              <button type="submit" class="dropdown-item">{{ motivo }}</button>
+                            </form>
+                          </li>
+                        {% endfor %}
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                          <button
+                            type="button"
+                            class="dropdown-item text-danger"
+                            data-bs-toggle="modal"
+                            data-bs-target="#problema-da-limpeza"
+                            data-eithra-problema
+                            data-problema-url="{% url 'rotinas:limpeza_problema' secao.pk %}"
+                            data-problema-local="{{ item.local_id }}"
+                            data-problema-onde="{{ item.local }}"
+                            data-problema-descricao="Visto na limpeza em {{ data|date:'d/m/Y' }}{% if item.local %}, {{ item.local }}{% endif %}. ">
+                            <i class="bx bx-error-circle me-1" aria-hidden="true"></i> Achei um problema
+                          </button>
+                        </li>
+                      </ul>
+                    </div>
+                  {% endif %}
+                </div>
+
+                {% if item.olhe_tambem %}
+                  <div class="collapse mt-2" id="olhe-{{ secao.pk }}-{{ item.pk }}">
+                    <div class="alert alert-info mb-0 py-2 small" role="note">
+                      <i class="bx bx-info-circle me-1" aria-hidden="true"></i>{{ item.olhe_tambem }}
+                    </div>
+                  </div>
+                {% endif %}
               </li>
             {% empty %}
-              <li class="list-group-item text-body-secondary small">Sem tarefas.</li>
+              <li class="list-group-item text-body-secondary small">Sem tarefas nesta folha.</li>
             {% endfor %}
           </ul>
         </div>
@@ -59,4 +198,123 @@
   {% else %}
     {% include "components/state.html" with state_icon="bx-brush-alt" state_title="Nenhuma limpeza para este dia" state_message="Não há folha de limpeza prevista para esta data." %}
   {% endif %}
+
+  {% comment %}A janela de "Achei um problema": um passo só. O local da linha já
+  vem preenchido e a descrição já começa com o que foi visto — quem encontrou
+  completa e confirma.{% endcomment %}
+  <div
+    class="modal fade"
+    id="problema-da-limpeza"
+    tabindex="-1"
+    role="dialog"
+    aria-labelledby="problema-da-limpeza-titulo"
+    aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <form class="modal-content" id="form-problema-da-limpeza" method="post" enctype="multipart/form-data" action="">
+        {% csrf_token %}
+        <input type="hidden" name="condominio" value="{{ condominio.pk }}">
+        <div class="modal-header">
+          <h5 class="modal-title" id="problema-da-limpeza-titulo">Achei um problema</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-body-secondary small">
+            O que você viu vira uma demanda para acompanhar, com o lugar já registrado.
+          </p>
+          <div class="mb-3">
+            <label class="form-label" for="problema-titulo">O que precisa ser tratado?</label>
+            <input type="text" name="titulo" id="problema-titulo" class="form-control" maxlength="200" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="problema-descricao">Descrição</label>
+            <div class="{% if voz_disponivel %}eithra-campo-voz{% endif %}">
+              <textarea name="descricao" id="problema-descricao" class="form-control" rows="3"></textarea>
+              {% if voz_disponivel %}
+                <button
+                  type="button"
+                  class="eithra-ditar"
+                  data-eithra-ditar
+                  data-eithra-ditar-url="{{ transcrever_url }}"
+                  data-eithra-ditar-campo="#problema-descricao"
+                  aria-label="Gravar relato por voz"
+                  title="Gravar relato por voz"
+                  aria-pressed="false"
+                  hidden>
+                  <i class="bx bx-microphone" aria-hidden="true"></i>
+                </button>
+              {% endif %}
+            </div>
+          </div>
+          <div class="row g-3">
+            <div class="col-12 col-sm-6">
+              <label class="form-label" for="problema-local">Local</label>
+              <select name="local" id="problema-local" class="form-select">
+                <option value="">Sem local</option>
+                {% for local in locais_da_limpeza %}
+                  <option value="{{ local.pk }}">{{ local.nome }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12 col-sm-6">
+              <label class="form-label" for="problema-prioridade">Prioridade</label>
+              <select name="prioridade" id="problema-prioridade" class="form-select">
+                <option value="baixa">Baixa</option>
+                <option value="normal" selected>Normal</option>
+                <option value="alta">Alta</option>
+                <option value="urgente">Urgente</option>
+              </select>
+            </div>
+          </div>
+          <div class="mt-3">
+            <label class="form-label" for="problema-evidencias">Foto (opcional)</label>
+            <input
+              type="file"
+              name="evidencias"
+              id="problema-evidencias"
+              class="form-control"
+              accept="{{ limites_evidencia.aceite }}"
+              multiple>
+            <div class="form-text">{{ limites_evidencia.formatos }}, até {{ limites_evidencia.foto }} por foto.</div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Abrir demanda</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  {% if voz_disponivel %}
+    <script src="{% static 'js/eithra-ditar.js' %}"></script>
+  {% endif %}
+  <script>
+    // A janela do problema é uma só para a tela inteira: quem a abre diz, pelos
+    // próprios dados do botão, de qual folha se trata e qual o local da linha.
+    (function () {
+      var janela = document.getElementById("problema-da-limpeza");
+      if (!janela) {
+        return;
+      }
+      var formulario = document.getElementById("form-problema-da-limpeza");
+      var titulo = document.getElementById("problema-titulo");
+      var descricao = document.getElementById("problema-descricao");
+      var local = document.getElementById("problema-local");
+
+      janela.addEventListener("show.bs.modal", function (evento) {
+        var botao = evento.relatedTarget;
+        if (!botao || !botao.hasAttribute("data-eithra-problema")) {
+          return;
+        }
+        formulario.action = botao.getAttribute("data-problema-url") || "";
+        var onde = botao.getAttribute("data-problema-onde") || "";
+        titulo.value = onde ? "Problema na limpeza — " + onde : "Problema na limpeza";
+        descricao.value = botao.getAttribute("data-problema-descricao") || "";
+        local.value = botao.getAttribute("data-problema-local") || "";
+      });
+    })();
+  </script>
 {% endblock %}

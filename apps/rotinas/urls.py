@@ -43,6 +43,32 @@ urlpatterns = [
     ),
     path("execucoes/", views.execucoes, name="execucoes"),
     path("limpeza/", views.limpeza_dia, name="limpeza_dia"),
+    path("limpeza/imprimir/", views.limpeza_imprimir, name="limpeza_imprimir"),
+    path(
+        "limpeza/<uuid:execucao_pk>/marcar-resto/",
+        views.limpeza_marcar_resto,
+        name="limpeza_marcar_resto",
+    ),
+    path(
+        "limpeza/<uuid:execucao_pk>/lancar/",
+        views.limpeza_lancar,
+        name="limpeza_lancar",
+    ),
+    path(
+        "limpeza/<uuid:execucao_pk>/problema/",
+        views.limpeza_problema,
+        name="limpeza_problema",
+    ),
+    path(
+        "limpeza/<uuid:execucao_pk>/itens/<uuid:item_pk>/marcar/",
+        views.limpeza_item_marcar,
+        name="limpeza_item_marcar",
+    ),
+    path(
+        "limpeza/<uuid:execucao_pk>/itens/<uuid:item_pk>/nao-feito/",
+        views.limpeza_item_nao_feito,
+        name="limpeza_item_nao_feito",
+    ),
     path("execucoes/<uuid:pk>/", views.execucao_detalhe, name="execucao"),
     path(
         "execucoes/<uuid:execucao_pk>/itens/<uuid:item_pk>/",
