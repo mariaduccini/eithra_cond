@@ -133,6 +133,7 @@ def numeros_da_faixa(usuario, condominio, hoje, *, financeiro=None):
     if demandas_visiveis(usuario).filter(pk=condominio.pk).exists():
         atrasadas = (
             Demanda.objects.filter(condominio=condominio, ativo=True)
+            .fora_do_plano()
             .abertas()
             .filter(Q(prazo__lt=hoje) | Q(previsao__lt=hoje))
             .count()
@@ -385,6 +386,7 @@ def _das_demandas_do_dia(condominio, hoje):
     """
     demandas = (
         Demanda.objects.filter(condominio=condominio, ativo=True)
+        .fora_do_plano()
         .abertas()
         .filter(Q(prazo__lte=hoje) | Q(prazo_proxima_acao__lte=hoje))
         .select_related("local")
@@ -425,6 +427,7 @@ def _dos_acionamentos_da_portaria(condominio, hoje):
     """
     demandas = (
         Demanda.objects.filter(condominio=condominio, ativo=True)
+        .fora_do_plano()
         .abertas()
         .select_related("local")
         .prefetch_related("historico")

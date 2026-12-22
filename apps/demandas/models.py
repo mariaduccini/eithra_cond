@@ -105,6 +105,23 @@ class DemandaQuerySet(models.QuerySet):
         """
         return self.filter(status__in=SITUACOES_ENCERRADAS)
 
+    def no_plano(self):
+        """Demandas sugeridas para o plano do condomínio.
+
+        A marca não encerra nada: a demanda continua aberta, mas saiu da
+        operação do dia a dia e vive na aba "No plano" até voltar às ativas.
+        """
+        return self.filter(sugestao_para_plano=True)
+
+    def fora_do_plano(self):
+        """A operação do dia a dia: o que ainda não foi sugerido ao plano.
+
+        É a leitura da aba "Ativas" e dos chips de atenção — uma demanda no plano
+        não atrasa nem espera para a lista ativa, porque quem a conduz agora é a
+        assembleia.
+        """
+        return self.exclude(sugestao_para_plano=True)
+
     def vencidas(self, hoje=None):
         """Prazo já passou e a demanda continua em aberto."""
         return self.abertas().filter(prazo__lt=hoje or timezone.localdate())
@@ -319,6 +336,16 @@ class Demanda(models.Model):
         blank=True,
         default="",
         help_text="O assunto curto como aparece na assembleia, sem dado pessoal.",
+    )
+    # Quando a demanda foi sugerida para o plano. Existe porque a lista "No plano"
+    # mostra a data da sugestão — e essa data não é a de atualização, que anda por
+    # qualquer edição depois. A assembleia não usa este campo: lá o que vale é o
+    # assunto curto.
+    sugerida_em = models.DateTimeField(
+        "Sugerida em",
+        null=True,
+        blank=True,
+        help_text="Quando a gestão sugeriu a demanda para o plano do condomínio.",
     )
     impacto = models.CharField(
         "Impacto",

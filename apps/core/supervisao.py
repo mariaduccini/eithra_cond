@@ -393,7 +393,8 @@ def _acoes_de_rotinas(escopo, hoje) -> list[AcaoDaSupervisao]:
 def _acoes_de_demandas(escopo, hoje) -> list[AcaoDaSupervisao]:
     """O que as demandas em condução pedem: acompanhar o próximo passo combinado."""
     demandas = (
-        Demanda.objects.abertas()
+        Demanda.objects.fora_do_plano()
+        .abertas()
         .filter(ativo=True)
         .filter(condominio__in=escopo)
         .filter(status__in=SITUACOES_EM_CONDUCAO)

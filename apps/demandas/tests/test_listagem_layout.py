@@ -15,7 +15,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.condominios.constants import Papel
-from apps.demandas.constants import AguardandoTipo, PrioridadeDemanda, StatusDemanda
+from apps.demandas.constants import (
+    AguardandoTipo,
+    PrioridadeDemanda,
+    StatusDemanda,
+    TipoEventoDemanda,
+)
 from apps.demandas.forms import DemandaForm
 from apps.demandas.models import Demanda
 from apps.demandas.services import (
@@ -23,6 +28,7 @@ from apps.demandas.services import (
     atualizar_acompanhamento,
     criar_demanda,
     editar_demanda,
+    sugerir_para_plano,
 )
 from apps.demandas.tests.apoio import (
     criar_condominio,
@@ -591,3 +597,163 @@ class ProjetoNaListagemTests(TestCase):
         self.assertNotContains(padrao, "Projeto: Regularização do AVCB")
         self.assertEqual(padrao.context["contagem_obras"], 0)
         self.assertNotContains(self._abrir(grupo="obras"), "Reunir pranchas do AVCB")
+
+
+class DemandasNoPlanoTests(TestCase):
+    """Sugerir para o plano tira a demanda do dia a dia e abre a aba "No plano".
+
+    A demanda entregue ao plano deixa de ser problema da operação: sai da aba
+    ativa e de todo chip de atenção, e passa a viver na aba própria — com o
+    projeto à vista quando a assembleia já a levou. Nada é apagado: o histórico
+    guarda os dois sentidos, e o caminho de volta é um clique.
+    """
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+        self.client.force_login(self.gestao)
+
+    def _demanda(self, **campos):
+        base = {
+            "condominio": self.condominio,
+            "criado_por": self.gestao,
+            "titulo": "Demanda de teste",
+        }
+        base.update(campos)
+        return criar_demanda(**base)
+
+    def _sugerir(self, demanda, assunto="Assunto do plano"):
+        return sugerir_para_plano(demanda, usuario=self.gestao, assunto=assunto)
+
+    def _abrir(self, **parametros):
+        resposta = self.client.get(reverse("demandas:listagem"), parametros)
+        self.assertEqual(resposta.status_code, 200)
+        return resposta
+
+    def _aba(self, resposta, chave):
+        return next(
+            aba for aba in resposta.context["abas_da_listagem"] if aba["chave"] == chave
+        )
+
+    def _chip(self, resposta, chave):
+        return next(c for c in resposta.context["chips"] if c["chave"] == chave)
+
+    def _titulos(self, resposta):
+        return [linha["titulo"] for linha in resposta.context["demandas"]]
+
+    def test_sugerir_tira_a_demanda_da_aba_ativa(self):
+        demanda = self._demanda(titulo="Portão travando")
+        self._sugerir(demanda)
+
+        self.assertEqual(self._titulos(self._abrir()), [])
+        self.assertEqual(self._aba(self._abrir(), "ativas")["total"], 0)
+
+    def test_sugerir_tira_a_demanda_dos_chips_de_atencao(self):
+        atrasada = self._demanda(
+            titulo="Atrasada", prazo=timezone.localdate() - timedelta(days=3)
+        )
+        esperando = self._demanda(titulo="Esperando")
+        atualizar_acompanhamento(
+            demanda=esperando,
+            usuario=self.gestao,
+            aguardando_tipo=AguardandoTipo.FORNECEDOR,
+        )
+        parada = self._demanda(titulo="Parada")
+        for demanda in (atrasada, esperando, parada):
+            self._sugerir(demanda)
+        # A sugestão toca a demanda; o tempo parado é reinstalado à mão para o
+        # chip ainda ter o que recortar — e mesmo assim não pegar o do plano.
+        Demanda.objects.filter(pk=parada.pk).update(
+            atualizado_em=timezone.now() - timedelta(days=10)
+        )
+
+        for chip in ("atrasadas", "esperando", "paradas"):
+            self.assertEqual(self._chip(self._abrir(chip=chip), chip)["total"], 0, chip)
+
+    def test_a_aba_no_plano_conta_o_que_esta_no_plano(self):
+        dentro = self._demanda(titulo="No plano")
+        self._sugerir(dentro)
+        self._demanda(titulo="Ativa")
+
+        resposta = self._abrir(aba="no_plano")
+        self.assertEqual(self._aba(resposta, "no_plano")["total"], 1)
+        self.assertEqual(self._titulos(resposta), ["No plano"])
+        self.assertEqual(self._aba(resposta, "ativas")["total"], 1)
+
+    def test_a_demanda_no_plano_mostra_o_projeto_e_a_classe(self):
+        demanda = self._demanda(titulo="Reunir pranchas do AVCB")
+        self._sugerir(demanda)
+        projeto = Projeto.objects.create(
+            condominio=self.condominio,
+            nome="Regularização do AVCB",
+            criado_por=self.gestao,
+        )
+        ProjetoDemanda.objects.create(projeto=projeto, demanda=demanda)
+
+        resposta = self._abrir(aba="no_plano")
+        self.assertEqual(self._titulos(resposta), ["Reunir pranchas do AVCB"])
+        self.assertContains(resposta, "Regularização do AVCB")
+        self.assertContains(resposta, reverse("projetos:detalhe", args=[projeto.pk]))
+
+    def test_o_menu_da_demanda_no_plano_oferece_voltar_para_ativas(self):
+        demanda = self._demanda(titulo="Portão travando")
+        self._sugerir(demanda)
+
+        rotulos = [
+            acao["label"]
+            for acao in self._abrir(aba="no_plano").context["demandas"][0]["acoes"]
+        ]
+        self.assertIn("Voltar para ativas", rotulos)
+        self.assertNotIn("Sugerir para o plano do condomínio", rotulos)
+
+    def test_voltar_para_ativas_devolve_a_demanda(self):
+        demanda = self._demanda(titulo="Portão travando")
+        self._sugerir(demanda)
+
+        resposta = self.client.post(
+            reverse("demandas:voltar_para_ativas", args=[demanda.pk])
+        )
+
+        self.assertEqual(resposta.status_code, 302)
+        demanda.refresh_from_db()
+        self.assertFalse(demanda.sugestao_para_plano)
+        self.assertEqual(self._titulos(self._abrir()), ["Portão travando"])
+
+    def test_voltar_registra_o_retorno_no_historico(self):
+        demanda = self._demanda(titulo="Portão travando")
+        self._sugerir(demanda)
+
+        self.client.post(reverse("demandas:voltar_para_ativas", args=[demanda.pk]))
+
+        evento = demanda.historico.filter(tipo_evento=TipoEventoDemanda.PLANO).first()
+        self.assertIn("Voltou para as ativas", evento.descricao)
+        self.assertEqual(evento.usuario, self.gestao)
+
+    def test_quem_nao_responde_pela_demanda_nao_volta_para_ativas(self):
+        demanda = self._demanda(titulo="Portão travando")
+        self._sugerir(demanda)
+        operacional = criar_pessoa("operacional@exemplo.test", "Operação")
+        criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
+        self.client.force_login(operacional)
+
+        resposta = self.client.post(
+            reverse("demandas:voltar_para_ativas", args=[demanda.pk])
+        )
+
+        self.assertEqual(resposta.status_code, 403)
+        demanda.refresh_from_db()
+        self.assertTrue(demanda.sugestao_para_plano)
+
+    def test_o_morador_nao_descobre_a_demanda_do_plano(self):
+        demanda = self._demanda(titulo="Portão travando")
+        self._sugerir(demanda)
+        morador = criar_pessoa("morador@exemplo.test", "Morador")
+        criar_vinculo(morador, self.condominio, papel=Papel.MORADOR)
+        self.client.force_login(morador)
+
+        resposta = self.client.post(
+            reverse("demandas:voltar_para_ativas", args=[demanda.pk])
+        )
+
+        self.assertEqual(resposta.status_code, 404)

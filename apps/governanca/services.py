@@ -1052,10 +1052,38 @@ def editar_projeto(*, projeto: Projeto, dados: dict) -> Projeto:
 
 @transaction.atomic
 def definir_status_projeto(*, projeto: Projeto, status: str) -> Projeto:
-    """Declara o ponto do andamento do projeto: concluído ou cancelado."""
+    """Declara o ponto do andamento do projeto.
+
+    Quando a obra entra em andamento, as demandas que estavam no plano voltam
+    para a lista ativa: a obra aprovada é a resposta que elas esperavam. Nada é
+    apagado — cada demanda registra no próprio histórico que voltou.
+    """
     projeto.status = status
     projeto.save(update_fields=["status", "atualizado_em"])
+    if status == StatusProjeto.EM_ANDAMENTO:
+        _devolver_demandas_do_plano(projeto)
     return projeto
+
+
+def _devolver_demandas_do_plano(projeto: Projeto) -> None:
+    """Tira do plano as demandas da obra que entrou em andamento.
+
+    A demanda ligada a um projeto vai para o plano quando é sugerida; aprovada a
+    obra, ela volta a ser conduzida pela operação. Cada uma ganha o próprio
+    evento no histórico — o gatilho move muitas, mas a memória é de cada uma.
+    """
+    from apps.demandas.models import Demanda
+    from apps.demandas.services import voltar_do_plano
+
+    momento = timezone.localtime(timezone.now()).strftime("%d/%m")
+    demandas = Demanda.objects.filter(
+        projetos_vinculados__projeto=projeto, sugestao_para_plano=True
+    ).distinct()
+    for demanda in demandas:
+        voltar_do_plano(
+            demanda,
+            descricao=f"Voltou: obra aprovada/em andamento em {momento}",
+        )
 
 
 def _proxima_ordem(projeto: Projeto, parent=None) -> int:

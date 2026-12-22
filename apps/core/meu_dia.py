@@ -316,6 +316,7 @@ def _das_demandas(usuario, condominio, hoje, incluir_registradas=False) -> list[
         prazo |= Q(criado_por=usuario)
     demandas = (
         Demanda.objects.filter(condominio=condominio, ativo=True)
+        .fora_do_plano()
         .abertas()
         .filter(prazo)
         .filter(pessoas)

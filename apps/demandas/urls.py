@@ -31,6 +31,13 @@ urlpatterns = [
     # A ponte com a assembleia: marcar o assunto desta demanda como sugestão
     # para o plano do condomínio. Escreve, e por isso chega por POST.
     path("<uuid:pk>/sugerir-plano/", views.sugerir_para_plano, name="sugerir_plano"),
+    # Desfaz a sugestão: a demanda volta do plano à lista ativa, com registro
+    # no histórico. Escreve, e por isso chega por POST.
+    path(
+        "<uuid:pk>/voltar-para-ativas/",
+        views.voltar_para_ativas,
+        name="voltar_para_ativas",
+    ),
     path("<uuid:pk>/atualizar/", views.atualizar, name="atualizar"),
     path("<uuid:pk>/concluir/", views.concluir, name="concluir"),
     # Registrar, da própria demanda, a compra que ela pediu: a nota é a entrada.

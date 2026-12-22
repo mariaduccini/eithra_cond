@@ -811,6 +811,64 @@ def alterar_status(
 
 
 @transaction.atomic
+def sugerir_para_plano(demanda, *, usuario, assunto: str = "") -> HistoricoDemanda:
+    """Entrega a demanda ao plano do condomínio e a tira da lista ativa.
+
+    A marca é o que a assembleia lê — pelo assunto curto, nunca pelo texto da
+    demanda. Nada é apagado: o evento do histórico guarda quem sugeriu e quando,
+    e a data da sugestão fica no próprio registro, para a aba "No plano".
+    """
+    assunto = (assunto or "").strip()[:80] or (demanda.assunto_curto_do_plano or "")[:80]
+    if not assunto:
+        raise ErroDeDemanda(
+            "Escreva o assunto curto que vai ao plano — sem dado de quem pediu."
+        )
+    momento = timezone.now()
+    demanda.sugestao_para_plano = True
+    demanda.assunto_do_plano = assunto
+    demanda.sugerida_em = momento
+    demanda.save(
+        update_fields=[
+            "sugestao_para_plano",
+            "assunto_do_plano",
+            "sugerida_em",
+            "atualizado_em",
+        ]
+    )
+    return _registrar(
+        demanda,
+        usuario,
+        TipoEventoDemanda.PLANO,
+        f"Sugerida para o plano do condomínio em "
+        f"{timezone.localtime(momento).strftime('%d/%m')} por {_nome_de(usuario)}",
+    )
+
+
+@transaction.atomic
+def voltar_do_plano(
+    demanda, *, usuario=None, descricao: str = ""
+) -> HistoricoDemanda | None:
+    """Devolve a demanda à lista ativa, desfazendo a sugestão ao plano.
+
+    É o caminho de "Voltar para ativas" e o que o projeto dispara quando entra
+    em andamento: a demanda volta a ser conduzida pela operação, e o histórico
+    registra o motivo. Uma demanda que não estava no plano não muda.
+    """
+    if not demanda.sugestao_para_plano:
+        return None
+    demanda.sugestao_para_plano = False
+    demanda.sugerida_em = None
+    demanda.save(update_fields=["sugestao_para_plano", "sugerida_em", "atualizado_em"])
+    return _registrar(
+        demanda,
+        usuario,
+        TipoEventoDemanda.PLANO,
+        descricao
+        or f"Voltou para as ativas em {timezone.localtime(timezone.now()).strftime('%d/%m')}",
+    )
+
+
+@transaction.atomic
 def registrar_observacao(
     *, demanda: Demanda, usuario, texto: str, conclusao: bool = False
 ):

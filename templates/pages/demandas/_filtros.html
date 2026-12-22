@@ -31,18 +31,18 @@
 </form>
 
 {% comment %}
-    Ativas e concluídas são recortes distintos: a operação corrente de um lado, o
-    histórico encerrado do outro. Trocar de aba volta à primeira página — a
-    página 4 de um recorte não existe no outro — e leva junto a busca e a
-    ordenação, que continuam valendo.
+    As três abas são recortes distintos: a operação corrente ("Ativas"), o que
+    foi entregue ao plano do condomínio ("No plano") e o histórico encerrado
+    ("Concluídas"). Trocar de aba volta à primeira página — a página 4 de um
+    recorte não existe no outro — e leva junto a busca e a ordenação, que
+    continuam valendo. Cada aba traz o número exato do seu recorte.
 {% endcomment %}
 <nav class="eithra-abas" aria-label="Recorte da lista">
-  <a class="eithra-aba{% if aba == 'ativas' %} active{% endif %}"
-     href="{% querystring aba='ativas' page=None %}"
-     {% if aba == 'ativas' %}aria-current="page"{% endif %}>Ativas</a>
-  <a class="eithra-aba{% if aba == 'concluidas' %} active{% endif %}"
-     href="{% querystring aba='concluidas' page=None %}"
-     {% if aba == 'concluidas' %}aria-current="page"{% endif %}>Concluídas</a>
+  {% for item in abas_da_listagem %}
+    <a class="eithra-aba{% if item.ativo %} active{% endif %}"
+       href="{{ item.url }}"
+       {% if item.ativo %}aria-current="page"{% endif %}>{{ item.titulo }} ({{ item.total }})</a>
+  {% endfor %}
 </nav>
 
 {% comment %}A conclusão em lote só existe quando há, na página, ao menos uma demanda

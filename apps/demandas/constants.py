@@ -297,6 +297,10 @@ class TipoEventoDemanda(models.TextChoices):
     # resposta é dele, não da gestão —, mas fica no histórico da demanda porque
     # é sobre ela, e é o que quem responde pelo condomínio vai querer reler.
     AVALIACAO = "avaliacao", "Avaliação do morador"
+    # A demanda entrou ou saiu do plano do condomínio. É a marca que a tira da
+    # lista ativa (ou a devolve a ela) e a entrega à assembleia: nada é apagado,
+    # e o evento guarda quem decidiu e quando.
+    PLANO = "plano", "Plano do condomínio"
 
 
 class EtapaDoRascunho(models.TextChoices):

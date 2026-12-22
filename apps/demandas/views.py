@@ -156,6 +156,8 @@ from .services import (
     registrar_evidencia_anexada,
     registrar_observacao,
     registrar_protocolo,
+    sugerir_para_plano as sugerir_para_plano_servico,
+    voltar_do_plano,
 )
 
 # Tom de cada situação e prioridade no badge. Discreto: nada de cor agressiva,
@@ -254,9 +256,11 @@ def _situacao_do_relato(valor) -> tuple[str, str]:
     return situacao, motivo
 
 
-# As abas da listagem. A operação corrente e o histórico encerrado não se
-# misturam: cada aba é um recorte, e o padrão é o que está pedindo ação agora.
-ABAS_DA_LISTAGEM = ("ativas", "concluidas")
+# As abas da listagem. A operação corrente, o que a gestão entregou ao plano e o
+# histórico encerrado não se misturam: cada aba é um recorte, e o padrão é o que
+# está pedindo ação agora. "No plano" é o que saiu da operação por virar assunto
+# do condomínio — vive entre as ativas e as concluídas.
+ABAS_DA_LISTAGEM = ("ativas", "no_plano", "concluidas")
 ABA_PADRAO = "ativas"
 
 # As colunas da grade que aceitam ordenação. A chave viaja no endereço, no
@@ -628,23 +632,34 @@ def sugerir_para_plano(request, pk):
 
     A assembleia não mostra o texto da demanda: o que passa a valer é o assunto
     curto que quem opera escreve — ou o nome da categoria, quando fica vazio. A
-    marca não move a demanda nem cria projeto: só a torna elegível para o grupo
-    de pedidos da assembleia, que a leva ao plano quando for a hora.
+    marca tira a demanda da lista ativa e a leva à aba "No plano", sem criar
+    projeto: quem a leva ao plano é a assembleia, quando for a hora.
     """
     demanda = _demanda_para_editar(request, pk)
-    assunto = (request.POST.get("assunto") or "").strip()[:80]
-    if not assunto:
-        assunto = demanda.assunto_curto_do_plano[:80]
-    if not assunto:
+    assunto = (request.POST.get("assunto") or "").strip()
+    try:
+        sugerir_para_plano_servico(demanda, usuario=request.user, assunto=assunto)
+    except ErroDeDemanda:
         messages.error(
             request,
             "Escreva o assunto curto que vai ao plano — sem dado de quem pediu.",
         )
         return redirect(f"{reverse('demandas:detalhe', args=[demanda.pk])}?abrir=sugerir")
-    demanda.sugestao_para_plano = True
-    demanda.assunto_do_plano = assunto
-    demanda.save(update_fields=["sugestao_para_plano", "assunto_do_plano", "atualizado_em"])
     messages.success(request, "Assunto sugerido para o plano do condomínio.")
+    return redirect("demandas:detalhe", pk=demanda.pk)
+
+
+@login_required
+@require_POST
+def voltar_para_ativas(request, pk):
+    """Devolve a demanda do plano à lista ativa, desfazendo a sugestão.
+
+    Nada é apagado: o histórico registra que ela voltou. É o caminho do menu
+    "Voltar para ativas" da demanda que está no plano.
+    """
+    demanda = _demanda_para_editar(request, pk)
+    voltar_do_plano(demanda, usuario=request.user)
+    messages.success(request, "Demanda de volta à lista ativa.")
     return redirect("demandas:detalhe", pk=demanda.pk)
 
 
@@ -2209,10 +2224,12 @@ def _render_listagem(
     # O contador de cada porta segue a aba em vigor: a porta do grupo preserva a
     # aba no endereço, então o número tem que ser o que ela mostrará — aberto ou
     # encerrado, como a própria lista.
-    if _aba_da_listagem(request) == "concluidas":
+    if aba == "concluidas":
         base_do_grupo = base_sem_grupo.encerradas()
+    elif aba == "no_plano":
+        base_do_grupo = base_sem_grupo.no_plano().abertas()
     else:
-        base_do_grupo = base_sem_grupo.abertas()
+        base_do_grupo = base_sem_grupo.fora_do_plano().abertas()
     contagem_obras = (
         base_do_grupo.filter(pk__in=_demandas_com_projeto_vivo()).distinct().count()
     )
@@ -2251,6 +2268,9 @@ def _render_listagem(
         # aba certa e desenhar o sinal no cabeçalho da coluna que está ordenando.
         "aba": aba,
         "abas": ABAS_DA_LISTAGEM,
+        # As abas com o contador exato de cada recorte, para o número nunca
+        # discordar das linhas que a aba mostra.
+        "abas_da_listagem": _abas_da_listagem(request, condominios, filtros),
         "ordenacao": {
             "chave": chave,
             "valor": f"-{chave}" if desce else chave,
@@ -2627,8 +2647,14 @@ def _demandas_filtradas(
     queryset = _base_da_listagem(request, condominios, filtros)
     if chip:
         queryset = _recorte_do_chip(queryset, chip)
+    elif aba == "concluidas":
+        queryset = queryset.encerradas()
+    elif aba == "no_plano":
+        # Só o que ainda está aberto: uma demanda do plano que encerrou passa a
+        # viver nas concluídas, como qualquer outra.
+        queryset = queryset.no_plano().abertas()
     else:
-        queryset = queryset.encerradas() if aba == "concluidas" else queryset.abertas()
+        queryset = queryset.fora_do_plano().abertas()
     return _ordenar(queryset, aba, chave, desce)
 
 
@@ -2720,11 +2746,15 @@ def _demandas_com_projeto_vivo():
 
     O vínculo conta enquanto o projeto continua de pé. Um projeto cancelado
     deixa de segurar a demanda: ela volta à lista do dia a dia em vez de ficar
-    escondida numa porta que não leva a nada.
+    escondida numa porta que não leva a nada. A demanda entregue ao plano fica
+    de fora: ela vive na própria aba, com o projeto à vista, e não na porta
+    "De obras" — que é o dia a dia da operação.
     """
-    return ProjetoDemanda.objects.exclude(
-        projeto__status=StatusProjeto.CANCELADO
-    ).values("demanda_id")
+    return (
+        ProjetoDemanda.objects.exclude(projeto__status=StatusProjeto.CANCELADO)
+        .exclude(demanda__sugestao_para_plano=True)
+        .values("demanda_id")
+    )
 
 
 def _aplicar_grupo(queryset, request, filtros):
@@ -2767,14 +2797,18 @@ def _recorte_do_chip(queryset, chip):
     """
     hoje = timezone.localdate()
     if chip == "atrasadas":
-        return queryset.abertas().filter(Q(prazo__lt=hoje) | Q(previsao__lt=hoje))
+        return (
+            queryset.fora_do_plano()
+            .abertas()
+            .filter(Q(prazo__lt=hoje) | Q(previsao__lt=hoje))
+        )
     if chip == "esperando":
-        return queryset.abertas().filter(
+        return queryset.fora_do_plano().abertas().filter(
             aguardando_tipo__in=(AguardandoTipo.FORNECEDOR, AguardandoTipo.TERCEIRO)
         )
     if chip == "paradas":
         limite = timezone.now() - timedelta(days=DIAS_PARA_ESTAR_PARADA)
-        return queryset.abertas().filter(atualizado_em__lt=limite)
+        return queryset.fora_do_plano().abertas().filter(atualizado_em__lt=limite)
     if chip == "concluidas":
         inicio_mes = hoje.replace(day=1)
         return queryset.encerradas().filter(
@@ -2823,6 +2857,35 @@ def _chips_da_listagem(request, condominios, filtros, chip_ativo):
             }
         )
     return chips
+
+
+def _abas_da_listagem(request, condominios, filtros):
+    """As abas da lista com o contador exato de cada recorte.
+
+    São três fronteiras do domínio: a operação corrente ("Ativas"), o que já foi
+    entregue ao plano do condomínio ("No plano") e o histórico encerrado
+    ("Concluídas"). O número sai da mesma base que a lista usa — e com o mesmo
+    recorte de cada aba —, para o contador nunca discordar das linhas.
+    """
+    base = _base_da_listagem(request, condominios, filtros)
+    ativa = _aba_da_listagem(request)
+    recortes = (
+        ("ativas", "Ativas", base.fora_do_plano().abertas()),
+        ("no_plano", "No plano", base.no_plano().abertas()),
+        ("concluidas", "Concluídas", base.encerradas()),
+    )
+    return [
+        {
+            "chave": chave,
+            "titulo": titulo,
+            "total": queryset.count(),
+            "ativo": chave == ativa,
+            # Trocar de aba volta à primeira página e limpa o filtro rápido: o
+            # recorte do chip não existe no outro lado da fronteira.
+            "url": _url_com(request, aba=chave, chip=None, page=None),
+        }
+        for chave, titulo, queryset in recortes
+    ]
 
 
 def _chips_de_grupo(request, contagem_obras, contagem_gestao, contagem_avulsos):
@@ -3566,17 +3629,27 @@ def _mais_acoes_da_demanda(demanda, usuario, permitidos, manutencao):
                 "url": f"{destino}?abrir=editar",
             }
         )
-        # Levar o assunto desta demanda para o plano do condomínio. É a ponte
-        # com a assembleia: quem opera escolhe o assunto curto, e a tela de
-        # assembleia passa a considerar o grupo — sem o texto livre nem a
-        # unidade de quem pediu.
-        acoes.append(
-            {
-                "label": "Sugerir para o plano do condomínio",
-                "icon": "bx-list-plus",
-                "url": f"{destino}?abrir=sugerir",
-            }
-        )
+        # A ponte com a assembleia: quem opera escolhe o assunto curto, e a
+        # demanda sai da lista ativa — sem o texto livre nem a unidade de quem
+        # pediu. De volta, ela retorna à operação. Nada é apagado: o histórico
+        # guarda os dois sentidos.
+        if demanda.sugestao_para_plano:
+            acoes.append(
+                {
+                    "label": "Voltar para ativas",
+                    "icon": "bx-undo",
+                    "tipo": "post",
+                    "url": reverse("demandas:voltar_para_ativas", args=[demanda.pk]),
+                }
+            )
+        else:
+            acoes.append(
+                {
+                    "label": "Sugerir para o plano do condomínio",
+                    "icon": "bx-list-plus",
+                    "url": f"{destino}?abrir=sugerir",
+                }
+            )
 
     # Só a situação rara sobra no menu, pelas mesmas ações que a pessoa alcança —
     # a lista é a do domínio, não uma segunda régua escrita aqui. O ícone é o da
@@ -4346,6 +4419,27 @@ def _projeto_do_vinculo(demanda, usuario=None):
     }
 
 
+def _projeto_do_plano(demanda, usuario=None):
+    """O projeto da demanda que está no plano, com a classe e o estado da obra.
+
+    A aba "No plano" mostra a obra a que a demanda foi ligada e a classe dela —
+    crítica, necessária, melhoria ou pedido. Projeto cancelado continua visível:
+    a demanda segue no plano, e a etiqueta avisa que a obra não vai acontecer. O
+    endereço só é oferecido a quem acompanha projetos — sem porta para um 403.
+    """
+    vinculo = next(iter(demanda.projetos_vinculados.all()), None)
+    if vinculo is None:
+        return None
+    projeto = vinculo.projeto
+    pode_ver = bool(usuario) and pode_ver_governanca(usuario, demanda.condominio)
+    return {
+        "nome": projeto.nome,
+        "classe": projeto.get_classe_display(),
+        "cancelado": projeto.status == StatusProjeto.CANCELADO,
+        "url": reverse("projetos:detalhe", args=[projeto.pk]) if pode_ver else "",
+    }
+
+
 def _pronta_para_concluir(demanda) -> bool:
     """Diz se a demanda está pronta para a supervisão concluir.
 
@@ -4484,6 +4578,17 @@ def _demanda_para_tela(demanda, usuario=None):
         # na linha e no topo do detalhe, e o endereço para abri-lo — só para
         # quem acompanha projetos.
         "projeto": _projeto_do_vinculo(demanda, usuario),
+        # A demanda sugerida ao plano do condomínio: a data da sugestão, o
+        # projeto a que foi ligada (mesmo cancelado, com a classe) e a porta da
+        # assembleia para quem a acompanha. É o que a aba "No plano" lê.
+        "no_plano": demanda.sugestao_para_plano,
+        "sugerida_em": _data_curta(demanda.sugerida_em) if demanda.sugerida_em else "",
+        "plano_projeto": _projeto_do_plano(demanda, usuario),
+        "plano_url_assembleia": (
+            reverse("governanca:assembleia")
+            if usuario and pode_ver_governanca(usuario, demanda.condominio)
+            else ""
+        ),
         # O menu de três pontos guarda só o que é raro — as mesmas ações, com os
         # mesmos ícones, do topo do detalhe.
         "acoes": _acoes_da_linha(demanda, usuario),
@@ -4627,6 +4732,22 @@ def _topo_da_demanda(
                 "url": demanda["projeto"]["url"],
             }
         )
+    # A demanda entregue ao plano do condomínio: o chip diz onde ela está e abre
+    # a porta certa — o projeto, quando há, ou a tela da assembleia.
+    if demanda.get("no_plano"):
+        projeto_do_plano = demanda.get("plano_projeto") or {}
+        if projeto_do_plano.get("url") and not projeto_do_plano.get("cancelado"):
+            url_do_plano = projeto_do_plano["url"]
+        else:
+            url_do_plano = demanda.get("plano_url_assembleia") or ""
+        chips.append(
+            {
+                "icone": "bx-list-check",
+                "texto": "No plano",
+                "tom": "lilas",
+                "url": url_do_plano,
+            }
+        )
 
     acoes = []
     if not demanda["encerrada"]:
@@ -4707,7 +4828,7 @@ def _topo_da_demanda(
 
     menu = [
         {
-            "tipo": "link",
+            "tipo": acao.get("tipo", "link"),
             "icone": acao["icon"],
             "rotulo": acao["label"],
             "url": acao["url"],

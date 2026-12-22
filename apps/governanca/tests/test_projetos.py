@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.cadastros.tests.apoio import (
     criar_condominio,
@@ -22,6 +23,7 @@ from apps.condominios.constants import Papel
 from apps.demandas.models import Demanda
 from apps.governanca.constants import StatusProjeto, TipoItemProjeto
 from apps.governanca.models import Projeto, ProjetoDemanda, ProjetoItem
+from apps.governanca.services import definir_status_projeto
 
 
 class ProjetoTests(TestCase):
@@ -143,6 +145,44 @@ class ProjetoDemandaTests(TestCase):
         with self.assertRaises(ValidationError) as capturado:
             vinculo.full_clean()
         self.assertIn("demanda", capturado.exception.message_dict)
+
+
+class DemandaDoPlanoNoProjetoTests(TestCase):
+    """A obra aprovada devolve ao dia a dia as demandas que estavam no plano."""
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.projeto = Projeto.objects.create(
+            condominio=self.condominio,
+            nome="Regularização do AVCB",
+            criado_por=self.gestao,
+        )
+        self.demanda = Demanda.objects.create(
+            condominio=self.condominio,
+            titulo="Reunir pranchas do AVCB",
+            criado_por=self.gestao,
+            sugestao_para_plano=True,
+            sugerida_em=timezone.now(),
+        )
+        ProjetoDemanda.objects.create(projeto=self.projeto, demanda=self.demanda)
+
+    def test_obra_em_andamento_devolve_a_demanda_ao_dia_a_dia(self):
+        definir_status_projeto(projeto=self.projeto, status=StatusProjeto.EM_ANDAMENTO)
+
+        self.demanda.refresh_from_db()
+        self.assertFalse(self.demanda.sugestao_para_plano)
+        self.assertIsNone(self.demanda.sugerida_em)
+        evento = self.demanda.historico.first()
+        self.assertTrue(
+            evento.descricao.startswith("Voltou: obra aprovada/em andamento")
+        )
+
+    def test_outro_status_nao_toca_no_plano(self):
+        definir_status_projeto(projeto=self.projeto, status=StatusProjeto.AGUARDANDO)
+
+        self.demanda.refresh_from_db()
+        self.assertTrue(self.demanda.sugestao_para_plano)
 
 
 class ProjetoTelaTests(TestCase):

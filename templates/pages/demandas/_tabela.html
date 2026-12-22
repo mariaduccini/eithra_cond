@@ -24,11 +24,22 @@
                 aria-label="Selecionar todas as demandas que podem ser concluídas">
             </th>
           {% endif %}
+          {% if aba == 'no_plano' %}
+            {% comment %}Na aba do plano a leitura é outra: quem olha quer saber
+            desde quando a demanda espera e a que obra ela foi ligada — e a
+            classe do projeto diz o peso da decisão.{% endcomment %}
+            <th scope="col" class="eithra-col-demanda">Demanda</th>
+            <th scope="col" class="eithra-col-local">Local</th>
+            <th scope="col" class="eithra-col-sugerida">Sugerida em</th>
+            <th scope="col" class="eithra-col-projeto">Projeto</th>
+            <th scope="col" class="eithra-col-acoes text-end">Ações</th>
+          {% else %}
           <th scope="col" class="eithra-col-demanda" aria-sort="{{ ordenacao.colunas.titulo.aria }}"><a class="eithra-ordenar{% if ordenacao.colunas.titulo.ativo %} is-ativo{% endif %}" href="{{ ordenacao.colunas.titulo.url }}">Demanda{% if ordenacao.colunas.titulo.indicador %}<span class="eithra-ordenar-sinal" aria-hidden="true"> {{ ordenacao.colunas.titulo.indicador }}</span>{% endif %}</a></th>
           <th scope="col" class="eithra-col-local" aria-sort="{{ ordenacao.colunas.local.aria }}"><a class="eithra-ordenar{% if ordenacao.colunas.local.ativo %} is-ativo{% endif %}" href="{{ ordenacao.colunas.local.url }}">Local{% if ordenacao.colunas.local.indicador %}<span class="eithra-ordenar-sinal" aria-hidden="true"> {{ ordenacao.colunas.local.indicador }}</span>{% endif %}</a></th>
           <th scope="col" class="eithra-col-prioridade" aria-sort="{{ ordenacao.colunas.prioridade.aria }}"><a class="eithra-ordenar{% if ordenacao.colunas.prioridade.ativo %} is-ativo{% endif %}" href="{{ ordenacao.colunas.prioridade.url }}">Prioridade{% if ordenacao.colunas.prioridade.indicador %}<span class="eithra-ordenar-sinal" aria-hidden="true"> {{ ordenacao.colunas.prioridade.indicador }}</span>{% endif %}</a></th>
           <th scope="col" class="eithra-col-situacao" aria-sort="{{ ordenacao.colunas.status.aria }}"><a class="eithra-ordenar{% if ordenacao.colunas.status.ativo %} is-ativo{% endif %}" href="{{ ordenacao.colunas.status.url }}">Situação{% if ordenacao.colunas.status.indicador %}<span class="eithra-ordenar-sinal" aria-hidden="true"> {{ ordenacao.colunas.status.indicador }}</span>{% endif %}</a></th>
           <th scope="col" class="eithra-col-acoes text-end">Ações</th>
+          {% endif %}
         </tr>
       </thead>
       <tbody>
@@ -68,14 +79,32 @@
                 <div class="eithra-demanda-contexto small text-body-secondary eithra-duas-linhas" title="{{ demanda.descricao_completa }}">{{ demanda.descricao_curta }}</div>
               {% endif %}
               {% comment %}O vínculo com um projeto é discreto: não vira coluna, só
-              lembra que aquela demanda move uma obra maior.{% endcomment %}
-              {% if demanda.projeto %}
+              lembra que aquela demanda move uma obra maior. Na aba do plano o
+              projeto já tem a própria coluna, e o chip não se repete.{% endcomment %}
+              {% if demanda.projeto and aba != 'no_plano' %}
                 <a class="eithra-chip eithra-chip--neutro eithra-demanda-projeto small" href="{{ demanda.projeto.url }}">
                   <i class="bx bx-briefcase-alt-2" aria-hidden="true"></i>Projeto: {{ demanda.projeto.nome }}
                 </a>
               {% endif %}
             </td>
             <td class="eithra-col-local small"><div class="eithra-duas-linhas" title="{{ demanda.local }}">{{ demanda.local }}</div></td>
+            {% if aba == 'no_plano' %}
+              <td class="eithra-col-sugerida small">{{ demanda.sugerida_em|default:"—" }}</td>
+              <td class="eithra-col-projeto">
+                {% if demanda.plano_projeto %}
+                  {% if demanda.plano_projeto.cancelado %}
+                    <span class="eithra-chip eithra-chip--alerta"><i class="bx bx-error-circle" aria-hidden="true"></i>Projeto cancelado</span>
+                  {% elif demanda.plano_projeto.url %}
+                    <a class="eithra-chip eithra-chip--neutro eithra-demanda-projeto" href="{{ demanda.plano_projeto.url }}"><i class="bx bx-briefcase-alt-2" aria-hidden="true"></i>{{ demanda.plano_projeto.nome }}</a>
+                  {% else %}
+                    <span class="eithra-chip eithra-chip--neutro"><i class="bx bx-briefcase-alt-2" aria-hidden="true"></i>{{ demanda.plano_projeto.nome }}</span>
+                  {% endif %}
+                  <div class="small text-body-secondary mt-1">Classe: {{ demanda.plano_projeto.classe }}</div>
+                {% else %}
+                  <span class="text-body-secondary small">Sem projeto</span>
+                {% endif %}
+              </td>
+            {% else %}
             <td class="eithra-col-prioridade">{% if demanda.prioridade_em_destaque %}<span class="badge bg-label-{{ demanda.prioridade_tom }}">{{ demanda.prioridade }}</span>{% endif %}</td>
             <td class="eithra-col-situacao">
               <span class="badge bg-label-{{ demanda.situacao_tom }}">{{ demanda.situacao_rotulo }}</span>
@@ -96,6 +125,7 @@
                 <div class="small text-{{ demanda.sinal_acompanhamento_tom }}-emphasis mt-1">{{ demanda.sinal_acompanhamento }}</div>
               {% endif %}
             </td>
+            {% endif %}
             <td class="eithra-col-acoes text-end">
               {% comment %}As ações do dia a dia são ícones sem borda: concluir e contar
               novidade. O menu de três pontos guarda só o que é raro — editar e as
@@ -131,7 +161,16 @@
                   </button>
                   <ul class="dropdown-menu dropdown-menu-end">
                     {% for acao in demanda.acoes %}
-                      <li><a class="dropdown-item" href="{{ acao.url }}"><i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}</a></li>
+                      <li>
+                        {% if acao.tipo == 'post' %}
+                          <form method="post" action="{{ acao.url }}">
+                            {% csrf_token %}
+                            <button type="submit" class="dropdown-item"><i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}</button>
+                          </form>
+                        {% else %}
+                          <a class="dropdown-item" href="{{ acao.url }}"><i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}</a>
+                        {% endif %}
+                      </li>
                     {% endfor %}
                   </ul>
                 </div>
@@ -174,10 +213,23 @@
             {% endif %}
             {% comment %}O vínculo com um projeto também no cartão: o mesmo chip
             discreto da tabela, para o celular não perder a porta para a obra.{% endcomment %}
-            {% if demanda.projeto %}
+            {% if demanda.projeto and not demanda.no_plano %}
               <a class="eithra-chip eithra-chip--neutro eithra-demanda-projeto small" href="{{ demanda.projeto.url }}">
                 <i class="bx bx-briefcase-alt-2" aria-hidden="true"></i>Projeto: {{ demanda.projeto.nome }}
               </a>
+            {% endif %}
+            {% comment %}No plano, o cartão diz desde quando a demanda espera e a
+            que obra ela foi ligada — com a classe do projeto, ou a etiqueta de
+            que a obra foi cancelada.{% endcomment %}
+            {% if demanda.no_plano %}
+              <div class="small text-body-secondary mt-1">Sugerida em {{ demanda.sugerida_em|default:"—" }}</div>
+              {% if demanda.plano_projeto %}
+                {% if demanda.plano_projeto.cancelado %}
+                  <span class="eithra-chip eithra-chip--alerta small"><i class="bx bx-error-circle" aria-hidden="true"></i>Projeto cancelado</span>
+                {% else %}
+                  <span class="eithra-chip eithra-chip--neutro small"><i class="bx bx-briefcase-alt-2" aria-hidden="true"></i>{{ demanda.plano_projeto.nome }} · {{ demanda.plano_projeto.classe }}</span>
+                {% endif %}
+              {% endif %}
             {% endif %}
             <div class="mt-1 d-flex flex-wrap align-items-center gap-2">
               <span class="badge bg-label-{{ demanda.situacao_tom }}">{{ demanda.situacao_rotulo }}</span>
@@ -217,7 +269,16 @@
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end">
                   {% for acao in demanda.acoes %}
-                    <li><a class="dropdown-item" href="{{ acao.url }}"><i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}</a></li>
+                    <li>
+                      {% if acao.tipo == 'post' %}
+                        <form method="post" action="{{ acao.url }}">
+                          {% csrf_token %}
+                          <button type="submit" class="dropdown-item"><i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}</button>
+                        </form>
+                      {% else %}
+                        <a class="dropdown-item" href="{{ acao.url }}"><i class="bx {{ acao.icon }} me-2" aria-hidden="true"></i>{{ acao.label }}</a>
+                      {% endif %}
+                    </li>
                   {% endfor %}
                 </ul>
               </div>
@@ -236,6 +297,8 @@
       {% include "components/state.html" with state_icon="bx-search" state_title="Nenhuma demanda encontrada" state_message="Nenhuma demanda corresponde à busca ou ao recorte atual. Tente outro termo ou limpe a busca." state_action_url=filtros_limpos state_action_label="Limpar busca" state_action_tone="discreta" %}
     {% elif aba == 'concluidas' %}
       {% include "components/state.html" with state_icon="bx-check-circle" state_title="Nenhuma demanda concluída" state_message="As demandas concluídas e canceladas aparecem aqui." %}
+    {% elif aba == 'no_plano' %}
+      {% include "components/state.html" with state_icon="bx-list-check" state_title="Nenhuma demanda no plano" state_message="As demandas sugeridas para o plano do condomínio aparecem aqui, até virarem obra ou voltarem para as ativas." %}
     {% else %}
       {% include "components/state.html" with state_icon="bx-clipboard" state_title="Nenhuma demanda ativa" state_message="As demandas operacionais aparecem aqui quando forem registradas." %}
     {% endif %}

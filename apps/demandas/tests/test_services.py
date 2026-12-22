@@ -16,6 +16,8 @@ from apps.demandas.services import (
     criar_demanda,
     editar_demanda,
     registrar_observacao,
+    sugerir_para_plano,
+    voltar_do_plano,
 )
 from apps.demandas.tests.apoio import criar_condominio, criar_local, criar_pessoa
 
@@ -262,6 +264,61 @@ class ObservacaoTests(TestCase):
     def test_observacao_vazia_e_recusada(self):
         with self.assertRaises(ErroDeDemanda):
             registrar_observacao(demanda=self.demanda, usuario=self.gestao, texto="   ")
+
+
+class PlanoDoCondominioTests(TestCase):
+    """Sugerir e voltar: a demanda sai e volta do plano, com memória dos dois lados."""
+
+    def setUp(self):
+        self.condominio = criar_condominio()
+        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        self.demanda = criar_demanda(
+            condominio=self.condominio, criado_por=self.gestao, titulo="Demanda"
+        )
+
+    def test_sugerir_marca_o_plano_e_registra_o_evento(self):
+        sugerir_para_plano(
+            self.demanda, usuario=self.gestao, assunto="Portão da garagem"
+        )
+
+        self.demanda.refresh_from_db()
+        self.assertTrue(self.demanda.sugestao_para_plano)
+        self.assertEqual(self.demanda.assunto_do_plano, "Portão da garagem")
+        self.assertIsNotNone(self.demanda.sugerida_em)
+        evento = self.demanda.historico.filter(
+            tipo_evento=TipoEventoDemanda.PLANO
+        ).first()
+        self.assertTrue(
+            evento.descricao.startswith("Sugerida para o plano do condomínio em")
+        )
+        self.assertEqual(evento.usuario, self.gestao)
+
+    def test_sugerir_sem_assunto_e_recusado(self):
+        with self.assertRaises(ErroDeDemanda):
+            sugerir_para_plano(self.demanda, usuario=self.gestao, assunto="   ")
+
+    def test_voltar_desfaz_o_plano_e_registra_o_evento(self):
+        sugerir_para_plano(
+            self.demanda, usuario=self.gestao, assunto="Portão da garagem"
+        )
+
+        voltar_do_plano(self.demanda, usuario=self.gestao)
+
+        self.demanda.refresh_from_db()
+        self.assertFalse(self.demanda.sugestao_para_plano)
+        self.assertIsNone(self.demanda.sugerida_em)
+        evento = self.demanda.historico.filter(
+            tipo_evento=TipoEventoDemanda.PLANO
+        ).first()
+        self.assertTrue(evento.descricao.startswith("Voltou para as ativas em"))
+
+    def test_voltar_uma_demanda_fora_do_plano_nao_faz_nada(self):
+        self.assertIsNone(voltar_do_plano(self.demanda, usuario=self.gestao))
+        self.demanda.refresh_from_db()
+        self.assertFalse(self.demanda.sugestao_para_plano)
+        self.assertEqual(
+            self.demanda.historico.filter(tipo_evento=TipoEventoDemanda.PLANO).count(), 0
+        )
 
 
 class TransacaoTests(TestCase):
