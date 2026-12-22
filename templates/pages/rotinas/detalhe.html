@@ -46,6 +46,38 @@
           aria-label="Editar rotina">
           <i class="bx bx-pencil" aria-hidden="true"></i>
         </button>
+        <div class="dropdown">
+          <button
+            type="button"
+            class="btn btn-icon btn-text-secondary rounded-pill"
+            data-bs-toggle="dropdown"
+            aria-expanded="false"
+            title="Mais ações"
+            aria-label="Mais ações para {{ rotina.titulo }}">
+            <i class="bx bx-dots-vertical-rounded" aria-hidden="true"></i>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li>
+              <form method="post" action="{% url 'rotinas:duplicar' rotina.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="dropdown-item">
+                  <i class="bx bx-copy me-2" aria-hidden="true"></i>Duplicar
+                </button>
+              </form>
+            </li>
+            {% if pessoas_da_rotina %}
+              <li>
+                <button
+                  type="button"
+                  class="dropdown-item"
+                  data-bs-toggle="modal"
+                  data-bs-target="#trocar-executante">
+                  <i class="bx bx-transfer me-2" aria-hidden="true"></i>Trocar quem faz em todas as atividades de {{ rotina.categoria_rotulo }}
+                </button>
+              </li>
+            {% endif %}
+          </ul>
+        </div>
       {% endif %}
     </div>
   </div>
@@ -72,6 +104,16 @@
             <span class="text-body-secondary">Repete</span>
             <span class="fw-medium text-end">{{ rotina.periodicidade }}</span>
           </div>
+          <div class="d-flex justify-content-between gap-3 py-1">
+            <span class="text-body-secondary">Categoria</span>
+            <span class="fw-medium text-end">{{ rotina.categoria_rotulo|capfirst }}</span>
+          </div>
+          {% if rotina.executante %}
+            <div class="d-flex justify-content-between gap-3 py-1">
+              <span class="text-body-secondary">Quem faz (sem acesso ao app)</span>
+              <span class="fw-medium text-end">{{ rotina.executante }}</span>
+            </div>
+          {% endif %}
           <div class="d-flex justify-content-between gap-3 py-1">
             <span class="text-body-secondary">Responsável</span>
             <span class="fw-medium text-end">{{ rotina.responsavel }}</span>
@@ -179,6 +221,212 @@
     </div>
   </div>
 
+  {% if checklist %}
+    <datalist id="locais-da-rotina">
+      {% for local in locais_da_rotina %}
+        <option value="{{ local.pk }}">{{ local.nome }}</option>
+      {% endfor %}
+    </datalist>
+    <div class="card mt-4">
+      <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <h2 class="h6 mb-0">O checklist</h2>
+        <span class="text-body-secondary small">
+          <i class="bx bx-timer me-1" aria-hidden="true"></i>
+          {{ resumo_de_minutos.texto }} de {{ resumo_de_minutos.jornada }}
+        </span>
+      </div>
+
+      {% if itens_do_checklist %}
+        <ul class="list-group list-group-flush" id="checklist-itens" data-reordenar-url="{% url 'rotinas:checklist_reordenar' checklist.pk %}">
+          {% for item in itens_do_checklist %}
+            <li
+              class="list-group-item{% if pode_editar_checklist %} eithra-item-checklist{% endif %}"
+              {% if pode_editar_checklist %}draggable="true" data-item-pk="{{ item.pk }}"{% endif %}>
+              <div class="d-flex align-items-start gap-2">
+                {% if pode_editar_checklist %}
+                  <span class="eithra-puxador text-body-secondary flex-shrink-0" title="Arrastar para ordenar" aria-hidden="true">
+                    <i class="bx bx-menu"></i>
+                  </span>
+                {% endif %}
+                <div class="flex-grow-1">
+                  <button
+                    type="button"
+                    class="btn btn-text-secondary p-0 text-start w-100"
+                    {% if pode_editar_checklist %}
+                      data-bs-toggle="collapse" data-bs-target="#editar-item-{{ item.pk }}" aria-expanded="false"
+                    {% else %}
+                      disabled
+                    {% endif %}>
+                    <span class="fw-medium text-body">{{ item.descricao }}</span>
+                    <span class="d-flex flex-wrap align-items-center gap-3 small text-body-secondary mt-1">
+                      <span class="badge bg-label-secondary">nº {{ item.ordem }}</span>
+                      {% if item.horario %}<span><i class="bx bx-time me-1" aria-hidden="true"></i>{{ item.horario }}</span>{% endif %}
+                      {% if item.minutos %}<span><i class="bx bx-timer me-1" aria-hidden="true"></i>{{ item.minutos }} min</span>{% endif %}
+                      {% if item.local %}<span><i class="bx bx-map me-1" aria-hidden="true"></i>{{ item.local }}</span>{% endif %}
+                      {% if item.olhe_tambem %}<span><i class="bx bx-info-circle me-1" aria-hidden="true"></i>olhe também</span>{% endif %}
+                    </span>
+                  </button>
+                </div>
+                {% if pode_editar_checklist %}
+                  <form method="post" action="{% url 'rotinas:checklist_item_remover' checklist.pk item.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button
+                      type="submit"
+                      class="btn btn-icon btn-text-danger rounded-pill"
+                      title="Tirar esta tarefa"
+                      aria-label="Tirar a tarefa {{ item.descricao }}">
+                      <i class="bx bx-trash" aria-hidden="true"></i>
+                    </button>
+                  </form>
+                {% endif %}
+              </div>
+
+              {% if pode_editar_checklist %}
+                <div class="collapse mt-3" id="editar-item-{{ item.pk }}">
+                  <form
+                    method="post"
+                    action="{% url 'rotinas:checklist_item_editar' checklist.pk item.pk %}"
+                    class="row g-3"
+                    novalidate>
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <div class="col-12 col-sm-8">
+                      <label class="form-label small" for="item-{{ item.pk }}-descricao">Tarefa</label>
+                      <input
+                        type="text"
+                        name="descricao"
+                        id="item-{{ item.pk }}-descricao"
+                        class="form-control"
+                        maxlength="200"
+                        value="{{ item.descricao }}"
+                        autocomplete="off"
+                        required>
+                    </div>
+                    <div class="col-6 col-sm-2">
+                      <label class="form-label small" for="item-{{ item.pk }}-ordem">Ordem</label>
+                      <input type="number" name="ordem" id="item-{{ item.pk }}-ordem" class="form-control" min="0" value="{{ item.ordem }}">
+                    </div>
+                    <div class="col-6 col-sm-2 d-flex align-items-end">
+                      <div class="form-check">
+                        <input type="checkbox" name="obrigatorio" id="item-{{ item.pk }}-obrigatorio" class="form-check-input" {% if item.obrigatorio %}checked{% endif %}>
+                        <label class="form-check-label small" for="item-{{ item.pk }}-obrigatorio">Obrigatória</label>
+                      </div>
+                    </div>
+                    <div class="col-12 col-sm-6">
+                      <label class="form-label small" for="item-{{ item.pk }}-local">Local</label>
+                      <input
+                        type="text"
+                        name="local"
+                        id="item-{{ item.pk }}-local"
+                        class="form-control"
+                        list="locais-da-rotina"
+                        value="{{ item.local_id }}"
+                        autocomplete="off"
+                        placeholder="Sem local">
+                    </div>
+                    <div class="col-6 col-sm-3">
+                      <label class="form-label small" for="item-{{ item.pk }}-horario">Horário</label>
+                      <input type="time" name="horario_sugerido" id="item-{{ item.pk }}-horario" class="form-control" value="{{ item.horario }}">
+                    </div>
+                    <div class="col-6 col-sm-3">
+                      <label class="form-label small" for="item-{{ item.pk }}-minutos">Minutos</label>
+                      <input type="number" name="minutos" id="item-{{ item.pk }}-minutos" class="form-control" min="0" value="{{ item.minutos|default_if_none:'' }}">
+                    </div>
+                    <div class="col-12">
+                      <label class="form-label small" for="item-{{ item.pk }}-olhe">Olhe também</label>
+                      <textarea name="olhe_tambem" id="item-{{ item.pk }}-olhe" class="form-control" rows="2" placeholder="Como fazer, com o quê, a quem avisar na hora">{{ item.olhe_tambem }}</textarea>
+                    </div>
+                    <div class="col-12 d-flex gap-2">
+                      <button type="submit" class="btn btn-primary btn-sm">
+                        <i class="bx bx-check me-1" aria-hidden="true"></i> Salvar
+                      </button>
+                      <button type="button" class="btn btn-label-secondary btn-sm" data-bs-toggle="collapse" data-bs-target="#editar-item-{{ item.pk }}">
+                        Fechar
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="card-body">
+          {% include "components/state.html" with state_icon="bx-list-ul" state_title="Nenhuma tarefa ainda" state_message="Acrescente a primeira tarefa para o checklist começar a existir." %}
+        </div>
+      {% endif %}
+
+      {% if pode_editar_checklist %}
+        <div class="card-footer">
+          <form
+            method="post"
+            action="{% url 'rotinas:checklist_item_criar' checklist.pk %}"
+            class="row g-3 align-items-end">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <div class="col-12 col-sm-8">
+              <label class="form-label small" for="{{ formulario_item.descricao.id_for_label }}">{{ formulario_item.descricao.label }}</label>
+              {{ formulario_item.descricao }}
+            </div>
+            <div class="col-6 col-sm-2">
+              <label class="form-label small" for="{{ formulario_item.ordem.id_for_label }}">{{ formulario_item.ordem.label }}</label>
+              {{ formulario_item.ordem }}
+            </div>
+            <div class="col-6 col-sm-2">
+              <button type="submit" class="btn btn-label-primary w-100">
+                <i class="bx bx-plus me-1" aria-hidden="true"></i> Acrescentar
+              </button>
+            </div>
+          </form>
+        </div>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  {% if pode_editar and pessoas_da_rotina %}
+    <div class="modal fade" id="trocar-executante" tabindex="-1" role="dialog" aria-labelledby="trocar-executante-titulo" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" action="{% url 'rotinas:trocar_executante' rotina.pk %}">
+          {% csrf_token %}
+          <div class="modal-header">
+            <h5 class="modal-title" id="trocar-executante-titulo">Trocar quem faz em todas as atividades de {{ rotina.categoria_rotulo }}</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <p class="text-body-secondary small">
+              A troca vale para as regras — o que vem depois. As folhas já preparadas guardam quem fazia no dia em que nasceram.
+            </p>
+            <div class="row g-3">
+              <div class="col-12 col-sm-6">
+                <label class="form-label" for="trocar-de">De quem</label>
+                <select name="de" id="trocar-de" class="form-select" required>
+                  <option value="">Escolha…</option>
+                  {% for pessoa in pessoas_da_rotina %}
+                    <option value="{{ pessoa.pk }}">{{ pessoa.nome }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-12 col-sm-6">
+                <label class="form-label" for="trocar-para">Para quem</label>
+                <select name="para" id="trocar-para" class="form-select" required>
+                  <option value="">Escolha…</option>
+                  {% for pessoa in pessoas_da_rotina %}
+                    <option value="{{ pessoa.pk }}">{{ pessoa.nome }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Trocar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+
   {% if pode_editar %}
     <div
       class="modal fade{% if modal_aberto == 'editar' %} show{% endif %}"
@@ -260,4 +508,77 @@
       </div>
     </div>
   {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      // Arrastar para ordenar o checklist: a nova ordem é gravada ao soltar,
+      // sem recarregar a tela. Só vale para quem pode montar a lista.
+      var lista = document.getElementById("checklist-itens");
+      if (!lista || !lista.dataset.reordenarUrl) {
+        return;
+      }
+      var arrastado = null;
+
+      lista.addEventListener("dragstart", function (evento) {
+        arrastado = evento.target.closest(".eithra-item-checklist");
+        if (!arrastado) {
+          return;
+        }
+        arrastado.classList.add("opacity-50");
+        evento.dataTransfer.effectAllowed = "move";
+      });
+
+      lista.addEventListener("dragend", function () {
+        if (!arrastado) {
+          return;
+        }
+        arrastado.classList.remove("opacity-50");
+        arrastado = null;
+        gravarOrdem();
+      });
+
+      lista.addEventListener("dragover", function (evento) {
+        if (!arrastado) {
+          return;
+        }
+        evento.preventDefault();
+        var alvo = evento.target.closest(".eithra-item-checklist");
+        if (!alvo || alvo === arrastado) {
+          return;
+        }
+        var caixa = alvo.getBoundingClientRect();
+        var depois = evento.clientY - caixa.top > caixa.height / 2;
+        lista.insertBefore(arrastado, depois ? alvo.nextSibling : alvo);
+      });
+
+      function gravarOrdem() {
+        var token = document.querySelector("input[name=csrfmiddlewaretoken]");
+        var dados = new FormData();
+        lista.querySelectorAll(".eithra-item-checklist").forEach(function (linha) {
+          dados.append("ordem", linha.dataset.itemPk);
+        });
+        fetch(lista.dataset.reordenarUrl, {
+          method: "POST",
+          headers: {
+            "X-CSRFToken": token ? token.value : "",
+            "X-Requested-With": "XMLHttpRequest",
+          },
+          body: dados,
+        }).then(function (resposta) {
+          if (resposta.ok) {
+            var nos = lista.querySelectorAll(".eithra-item-checklist");
+            nos.forEach(function (linha, indice) {
+              var etiqueta = linha.querySelector(".badge.bg-label-secondary");
+              if (etiqueta) {
+                etiqueta.textContent = "nº " + (indice + 1);
+              }
+            });
+          }
+        });
+      }
+    });
+  </script>
 {% endblock %}

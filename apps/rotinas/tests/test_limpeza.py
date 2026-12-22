@@ -8,11 +8,14 @@ quem faz, os campos novos do item e as folhas da limpeza no painel.
 from datetime import date, time, timedelta
 
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.comunidade.models import Pessoa
+from apps.condominios.constants import Papel
 from apps.core.painel import precisa_de_voce
 from apps.rotinas.constants import CategoriaRotina, DiaSemana, Periodicidade
+from apps.rotinas.models import ItemModeloChecklist, RotinaRecorrente
 from apps.rotinas.services import (
     criar_checklist,
     criar_item_do_checklist,
@@ -20,7 +23,12 @@ from apps.rotinas.services import (
     editar_item_do_checklist,
     gerar_proxima_execucao,
 )
-from apps.rotinas.tests.apoio import criar_condominio, criar_local, criar_pessoa
+from apps.rotinas.tests.apoio import (
+    criar_condominio,
+    criar_local,
+    criar_pessoa,
+    criar_vinculo,
+)
 
 
 class BaseDeLimpeza(TestCase):
@@ -173,3 +181,114 @@ class PainelDaLimpezaTests(BaseDeLimpeza):
                 for linha in linhas
             )
         )
+
+
+class EdicaoPelaTelaTests(BaseDeLimpeza):
+    """A síndica mantém a rotina pela tela: duplicar, trocar quem faz e editar."""
+
+    def setUp(self):
+        super().setUp()
+        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+        self.client.force_login(self.gestao)
+        self.checklist = criar_checklist(
+            condominio=self.condominio, criado_por=self.gestao, nome="Limpeza do salão"
+        )
+        self.rotina = self._criar(
+            checklist_modelo=self.checklist,
+            categoria=CategoriaRotina.LIMPEZA,
+            executante=self.asg_um,
+        )
+
+    def test_duplicar_leva_categoria_executante_e_checklist(self):
+        resposta = self.client.post(reverse("rotinas:duplicar", args=[self.rotina.pk]))
+
+        nova = RotinaRecorrente.objects.exclude(pk=self.rotina.pk).get()
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(nova.categoria, CategoriaRotina.LIMPEZA)
+        self.assertEqual(nova.executante, self.asg_um)
+        self.assertEqual(nova.checklist_modelo, self.checklist)
+        self.assertIn("(cópia)", nova.titulo)
+
+    def test_trocar_executante_em_lote_so_atinge_a_categoria(self):
+        outra_categoria = self._criar(
+            titulo="Testar o gerador", categoria=CategoriaRotina.GERAL, executante=self.asg_um
+        )
+        outra_pessoa = self._criar(
+            titulo="Limpeza da garagem",
+            categoria=CategoriaRotina.LIMPEZA,
+            executante=self.asg_dois,
+        )
+
+        self.client.post(
+            reverse("rotinas:trocar_executante", args=[self.rotina.pk]),
+            {"de": self.asg_um.pk, "para": self.asg_dois.pk},
+        )
+
+        self.rotina.refresh_from_db()
+        outra_categoria.refresh_from_db()
+        outra_pessoa.refresh_from_db()
+        self.assertEqual(self.rotina.executante, self.asg_dois)
+        self.assertEqual(outra_categoria.executante, self.asg_um)
+        self.assertEqual(outra_pessoa.executante, self.asg_dois)
+
+    def test_reordenar_guarda_a_nova_ordem(self):
+        primeira = criar_item_do_checklist(
+            checklist=self.checklist, descricao="Primeira", ordem=1
+        )
+        segunda = criar_item_do_checklist(
+            checklist=self.checklist, descricao="Segunda", ordem=2
+        )
+
+        self.client.post(
+            reverse("rotinas:checklist_reordenar", args=[self.checklist.pk]),
+            {"ordem": [str(segunda.pk), str(primeira.pk)]},
+        )
+
+        primeira.refresh_from_db()
+        segunda.refresh_from_db()
+        self.assertEqual(segunda.ordem, 1)
+        self.assertEqual(primeira.ordem, 2)
+
+    def test_remover_tarefa_pela_tela(self):
+        item = criar_item_do_checklist(
+            checklist=self.checklist, descricao="Passar pano", ordem=1
+        )
+
+        self.client.post(
+            reverse(
+                "rotinas:checklist_item_remover", args=[self.checklist.pk, item.pk]
+            )
+        )
+
+        self.assertFalse(ItemModeloChecklist.objects.filter(pk=item.pk).exists())
+
+    def test_detalhe_mostra_checklist_e_soma_de_minutos(self):
+        criar_item_do_checklist(
+            checklist=self.checklist, descricao="Passar pano", ordem=1, minutos=400
+        )
+        criar_item_do_checklist(
+            checklist=self.checklist, descricao="Recolher lixo", ordem=2, minutos=60
+        )
+
+        resposta = self.client.get(reverse("rotinas:detalhe", args=[self.rotina.pk]))
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, "7h40 de 8h")
+        self.assertContains(resposta, "Passar pano")
+
+    def test_editar_tarefa_pela_tela_volta_para_a_atividade(self):
+        item = criar_item_do_checklist(
+            checklist=self.checklist, descricao="Passar pano", ordem=1
+        )
+        destino = reverse("rotinas:detalhe", args=[self.rotina.pk])
+
+        resposta = self.client.post(
+            reverse(
+                "rotinas:checklist_item_editar", args=[self.checklist.pk, item.pk]
+            ),
+            {"descricao": "Passar pano úmido", "ordem": 1, "obrigatorio": "on", "next": destino},
+        )
+
+        item.refresh_from_db()
+        self.assertRedirects(resposta, destino)
+        self.assertEqual(item.descricao, "Passar pano úmido")

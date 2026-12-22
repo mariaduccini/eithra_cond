@@ -438,6 +438,75 @@ def definir_item_do_checklist_ativo(
 
 
 @transaction.atomic
+def remover_item_do_checklist(*, item: ItemModeloChecklist) -> None:
+    """Tira a tarefa do modelo de vez.
+
+    Vale para o que vem depois: as ocorrências que já nasceram guardam a cópia
+    que fizeram, então apagar do modelo não reescreve o passado.
+    """
+    item.delete()
+
+
+@transaction.atomic
+def reordenar_itens_do_checklist(
+    *, checklist: ModeloChecklist, ordem_dos_pks
+) -> None:
+    """Reassenta a posição das tarefas conforme a sequência informada.
+
+    A ordem é a que a pessoa arrastou: a primeira vira um, a segunda dois, e
+    assim por diante. Só entram tarefas deste checklist.
+    """
+    for posicao, pk in enumerate(ordem_dos_pks, start=1):
+        ItemModeloChecklist.objects.filter(checklist=checklist, pk=pk).update(
+            ordem=posicao
+        )
+
+
+@transaction.atomic
+def duplicar_rotina(*, rotina: RotinaRecorrente, criado_por) -> RotinaRecorrente:
+    """Copia a regra da rotina para uma nova, começando na mesma primeira data.
+
+    A cópia nasce com o mesmo título acrescido de "(cópia)", a mesma categoria,
+    o mesmo executante e o mesmo checklist — quem duplica ajusta o resto.
+    """
+    return criar_rotina(
+        condominio=rotina.condominio,
+        criado_por=criado_por,
+        titulo=f"{rotina.titulo} (cópia)",
+        data_inicio=rotina.data_inicio,
+        tipo=rotina.tipo,
+        categoria=rotina.categoria,
+        descricao=rotina.descricao,
+        periodicidade_tipo=rotina.periodicidade_tipo,
+        intervalo=rotina.intervalo,
+        dia_semana=rotina.dia_semana,
+        dia_mes=rotina.dia_mes,
+        mes_ano=rotina.mes_ano,
+        data_fim=rotina.data_fim,
+        responsavel=rotina.responsavel,
+        executante=rotina.executante,
+        local=rotina.local,
+        equipamento=rotina.equipamento,
+        fornecedor=rotina.fornecedor,
+        checklist_modelo=rotina.checklist_modelo,
+        prioridade=rotina.prioridade,
+        gera_manutencao=rotina.gera_manutencao,
+    )
+
+
+@transaction.atomic
+def trocar_executante_em_lote(*, condominio, categoria, de, para) -> int:
+    """Troca, em lote, quem faz as atividades de uma categoria.
+
+    Vale para a regra — o que vem depois. As ocorrências já preparadas guardam
+    o executante do dia em que nasceram, e por isso não são tocadas.
+    """
+    return RotinaRecorrente.objects.filter(
+        condominio=condominio, categoria=categoria, executante=de
+    ).update(executante=para)
+
+
+@transaction.atomic
 def gerar_proxima_execucao(rotina: RotinaRecorrente) -> ExecucaoRotina | None:
     """Prepara a próxima ocorrência da rotina e devolve a execução.
 

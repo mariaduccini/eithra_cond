@@ -20,7 +20,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -29,6 +29,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
+from apps.comunidade.models import Pessoa
 from apps.comunicacao.permissoes import (
     condominios_para_criar as condominios_para_comunicar,
 )
@@ -116,13 +117,17 @@ from .services import (
     definir_ativo,
     definir_checklist_ativo,
     definir_item_do_checklist_ativo,
+    duplicar_rotina,
     editar_checklist,
     editar_item_do_checklist,
     editar_rotina,
     gerar_proxima_execucao,
     ignorar_execucao,
     iniciar_execucao,
+    remover_item_do_checklist,
+    reordenar_itens_do_checklist,
     tratar_item_checklist,
+    trocar_executante_em_lote,
 )
 
 # Quantas ocorrências recentes a ficha da rotina mostra. A ficha é um resumo,
@@ -379,6 +384,46 @@ def alternar_ativo(request, pk):
     return redirect("rotinas:detalhe", pk=rotina.pk)
 
 
+@login_required
+@require_POST
+def duplicar(request, pk):
+    """Copia a rotina para uma nova, aberta para ajustar o título e a data."""
+    rotina = _rotina_para_editar(request, pk)
+    nova = duplicar_rotina(rotina=rotina, criado_por=request.user)
+    messages.success(request, "Rotina duplicada. Ajuste o título e a data.")
+    return redirect(f"{reverse('rotinas:detalhe', args=[nova.pk])}?abrir=editar")
+
+
+@login_required
+@require_POST
+def trocar_executante(request, pk):
+    """Troca, em lote, quem faz as atividades desta categoria no condomínio."""
+    rotina = _rotina_para_editar(request, pk)
+    condominio = rotina.condominio
+
+    pessoas = Pessoa.objects.filter(condominio=condominio)
+    escolha_de = request.POST.get("de") or ""
+    escolha_para = request.POST.get("para") or ""
+    de = pessoas.filter(pk=escolha_de).first() if escolha_de else None
+    para = pessoas.filter(pk=escolha_para).first() if escolha_para else None
+    if de is None or para is None:
+        messages.error(request, "Escolha quem sai e quem entra.")
+        return redirect("rotinas:detalhe", pk=rotina.pk)
+
+    quantas = trocar_executante_em_lote(
+        condominio=condominio, categoria=rotina.categoria, de=de, para=para
+    )
+    if quantas:
+        messages.success(
+            request,
+            f"{quantas} atividade(s) de {rotina.get_categoria_display()} "
+            f"agora são de {para.nome}.",
+        )
+    else:
+        messages.info(request, "Nenhuma atividade estava com esse executante.")
+    return redirect("rotinas:detalhe", pk=rotina.pk)
+
+
 # -- Modelos de checklist -------------------------------------------------------
 #
 # O checklist é contexto da Rotina, não um módulo à parte: monta-se a lista aqui
@@ -487,10 +532,13 @@ def checklist_alternar(request, pk):
 def checklist_item_criar(request, pk):
     """Acrescenta uma tarefa ao modelo, no fim da lista quando a ordem não vem."""
     checklist = _checklist_para_editar(request, pk)
+    volta = _destino_de_volta(request) or reverse(
+        "rotinas:checklist", kwargs={"pk": checklist.pk}
+    )
     formulario = ItemDoChecklistForm(request.POST, condominio=checklist.condominio)
     if not formulario.is_valid():
         messages.error(request, _primeiro_erro(formulario))
-        return redirect("rotinas:checklist", pk=checklist.pk)
+        return redirect(volta)
 
     try:
         criar_item_do_checklist(
@@ -505,10 +553,10 @@ def checklist_item_criar(request, pk):
         )
     except ErroDeRotina as erro:
         messages.error(request, str(erro))
-        return redirect("rotinas:checklist", pk=checklist.pk)
+        return redirect(volta)
 
     messages.success(request, "Tarefa acrescentada.")
-    return redirect("rotinas:checklist", pk=checklist.pk)
+    return redirect(volta)
 
 
 @login_required
@@ -517,17 +565,20 @@ def checklist_item_editar(request, pk, item_pk):
     """Ajusta a tarefa do modelo: o que fazer, em que posição e se é obrigatória."""
     checklist = _checklist_para_editar(request, pk)
     item = _item_do_modelo_autorizado(request, checklist, item_pk)
+    volta = _destino_de_volta(request) or reverse(
+        "rotinas:checklist", kwargs={"pk": checklist.pk}
+    )
 
     formulario = ItemDoChecklistForm(request.POST, condominio=checklist.condominio)
     if not formulario.is_valid():
         messages.error(request, _primeiro_erro(formulario))
-        return redirect("rotinas:checklist", pk=checklist.pk)
+        return redirect(volta)
 
     try:
         editar_item_do_checklist(
             item=item,
             descricao=formulario.cleaned_data["descricao"],
-            ordem=formulario.cleaned_data["ordem"] or 0,
+            ordem=formulario.cleaned_data["ordem"] or item.ordem,
             obrigatorio=formulario.cleaned_data["obrigatorio"],
             local=formulario.cleaned_data["local"],
             horario_sugerido=formulario.cleaned_data["horario_sugerido"],
@@ -536,10 +587,43 @@ def checklist_item_editar(request, pk, item_pk):
         )
     except ErroDeRotina as erro:
         messages.error(request, str(erro))
-        return redirect("rotinas:checklist", pk=checklist.pk)
+        return redirect(volta)
 
     messages.success(request, "Tarefa atualizada.")
-    return redirect("rotinas:checklist", pk=checklist.pk)
+    return redirect(volta)
+
+
+@login_required
+@require_POST
+def checklist_item_remover(request, pk, item_pk):
+    """Tira a tarefa do modelo. As ocorrências antigas guardam a cópia."""
+    checklist = _checklist_para_editar(request, pk)
+    item = _item_do_modelo_autorizado(request, checklist, item_pk)
+    volta = _destino_de_volta(request) or reverse(
+        "rotinas:checklist", kwargs={"pk": checklist.pk}
+    )
+
+    remover_item_do_checklist(item=item)
+    messages.success(request, "Tarefa removida do checklist.")
+    return redirect(volta)
+
+
+@login_required
+@require_POST
+def checklist_reordenar(request, pk):
+    """Guarda a nova ordem das tarefas, como quem arrastou deixou."""
+    checklist = _checklist_para_editar(request, pk)
+
+    ordem = [chave for chave in request.POST.getlist("ordem") if chave]
+    if ordem:
+        reordenar_itens_do_checklist(checklist=checklist, ordem_dos_pks=ordem)
+
+    if request.headers.get("x-requested-with") == "XMLHttpRequest":
+        return JsonResponse({"ok": True})
+    return redirect(
+        _destino_de_volta(request)
+        or reverse("rotinas:checklist", kwargs={"pk": checklist.pk})
+    )
 
 
 @login_required
@@ -1518,11 +1602,60 @@ def reabrir_modelo_preventivo(request, chave):
     return redirect(f"{reverse('rotinas:biblioteca_preventiva')}?condominio={condominio.pk}")
 
 
+def _itens_do_checklist_para_a_rotina(checklist) -> list[dict]:
+    """As tarefas do checklist da rotina, na ordem, prontas para editar no lugar."""
+    if checklist is None:
+        return []
+    return [
+        {
+            "pk": item.pk,
+            "descricao": item.descricao,
+            "ordem": item.ordem,
+            "obrigatorio": item.obrigatorio,
+            "local_id": item.local_id,
+            "local": item.local.nome if item.local_id else "",
+            "horario": (
+                item.horario_sugerido.strftime("%H:%M") if item.horario_sugerido else ""
+            ),
+            "minutos": item.minutos,
+            "olhe_tambem": item.olhe_tambem,
+        }
+        for item in checklist.itens.filter(ativo=True).select_related("local")
+    ]
+
+
+def _resumo_de_minutos(checklist) -> dict:
+    """A soma do tempo pedido, comparada com uma jornada de oito horas."""
+    if checklist is None:
+        return {"total": 0, "texto": "0h", "jornada": "8h"}
+    total = (
+        checklist.itens.filter(ativo=True).aggregate(soma=Sum("minutos"))["soma"] or 0
+    )
+    horas, minutos = divmod(total, 60)
+    return {
+        "total": total,
+        "texto": f"{horas}h{minutos:02d}" if total else "0h",
+        "jornada": "8h",
+    }
+
+
+def _locais_da_rotina(condominio):
+    """Os locais em uso do condomínio, para a busca do campo de local."""
+    return LocalOperacional.objects.filter(
+        condominio=condominio, ativo=True
+    ).order_by("nome")
+
+
 def _render_detalhe(request, rotina, *, formulario=None, modal=None, status=200):
     """Monta a tela da rotina com o que esta pessoa pode fazer com ela."""
     pode_editar = pode_editar_rotina(request.user, rotina)
     if modal == "editar" and not pode_editar:
         modal = None
+
+    checklist = rotina.checklist_modelo
+    pode_montar_checklist = checklist is not None and pode_editar_checklist(
+        request.user, checklist
+    )
 
     contexto = {
         "rotina": _rotina_para_detalhe(rotina),
@@ -1537,6 +1670,17 @@ def _render_detalhe(request, rotina, *, formulario=None, modal=None, status=200)
             initial=_iniciais_da_rotina(rotina),
         ),
         "modal_aberto": modal,
+        "checklist": checklist,
+        "itens_do_checklist": _itens_do_checklist_para_a_rotina(checklist),
+        "resumo_de_minutos": _resumo_de_minutos(checklist),
+        "locais_da_rotina": _locais_da_rotina(rotina.condominio),
+        "formulario_item": ItemDoChecklistForm(condominio=rotina.condominio),
+        "pode_editar_checklist": pode_montar_checklist,
+        "pessoas_da_rotina": (
+            Pessoa.objects.filter(condominio=rotina.condominio).order_by("nome")
+            if pode_editar
+            else []
+        ),
     }
     return render(request, "pages/rotinas/detalhe.html", contexto, status=status)
 
@@ -2170,6 +2314,9 @@ def _rotina_para_detalhe(rotina) -> dict:
     dados.update(
         {
             "descricao": rotina.descricao,
+            "categoria": rotina.categoria,
+            "categoria_rotulo": rotina.get_categoria_display().lower(),
+            "executante": _nome_de(rotina.executante),
             "fornecedor": (
                 rotina.fornecedor.nome_razao_social if rotina.fornecedor else ""
             ),
