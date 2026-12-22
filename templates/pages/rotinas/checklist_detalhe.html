@@ -137,13 +137,16 @@
                   aria-expanded="false"
                   aria-controls="mais-detalhes-item">
                   + Mais detalhes
-                  <span class="text-body-secondary fw-normal">(local, horário, minutos, olhe também)</span>
+                  <span class="text-body-secondary fw-normal">(locais, equipamentos, horário, minutos, olhe também)</span>
                   <i class="bx bx-chevron-down" aria-hidden="true"></i>
                 </button>
                 <div class="collapse mt-3" id="mais-detalhes-item">
                   <div class="row g-3">
                     <div class="col-12 col-sm-6">
-                      {% include "pages/cadastros/_campo.html" with campo=formulario_item.local %}
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_item.locais %}
+                    </div>
+                    <div class="col-12 col-sm-6">
+                      {% include "pages/cadastros/_campo.html" with campo=formulario_item.equipamentos %}
                     </div>
                     <div class="col-6 col-sm-3">
                       {% include "pages/cadastros/_campo.html" with campo=formulario_item.horario_sugerido %}
@@ -305,12 +308,19 @@
             </div>
 
             <div class="row g-3 mt-3">
-              <div class="col-12">
-                <label class="form-label" for="id_item_local">{{ formulario_item.local.label }}</label>
-                <select name="local" id="id_item_local" class="form-select">
-                  <option value="">Sem local</option>
+              <div class="col-12 col-sm-6">
+                <label class="form-label" for="id_item_locais">{{ formulario_item.locais.label }}</label>
+                <select name="locais" id="id_item_locais" class="form-select" multiple size="4">
                   {% for local in locais_do_checklist %}
-                    <option value="{{ local.pk }}"{% if item_em_edicao.local_id == local.pk %} selected{% endif %}>{{ local.nome }}</option>
+                    <option value="{{ local.pk }}"{% if local in item_em_edicao.locais.all %} selected{% endif %}>{{ local.nome }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-12 col-sm-6">
+                <label class="form-label" for="id_item_equipamentos">{{ formulario_item.equipamentos.label }}</label>
+                <select name="equipamentos" id="id_item_equipamentos" class="form-select" multiple size="4">
+                  {% for equipamento in equipamentos_do_checklist %}
+                    <option value="{{ equipamento.pk }}"{% if equipamento in item_em_edicao.equipamentos.all %} selected{% endif %}>{{ equipamento.nome }}</option>
                   {% endfor %}
                 </select>
               </div>

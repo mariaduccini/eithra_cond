@@ -40,9 +40,11 @@ def criar_local(condominio, nome="Casa de máquinas"):
     return LocalOperacional.objects.create(condominio=condominio, nome=nome)
 
 
-def criar_equipamento(condominio, nome="Bomba de recalque", local=None):
+def criar_equipamento(condominio, nome="Bomba de recalque", local=None, tipo_texto=""):
     """Um equipamento do condomínio, opcionalmente preso a um lugar."""
-    return Equipamento.objects.create(condominio=condominio, nome=nome, local=local)
+    return Equipamento.objects.create(
+        condominio=condominio, nome=nome, local=local, tipo_texto=tipo_texto
+    )
 
 
 def criar_fornecedor(condominio, nome="Elevadores de Teste"):

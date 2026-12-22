@@ -180,14 +180,19 @@ class ItemModeloChecklist(models.Model):
         default=True,
         help_text="Só as tarefas ativas são copiadas para cada nova ocorrência.",
     )
-    local = models.ForeignKey(
+    locais = models.ManyToManyField(
         LocalOperacional,
-        on_delete=models.PROTECT,
-        null=True,
         blank=True,
-        related_name="itens_de_checklist",
-        verbose_name="Local",
-        help_text="Onde esta tarefa acontece, quando não é o local da atividade inteira.",
+        related_name="itens_modelo_de_checklist",
+        verbose_name="Locais",
+        help_text="Onde esta tarefa acontece. Pode ser mais de um lugar.",
+    )
+    equipamentos = models.ManyToManyField(
+        Equipamento,
+        blank=True,
+        related_name="itens_modelo_de_checklist",
+        verbose_name="Equipamentos",
+        help_text="Os equipamentos envolvidos nesta tarefa. Opcional.",
     )
     horario_sugerido = models.TimeField(
         "Horário sugerido",
@@ -982,14 +987,19 @@ class ItemExecucaoChecklist(models.Model):
         default=True,
         help_text="Uma tarefa obrigatória pendente impede a conclusão da ocorrência.",
     )
-    local = models.ForeignKey(
+    locais = models.ManyToManyField(
         LocalOperacional,
-        on_delete=models.PROTECT,
-        null=True,
         blank=True,
-        related_name="itens_de_execucao",
-        verbose_name="Local",
+        related_name="itens_execucao_de_checklist",
+        verbose_name="Locais",
         help_text="Onde a tarefa acontece, copiado do modelo naquele dia.",
+    )
+    equipamentos = models.ManyToManyField(
+        Equipamento,
+        blank=True,
+        related_name="itens_execucao_de_checklist",
+        verbose_name="Equipamentos",
+        help_text="Os equipamentos envolvidos, copiados do modelo naquele dia.",
     )
     horario_sugerido = models.TimeField(
         "Horário sugerido",

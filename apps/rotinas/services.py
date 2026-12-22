@@ -377,7 +377,8 @@ def criar_item_do_checklist(
     descricao: str,
     ordem: int | None = None,
     obrigatorio: bool = True,
-    local=None,
+    locais=None,
+    equipamentos=None,
     horario_sugerido=None,
     minutos=None,
     olhe_tambem: str = "",
@@ -388,13 +389,16 @@ def criar_item_do_checklist(
         descricao=_texto(descricao),
         ordem=_proxima_ordem(checklist) if ordem is None else ordem,
         obrigatorio=bool(obrigatorio),
-        local=local,
         horario_sugerido=horario_sugerido,
         minutos=minutos,
         olhe_tambem=_texto_longo(olhe_tambem),
     )
     _validar(item)
     item.save()
+    if locais:
+        item.locais.set(locais)
+    if equipamentos:
+        item.equipamentos.set(equipamentos)
     return item
 
 
@@ -405,7 +409,8 @@ def editar_item_do_checklist(
     descricao: str,
     ordem: int = 0,
     obrigatorio: bool = True,
-    local=None,
+    locais=None,
+    equipamentos=None,
     horario_sugerido=None,
     minutos=None,
     olhe_tambem: str = "",
@@ -414,12 +419,13 @@ def editar_item_do_checklist(
     item.descricao = _texto(descricao)
     item.ordem = ordem
     item.obrigatorio = bool(obrigatorio)
-    item.local = local
     item.horario_sugerido = horario_sugerido
     item.minutos = minutos
     item.olhe_tambem = _texto_longo(olhe_tambem)
     _validar(item)
     item.save()
+    item.locais.set(locais or [])
+    item.equipamentos.set(equipamentos or [])
     return item
 
 
@@ -557,23 +563,31 @@ def _copiar_checklist(rotina: RotinaRecorrente, execucao: ExecucaoRotina) -> Non
     if rotina.checklist_modelo_id is None:
         return
 
-    itens = [
+    origens = list(
+        rotina.checklist_modelo.itens.filter(ativo=True).prefetch_related(
+            "locais", "equipamentos"
+        )
+    )
+    copias = [
         ItemExecucaoChecklist(
             execucao=execucao,
             item_modelo=item,
             descricao=item.descricao,
             ordem=item.ordem,
             obrigatorio=item.obrigatorio,
-            local=item.local,
             horario_sugerido=item.horario_sugerido,
             minutos=item.minutos,
             olhe_tambem=item.olhe_tambem,
             status=StatusItemChecklist.PENDENTE,
         )
-        for item in rotina.checklist_modelo.itens.filter(ativo=True)
+        for item in origens
     ]
-    if itens:
-        ItemExecucaoChecklist.objects.bulk_create(itens)
+    if not copias:
+        return
+    ItemExecucaoChecklist.objects.bulk_create(copias)
+    for copia, origem in zip(copias, origens):
+        copia.locais.set(origem.locais.all())
+        copia.equipamentos.set(origem.equipamentos.all())
 
 
 def _reassentar_proxima(rotina: RotinaRecorrente) -> None:

@@ -561,7 +561,8 @@ def checklist_item_criar(request, pk):
             descricao=formulario.cleaned_data["descricao"],
             ordem=formulario.cleaned_data["ordem"],
             obrigatorio=formulario.cleaned_data["obrigatorio"],
-            local=formulario.cleaned_data["local"],
+            locais=formulario.cleaned_data["locais"],
+            equipamentos=formulario.cleaned_data["equipamentos"],
             horario_sugerido=formulario.cleaned_data["horario_sugerido"],
             minutos=formulario.cleaned_data["minutos"],
             olhe_tambem=formulario.cleaned_data["olhe_tambem"],
@@ -595,7 +596,8 @@ def checklist_item_editar(request, pk, item_pk):
             descricao=formulario.cleaned_data["descricao"],
             ordem=formulario.cleaned_data["ordem"] or item.ordem,
             obrigatorio=formulario.cleaned_data["obrigatorio"],
-            local=formulario.cleaned_data["local"],
+            locais=formulario.cleaned_data["locais"],
+            equipamentos=formulario.cleaned_data["equipamentos"],
             horario_sugerido=formulario.cleaned_data["horario_sugerido"],
             minutos=formulario.cleaned_data["minutos"],
             olhe_tambem=formulario.cleaned_data["olhe_tambem"],
@@ -702,7 +704,7 @@ def limpeza_dia(request):
         ExecucaoRotina.objects.do_condominio(condominio)
         .filter(data_prevista=data, rotina__categoria=CategoriaRotina.LIMPEZA)
         .select_related("rotina", "rotina__executante", "rotina__local")
-        .prefetch_related("itens__local")
+        .prefetch_related("itens__locais", "itens__equipamentos")
         .order_by("rotina__titulo")
     )
     contexto = {
@@ -903,7 +905,7 @@ def limpeza_imprimir(request):
             rotina__categoria=CategoriaRotina.LIMPEZA,
         )
         .select_related("rotina", "rotina__executante", "rotina__local")
-        .prefetch_related("itens__local")
+        .prefetch_related("itens__locais", "itens__equipamentos")
         .order_by("data_prevista", "rotina__titulo")
     )
     contexto = {
@@ -1248,16 +1250,24 @@ def _secao_de_limpeza(execucao, usuario) -> dict:
     }
 
 
+def _onde_do_item(item) -> str:
+    """Os locais e equipamentos de uma tarefa, em texto para a tela."""
+    partes = [local.nome for local in item.locais.all()]
+    partes += [equipamento.nome for equipamento in item.equipamentos.all()]
+    return " · ".join(partes)
+
+
 def _linha_da_limpeza(item) -> dict:
     """Uma tarefa da folha como a tela do dia precisa dela."""
+    locais = list(item.locais.all())
     return {
         "pk": item.pk,
         "descricao": item.descricao,
         "horario": (
             item.horario_sugerido.strftime("%H:%M") if item.horario_sugerido else ""
         ),
-        "local": item.local.nome if item.local_id else "",
-        "local_id": item.local_id or "",
+        "local": _onde_do_item(item),
+        "local_id": locais[0].pk if locais else "",
         "olhe_tambem": item.olhe_tambem,
         "observacao": item.observacao,
         "tratado": item.esta_tratado,
@@ -1283,7 +1293,7 @@ def _folha_impressa(execucao) -> dict:
                     else ""
                 ),
                 "oque": item.descricao,
-                "onde": item.local.nome if item.local_id else "",
+                "onde": _onde_do_item(item),
                 "olhe": item.olhe_tambem,
             }
             for item in execucao.itens.all()
@@ -1939,15 +1949,20 @@ def _itens_do_checklist_para_a_rotina(checklist) -> list[dict]:
             "descricao": item.descricao,
             "ordem": item.ordem,
             "obrigatorio": item.obrigatorio,
-            "local_id": item.local_id,
-            "local": item.local.nome if item.local_id else "",
+            "local": _onde_do_item(item),
+            "locais_ids": [str(local.pk) for local in item.locais.all()],
+            "equipamentos_ids": [
+                str(equipamento.pk) for equipamento in item.equipamentos.all()
+            ],
             "horario": (
                 item.horario_sugerido.strftime("%H:%M") if item.horario_sugerido else ""
             ),
             "minutos": item.minutos,
             "olhe_tambem": item.olhe_tambem,
         }
-        for item in checklist.itens.filter(ativo=True).select_related("local")
+        for item in checklist.itens.filter(ativo=True).prefetch_related(
+            "locais", "equipamentos"
+        )
     ]
 
 
@@ -1971,6 +1986,11 @@ def _locais_da_rotina(condominio):
     return LocalOperacional.objects.filter(
         condominio=condominio, ativo=True
     ).order_by("nome")
+
+
+def _equipamentos_do_condominio(condominio):
+    """Os equipamentos em uso do condomínio, para a escolha do item."""
+    return Equipamento.objects.do_condominio(condominio).ativos().order_by("nome")
 
 
 def _render_detalhe(request, rotina, *, formulario=None, modal=None, status=200):
@@ -2001,6 +2021,7 @@ def _render_detalhe(request, rotina, *, formulario=None, modal=None, status=200)
         "itens_do_checklist": _itens_do_checklist_para_a_rotina(checklist),
         "resumo_de_minutos": _resumo_de_minutos(checklist),
         "locais_da_rotina": _locais_da_rotina(rotina.condominio),
+        "equipamentos_da_rotina": _equipamentos_do_condominio(rotina.condominio),
         "formulario_item": ItemDoChecklistForm(condominio=rotina.condominio),
         "pode_editar_checklist": pode_montar_checklist,
         "pessoas_da_rotina": (
@@ -3024,6 +3045,7 @@ def _render_checklist_detalhe(request, checklist, *, formulario=None, modal=None
         "locais_do_checklist": LocalOperacional.objects.filter(
             condominio=checklist.condominio, ativo=True
         ).order_by("nome"),
+        "equipamentos_do_checklist": _equipamentos_do_condominio(checklist.condominio),
         "item_em_edicao": item_em_edicao,
         "modal_aberto": modal,
     }

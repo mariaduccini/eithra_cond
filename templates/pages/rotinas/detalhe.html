@@ -222,11 +222,6 @@
   </div>
 
   {% if checklist %}
-    <datalist id="locais-da-rotina">
-      {% for local in locais_da_rotina %}
-        <option value="{{ local.pk }}">{{ local.nome }}</option>
-      {% endfor %}
-    </datalist>
     <div class="card mt-4">
       <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
         <h2 class="h6 mb-0">O checklist</h2>
@@ -314,16 +309,20 @@
                       </div>
                     </div>
                     <div class="col-12 col-sm-6">
-                      <label class="form-label small" for="item-{{ item.pk }}-local">Local</label>
-                      <input
-                        type="text"
-                        name="local"
-                        id="item-{{ item.pk }}-local"
-                        class="form-control"
-                        list="locais-da-rotina"
-                        value="{{ item.local_id }}"
-                        autocomplete="off"
-                        placeholder="Sem local">
+                      <label class="form-label small" for="item-{{ item.pk }}-locais">Locais</label>
+                      <select name="locais" id="item-{{ item.pk }}-locais" class="form-select" multiple size="3">
+                        {% for local in locais_da_rotina %}
+                          <option value="{{ local.pk }}" {% if local.pk|stringformat:"s" in item.locais_ids %}selected{% endif %}>{{ local.nome }}</option>
+                        {% endfor %}
+                      </select>
+                    </div>
+                    <div class="col-12 col-sm-6">
+                      <label class="form-label small" for="item-{{ item.pk }}-equipamentos">Equipamentos</label>
+                      <select name="equipamentos" id="item-{{ item.pk }}-equipamentos" class="form-select" multiple size="3">
+                        {% for equipamento in equipamentos_da_rotina %}
+                          <option value="{{ equipamento.pk }}" {% if equipamento.pk|stringformat:"s" in item.equipamentos_ids %}selected{% endif %}>{{ equipamento.nome }}</option>
+                        {% endfor %}
+                      </select>
                     </div>
                     <div class="col-6 col-sm-3">
                       <label class="form-label small" for="item-{{ item.pk }}-horario">Horário</label>

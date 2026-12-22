@@ -110,7 +110,7 @@ class ChecklistEOcorrenciaTests(BaseDeLimpeza):
             checklist=checklist,
             descricao="Passar pano",
             ordem=1,
-            local=local,
+            locais=[local],
             horario_sugerido=time(7, 30),
             minutos=20,
             olhe_tambem="usar pano de microfibra",
@@ -119,7 +119,7 @@ class ChecklistEOcorrenciaTests(BaseDeLimpeza):
 
         copia = rotina.execucoes.get().itens.get()
         self.assertEqual(copia.descricao, "Passar pano")
-        self.assertEqual(copia.local, local)
+        self.assertEqual([item.nome for item in copia.locais.all()], [local.nome])
         self.assertEqual(copia.horario_sugerido, time(7, 30))
         self.assertEqual(copia.minutos, 20)
         self.assertEqual(copia.olhe_tambem, "usar pano de microfibra")
@@ -326,7 +326,7 @@ class TelaDoDiaDaLimpezaTests(BaseDeLimpeza):
             checklist=self.checklist,
             descricao="Passar pano",
             ordem=1,
-            local=self.local,
+            locais=[self.local],
             horario_sugerido=time(7, 30),
         )
         criar_item_do_checklist(

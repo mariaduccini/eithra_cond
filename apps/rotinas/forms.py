@@ -537,12 +537,17 @@ class ItemDoChecklistForm(forms.Form):
         initial=True,
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
     )
-    local = forms.ModelChoiceField(
-        label="Local",
+    locais = forms.ModelMultipleChoiceField(
+        label="Locais",
         queryset=LocalOperacional.objects.none(),
         required=False,
-        empty_label="Sem local",
-        widget=forms.Select(attrs={"class": "form-select"}),
+        widget=forms.SelectMultiple(attrs={"class": "form-select", "size": 4}),
+    )
+    equipamentos = forms.ModelMultipleChoiceField(
+        label="Equipamentos",
+        queryset=Equipamento.objects.none(),
+        required=False,
+        widget=forms.SelectMultiple(attrs={"class": "form-select", "size": 4}),
     )
     horario_sugerido = forms.TimeField(
         label="Horário sugerido",
@@ -570,9 +575,12 @@ class ItemDoChecklistForm(forms.Form):
     def __init__(self, *args, condominio=None, **kwargs):
         super().__init__(*args, **kwargs)
         if condominio is not None and getattr(condominio, "pk", None):
-            self.fields["local"].queryset = LocalOperacional.objects.filter(
+            self.fields["locais"].queryset = LocalOperacional.objects.filter(
                 condominio=condominio, ativo=True
             ).order_by("nome")
+            self.fields["equipamentos"].queryset = _escolhas_do_condominio(
+                Equipamento, condominio
+            )
 
     def clean_descricao(self):
         descricao = " ".join(self.cleaned_data["descricao"].split())
