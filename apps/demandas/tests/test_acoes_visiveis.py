@@ -80,3 +80,22 @@ class AcoesVisiveisTests(TestCase):
         largura = re.search(r"inline-size:\s*([\d.]+)rem", corpo)
         self.assertIsNotNone(largura, "A coluna de ações precisa de largura em rem.")
         self.assertGreaterEqual(float(largura.group(1)), LARGURA_MINIMA_REM)
+
+    def test_a_linha_com_o_menu_aberto_sobe_acima_das_demais(self):
+        """O menu ⋮ nunca pode ficar atrás dos ícones das linhas de baixo.
+
+        A célula de ações é `sticky` e cria um contexto de empilhamento próprio,
+        com o mesmo z-index de todas as linhas. Sem subir a linha que está com o
+        menu aberto, ela pintava por trás dos ícones da linha seguinte.
+        """
+        css = Path(settings.BASE_DIR, "static", "css", "eithra.css").read_text(
+            encoding="utf-8"
+        )
+        regra = re.search(
+            r"tr:has\(\.dropdown-menu\.show\)\s+\.eithra-col-acoes\s*\{([^}]*)\}",
+            css,
+        )
+        self.assertIsNotNone(
+            regra, "Falta a regra que sobe a linha com o menu de ações aberto."
+        )
+        self.assertIn("z-index", regra.group(1))

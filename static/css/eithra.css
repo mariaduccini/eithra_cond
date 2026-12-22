@@ -2144,6 +2144,15 @@
   );
 }
 
+/* O menu ⋮ abre dentro da célula de ações, que é `sticky` e tem z-index próprio:
+   cada linha cria o seu contexto de empilhamento, com o mesmo z-index. Como a
+   linha de baixo vem depois no documento, ela pintava por cima do menu aberto —
+   os ícones das linhas seguintes apareciam na frente da lista. A linha que está
+   com o menu aberto sobe acima das demais, e o menu volta a ficar à frente. */
+.eithra-operational-table tbody tr:has(.dropdown-menu.show) .eithra-col-acoes {
+  z-index: 3;
+}
+
 /* A caixa de seleção do lote: estreita e centrada, presente em todas as linhas
    que a pessoa pode concluir. Nas demais a célula fica vazia, para a coluna
    não se deslocar de uma linha para outra. */
