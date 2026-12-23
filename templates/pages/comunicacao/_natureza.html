@@ -1,0 +1,23 @@
+{% comment %}
+A natureza do comunicado, em botões: Aviso (azul), Obra ou manutenção (laranja)
+e Urgente (vermelho). O botão escolhe a cor e o tom do card; por trás, ele move
+o campo "Modelo" — o resto do formulário continua lendo o mesmo campo, e o aviso
+programado segue no select, ao lado.
+
+Uso:
+  {% include "pages/comunicacao/_natureza.html" with campo_modelo=formulario.modelo %}
+{% endcomment %}
+<div class="mb-3">
+  <span class="form-label d-block">Natureza do aviso</span>
+  <div class="btn-group" role="group" aria-label="Natureza do aviso">
+    <button type="button" class="btn btn-sm btn-outline-primary{% if campo_modelo.value == 'aviso' %} active{% endif %}" data-eithra-natureza="aviso" aria-pressed="{% if campo_modelo.value == 'aviso' %}true{% else %}false{% endif %}" title="Aviso">
+      <i class="bx bx-info-circle" aria-hidden="true"></i> Aviso
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-warning{% if campo_modelo.value == 'manutencao' %} active{% endif %}" data-eithra-natureza="manutencao" aria-pressed="{% if campo_modelo.value == 'manutencao' %}true{% else %}false{% endif %}" title="Obra ou manutenção">
+      <i class="bx bx-wrench" aria-hidden="true"></i> Obra ou manutenção
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-danger{% if campo_modelo.value == 'urgente' %} active{% endif %}" data-eithra-natureza="urgente" aria-pressed="{% if campo_modelo.value == 'urgente' %}true{% else %}false{% endif %}" title="Urgente">
+      <i class="bx bx-error" aria-hidden="true"></i> Urgente
+    </button>
+  </div>
+</div>

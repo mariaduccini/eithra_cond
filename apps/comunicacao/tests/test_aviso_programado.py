@@ -1,13 +1,12 @@
 """O aviso programado, do preenchimento à saída automática.
 
 Verifica o que o C10 pede: o título montado sozinho, o fim antes do início
-recusado, o selo do dia, a saída da lista de ativos depois do evento, o link do
-WhatsApp sem número e o caminho de "Criar aviso programado" a partir de uma
-manutenção. Nada de rede: o armazenamento é o de mentira.
+recusado, o selo do dia, a saída da lista de ativos depois do evento, o
+compartilhamento da imagem sem número e o caminho de "Criar aviso programado" a
+partir de uma manutenção. Nada de rede: o armazenamento é o de mentira.
 """
 from datetime import date, timedelta
 from unittest.mock import patch
-from urllib.parse import quote
 
 from django.test import TestCase
 from django.urls import reverse
@@ -186,7 +185,7 @@ class SaidaDosAtivosTests(BaseDoAvisoProgramadoTests):
 
 
 class CompartilhamentoTests(BaseDoAvisoProgramadoTests):
-    def test_link_do_whatsapp_sem_numero_e_com_o_texto(self):
+    def test_compartilhar_leva_a_imagem_e_o_texto_sem_numero(self):
         aviso = self._aviso(mensagem="A água para das 8h às 12h.")
         services.gerar_card(aviso, usuario=self.gestao)
 
@@ -194,11 +193,11 @@ class CompartilhamentoTests(BaseDoAvisoProgramadoTests):
         resposta = self.client.get(reverse("comunicacao:detalhe", args=[aviso.pk]))
 
         self.assertEqual(resposta.status_code, 200)
-        conteudo = resposta.content.decode()
-        self.assertIn("https://wa.me/?text=", conteudo)
-        self.assertIn(quote(aviso.titulo), conteudo)
+        self.assertContains(resposta, "data-eithra-compartilhar-imagem")
+        self.assertContains(resposta, "data-eithra-copiar-texto")
+        self.assertContains(resposta, aviso.titulo)
         # "wa.me/" seguido de número é o que não se quer: o grupo é escolha dela.
-        self.assertNotIn("wa.me/55", conteudo)
+        self.assertNotIn("wa.me/55", resposta.content.decode())
 
 
 class AvisoAPartirDaManutencaoTests(BaseDoAvisoProgramadoTests):

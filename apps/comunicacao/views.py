@@ -9,7 +9,6 @@ Toda ação que muda algo chega por POST. Só a leitura do card gerado é um GET
 não muda nada, apenas entrega o arquivo a quem pode ver o comunicado.
 """
 from datetime import datetime, time
-from urllib.parse import quote
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -1110,19 +1109,16 @@ def _sugestoes_de_aviso() -> list[str]:
 
 
 def _compartilhamento(comunicacao) -> dict:
-    """O texto e o endereço para levar o comunicado ao grupo de moradores.
+    """O texto que acompanha o card no grupo de moradores.
 
-    O ``wa.me`` vai sem número de propósito: quem escolhe o grupo é a síndica.
     A imagem é compartilhada pelo próprio aparelho, e o botão só aparece quando
-    o card já existe.
+    o card já existe. O texto vai junto: no aparelho que compartilha, é a legenda
+    da imagem; na falta dele, é o que a síndica copia com "Copiar texto".
     """
     texto = comunicacao.titulo
     if comunicacao.mensagem:
         texto = f"{texto}\n\n{comunicacao.mensagem}"
-    return {
-        "texto": texto,
-        "whatsapp": f"https://wa.me/?text={quote(texto)}",
-    }
+    return {"texto": texto}
 
 
 def _historico_para_tela(comunicacao) -> list[dict]:

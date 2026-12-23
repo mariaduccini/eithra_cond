@@ -55,11 +55,11 @@ class PermissoesDaComunicacaoTests(TestCase):
                     permissoes.pode_editar_comunicacao(usuario, self.comunicacao)
                 )
 
-    def test_supervisora_escreve_mas_nao_gera(self):
+    def test_supervisora_tambem_gera(self):
         usuario = self._usuario_com(Papel.SUPERVISORA)
         self.assertTrue(permissoes.pode_ver_comunicacao(usuario, self.comunicacao))
         self.assertTrue(permissoes.pode_criar_comunicacao(usuario, self.condominio))
-        self.assertFalse(
+        self.assertTrue(
             permissoes.pode_editar_comunicacao(usuario, self.comunicacao)
         )
 

@@ -176,6 +176,19 @@ class GerarCardTests(TestCase):
         imagem = Image.open(BytesIO(self.provider.objetos[horizontal.storage_key]))
         self.assertGreater(imagem.width, imagem.height)
 
+    def test_card_simples_e_retrato_de_whatsapp(self):
+        """O card simples sai em 1080×1350, o retrato bom para o WhatsApp."""
+        from PIL import Image
+        from io import BytesIO
+
+        comunicacao = self._comunicacao(
+            layout=LayoutComunicado.SIMPLES, orientacao=OrientacaoDoCard.VERTICAL
+        )
+        services.gerar_card(comunicacao, usuario=self.autor)
+
+        imagem = Image.open(BytesIO(self.provider.objetos[comunicacao.storage_key]))
+        self.assertEqual(imagem.size, (1080, 1350))
+
     def test_lembranca_na_demanda_de_origem(self):
         demanda = criar_demanda(self.condominio, self.autor)
         comunicacao = self._comunicacao(
@@ -188,6 +201,7 @@ class GerarCardTests(TestCase):
             demanda=demanda, tipo_evento="comunicado"
         ).first()
         self.assertIsNotNone(evento)
+        self.assertIn("Card enviado aos moradores em", evento.descricao)
         self.assertIn(comunicacao.titulo, evento.descricao)
 
     def test_lembranca_na_manutencao_de_origem(self):
@@ -256,3 +270,32 @@ class IsolamentoDoComunicadoTests(TestCase):
 
     def test_do_condominio_sem_condominio_devolve_nada(self):
         self.assertEqual(Comunicacao.objects.do_condominio(None).count(), 0)
+
+
+class TextoSugeridoTests(TestCase):
+    """O texto que a origem sugere não identifica quem nem onde.
+
+    O que a demanda ou a manutenção trazem — o nome do morador com a unidade, o
+    funcionário que atendeu, o código interno — não pode chegar ao card. A marca
+    substitui antes de o texto aparecer na tela.
+    """
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.autor = criar_pessoa("sindica@exemplo.test", "Síndica")
+        criar_vinculo(self.autor, self.condominio, papel=Papel.SINDICA)
+
+    def test_texto_sugerido_sem_nome_unidade_e_codigo(self):
+        demanda = criar_demanda(
+            self.condominio,
+            self.autor,
+            titulo="Sem água no apto 302 Fulano Silva",
+            descricao="D-1234: técnico João atendeu o morador do apto 302 Fulano Silva.",
+        )
+
+        resumo = services.resumo_da_origem({"origem_demanda": demanda})
+
+        self.assertNotIn("Fulano", resumo)
+        self.assertNotIn("302", resumo)
+        self.assertNotIn("D-1234", resumo)
+        self.assertNotIn("João", resumo)

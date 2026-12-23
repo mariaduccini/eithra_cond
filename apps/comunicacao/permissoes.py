@@ -4,10 +4,11 @@ A resposta vem sempre do vínculo ativo da pessoa com o condomínio, e nunca do
 menu, do formulário ou de um identificador trazido pelo navegador. O menu pode
 esconder o que não serve — esconder não é autorizar.
 
-Comunicar com os moradores é um ato de quem responde pelo condomínio. Por isso
-criar e revisar pedem o mesmo vínculo de gestão das demandas, e a pergunta
-"esta pessoa acessa este condomínio?" continua em ``apps.condominios.acesso``,
-para não haver duas respostas para a mesma pergunta.
+Comunicar com os moradores é um ato de quem responde pelo condomínio. Criar,
+revisar e gerar o card pedem o mesmo vínculo de gestão das demandas — ou o de
+supervisão, que acompanha e ajuda a escrever. A pergunta "esta pessoa acessa
+este condomínio?" continua em ``apps.condominios.acesso``, para não haver duas
+respostas para a mesma pergunta.
 """
 from django.db.models import QuerySet
 
@@ -15,11 +16,11 @@ from apps.condominios.acesso import condominios_com_papel
 from apps.condominios.constants import Papel
 from apps.condominios.models import Condominio
 
-# Administradora e síndica respondem pelo condomínio: criam, revisam e geram o
-# card.
+# Administradora e síndica respondem pelo condomínio.
 PAPEIS_QUE_GERENCIAM = frozenset({Papel.ADMINISTRADORA, Papel.SINDICA})
 
-# A supervisão acompanha e ajuda a escrever, sem responder pelo condomínio.
+# Quem cria, revisa e gera o card: quem responde pelo condomínio e a supervisão,
+# que acompanha e ajuda a escrever.
 PAPEIS_QUE_CRIAM = PAPEIS_QUE_GERENCIAM | {Papel.SUPERVISORA}
 
 # A comunicação é de quem responde pelo condomínio ou supervisiona. A operação
@@ -83,22 +84,22 @@ def pode_ver_comunicacao(usuario, comunicacao) -> bool:
     return condominios_para_ver(usuario).filter(pk=condominio.pk).exists()
 
 
-def _pode_gerenciar(usuario, condominio) -> bool:
-    """Diz se a pessoa responde pelo condomínio — ponto comum de revisar e gerar."""
+def _pode_responder(usuario, condominio) -> bool:
+    """Diz se a pessoa responde pelo condomínio — revisar e gerar caem aqui."""
     if condominio is None or not getattr(condominio, "pk", None):
         return False
 
-    return _com_papel(usuario, PAPEIS_QUE_GERENCIAM).filter(pk=condominio.pk).exists()
+    return _com_papel(usuario, PAPEIS_QUE_CRIAM).filter(pk=condominio.pk).exists()
 
 
 def pode_editar_comunicacao(usuario, comunicacao) -> bool:
     """Diz se a pessoa pode revisar o texto e gerar o card deste comunicado.
 
-    Gerar o card é publicar o que foi escrito aos moradores: pede a mesma
-    responsabilidade de responder pelo condomínio. Sem certeza, a resposta é
-    negar.
+    Gerar o card é publicar o que foi escrito aos moradores. Fazem os dois —
+    revisar e gerar — quem responde pelo condomínio e a supervisão que acompanha;
+    a operação não. Sem certeza, a resposta é negar.
     """
     if comunicacao is None or not getattr(comunicacao, "pk", None):
         return False
 
-    return _pode_gerenciar(usuario, comunicacao.condominio)
+    return _pode_responder(usuario, comunicacao.condominio)

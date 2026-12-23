@@ -7,8 +7,8 @@ e o domínio decide, aplica e registra.
 
 Comunicação é uma capacidade transversal, e não um dono de dados: quando o
 comunicado parte de uma demanda ou de uma manutenção, ele apenas aponta para a
-origem. Ao gerar o card, registra-se um único evento na origem — "Comunicado
-gerado" —, e nunca se copia para lá o histórico que é da comunicação.
+origem. Ao gerar o card, registra-se um único evento na origem — "Card enviado
+aos moradores" —, e nunca se copia para lá o histórico que é da comunicação.
 """
 from __future__ import annotations
 
@@ -427,13 +427,14 @@ def acesso_temporario(comunicacao, *, validade_segundos: int | None = None) -> s
 
 
 def _lembrar_na_origem(comunicacao, usuario) -> None:
-    """Registra, na origem, o único evento que ela recebe: um comunicado saiu.
+    """Registra, na origem, o único evento que ela recebe: um card saiu.
 
     O fato pertence à comunicação, e por isso o evento é só a lembrança de que
     ele existiu. O histórico da comunicação não é copiado para o domínio de
     origem.
     """
-    descricao = f"Comunicado gerado: {comunicacao.titulo}"
+    dia = (comunicacao.gerado_em or timezone.now()).strftime("%d/%m")
+    descricao = f"Card enviado aos moradores em {dia}: {comunicacao.titulo}"
 
     if comunicacao.origem_tipo == OrigemComunicado.DEMANDA and comunicacao.origem_demanda_id:
         from apps.demandas import services as demandas_services
@@ -538,6 +539,17 @@ _RE_UNIDADE_NOME = re.compile(
 )
 # Valor em reais: "R$ 5.000", "R$5000,00". Nunca vai para o morador.
 _RE_DINHEIRO = re.compile(r"R\$\s*\d[\d.,]*", re.IGNORECASE)
+# Código interno do sistema ("D-1234"): é referência de dentro do sistema, e o
+# morador não tem como saber o que é.
+_RE_CODIGO_INTERNO = re.compile(r"\bD-\s*\d+\b", re.IGNORECASE)
+# Cargo de funcionário seguido de nome próprio: "técnico João", "zelador Antônio".
+# O nome é sensível a maiúscula de propósito, para a palavra comum depois do
+# cargo ("zelador subiu") não cair na marca.
+_RE_FUNCIONARIO = re.compile(
+    r"\b(?i:t[eé]cnico|funcion[aá]rio|zelador|porteiro|eletricista|"
+    r"encanador|s[ií]ndic[oa]|supervisor)\s+"
+    r"[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]{2,}"
+)
 
 
 def texto_tem_dado_pessoal(texto: str) -> bool:
@@ -559,15 +571,18 @@ def mascarar_dado_pessoal(texto: str) -> str:
     """Troca o dado pessoal por uma marca, no texto que não foi digitado à mão.
 
     O que vem da demanda ou da manutenção pode trazer a unidade com o nome do
-    morador: isso não pode ir para a inteligência nem para o card. Aqui a marca
-    substitui — diferente de ``texto_tem_dado_pessoal``, que recusa o texto
-    escrito pela síndica.
+    morador, o nome do funcionário, o código interno do sistema ou um valor: nada
+    disso pode ir para a inteligência nem para o card. Aqui a marca substitui —
+    diferente de ``texto_tem_dado_pessoal``, que recusa o texto escrito pela
+    síndica.
     """
     alvo = texto or ""
     alvo = _RE_CPF.sub("[dado pessoal]", alvo)
     alvo = _RE_EMAIL.sub("[e-mail]", alvo)
     alvo = _RE_TELEFONE.sub("[telefone]", alvo)
     alvo = _RE_DINHEIRO.sub("[valor]", alvo)
+    alvo = _RE_CODIGO_INTERNO.sub("[código]", alvo)
+    alvo = _RE_FUNCIONARIO.sub("[funcionário]", alvo)
     alvo = _RE_UNIDADE_NOME.sub("[unidade]", alvo)
     return alvo
 

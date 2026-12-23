@@ -3,7 +3,9 @@ O aviso programado troca o recorte do formulário sem recarregar a página.
 
 Quando o modelo é "Aviso programado", somem a mensagem, o local e o período, e
 aparecem o tipo, o quando, o onde e o que fazer. Um atalho preenche "amanhã, 8h
-às 12h". Nada aqui decide regra: o domínio é quem valida e monta o título.
+às 12h". Os botões de natureza (Aviso, Obra ou manutenção, Urgente) movem o
+mesmo campo de modelo, e o estado deles acompanha o que está escolhido. Nada
+aqui decide regra: o domínio é quem valida e monta o título.
 {% endcomment %}
 <script>
 (function () {
@@ -15,12 +17,29 @@ aparecem o tipo, o quando, o onde e o que fazer. Um atalho preenche "amanhã, 8h
 
     var comuns = form.querySelectorAll("[data-eithra-aviso-comum]");
     var programados = form.querySelectorAll("[data-eithra-aviso-programado]");
+    var natureza = form.querySelectorAll("[data-eithra-natureza]");
+
+    function marcarNatureza() {
+      natureza.forEach(function (botao) {
+        var ativo = botao.dataset.eithraNatureza === modelo.value;
+        botao.classList.toggle("active", ativo);
+        botao.setAttribute("aria-pressed", ativo ? "true" : "false");
+      });
+    }
 
     function atualizar() {
       var ehAviso = modelo.value === "aviso_programado";
       comuns.forEach(function (el) { el.hidden = ehAviso; });
       programados.forEach(function (el) { el.hidden = !ehAviso; });
+      marcarNatureza();
     }
+
+    natureza.forEach(function (botao) {
+      botao.addEventListener("click", function () {
+        modelo.value = botao.dataset.eithraNatureza;
+        modelo.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    });
 
     modelo.addEventListener("change", atualizar);
     atualizar();

@@ -1,8 +1,9 @@
-// O botão "Compartilhar imagem" pega os bytes do comunicado aqui mesmo e os
-// entrega ao WhatsApp. O endereço temporário do armazenamento vive em outro
-// domínio, e o fetch do navegador pode recusá-lo — por isso a imagem sai da
-// própria aplicação. A ordem das tentativas é a que dá menos trabalho a quem
-// usa: compartilhar nativo, depois copiar para colar, e por fim baixar.
+// O botão "Compartilhar" pega os bytes do comunicado aqui mesmo e os entrega ao
+// WhatsApp. O endereço temporário do armazenamento vive em outro domínio, e o
+// fetch do navegador pode recusá-lo — por isso a imagem sai da própria
+// aplicação. A ordem das tentativas é a que dá menos trabalho a quem usa:
+// compartilhar nativo, depois copiar para colar, e por fim baixar. O botão
+// "Copiar texto" leva a legenda, para mandar junto com a imagem.
 (function () {
   function avisar(botao, mensagem) {
     var raiz = botao.closest("[data-eithra-compartilhar-raiz]") || document;
@@ -29,14 +30,25 @@
 
       try {
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        window.open("https://web.whatsapp.com/", "_blank", "noopener");
         avisar(botao, "Imagem copiada — cole (Ctrl+V) na conversa do grupo.");
       } catch (erro) {
         var a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
         a.download = botao.dataset.nome;
         a.click();
-        avisar(botao, "Imagem baixada — anexe na conversa do grupo.");
+        avisar(botao, "Imagem salva: envie pelo WhatsApp");
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-eithra-copiar-texto]").forEach(function (botao) {
+    botao.addEventListener("click", async function () {
+      var texto = botao.dataset.texto || "";
+      try {
+        await navigator.clipboard.writeText(texto);
+        avisar(botao, "Texto copiado — cole no WhatsApp.");
+      } catch (erro) {
+        avisar(botao, "Não foi possível copiar o texto. Selecione e copie à mão.");
       }
     });
   });

@@ -124,6 +124,8 @@ Os campos antigos (modelo, orientação, local, data, público) ficam recolhidos
               {% include "pages/cadastros/_campo.html" with campo=formulario.condominio %}
             {% endif %}
 
+            {% include "pages/comunicacao/_natureza.html" with campo_modelo=formulario.modelo %}
+
             {% comment %}O campo único: escreva ou fale o que quer avisar, e o
             sistema monta o comunicado inteiro para a revisão.{% endcomment %}
             <div class="mb-3">
