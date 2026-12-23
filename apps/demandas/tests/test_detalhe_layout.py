@@ -260,21 +260,24 @@ class DetalheDaDemandaTests(TestCase):
 class ProjetoNaDemandaTests(TestCase):
     """O vínculo com um projeto aparece na demanda de forma discreta."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.client.force_login(self.gestao)
-        self.demanda = criar_demanda(
-            condominio=self.condominio,
-            criado_por=self.gestao,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.demanda = criar_demanda(
+            condominio=cls.condominio,
+            criado_por=cls.gestao,
             titulo="Reunir pranchas do AVCB",
         )
-        self.projeto = Projeto.objects.create(
-            condominio=self.condominio,
+        cls.projeto = Projeto.objects.create(
+            condominio=cls.condominio,
             nome="Regularização do AVCB",
-            criado_por=self.gestao,
+            criado_por=cls.gestao,
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _abrir(self):
         resposta = self.client.get(

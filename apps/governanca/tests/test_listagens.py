@@ -12,7 +12,8 @@ from django.urls import reverse
 from apps.cadastros.tests.apoio import (
     criar_condominio,
     criar_fornecedor,
-    entrar_como,
+    criar_pessoa,
+    criar_vinculo,
 )
 from apps.condominios.constants import Papel
 from apps.governanca.tests import apoio
@@ -24,29 +25,32 @@ TAMANHO = 20
 class BuscaDeContratosTests(TestCase):
     """Alpha: quarenta e cinco contratos, vinte e cinco deles da Atlas."""
 
-    def setUp(self):
-        self.alpha = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.alpha, "sindica@exemplo.test"
-        )
+    @classmethod
+    def setUpTestData(cls):
+        cls.alpha = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.alpha, papel=Papel.SINDICA)
         atlas = criar_fornecedor(
-            self.alpha, nome_razao_social="Elevadores Atlas Ltda."
+            cls.alpha, nome_razao_social="Elevadores Atlas Ltda."
         )
-        verde = criar_fornecedor(self.alpha, nome_razao_social="Jardins Verde Ltda.")
+        verde = criar_fornecedor(cls.alpha, nome_razao_social="Jardins Verde Ltda.")
         for numero in range(1, 26):
             apoio.criar_contrato(
-                self.alpha,
-                self.gestao,
+                cls.alpha,
+                cls.gestao,
                 fornecedor=atlas,
                 objeto=f"Manutenção predial {numero:02d}",
             )
         for numero in range(1, 21):
             apoio.criar_contrato(
-                self.alpha,
-                self.gestao,
+                cls.alpha,
+                cls.gestao,
                 fornecedor=verde,
                 objeto=f"Serviço de jardinagem {numero:02d}",
             )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _abrir(self, **parametros):
         resposta = self.client.get(reverse("governanca:contratos"), parametros)
@@ -124,22 +128,25 @@ class BuscaDeContratosTests(TestCase):
 class BuscaDeGarantiasTests(TestCase):
     """Duas garantias em Alpha: a da piscina, do fornecedor Azul, e a do elevador."""
 
-    def setUp(self):
-        self.alpha = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.alpha, "sindica@exemplo.test"
-        )
-        azul = criar_fornecedor(self.alpha, nome_razao_social="Piscinas Azul Ltda.")
+    @classmethod
+    def setUpTestData(cls):
+        cls.alpha = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.alpha, papel=Papel.SINDICA)
+        azul = criar_fornecedor(cls.alpha, nome_razao_social="Piscinas Azul Ltda.")
         apoio.criar_garantia(
-            self.alpha,
-            self.gestao,
+            cls.alpha,
+            cls.gestao,
             descricao="Garantia da revitalização da piscina",
             numero_referencia="GR-2026-14",
             fornecedor=azul,
         )
         apoio.criar_garantia(
-            self.alpha, self.gestao, descricao="Garantia do elevador social"
+            cls.alpha, cls.gestao, descricao="Garantia do elevador social"
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _abrir(self, **parametros):
         resposta = self.client.get(reverse("governanca:garantias"), parametros)
@@ -179,23 +186,26 @@ class BuscaDeGarantiasTests(TestCase):
 class BuscaDeDocumentosTests(TestCase):
     """Dois documentos em Alpha: o laudo, da Engenharia Alfa, e a apólice."""
 
-    def setUp(self):
-        self.alpha = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.alpha, "sindica@exemplo.test"
-        )
-        tipo = apoio.criar_tipo_documento(self.alpha)
+    @classmethod
+    def setUpTestData(cls):
+        cls.alpha = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.alpha, papel=Papel.SINDICA)
+        tipo = apoio.criar_tipo_documento(cls.alpha)
         apoio.criar_documento(
-            self.alpha,
-            self.gestao,
+            cls.alpha,
+            cls.gestao,
             tipo_documento=tipo,
             titulo="Laudo do elevador",
             emissor="Engenharia Alfa",
             numero_referencia="LAU-118",
         )
         apoio.criar_documento(
-            self.alpha, self.gestao, tipo_documento=tipo, titulo="Apólice do seguro"
+            cls.alpha, cls.gestao, tipo_documento=tipo, titulo="Apólice do seguro"
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _abrir(self, **parametros):
         resposta = self.client.get(reverse("governanca:documentos"), parametros)

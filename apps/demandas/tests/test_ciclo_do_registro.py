@@ -32,10 +32,13 @@ RELATO = "O portão externo está fazendo barulho quando abre."
 class BaseDoWizard(TestCase):
     """Uma pessoa de gestão ligada a um condomínio, pronta para registrar."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     def _descricao(self, **extra):
@@ -278,5 +281,11 @@ class ContratosDoFluxoTests(SimpleTestCase):
         self.assertNotIn("campo.value", trecho)
 
     def test_o_navegador_nao_guarda_o_rascunho(self):
-        self.assertNotIn("localStorage", self.ditar + self.layout)
-        self.assertNotIn("sessionStorage", self.ditar + self.layout)
+        """O rascunho vive no `ditar` e no formulário da listagem — não no layout.
+
+        O layout é a moldura de todas as telas e guarda preferências de interface
+        (modo reunião, menu recolhido). O que este ciclo proíbe é guardar o
+        rascunho do registro, e ele só passaria pelo `ditar` ou pela listagem.
+        """
+        self.assertNotIn("localStorage", self.ditar + self.listagem)
+        self.assertNotIn("sessionStorage", self.ditar + self.listagem)

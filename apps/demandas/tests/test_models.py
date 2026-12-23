@@ -19,9 +19,10 @@ from apps.demandas.tests.apoio import criar_condominio, criar_local, criar_pesso
 class DemandaModeloTests(TestCase):
     """O que a demanda é por padrão e o que as datas precisam concordar."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.pessoa = criar_pessoa("gestao@exemplo.test", "Gestão")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.pessoa = criar_pessoa("gestao@exemplo.test", "Gestão")
 
     def _criar(self, **campos):
         base = {
@@ -105,10 +106,11 @@ class DemandaModeloTests(TestCase):
 class DemandaQuerySetTests(TestCase):
     """As perguntas que a tela e o painel Hoje fazem (§26, §27)."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.pessoa = criar_pessoa("gestao@exemplo.test", "Gestão")
-        self.hoje = timezone.localdate()
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.pessoa = criar_pessoa("gestao@exemplo.test", "Gestão")
+        cls.hoje = timezone.localdate()
 
     def _criar(self, *, titulo, prazo=None, status=StatusDemanda.ABERTA, **campos):
         return Demanda.objects.create(
@@ -198,10 +200,11 @@ class VencimentosDaDemandaTests(TestCase):
     outro, e a ausência de um não é escondida pela presença do outro.
     """
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.pessoa = criar_pessoa("gestao@exemplo.test", "Gestão")
-        self.hoje = timezone.localdate()
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.pessoa = criar_pessoa("gestao@exemplo.test", "Gestão")
+        cls.hoje = timezone.localdate()
 
     def _criar(self, **campos):
         base = {
@@ -260,13 +263,14 @@ class VencimentosDaDemandaTests(TestCase):
 class HistoricoDemandaTests(TestCase):
     """O histórico é a memória da demanda e só cresce (§11)."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.pessoa = criar_pessoa("gestao@exemplo.test", "Gestão")
-        self.demanda = Demanda.objects.create(
-            condominio=self.condominio,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.pessoa = criar_pessoa("gestao@exemplo.test", "Gestão")
+        cls.demanda = Demanda.objects.create(
+            condominio=cls.condominio,
             titulo="Demanda",
-            criado_por=self.pessoa,
+            criado_por=cls.pessoa,
         )
 
     def test_evento_guarda_quem_e_quando(self):

@@ -31,10 +31,13 @@ RELATO = "A lâmpada do corredor do bloco B está queimada."
 class BaseDoRegistroComAnexo(TestCase):
     """A gestão registra; o storage é em memória e a IA local fica desligada."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
         self.provider = StorageDeMentira()
@@ -107,10 +110,13 @@ class RegistroComAnexoTests(BaseDoRegistroComAnexo):
 class MoradorNaoRegistraTests(TestCase):
     """Quem não responde pelo condomínio não registra — nem descobre a porta."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.morador = criar_pessoa("morador@exemplo.test", "Moradora")
+        criar_vinculo(cls.morador, cls.condominio, papel=Papel.MORADOR)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.morador = criar_pessoa("morador@exemplo.test", "Moradora")
-        criar_vinculo(self.morador, self.condominio, papel=Papel.MORADOR)
         self.client.force_login(self.morador)
 
     def test_morador_recebe_404_ao_registrar(self):

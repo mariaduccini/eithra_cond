@@ -111,9 +111,10 @@ class ArquivoTests(TestCase):
 class CargaTests(TestCase):
     """A carga cria a rotina, o checklist e a primeira ocorrência."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.usuario = criar_pessoa("gestao@exemplo.test", "Gestão")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.usuario = criar_pessoa("gestao@exemplo.test", "Gestão")
 
     def _cadastro(self):
         criar_local(self.condominio, nome="Entrada · Portaria (guarita)")

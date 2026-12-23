@@ -69,11 +69,12 @@ def criar_ata_importada(condominio, autor, *, texto=TEXTO_DA_ATA, data=None):
 class BuscaNoTextoDaAtaTests(TestCase):
     """O que a busca no texto acha, e como ela recorta o trecho."""
 
-    def setUp(self):
-        self.gestao = criar_pessoa("sindica@exemplo.test", "Usuária Gestão")
-        self.condominio = criar_condominio("Alpha")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.ata = criar_ata_importada(self.condominio, self.gestao)
+    @classmethod
+    def setUpTestData(cls):
+        cls.gestao = criar_pessoa("sindica@exemplo.test", "Usuária Gestão")
+        cls.condominio = criar_condominio("Alpha")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.ata = criar_ata_importada(cls.condominio, cls.gestao)
 
     def test_termo_sem_acento_acha_texto_com_acento(self):
         resultados = _buscar_no_texto_das_atas(self.condominio, "condominio")
@@ -129,12 +130,15 @@ class BuscaNoTextoDaAtaTests(TestCase):
 class BuscaNoTextoNaTelaTests(TestCase):
     """Quem vê a busca no texto e o que a tela mostra."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.ata = criar_ata_importada(cls.condominio, cls.gestao)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        self.ata = criar_ata_importada(self.condominio, self.gestao)
+        self.client.force_login(self.gestao)
 
     def _url(self, *, termo=""):
         base = reverse("governanca:atas")

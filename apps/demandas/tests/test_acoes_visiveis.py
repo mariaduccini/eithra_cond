@@ -32,17 +32,20 @@ LARGURA_MINIMA_REM = 8.75
 class AcoesVisiveisTests(TestCase):
     """Uma demanda da gestão traz os três controles na linha da lista."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.client.force_login(self.gestao)
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
         criar_demanda(
-            condominio=self.condominio,
-            criado_por=self.gestao,
+            condominio=cls.condominio,
+            criado_por=cls.gestao,
             titulo="Portão da garagem travando",
             descricao="Abre pela metade e volta.",
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _abrir(self, **parametros):
         resposta = self.client.get(reverse("demandas:listagem"), parametros)

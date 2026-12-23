@@ -31,10 +31,11 @@ from apps.rotinas.tests.apoio import (
 class CoerenciaDaRotinaTests(TestCase):
     """Nada de outro condomínio entra numa rotina, e local e equipamento concordam."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.outro = criar_condominio("Beta")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.outro = criar_condominio("Beta")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
 
     def _rotina(self, **campos):
         base = {
@@ -118,11 +119,12 @@ class CoerenciaDaRotinaTests(TestCase):
 class LeituraDaRotinaTests(TestCase):
     """As perguntas que a lista de rotinas faz: vencida, próxima, ordem."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.outro = criar_condominio("Beta")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        self.hoje = timezone.localdate()
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.outro = criar_condominio("Beta")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        cls.hoje = timezone.localdate()
 
     def _rotina(self, **campos):
         base = {
@@ -247,15 +249,16 @@ class LeituraDaRotinaTests(TestCase):
 class CoerenciaDaExecucaoTests(TestCase):
     """A situação de uma execução combina com as datas que ela registra."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.outro = criar_condominio("Beta")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        self.rotina = RotinaRecorrente.objects.create(
-            condominio=self.condominio,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.outro = criar_condominio("Beta")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        cls.rotina = RotinaRecorrente.objects.create(
+            condominio=cls.condominio,
             titulo="Rotina",
             data_inicio=timezone.localdate() - timedelta(days=30),
-            criado_por=self.gestao,
+            criado_por=cls.gestao,
         )
 
     def _execucao(self, **campos):
@@ -333,22 +336,23 @@ class CoerenciaDaExecucaoTests(TestCase):
 class LeituraDaExecucaoTests(TestCase):
     """As perguntas que a lista de execuções faz: atrasada, hoje, próxima, minha."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.outro = criar_condominio("Beta")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        self.hoje = timezone.localdate()
-        self.rotina = RotinaRecorrente.objects.create(
-            condominio=self.condominio,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.outro = criar_condominio("Beta")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        cls.hoje = timezone.localdate()
+        cls.rotina = RotinaRecorrente.objects.create(
+            condominio=cls.condominio,
             titulo="Rotina",
-            data_inicio=self.hoje - timedelta(days=30),
-            criado_por=self.gestao,
+            data_inicio=cls.hoje - timedelta(days=30),
+            criado_por=cls.gestao,
         )
-        self.outra_rotina = RotinaRecorrente.objects.create(
-            condominio=self.condominio,
+        cls.outra_rotina = RotinaRecorrente.objects.create(
+            condominio=cls.condominio,
             titulo="Outra rotina",
-            data_inicio=self.hoje - timedelta(days=30),
-            criado_por=self.gestao,
+            data_inicio=cls.hoje - timedelta(days=30),
+            criado_por=cls.gestao,
         )
 
     def _execucao(self, **campos):

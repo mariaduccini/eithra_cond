@@ -41,12 +41,15 @@ TEXTO_AO_MORADOR = "O conserto do elevador social começou."
 class AvisoAposAtualizacaoTests(TestCase):
     """O painel é oferecido quando a situação muda — e só então."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda Gestora")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.local = criar_local(cls.condominio, "Hall social")
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda Gestora")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
-        self.local = criar_local(self.condominio, "Hall social")
         self.morador = criar_pessoa_da_comunidade(
             self.condominio, nome="Joana Moradora"
         )

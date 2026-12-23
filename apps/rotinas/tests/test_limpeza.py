@@ -44,11 +44,12 @@ from apps.rotinas.tests.apoio import (
 class BaseDeLimpeza(TestCase):
     """Um condomínio, a gestão e dois executantes fictícios."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        self.asg_um = Pessoa.objects.create(condominio=self.condominio, nome="ASG Um")
-        self.asg_dois = Pessoa.objects.create(condominio=self.condominio, nome="ASG Dois")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        cls.asg_um = Pessoa.objects.create(condominio=cls.condominio, nome="ASG Um")
+        cls.asg_dois = Pessoa.objects.create(condominio=cls.condominio, nome="ASG Dois")
 
     def _criar(self, **campos):
         base = {
@@ -196,9 +197,12 @@ class PainelDaLimpezaTests(BaseDeLimpeza):
 class EdicaoPelaTelaTests(BaseDeLimpeza):
     """A síndica mantém a rotina pela tela: duplicar, trocar quem faz e editar."""
 
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        super().setUp()
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
         self.checklist = criar_checklist(
             condominio=self.condominio, criado_por=self.gestao, nome="Limpeza do salão"
@@ -312,13 +316,16 @@ class TelaDoDiaDaLimpezaTests(BaseDeLimpeza):
     que não fez e abre um problema, sem alcançar o lançamento nem a regra.
     """
 
-    def setUp(self):
-        super().setUp()
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.operador = criar_pessoa("operacao@exemplo.test", "Operação")
-        criar_vinculo(self.operador, self.condominio, papel=Papel.OPERACIONAL)
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.operador = criar_pessoa("operacao@exemplo.test", "Operação")
+        criar_vinculo(cls.operador, cls.condominio, papel=Papel.OPERACIONAL)
 
-        self.local = criar_local(self.condominio, nome="Hall de entrada")
+        cls.local = criar_local(cls.condominio, nome="Hall de entrada")
+
+    def setUp(self):
         self.checklist = criar_checklist(
             condominio=self.condominio, criado_por=self.gestao, nome="Limpeza do salão"
         )

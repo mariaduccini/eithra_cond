@@ -16,7 +16,11 @@ from apps.balancos.tests.apoio import (
     id_da_linha,
     linha_de_despesa,
 )
-from apps.cadastros.tests.apoio import criar_condominio, entrar_como
+from apps.cadastros.tests.apoio import (
+    criar_condominio,
+    criar_pessoa,
+    criar_vinculo,
+)
 from apps.condominios.constants import Papel
 from apps.governanca.constants import TipoItemProjeto
 from apps.governanca.models import Projeto, ProjetoItem
@@ -25,25 +29,30 @@ from apps.governanca.models import Projeto, ProjetoItem
 class PagoDoProjetoTests(TestCase):
     """A coluna e a seção "Pagamentos" da etapa e da entrega."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
-        self.projeto = Projeto.objects.create(
-            condominio=self.condominio, nome="AVCB", criado_por=self.gestao
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.projeto = Projeto.objects.create(
+            condominio=cls.condominio, nome="AVCB", criado_por=cls.gestao
         )
-        self.etapa = ProjetoItem.objects.create(
-            projeto=self.projeto,
+        cls.etapa = ProjetoItem.objects.create(
+            projeto=cls.projeto,
             tipo=TipoItemProjeto.ETAPA,
             nome="Escada pressurizada",
         )
-        self.entrega = ProjetoItem.objects.create(
-            projeto=self.projeto,
-            parent=self.etapa,
+        cls.entrega = ProjetoItem.objects.create(
+            projeto=cls.projeto,
+            parent=cls.etapa,
             tipo=TipoItemProjeto.ENTREGA,
             nome="Laudo da pressurização",
             valor_previsto=Decimal("1200.00"),
         )
-        self.url = reverse("projetos:detalhe", args=[self.projeto.pk])
+        cls.url = reverse("projetos:detalhe", args=[cls.projeto.pk])
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _abrir(self):
         resposta = self.client.get(self.url)

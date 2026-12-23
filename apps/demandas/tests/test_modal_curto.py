@@ -31,20 +31,23 @@ def _formulario(corpo, id_modal):
 class ModalCurtoDeDemandaTests(TestCase):
     """Título, local e responsável à vista; o resto fica em Mais detalhes."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.client.force_login(self.gestao)
-        self.local = criar_local(self.condominio, "Casa de máquinas")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.local = criar_local(cls.condominio, "Casa de máquinas")
         # Sem responsável: é justamente a falta que o "Completar" preenche.
-        self.demanda = criar_demanda(
-            condominio=self.condominio,
-            criado_por=self.gestao,
+        cls.demanda = criar_demanda(
+            condominio=cls.condominio,
+            criado_por=cls.gestao,
             titulo="Bomba de recalque com vazamento",
             descricao="Vazamento visível junto da base da bomba.",
-            local=self.local,
+            local=cls.local,
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _abrir(self):
         resposta = self.client.get(
@@ -99,31 +102,34 @@ class BuscaDeEquipamentoTests(TestCase):
     comprida por uma busca. Nenhum registro é unido nem apagado.
     """
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao-equip@exemplo.test", "Sandra")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.client.force_login(self.gestao)
-        self.decimo = criar_local(self.condominio, "10º andar")
-        self.terreo = criar_local(self.condominio, "Térreo")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao-equip@exemplo.test", "Sandra")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.decimo = criar_local(cls.condominio, "10º andar")
+        cls.terreo = criar_local(cls.condominio, "Térreo")
         criar_equipamento(
-            self.condominio,
+            cls.condominio,
             "Acionador e sirene de alarme",
-            local=self.decimo,
+            local=cls.decimo,
             patrimonio="AL-10",
         )
         criar_equipamento(
-            self.condominio,
+            cls.condominio,
             "Acionador e sirene de alarme",
-            local=self.terreo,
+            local=cls.terreo,
         )
-        self.demanda = criar_demanda(
-            condominio=self.condominio,
-            criado_por=self.gestao,
+        cls.demanda = criar_demanda(
+            condominio=cls.condominio,
+            criado_por=cls.gestao,
             titulo="Alarme do 10º andar",
             descricao="O acionador dispara sozinho.",
-            local=self.decimo,
+            local=cls.decimo,
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _abrir(self):
         resposta = self.client.get(

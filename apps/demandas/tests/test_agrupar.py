@@ -25,24 +25,27 @@ from apps.demandas.tests.apoio import (
 class BaseDoAgrupamento(TestCase):
     """Uma gestão, um lugar e dois moradores no mesmo condomínio."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.client.force_login(self.gestao)
-        self.local = criar_local(self.condominio, "Garagem")
-        self.morador = criar_pessoa_da_comunidade(
-            self.condominio,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.local = criar_local(cls.condominio, "Garagem")
+        cls.morador = criar_pessoa_da_comunidade(
+            cls.condominio,
             nome="Joana Moradora",
             whatsapp="11999990000",
             aceita_avisos_whatsapp=True,
         )
-        self.outro = criar_pessoa_da_comunidade(
-            self.condominio,
+        cls.outro = criar_pessoa_da_comunidade(
+            cls.condominio,
             nome="Carlos Vizinho",
             whatsapp="11888880000",
             aceita_avisos_whatsapp=True,
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _demanda(self, **campos):
         base = {

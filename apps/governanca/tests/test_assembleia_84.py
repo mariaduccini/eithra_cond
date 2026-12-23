@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from django.test import TestCase
 from django.urls import reverse
 
-from apps.cadastros.tests.apoio import entrar_como
+from apps.cadastros.tests.apoio import criar_pessoa, criar_vinculo
 from apps.condominios.constants import Papel
 from apps.core.predio import URGENTE
 from apps.governanca.assembleia_tela import predio_para_assembleia
@@ -14,8 +14,9 @@ from apps.governanca.tests.test_assembleia import criar_condominio, criar_unidad
 
 
 class PendenciasDoNivelTests(TestCase):
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
 
     def test_itens_saem_sem_unidade_e_sem_criticidade(self):
         leitura = SimpleNamespace(niveis={}, lista=[{
@@ -69,11 +70,16 @@ class PendenciasDoNivelTests(TestCase):
 
 
 class SecaoDoisTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        criar_unidade(cls.condominio, "Ap 1", Decimal("0.5"))
+        preencher(cls.condominio, cls.gestao, 3, receita=1000, despesa=800)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        gestao = entrar_como(self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test")
-        criar_unidade(self.condominio, "Ap 1", Decimal("0.5"))
-        preencher(self.condominio, gestao, 3, receita=1000, despesa=800)
+        self.client.force_login(self.gestao)
 
     def test_secao_dois_tem_o_predio_e_o_predio_hoje_saiu(self):
         resposta = self.client.get(f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}")

@@ -8,10 +8,13 @@ from apps.governanca.models import ItemDePauta
 
 
 class PautaTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.c = criar_condominio("Pauta")
+        cls.sindica = criar_pessoa("pauta@exemplo.test", "Síndica")
+        criar_vinculo(cls.sindica, cls.c, Papel.SINDICA)
+
     def setUp(self):
-        self.c = criar_condominio("Pauta")
-        self.sindica = criar_pessoa("pauta@exemplo.test", "Síndica")
-        criar_vinculo(self.sindica, self.c, Papel.SINDICA)
         self.client.force_login(self.sindica)
 
     def post(self, nome, *args, **dados):

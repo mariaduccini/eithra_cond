@@ -43,9 +43,10 @@ from apps.demandas.tests.apoio import (
 class LeituraDoRelatoTests(TestCase):
     """Base comum: um condomínio, uma pessoa e a leitura por regras."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
 
     def _ler(self, relato, **kwargs):
         return derivacao.interpretar(relato, condominio=self.condominio, **kwargs)
@@ -598,10 +599,13 @@ class LeituraSemanticaTests(LeituraDoRelatoTests):
 class ClassificacaoNoRegistroTests(TestCase):
     """O relato classifica a demanda no registro, e a origem fica guardada (§6-D, §6-F)."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio)
         self.client.force_login(self.gestao)
 
     def _postar(self, relato, **extra):

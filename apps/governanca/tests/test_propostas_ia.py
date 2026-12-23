@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 
-from apps.cadastros.tests.apoio import criar_condominio, entrar_como
+from apps.cadastros.tests.apoio import criar_condominio, criar_pessoa, criar_vinculo
 from apps.condominios.constants import Papel
 from apps.governanca import propostas, services
 from apps.governanca.constants import TipoItemProjeto
@@ -109,23 +109,26 @@ class EscopoComIaTests(TestCase):
 class PropostaComEscopoTests(TestCase):
     """O que a IA lê fica guardado na proposta e chega à tela."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Aurora")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Aurora")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
         projeto = Projeto.objects.create(
-            condominio=self.condominio, nome="Reforma", criado_por=self.gestao
+            condominio=cls.condominio, nome="Reforma", criado_por=cls.gestao
         )
-        self.etapa = ProjetoItem.objects.create(
+        cls.etapa = ProjetoItem.objects.create(
             projeto=projeto, tipo=TipoItemProjeto.ETAPA, nome="Troca do elevador"
         )
         ProjetoItem.objects.create(
             projeto=projeto,
-            parent=self.etapa,
+            parent=cls.etapa,
             tipo=TipoItemProjeto.ENTREGA,
             nome="Troca do rolamento",
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _registrar(self):
         return services.registrar_proposta(

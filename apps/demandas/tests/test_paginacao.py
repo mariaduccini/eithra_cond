@@ -23,21 +23,32 @@ TAMANHO = 20
 class ListagemPaginadaTests(TestCase):
     """Quarenta e cinco demandas: vinte e cinco abertas e vinte em andamento."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.client.force_login(self.gestao)
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
 
         for numero in range(1, 26):
-            self._demanda(f"Infiltração no bloco {numero:02d}")
+            criar_demanda(
+                condominio=cls.condominio,
+                criado_por=cls.gestao,
+                titulo=f"Infiltração no bloco {numero:02d}",
+            )
         for numero in range(1, 21):
-            demanda = self._demanda(f"Ruído no apartamento {numero:02d}")
+            demanda = criar_demanda(
+                condominio=cls.condominio,
+                criado_por=cls.gestao,
+                titulo=f"Ruído no apartamento {numero:02d}",
+            )
             alterar_status(
                 demanda=demanda,
-                usuario=self.gestao,
+                usuario=cls.gestao,
                 novo_status=StatusDemanda.EM_ANDAMENTO,
             )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _demanda(self, titulo):
         return criar_demanda(

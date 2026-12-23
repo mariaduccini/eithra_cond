@@ -10,7 +10,11 @@ from datetime import timedelta
 from django.test import TestCase
 from django.urls import reverse
 
-from apps.cadastros.tests.apoio import criar_condominio, entrar_como
+from apps.cadastros.tests.apoio import (
+    criar_condominio,
+    criar_pessoa,
+    criar_vinculo,
+)
 from apps.condominios.constants import Papel
 from apps.governanca.constants import SituacaoVigencia
 from apps.governanca.models import (
@@ -31,11 +35,16 @@ from apps.governanca.tests.apoio import (
 class DocumentoNaTelaTests(TestCase):
     """O registro do documento e os contextos a que ele se liga."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.url = reverse("governanca:documentos")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.tipo = criar_tipo_documento(cls.condominio, nome="Certificado")
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.url = reverse("governanca:documentos")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
-        self.tipo = criar_tipo_documento(self.condominio, nome="Certificado")
+        self.client.force_login(self.gestao)
 
     def _dados(self, **campos):
         base = {
@@ -137,9 +146,14 @@ class DocumentoNaTelaTests(TestCase):
 class VigenciaDoDocumentoTests(TestCase):
     """A validade do documento, lida do prazo e da regra do tipo."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def test_documento_sem_validade_nao_vence(self):
         documento = criar_documento(self.condominio, self.gestao)

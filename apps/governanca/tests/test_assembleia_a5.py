@@ -16,7 +16,12 @@ from django.test import TestCase
 from django.urls import reverse
 
 from apps.balancos.tests.apoio import StorageDeMentira
-from apps.cadastros.tests.apoio import criar_condominio, entrar_como
+from apps.cadastros.tests.apoio import (
+    criar_condominio,
+    criar_pessoa,
+    criar_vinculo,
+    entrar_como,
+)
 from apps.comunidade.models import Pessoa
 from apps.condominios.constants import Papel
 from apps.demandas.constants import OrigemDemanda
@@ -81,14 +86,17 @@ def criar_ata_com_pdf(condominio, autor, *, pagina=7):
 class PedidosSemPlanoTests(TestCase):
     """O agrupamento de pedidos continua (pedidos_sem_plano), mas a seção saiu da tela."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        criar_unidade(cls.condominio, "Ap 1", None)
+        preencher(cls.condominio, cls.gestao, 12, receita=1000, despesa=800)
+        cls.morador = criar_morador(cls.condominio)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        criar_unidade(self.condominio, "Ap 1", None)
-        preencher(self.condominio, self.gestao, 12, receita=1000, despesa=800)
-        self.morador = criar_morador(self.condominio)
+        self.client.force_login(self.gestao)
 
     def _url(self):
         return f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}"
@@ -189,12 +197,15 @@ class PlanoSemClasseTests(TestCase):
     deste teste precisa de um orçamento para aparecer como cartão.
     """
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        preencher(cls.condominio, cls.gestao, 12, receita=1000, despesa=800)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        preencher(self.condominio, self.gestao, 12, receita=1000, despesa=800)
+        self.client.force_login(self.gestao)
 
     def test_projeto_sem_classe_mostra_o_chip_de_classe(self):
         projeto = Projeto.objects.create(
@@ -215,12 +226,15 @@ class PlanoSemClasseTests(TestCase):
 class DetalheDoItemDeAtaTests(TestCase):
     """O detalhe ao clicar: o item de ata abre o PDF na página certa."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        preencher(cls.condominio, cls.gestao, 12, receita=1000, despesa=800)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        preencher(self.condominio, self.gestao, 12, receita=1000, despesa=800)
+        self.client.force_login(self.gestao)
         self.provider = StorageDeMentira("bucket-documentos")
         patcher = patch(
             "apps.governanca.arquivos.obter_provider", return_value=self.provider
@@ -239,9 +253,10 @@ class DetalheDoItemDeAtaTests(TestCase):
 class MoradorNaAssembleiaTests(TestCase):
     """A assembleia não abre para o morador: a decisão de gastar não é dele."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        criar_unidade(self.condominio, "Ap 1", None)
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        criar_unidade(cls.condominio, "Ap 1", None)
 
     def test_morador_recebe_403(self):
         entrar_como(

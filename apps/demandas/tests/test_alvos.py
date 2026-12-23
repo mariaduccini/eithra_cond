@@ -34,8 +34,9 @@ from apps.demandas.views import _alvos_para_tela
 class ChavesDosLugaresTests(TestCase):
     """A identidade de um lugar na multi-seleção, sem confundir local e equipamento."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
 
     def test_local_e_equipamento_tem_chaves_distintas(self):
         local = criar_local(self.condominio, "Garagem")
@@ -55,8 +56,9 @@ class ChavesDosLugaresTests(TestCase):
 class DemandaFormAlvosTests(TestCase):
     """A multi-seleção de lugares do formulário (§16)."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
 
     def _dados(self, **campos):
         data = QueryDict(mutable=True)
@@ -123,12 +125,13 @@ class DemandaFormAlvosTests(TestCase):
 class DefinirAlvosTests(TestCase):
     """A lista de lugares do domínio: grava, troca e preserva o andamento."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        self.a = criar_local(self.condominio, "1º andar")
-        self.b = criar_local(self.condominio, "2º andar")
-        self.c = criar_local(self.condominio, "3º andar")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        cls.a = criar_local(cls.condominio, "1º andar")
+        cls.b = criar_local(cls.condominio, "2º andar")
+        cls.c = criar_local(cls.condominio, "3º andar")
 
     def test_criar_com_alvos_grava_a_lista_e_o_primeiro_local(self):
         demanda = criar_demanda(
@@ -178,9 +181,12 @@ class DefinirAlvosTests(TestCase):
 class CicloDoAlvoTests(TestCase):
     """O ícone percorre pendente, feito e não precisou — e volta ao começo."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+
     def setUp(self):
-        self.condominio = criar_condominio()
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
         local = criar_local(self.condominio, "1º andar")
         self.demanda = criar_demanda(
             condominio=self.condominio,
@@ -222,10 +228,13 @@ class CicloDoAlvoTests(TestCase):
 class MudarStatusAlvoViewTests(TestCase):
     """O POST que avança um lugar, e a recusa do GET (§21, §23)."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio()
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
         primeiro = criar_local(self.condominio, "1º andar")
         segundo = criar_local(self.condominio, "2º andar")
@@ -264,20 +273,21 @@ class MudarStatusAlvoViewTests(TestCase):
 class AlvosParaTelaTests(TestCase):
     """O que a lista de lugares do detalhe mostra, por estado."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        self.a = criar_local(self.condominio, "1º andar")
-        self.b = criar_local(self.condominio, "2º andar")
-        self.demanda = criar_demanda(
-            condominio=self.condominio,
-            criado_por=self.gestao,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        cls.a = criar_local(cls.condominio, "1º andar")
+        cls.b = criar_local(cls.condominio, "2º andar")
+        cls.demanda = criar_demanda(
+            condominio=cls.condominio,
+            criado_por=cls.gestao,
             titulo="Pintar",
-            alvos=[self.a, self.b],
+            alvos=[cls.a, cls.b],
         )
         alterar_status_alvo(
-            alvo=self.demanda.alvos.get(local=self.b),
-            usuario=self.gestao,
+            alvo=cls.demanda.alvos.get(local=cls.b),
+            usuario=cls.gestao,
             novo_status=StatusAlvo.FEITO,
         )
 
@@ -294,10 +304,11 @@ class AlvosParaTelaTests(TestCase):
 class LocaisDoRelatoTests(TestCase):
     """A leitura de listas e intervalos de andares no relato."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.locais = {
-            numero: criar_local(self.condominio, f"{numero}º andar")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.locais = {
+            numero: criar_local(cls.condominio, f"{numero}º andar")
             for numero in range(1, 5)
         }
 
@@ -336,14 +347,15 @@ class AndaresDaFalaRealTests(TestCase):
     o andar por extenso, sem que quantidade, preço ou unidade virem andar.
     """
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.andares = {
-            numero: criar_local(self.condominio, f"{numero}º andar")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.andares = {
+            numero: criar_local(cls.condominio, f"{numero}º andar")
             for numero in range(1, 17)
         }
-        self.garagens = {
-            numero: criar_local(self.condominio, f"G{numero}")
+        cls.garagens = {
+            numero: criar_local(cls.condominio, f"G{numero}")
             for numero in range(1, 5)
         }
 
@@ -433,12 +445,13 @@ class AndaresDaFalaRealTests(TestCase):
 class AtalhosDeAlvosTests(TestCase):
     """Os atalhos que marcam vários lugares de uma vez (§ da multi-seleção)."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
         for numero in range(1, 17):
-            criar_local(self.condominio, f"{numero}º andar")
+            criar_local(cls.condominio, f"{numero}º andar")
         for numero in range(1, 5):
-            criar_local(self.condominio, f"G{numero}")
+            criar_local(cls.condominio, f"G{numero}")
 
     def _form(self):
         data = QueryDict(mutable=True)
@@ -478,13 +491,16 @@ class AtalhosDeAlvosTests(TestCase):
 class DetalheDosAlvosTests(TestCase):
     """O andamento dos lugares no detalhe e a oferta de concluir a demanda."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.primeiro = criar_local(cls.condominio, "1º andar")
+        cls.segundo = criar_local(cls.condominio, "2º andar")
+
     def setUp(self):
-        self.condominio = criar_condominio()
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
-        self.primeiro = criar_local(self.condominio, "1º andar")
-        self.segundo = criar_local(self.condominio, "2º andar")
         self.demanda = criar_demanda(
             condominio=self.condominio,
             criado_por=self.gestao,

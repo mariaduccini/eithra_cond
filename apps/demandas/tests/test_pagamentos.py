@@ -25,16 +25,19 @@ from apps.manutencoes.services import criar_manutencao
 class PagoDaDemandaTests(TestCase):
     """O quadrinho "Pago" e o "Pago na manutenção" do detalhe da demanda."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.client.force_login(self.gestao)
-        self.demanda = Demanda.objects.create(
-            condominio=self.condominio,
-            criado_por=self.gestao,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.demanda = Demanda.objects.create(
+            condominio=cls.condominio,
+            criado_por=cls.gestao,
             titulo="Bomba de recalque com vazamento",
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _abrir(self):
         resposta = self.client.get(

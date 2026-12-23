@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.test import TestCase
 from django.urls import reverse
 
-from apps.cadastros.tests.apoio import entrar_como
+from apps.cadastros.tests.apoio import criar_pessoa, criar_vinculo
 from apps.condominios.constants import Papel
 from apps.governanca.assembleia_projeto import obras_no_predio
 from apps.governanca.constants import ClasseProjeto, StatusProjeto, TipoItemProjeto
@@ -13,23 +13,28 @@ from apps.governanca.tests.test_assembleia import criar_condominio, criar_unidad
 
 
 class ObrasNoPredioTests(TestCase):
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test")
-        criar_unidade(self.condominio, "Ap 1", Decimal("0.5"))
-        preencher(self.condominio, self.gestao, 3, receita=1000, despesa=800)
-        self.marcado = Projeto.objects.create(
-            condominio=self.condominio, nome="Obra do 301", classe=ClasseProjeto.NECESSARIA,
-            criado_por=self.gestao, status=StatusProjeto.CONCLUIDO,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        criar_unidade(cls.condominio, "Ap 1", Decimal("0.5"))
+        preencher(cls.condominio, cls.gestao, 3, receita=1000, despesa=800)
+        cls.marcado = Projeto.objects.create(
+            condominio=cls.condominio, nome="Obra do 301", classe=ClasseProjeto.NECESSARIA,
+            criado_por=cls.gestao, status=StatusProjeto.CONCLUIDO,
             observacao="NOTA INTERNA SECRETA\n[prédio] Piscina",
         )
-        etapa = ProjetoItem.objects.create(projeto=self.marcado, tipo=TipoItemProjeto.ETAPA, nome="Execução")
-        ProjetoItem.objects.create(projeto=self.marcado, parent=etapa, tipo=TipoItemProjeto.ENTREGA,
+        etapa = ProjetoItem.objects.create(projeto=cls.marcado, tipo=TipoItemProjeto.ETAPA, nome="Execução")
+        ProjetoItem.objects.create(projeto=cls.marcado, parent=etapa, tipo=TipoItemProjeto.ENTREGA,
                                    nome="Revestimento", valor_previsto=Decimal("1000"))
-        self.outro = Projeto.objects.create(
-            condominio=self.condominio, nome="Sem marca", classe=ClasseProjeto.NECESSARIA,
-            criado_por=self.gestao, status=StatusProjeto.CONCLUIDO, observacao="nada",
+        cls.outro = Projeto.objects.create(
+            condominio=cls.condominio, nome="Sem marca", classe=ClasseProjeto.NECESSARIA,
+            criado_por=cls.gestao, status=StatusProjeto.CONCLUIDO, observacao="nada",
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def test_so_o_projeto_marcado_entra(self):
         obras = obras_no_predio(self.condominio)

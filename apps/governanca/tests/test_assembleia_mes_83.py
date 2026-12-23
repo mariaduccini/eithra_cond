@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from apps.balancos.models import BalancoMensal
-from apps.cadastros.tests.apoio import entrar_como
+from apps.cadastros.tests.apoio import criar_pessoa, criar_vinculo
 from apps.condominios.constants import Papel
 from apps.governanca.assembleia_mes import TODOS, visao
 from apps.governanca.tests.test_assembleia import criar_condominio, criar_unidade
@@ -17,10 +17,15 @@ def leitura(receitas=(), categorias=(), saldos=()):
 
 
 class MesAMesTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        criar_unidade(cls.condominio, "Ap 1", Decimal("0.5"))
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test")
-        criar_unidade(self.condominio, "Ap 1", Decimal("0.5"))
+        self.client.force_login(self.gestao)
 
     def mes(self, competencia, anterior, receitas, despesas, detalhe=None):
         dados = {

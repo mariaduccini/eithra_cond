@@ -57,8 +57,9 @@ def _condominio_com(base):
 class LembreteDeAlcadaTests(TestCase):
     """O lembrete diz quem a convenção pede que aprove — e não bloqueia nada."""
 
-    def setUp(self):
-        self.condominio = _condominio_com(Decimal("50000.00"))
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = _condominio_com(Decimal("50000.00"))
 
     def test_dentro_da_alcada_da_sindica(self):
         lembrete = convencao.lembrete_de_alcada(

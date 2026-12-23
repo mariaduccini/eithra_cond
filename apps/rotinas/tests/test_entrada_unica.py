@@ -26,16 +26,19 @@ from apps.rotinas.tests.apoio import (
 class BaseDaEntradaUnica(TestCase):
     """Um condomínio com Administradora e uma pessoa de gestão que o opera."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
 
-        self.administradora = criar_pessoa(
+        cls.administradora = criar_pessoa(
             "administradora@exemplo.test", "Administradora"
         )
-        criar_vinculo(self.administradora, self.condominio, papel=Papel.ADMINISTRADORA)
+        criar_vinculo(cls.administradora, cls.condominio, papel=Papel.ADMINISTRADORA)
 
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
+    def setUp(self):
         self.client.force_login(self.gestao)
 
     def _rotina(self, **campos):

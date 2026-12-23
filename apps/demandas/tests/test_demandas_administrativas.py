@@ -80,9 +80,10 @@ class LeituraAdministrativaTests(SimpleTestCase):
 class LeituraAdministrativaComCadastroTests(TestCase):
     """O escritório não monta lugar nem equipamento — e não gasta IA."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.local = criar_local(self.condominio, "Portão da garagem")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.local = criar_local(cls.condominio, "Portão da garagem")
 
     def test_o_escritorio_nao_monta_local_nem_equipamento(self):
         # O mesmo lugar que a leitura operacional reconhece é ignorado quando o
@@ -113,10 +114,11 @@ class LeituraAdministrativaComCadastroTests(TestCase):
 class VisibilidadeParaMoradorTests(TestCase):
     """Quem o morador pode ver — e o que nunca aparece, nem revelado."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
 
     def _demanda(self, area=AreaDemanda.OPERACIONAL, tipo_administrativo=None):
         return criar_demanda(
@@ -171,10 +173,13 @@ class VisibilidadeParaMoradorTests(TestCase):
 class RegistroAdministrativoTests(TestCase):
     """O relato de escritório vira demanda administrativa pelo fluxo de sempre."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     def _registrar(self, relato):
@@ -205,10 +210,13 @@ class RegistroAdministrativoTests(TestCase):
 class ResponsavelPelaFalaTests(TestCase):
     """Os chips de responsável e a escolha de não apontar ninguém."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
         self.demanda = criar_demanda(
             condominio=self.condominio,
@@ -243,11 +251,12 @@ class ResponsavelPelaFalaTests(TestCase):
 class AcompanhamentoPublicoTests(TestCase):
     """O link do morador não abre a demanda que ele não pode ver."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.morador = criar_pessoa_da_comunidade(self.condominio, nome="Morador")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.morador = criar_pessoa_da_comunidade(cls.condominio, nome="Morador")
 
     def _com_link(self, area, tipo_administrativo=None):
         demanda = criar_demanda(
@@ -292,10 +301,13 @@ class AcompanhamentoPublicoTests(TestCase):
 class FiltroPorAreaTests(TestCase):
     """O primeiro recorte da lista: o prédio ou o escritório."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     def _demanda(self, titulo, area=AreaDemanda.OPERACIONAL):
@@ -321,10 +333,11 @@ class FiltroPorAreaTests(TestCase):
 class MapaDoPredioTests(TestCase):
     """O mapa é do prédio: a demanda de escritório não tem nível que a mostre."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
 
     def test_a_administrativa_nao_entra_no_mapa(self):
         criar_demanda(

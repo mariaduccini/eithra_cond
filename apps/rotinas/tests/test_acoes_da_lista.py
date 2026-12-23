@@ -28,18 +28,21 @@ from apps.rotinas.tests.apoio import (
 class AcoesDaListaDeAtividadesTests(TestCase):
     """Um condomínio com quem responde por ele e uma pessoa de gestão."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Condomínio Ações")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Condomínio Ações")
 
-        self.administradora = criar_pessoa(
+        cls.administradora = criar_pessoa(
             "administradora@acoes.test", "Administradora"
         )
         criar_vinculo(
-            self.administradora, self.condominio, papel=Papel.ADMINISTRADORA
+            cls.administradora, cls.condominio, papel=Papel.ADMINISTRADORA
         )
 
-        self.gestao = criar_pessoa("gestao@acoes.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
+        cls.gestao = criar_pessoa("gestao@acoes.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
+    def setUp(self):
         self.client.force_login(self.gestao)
 
     def _plano_vencido(self, **campos):

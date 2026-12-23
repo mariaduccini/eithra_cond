@@ -49,9 +49,10 @@ from apps.rotinas.tests.apoio import (
 class BaseDeRotinas(TestCase):
     """Um condomínio e uma gestão, com uma rotina mensal de datas previsíveis."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
 
     def _criar(self, **campos):
         base = {

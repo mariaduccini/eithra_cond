@@ -25,9 +25,10 @@ from apps.demandas.tests.apoio import criar_condominio, criar_local, criar_pesso
 class CriarDemandaTests(TestCase):
     """Registrar demanda é o primeiro evento da memória dela (§16)."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
 
     def test_cria_e_registra_no_historico(self):
         demanda = criar_demanda(
@@ -324,9 +325,10 @@ class PlanoDoCondominioTests(TestCase):
 class TransacaoTests(TestCase):
     """A demanda e sua memória mudam juntas, ou nada muda (§34)."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
 
     def test_criar_grava_demanda_e_historico_juntos(self):
         criar_demanda(

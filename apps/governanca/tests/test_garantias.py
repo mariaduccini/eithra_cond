@@ -10,7 +10,11 @@ from datetime import timedelta
 from django.test import TestCase
 from django.urls import reverse
 
-from apps.cadastros.tests.apoio import criar_condominio, entrar_como
+from apps.cadastros.tests.apoio import (
+    criar_condominio,
+    criar_pessoa,
+    criar_vinculo,
+)
 from apps.condominios.constants import Papel
 from apps.governanca.constants import SituacaoVigencia
 from apps.governanca.models import (
@@ -38,11 +42,16 @@ from apps.governanca.tests.apoio import criar_garantia as garantia_de_teste
 class GarantiaNaTelaTests(TestCase):
     """O registro da garantia e o que ela assegura."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.url = reverse("governanca:garantias")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.equipamento = criar_equipamento_do(cls.condominio, cls.gestao)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.url = reverse("governanca:garantias")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
-        self.equipamento = criar_equipamento_do(self.condominio, self.gestao)
+        self.client.force_login(self.gestao)
 
     def _dados(self, **campos):
         base = {
@@ -99,9 +108,14 @@ class GarantiaNaTelaTests(TestCase):
 class CoberturaDaGarantiaTests(TestCase):
     """O que a garantia cobre, somando os três tipos de vínculo."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def test_garantia_sem_cobertura_e_recusada_pelo_servico(self):
         with self.assertRaises(ErroDeGovernanca):
@@ -180,9 +194,14 @@ class CoberturaDaGarantiaTests(TestCase):
 class VigenciaDaGarantiaTests(TestCase):
     """A situação da garantia também é lida do prazo, nunca guardada."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def _garantia(self, **campos):
         return garantia_de_teste(

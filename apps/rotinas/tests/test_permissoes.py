@@ -46,8 +46,9 @@ from apps.rotinas.tests.apoio import criar_condominio, criar_pessoa, criar_vincu
 class VisibilidadeTests(TestCase):
     """Quem enxerga o módulo — e quem não é avisado de que ele existe."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
 
     def test_morador_e_porteiro_nao_veem(self):
         for papel in (Papel.MORADOR, Papel.PORTEIRO):
@@ -89,19 +90,21 @@ class VisibilidadeTests(TestCase):
 class BaseDePermissoes(TestCase):
     """Um condomínio com a gestão, a supervisão e a operação, e uma rotina viva."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.supervisora = criar_pessoa("sup@exemplo.test", "Supervisão")
-        criar_vinculo(self.supervisora, self.condominio, papel=Papel.SUPERVISORA)
-        self.operacional = criar_pessoa("op@exemplo.test", "Operacional")
-        criar_vinculo(self.operacional, self.condominio, papel=Papel.OPERACIONAL)
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.supervisora = criar_pessoa("sup@exemplo.test", "Supervisão")
+        criar_vinculo(cls.supervisora, cls.condominio, papel=Papel.SUPERVISORA)
+        cls.operacional = criar_pessoa("op@exemplo.test", "Operacional")
+        criar_vinculo(cls.operacional, cls.condominio, papel=Papel.OPERACIONAL)
 
-    def _rotina(self, **campos):
+    @classmethod
+    def _rotina(cls, **campos):
         base = {
-            "condominio": self.condominio,
-            "criado_por": self.gestao,
+            "condominio": cls.condominio,
+            "criado_por": cls.gestao,
             "titulo": "Limpeza da caixa d'água",
             "data_inicio": date(2026, 1, 10),
             "periodicidade_tipo": Periodicidade.MENSAL,
@@ -117,9 +120,10 @@ class BaseDePermissoes(TestCase):
 class CatalogoDaRotinaTests(BaseDePermissoes):
     """O cadastro das rotinas é de quem responde ou supervisiona — não da operação."""
 
-    def setUp(self):
-        super().setUp()
-        self.rotina = self._rotina()
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.rotina = cls._rotina()
 
     def test_gestao_e_supervisora_veem_o_cadastro(self):
         for pessoa in (self.gestao, self.supervisora):
@@ -146,9 +150,10 @@ class CatalogoDaRotinaTests(BaseDePermissoes):
 class DecisaoSobreARegraTests(BaseDePermissoes):
     """Editar a regra e adiantar a ocorrência são de quem cria; desativar, só de quem gere."""
 
-    def setUp(self):
-        super().setUp()
-        self.rotina = self._rotina()
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.rotina = cls._rotina()
 
     def test_gestao_edita_gera_e_administra(self):
         self.assertTrue(pode_editar_rotina(self.gestao, self.rotina))
@@ -255,14 +260,15 @@ class ConsequenciaTests(BaseDePermissoes):
 class OutroCondominioTests(TestCase):
     """Ninguém alcança a rotina de um condomínio onde não tem vínculo."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.outro = criar_condominio("Beta")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.alheia = criar_rotina(
-            condominio=self.outro,
-            criado_por=self.gestao,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.outro = criar_condominio("Beta")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.alheia = criar_rotina(
+            condominio=cls.outro,
+            criado_por=cls.gestao,
             titulo="Do Beta",
             data_inicio=date(2026, 1, 10),
             periodicidade_tipo=Periodicidade.MENSAL,
@@ -282,9 +288,10 @@ class OutroCondominioTests(TestCase):
 class ResponsaveisElegiveisTests(TestCase):
     """Só quem enxerga o módulo pode responder por uma rotina."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.outro = criar_condominio("Beta")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.outro = criar_condominio("Beta")
 
     def test_elegiveis_sao_de_quem_enxerga_no_condominio(self):
         sindica = criar_pessoa("sindica@exemplo.test", "Síndica")

@@ -28,9 +28,10 @@ from apps.governanca.vencimentos import (
 class FaixasDeVencimentoTests(TestCase):
     """Cada fonte cai na faixa que a sua data determina."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestor = criar_pessoa("gestor@exemplo.test")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestor = criar_pessoa("gestor@exemplo.test")
 
     def _por_faixa(self, condominio=None, hoje=HOJE):
         itens = coletar_vencimentos(condominio or self.condominio, hoje=hoje)
@@ -100,9 +101,10 @@ class FaixasDeVencimentoTests(TestCase):
 class TelaDeVencimentosTests(TestCase):
     """A tela e o painel, do acesso ao recorte."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestor = criar_pessoa("gestor@exemplo.test")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestor = criar_pessoa("gestor@exemplo.test")
 
     def test_exige_login(self):
         self.assertEqual(self.client.get(reverse("governanca:vencimentos")).status_code, 302)

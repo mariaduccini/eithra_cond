@@ -17,6 +17,8 @@ from django.utils import timezone
 from apps.cadastros.tests.apoio import (
     criar_condominio,
     criar_fornecedor,
+    criar_pessoa,
+    criar_vinculo,
     entrar_como,
 )
 from apps.condominios.constants import Papel
@@ -29,9 +31,14 @@ from apps.governanca.services import definir_status_projeto
 class ProjetoTests(TestCase):
     """O cadastro do projeto e os limites do que ele aceita."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def _criar(self, **campos):
         padrao = {"condominio": self.condominio, "nome": "Regularização do AVCB"}
@@ -61,14 +68,19 @@ class ProjetoTests(TestCase):
 class ProjetoItemTests(TestCase):
     """Etapas e entregas: os níveis da hierarquia do projeto."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
-        self.projeto = Projeto.objects.create(
-            condominio=self.condominio,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.projeto = Projeto.objects.create(
+            condominio=cls.condominio,
             nome="Regularização do AVCB",
-            criado_por=self.gestao,
+            criado_por=cls.gestao,
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def test_monta_a_hierarquia_etapa_e_entrega(self):
         etapa = ProjetoItem.objects.create(
@@ -107,19 +119,24 @@ class ProjetoItemTests(TestCase):
 class ProjetoDemandaTests(TestCase):
     """O vínculo entre o projeto e as demandas que o movem."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
-        self.projeto = Projeto.objects.create(
-            condominio=self.condominio,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.projeto = Projeto.objects.create(
+            condominio=cls.condominio,
             nome="Regularização do AVCB",
-            criado_por=self.gestao,
+            criado_por=cls.gestao,
         )
-        self.demanda = Demanda.objects.create(
-            condominio=self.condominio,
+        cls.demanda = Demanda.objects.create(
+            condominio=cls.condominio,
             titulo="Reunir pranchas do AVCB",
-            criado_por=self.gestao,
+            criado_por=cls.gestao,
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def test_liga_a_demanda_ao_projeto(self):
         vinculo = ProjetoDemanda.objects.create(

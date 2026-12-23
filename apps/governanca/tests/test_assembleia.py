@@ -170,9 +170,10 @@ def criar_unidade(condominio, identificador, fracao=None, ativa=True):
 class BaseFinanceiraTests(TestCase):
     """Como as contas do prédio são lidas dos últimos meses."""
 
-    def setUp(self):
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Usuário Gestão")
-        self.condominio = criar_condominio("Alpha")
+    @classmethod
+    def setUpTestData(cls):
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Usuário Gestão")
+        cls.condominio = criar_condominio("Alpha")
 
     def test_usa_doze_meses_e_diz_quantos_usou(self):
         preencher(self.condominio, self.gestao, 12, receita=1000, despesa=800)
@@ -488,9 +489,14 @@ class AumentoPorTipoTests(TestCase):
 class ProjetosDoPlanoTests(TestCase):
     """O que entra no plano, e quanto cada projeto pede."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def _criar_projeto(self, nome="Obra", classe=ClasseProjeto.CRITICA, status=None, **valores):
         projeto = Projeto.objects.create(
@@ -573,8 +579,9 @@ class ArrecadacaoTests(TestCase):
 class FormularioDeFracaoTests(TestCase):
     """A fração ideal aceita pelas duas formas que a convenção escreve."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
 
     def _form(self, fracao):
         return UnidadeForm(
@@ -739,14 +746,17 @@ class FolhaDaSindicaTests(TestCase):
     o roteiro privado. O roteiro é de quem opera; a convocação (nomes de
     procuração) fica fora do palco."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        criar_unidade(cls.condominio, "Ap 1", Decimal("0.5"))
+        criar_unidade(cls.condominio, "Ap 2", Decimal("0.5"))
+        preencher(cls.condominio, cls.gestao, 12, receita=1000, despesa=800)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        criar_unidade(self.condominio, "Ap 1", Decimal("0.5"))
-        criar_unidade(self.condominio, "Ap 2", Decimal("0.5"))
-        preencher(self.condominio, self.gestao, 12, receita=1000, despesa=800)
+        self.client.force_login(self.gestao)
 
     def _url(self):
         return f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}"

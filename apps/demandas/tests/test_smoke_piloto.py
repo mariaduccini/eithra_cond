@@ -39,11 +39,14 @@ RELATO = "[HML] portão externo travou, situação urgente e crítica na garagem
 class FluxoDePontaAPontaTests(TestCase):
     """O roteiro completo do §9, do relato à conclusão, com a lista no fim."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("[HML] Condomínio Piloto")
+        cls.gestao = criar_pessoa("hml.gestao@exemplo.test", "[HML] Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.local = criar_local(cls.condominio, "[HML] Garagem")
+
     def setUp(self):
-        self.condominio = criar_condominio("[HML] Condomínio Piloto")
-        self.gestao = criar_pessoa("hml.gestao@exemplo.test", "[HML] Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.local = criar_local(self.condominio, "[HML] Garagem")
         self.client.force_login(self.gestao)
 
         self.provider = StorageDeMentira()

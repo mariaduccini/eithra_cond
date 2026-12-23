@@ -7,7 +7,12 @@ dia. Quem não enxerga o módulo não é avisado de que a tela existe — a resp
 from django.test import TestCase
 from django.urls import reverse
 
-from apps.cadastros.tests.apoio import criar_condominio, entrar_como
+from apps.cadastros.tests.apoio import (
+    criar_condominio,
+    criar_pessoa,
+    criar_vinculo,
+    entrar_como,
+)
 from apps.condominios.constants import Papel
 from apps.governanca.models import TipoContrato
 
@@ -23,8 +28,9 @@ TELAS = (
 class AcessoAsTelasDaGovernancaTests(TestCase):
     """A porta do módulo, papel por papel."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
 
     def test_exige_login(self):
         for nome in TELAS:
@@ -51,10 +57,15 @@ class AcessoAsTelasDaGovernancaTests(TestCase):
 class TiposDaGovernancaTests(TestCase):
     """O catálogo de tipos é de quem responde pelo condomínio."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.url = reverse("governanca:tipos_de_contrato")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.url = reverse("governanca:tipos_de_contrato")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def test_gestao_cadastra_tipo_de_contrato(self):
         resposta = self.client.post(

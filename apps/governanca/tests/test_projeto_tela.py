@@ -9,7 +9,12 @@ from decimal import Decimal
 from django.test import TestCase
 from django.urls import reverse
 
-from apps.cadastros.tests.apoio import criar_condominio, entrar_como
+from apps.cadastros.tests.apoio import (
+    criar_condominio,
+    criar_pessoa,
+    criar_vinculo,
+    entrar_como,
+)
 from apps.condominios.constants import Papel
 from apps.governanca.constants import StatusProjeto, TipoItemProjeto
 from apps.governanca.models import Projeto, ProjetoItem
@@ -95,9 +100,14 @@ class ProjetoTelaTests(TestCase):
 
 
 class ListaDeProjetosTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def test_abertos_primeiro_e_encerrados_apagados(self):
         Projeto.objects.create(condominio=self.condominio, nome="Velho", criado_por=self.gestao, status=StatusProjeto.CONCLUIDO)

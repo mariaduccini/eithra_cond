@@ -58,10 +58,11 @@ def criar_item(ata, **campos) -> ItemAta:
 class ItemDaAtaTests(TestCase):
     """O que o item guarda e as regras que valem ao gravar."""
 
-    def setUp(self):
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Usuário Gestão")
-        self.condominio = criar_condominio("Alpha")
-        self.ata = criar_ata(self.condominio, self.gestao)
+    @classmethod
+    def setUpTestData(cls):
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Usuário Gestão")
+        cls.condominio = criar_condominio("Alpha")
+        cls.ata = criar_ata(cls.condominio, cls.gestao)
 
     def test_cpf_nao_chega_ao_banco(self):
         item = criar_item(
@@ -124,10 +125,11 @@ class ItemDaAtaTests(TestCase):
 class DinheiroTests(TestCase):
     """O cruzamento de uma aprovação financeira com os balanços."""
 
-    def setUp(self):
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Usuário Gestão")
-        self.condominio = criar_condominio("Alpha")
-        self.ata = criar_ata(self.condominio, self.gestao)
+    @classmethod
+    def setUpTestData(cls):
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Usuário Gestão")
+        cls.condominio = criar_condominio("Alpha")
+        cls.ata = criar_ata(cls.condominio, cls.gestao)
 
     def _financeira(self, **campos):
         padrao = {
@@ -230,13 +232,14 @@ class DinheiroTests(TestCase):
 class LigacaoTests(TestCase):
     """Ligar um pagamento a um item e abrir uma demanda a partir dele."""
 
-    def setUp(self):
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Usuário Gestão")
-        self.condominio = criar_condominio("Alpha")
-        self.ata = criar_ata(self.condominio, self.gestao)
+    @classmethod
+    def setUpTestData(cls):
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Usuário Gestão")
+        cls.condominio = criar_condominio("Alpha")
+        cls.ata = criar_ata(cls.condominio, cls.gestao)
         criar_balanco(
-            self.condominio,
-            self.gestao,
+            cls.condominio,
+            cls.gestao,
             date(2026, 6, 1),
             receita=500,
             despesa=1200,
@@ -278,11 +281,14 @@ class LigacaoTests(TestCase):
 class AtasViewTests(TestCase):
     """Quem entra na tela de atas e o que ela mostra."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
+        self.client.force_login(self.gestao)
 
     def _url(self, nome, **kwargs):
         base = reverse(f"governanca:{nome}", kwargs=kwargs)
@@ -342,14 +348,17 @@ class AtasViewTests(TestCase):
 class AssembleiaSecaoTests(TestCase):
     """A seção nova da assembleia mostra o que ficou pendente, sem nomes."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        self.responsavel = criar_pessoa(
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.responsavel = criar_pessoa(
             "responsavel@exemplo.test", "Pessoa Responsável Secreta"
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _url(self):
         return f"{reverse('governanca:assembleia')}?condominio={self.condominio.pk}"

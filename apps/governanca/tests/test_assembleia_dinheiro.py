@@ -9,9 +9,10 @@ from apps.governanca.assembleia_dinheiro import onde_esta_o_dinheiro
 
 
 class OndeEstaODinheiroTests(TestCase):
-    def setUp(self):
-        self.c = criar_condominio("Dinheiro")
-        self.autor = criar_pessoa("autor@exemplo.test", "Usuário Gestão")
+    @classmethod
+    def setUpTestData(cls):
+        cls.c = criar_condominio("Dinheiro")
+        cls.autor = criar_pessoa("autor@exemplo.test", "Usuário Gestão")
 
     def mes(self, competencia, anterior, receitas, despesas, saldos=None):
         dados = {"saldo_anterior": str(anterior), "receitas_total": str(receitas),

@@ -7,7 +7,12 @@ escondido: o tipo do documento, que dá sentido ao registro, segue à vista.
 from django.test import TestCase
 from django.urls import reverse
 
-from apps.cadastros.tests.apoio import criar_condominio, entrar_como
+from apps.cadastros.tests.apoio import (
+    criar_condominio,
+    criar_pessoa,
+    criar_vinculo,
+    entrar_como,
+)
 from apps.condominios.constants import Papel
 
 from . import apoio
@@ -22,9 +27,14 @@ def _formulario(corpo, id_modal):
 class ModalCurtoDeContratoTests(TestCase):
     """Objeto, fornecedor e prazos à vista; o resto fica em Mais detalhes."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def test_novo_contrato_esconde_os_detalhes(self):
         resposta = self.client.get(reverse("governanca:contratos"))
@@ -59,9 +69,14 @@ class ModalCurtoDeContratoTests(TestCase):
 class ModalCurtoDeGarantiaTests(TestCase):
     """Descrição, fornecedor e prazos à vista; a referência e a cobertura escondidas."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def test_nova_garantia_esconde_a_cobertura(self):
         resposta = self.client.get(reverse("governanca:garantias"))
@@ -96,9 +111,14 @@ class ModalCurtoDeGarantiaTests(TestCase):
 class ModalCurtoDeDocumentoTests(TestCase):
     """Título, tipo, emissor e validade à vista; o resto fica em Mais detalhes."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def test_novo_documento_mostra_o_obrigatorio(self):
         resposta = self.client.get(reverse("governanca:documentos"))

@@ -15,7 +15,13 @@ from types import SimpleNamespace
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from apps.cadastros.tests.apoio import criar_condominio, criar_fornecedor, entrar_como
+from apps.cadastros.tests.apoio import (
+    criar_condominio,
+    criar_fornecedor,
+    criar_pessoa,
+    criar_vinculo,
+    entrar_como,
+)
 from apps.condominios.constants import Papel
 from apps.governanca import propostas, services
 from apps.governanca.constants import (
@@ -120,17 +126,20 @@ class LeituraEVerificacaoTests(TestCase):
 class ComparacaoTests(TestCase):
     """As propostas lado a lado: o item parecido cai na mesma linha."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Aurora")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Aurora")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
         projeto = Projeto.objects.create(
-            condominio=self.condominio, nome="Reforma", criado_por=self.gestao
+            condominio=cls.condominio, nome="Reforma", criado_por=cls.gestao
         )
-        self.destino = ProjetoItem.objects.create(
+        cls.destino = ProjetoItem.objects.create(
             projeto=projeto, tipo=TipoItemProjeto.ETAPA, nome="Projeto executivo"
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _proposta(self, nome, itens):
         return PropostaFornecedor.objects.create(
@@ -334,17 +343,20 @@ class EscolherPropostaTests(TestCase):
 class PermissaoDaPropostaTests(TestCase):
     """Quem não acompanha os projetos não vê as propostas."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Aurora")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.projeto = Projeto.objects.create(
+            condominio=cls.condominio, nome="Reforma", criado_por=cls.gestao
+        )
+        cls.item = ProjetoItem.objects.create(
+            projeto=cls.projeto, tipo=TipoItemProjeto.ETAPA, nome="Projeto executivo"
+        )
+
     def setUp(self):
-        self.condominio = criar_condominio("Aurora")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        self.projeto = Projeto.objects.create(
-            condominio=self.condominio, nome="Reforma", criado_por=self.gestao
-        )
-        self.item = ProjetoItem.objects.create(
-            projeto=self.projeto, tipo=TipoItemProjeto.ETAPA, nome="Projeto executivo"
-        )
+        self.client.force_login(self.gestao)
 
     def test_morador_recebe_403(self):
         entrar_como(
@@ -1141,23 +1153,26 @@ class ProjetoDaPropostaTests(TestCase):
     projeto — é recusado, em vez de duplicar a obra.
     """
 
-    def setUp(self):
+    @classmethod
+    def setUpTestData(cls):
         from apps.demandas.services import criar_demanda
 
-        self.condominio = criar_condominio("Aurora")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        self.fornecedor = criar_fornecedor(
-            self.condominio,
+        cls.condominio = criar_condominio("Aurora")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.fornecedor = criar_fornecedor(
+            cls.condominio,
             nome_razao_social="LN Engenharia Ltda.",
             documento="11222333000181",
         )
-        self.demanda = criar_demanda(
-            condominio=self.condominio,
-            criado_por=self.gestao,
+        cls.demanda = criar_demanda(
+            condominio=cls.condominio,
+            criado_por=cls.gestao,
             titulo="Inspeção de fachadas",
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _proposta(self, *, valor="49.449,00", demanda=None):
         texto = (

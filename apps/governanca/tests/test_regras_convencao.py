@@ -19,7 +19,6 @@ from apps.cadastros.tests.apoio import (
     criar_condominio,
     criar_pessoa,
     criar_vinculo,
-    entrar_como,
 )
 from apps.comunidade.models import Pessoa
 from apps.condominios.constants import Papel
@@ -76,15 +75,18 @@ def criar_projeto(condominio, autor, *, valor, classe=ClasseProjeto.MELHORIA, **
 class AlcadaTests(TestCase):
     """Quem aprova cada gasto, a partir do limite da convenção."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.arrecadacao = ARRECADACAO
+        cls.condominio.arrecadacao_ordinaria_mensal = cls.arrecadacao
+        cls.condominio.save()
+        cls.regras = criar_regras(cls.condominio)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        self.arrecadacao = ARRECADACAO
-        self.condominio.arrecadacao_ordinaria_mensal = self.arrecadacao
-        self.condominio.save()
-        self.regras = criar_regras(self.condominio)
+        self.client.force_login(self.gestao)
 
     def test_limite_e_vinte_por_cento_da_arrecadacao(self):
         self.assertEqual(convencao.limite_do_conselho(self.condominio), LIMITE_DO_CONSELHO)
@@ -111,14 +113,17 @@ class AlcadaTests(TestCase):
 class AprovacaoDoProjetoTests(TestCase):
     """O chip de alçada no projeto e o que entra em "Para ratificar"."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.condominio.arrecadacao_ordinaria_mensal = ARRECADACAO
+        cls.condominio.save()
+        cls.regras = criar_regras(cls.condominio)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        self.condominio.arrecadacao_ordinaria_mensal = ARRECADACAO
-        self.condominio.save()
-        self.regras = criar_regras(self.condominio)
+        self.client.force_login(self.gestao)
 
     def test_projeto_acima_do_limite_pede_assembleia(self):
         projeto = criar_projeto(self.condominio, self.gestao, valor=Decimal("2000"))
@@ -151,9 +156,10 @@ class AprovacaoDoProjetoTests(TestCase):
 class ConvocacaoTests(TestCase):
     """O checklist da convocação e o quórum da primeira chamada."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.regras = criar_regras(self.condominio)
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.regras = criar_regras(cls.condominio)
 
     def test_edital_com_quatro_dias_fica_atrasado(self):
         reuniao = date(2026, 7, 10)
@@ -186,13 +192,16 @@ class ConvocacaoTests(TestCase):
 class AptosAVotarTests(TestCase):
     """Quem vota, quem não vota e o que a apresentação nunca mostra."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.regras = criar_regras(cls.condominio)
+        preencher(cls.condominio, cls.gestao, 12, receita=5000, despesa=4000)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        self.regras = criar_regras(self.condominio)
-        preencher(self.condominio, self.gestao, 12, receita=5000, despesa=4000)
+        self.client.force_login(self.gestao)
 
     def test_unidade_em_atraso_nao_vota(self):
         unidade = criar_unidade(self.condominio, "Ap 302", Decimal("0.01"))
@@ -220,12 +229,15 @@ class AptosAVotarTests(TestCase):
 class ProcuracaoTests(TestCase):
     """As procurações que a convenção recusa."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.regras = criar_regras(cls.condominio)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        self.regras = criar_regras(self.condominio)
+        self.client.force_login(self.gestao)
 
     def _url(self):
         return reverse("governanca:registrar_procuracao")
@@ -275,16 +287,19 @@ class ProcuracaoTests(TestCase):
 class EscalaDaOcorrenciaTests(TestCase):
     """A reincidência em doze meses e a cota sobre a qual a multa é calculada."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.condominio.arrecadacao_ordinaria_mensal = Decimal("1000.00")
+        cls.condominio.save()
+        cls.regras = criar_regras(cls.condominio)
+        cls.unidade = criar_unidade(cls.condominio, "Ap 302", Decimal("0.01"))
+        cls.item = ItemDoRegimento.BARULHO_FORA_DE_HORA
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
-        self.condominio.arrecadacao_ordinaria_mensal = Decimal("1000.00")
-        self.condominio.save()
-        self.regras = criar_regras(self.condominio)
-        self.unidade = criar_unidade(self.condominio, "Ap 302", Decimal("0.01"))
-        self.item = ItemDoRegimento.BARULHO_FORA_DE_HORA
+        self.client.force_login(self.gestao)
 
     def _registrar(self, dia):
         OcorrenciaRegimento.objects.create(
@@ -342,20 +357,23 @@ class EscalaDaOcorrenciaTests(TestCase):
 class OcorrenciaDoMoradorTests(TestCase):
     """O morador nunca vê a ocorrência de outra unidade."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.morador = entrar_como(
-            self.client, Papel.MORADOR, self.condominio, email="morador@exemplo.test"
-        )
-        unidade = criar_unidade(self.condominio, "Ap 101", Decimal("0.01"))
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.morador = criar_pessoa("morador@exemplo.test", Papel.MORADOR)
+        criar_vinculo(cls.morador, cls.condominio, papel=Papel.MORADOR)
+        unidade = criar_unidade(cls.condominio, "Ap 101", Decimal("0.01"))
         OcorrenciaRegimento.objects.create(
-            condominio=self.condominio,
+            condominio=cls.condominio,
             unidade=unidade,
             data=date(2026, 1, 10),
             item=ItemDoRegimento.BARULHO_FORA_DE_HORA,
             descricao="Festa fora de hora no 101",
-            registrada_por=self.morador,
+            registrada_por=cls.morador,
         )
+
+    def setUp(self):
+        self.client.force_login(self.morador)
 
     def test_morador_nao_alcanca_a_tela_de_ocorrencias(self):
         resposta = self.client.get(
@@ -368,12 +386,13 @@ class OcorrenciaDoMoradorTests(TestCase):
 class PortariaOcorrenciaTests(TestCase):
     """A portaria sugere a ocorrência do regimento — e não registra sozinha."""
 
-    def setUp(self):
+    @classmethod
+    def setUpTestData(cls):
         from apps.portaria.views import _oferta_de_ocorrencia_regimento
 
-        self.oferta = _oferta_de_ocorrencia_regimento
-        self.condominio = criar_condominio("Alpha")
-        self.regras = criar_regras(self.condominio)
+        cls.oferta = _oferta_de_ocorrencia_regimento
+        cls.condominio = criar_condominio("Alpha")
+        cls.regras = criar_regras(cls.condominio)
 
     def test_mudanca_fora_do_horario_oferece_a_ocorrencia(self):
         sugestao = self.oferta(

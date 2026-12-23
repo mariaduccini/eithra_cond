@@ -13,6 +13,8 @@ from apps.cadastros.tests.apoio import (
     criar_condominio,
     criar_equipamento,
     criar_local,
+    criar_pessoa,
+    criar_vinculo,
     entrar_como,
 )
 from apps.condominios.constants import Papel
@@ -73,10 +75,15 @@ def _pdf_com_texto(texto: str) -> bytes:
 class BaseDoAcervo(TestCase):
     """O condomínio, o prédio e a gestão logada."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.url_documentos = reverse("governanca:documentos")
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
-        self.url_documentos = reverse("governanca:documentos")
+        self.client.force_login(self.gestao)
 
     def _prancha(self, titulo, disciplina=DisciplinaTecnica.INCENDIO, **campos):
         dados = {"titulo": titulo, "disciplina": disciplina}

@@ -27,16 +27,19 @@ from apps.demandas.tests.apoio import (
 class ModalDeEvidenciaTests(TestCase):
     """A janela de evidência de uma demanda comum, aberta pela gestão."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.client.force_login(self.gestao)
-        self.demanda = criar_demanda(
-            condominio=self.condominio,
-            criado_por=self.gestao,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.demanda = criar_demanda(
+            condominio=cls.condominio,
+            criado_por=cls.gestao,
             titulo="Elevador parado no oitavo andar",
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     # -- atalhos ---------------------------------------------------------------
 

@@ -42,14 +42,17 @@ NOME_DO_RESPONSAVEL = "Fernanda Gestora"
 class AcompanhamentoDoMoradorTests(TestCase):
     """A demanda comum, vista e respondida pelo morador que a pediu."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", NOME_DO_RESPONSAVEL)
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.local = criar_local(self.condominio, "Casa de máquinas")
-        self.morador = criar_pessoa_da_comunidade(
-            self.condominio, nome="Joana Moradora"
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", NOME_DO_RESPONSAVEL)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.local = criar_local(cls.condominio, "Casa de máquinas")
+        cls.morador = criar_pessoa_da_comunidade(
+            cls.condominio, nome="Joana Moradora"
         )
+
+    def setUp(self):
         self.demanda = criar_demanda(
             condominio=self.condominio,
             criado_por=self.gestao,
@@ -169,10 +172,13 @@ class AcompanhamentoDoMoradorTests(TestCase):
 class AvisoAoMoradorPeloWhatsAppTests(TestCase):
     """O ícone de WhatsApp que a gestão usa para falar com quem pediu."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", NOME_DO_RESPONSAVEL)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", NOME_DO_RESPONSAVEL)
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
         self.morador = criar_pessoa_da_comunidade(
             self.condominio, nome="Joana Moradora"
@@ -251,21 +257,24 @@ class AvisoAoMoradorPeloWhatsAppTests(TestCase):
 class RetornoDosMoradoresNoPainelTests(TestCase):
     """O bloco do painel que reúne o que os moradores responderam."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", NOME_DO_RESPONSAVEL)
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.client.force_login(self.gestao)
-        self.morador = criar_pessoa_da_comunidade(
-            self.condominio, nome="Joana Moradora"
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", NOME_DO_RESPONSAVEL)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.morador = criar_pessoa_da_comunidade(
+            cls.condominio, nome="Joana Moradora"
         )
-        self.demanda = criar_demanda(
-            condominio=self.condominio,
-            criado_por=self.gestao,
+        cls.demanda = criar_demanda(
+            condominio=cls.condominio,
+            criado_por=cls.gestao,
             titulo=TITULO,
             descricao="Vazamento visível junto da base da bomba.",
-            solicitante=self.morador,
+            solicitante=cls.morador,
         )
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def test_o_painel_mostra_o_que_nao_foi_resolvido(self):
         AcompanhamentoMorador.objects.create(

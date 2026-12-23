@@ -12,6 +12,11 @@
     Sem argumentos, roda a suite completa. Com argumentos, roda apenas os
     rotulos informados.
 
+    Os argumentos sao repassados como estao ao "manage.py test", entao as
+    opcoes do Django valem aqui. "--parallel" roda a suite em varios processos,
+    cada um com uma copia do banco de teste. Foi conferido no Windows com o
+    PostgreSQL local e "--keepdb"; sem --parallel tudo roda em um processo so.
+
     Nenhuma senha vive aqui. A credencial fica apenas em ".env.local", que nao
     e versionado. A conferencia le somente HOST, NAME e USER.
 
@@ -23,6 +28,9 @@
 
 .EXAMPLE
     .\test-local.ps1 apps.condominios apps.governanca
+
+.EXAMPLE
+    .\test-local.ps1 --parallel apps.demandas
 #>
 $ErrorActionPreference = 'Stop'
 

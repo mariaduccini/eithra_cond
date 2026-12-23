@@ -14,6 +14,7 @@ from apps.cadastros.tests.apoio import (
     criar_condominio,
     criar_fornecedor,
     criar_pessoa,
+    criar_vinculo,
     entrar_como,
 )
 from apps.condominios.constants import Papel
@@ -46,13 +47,18 @@ from apps.governanca.tests.apoio import criar_contrato as contrato_de_teste
 class ContratosNaTelaTests(TestCase):
     """O registro do contrato e os objetos que ele cobre."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.url = reverse("governanca:contratos")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.equipamento = criar_equipamento_do(cls.condominio, cls.gestao)
+        cls.local = criar_local_do(cls.condominio, cls.gestao)
+        cls.tipo = criar_tipo_contrato(cls.condominio)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.url = reverse("governanca:contratos")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
-        self.equipamento = criar_equipamento_do(self.condominio, self.gestao)
-        self.local = criar_local_do(self.condominio, self.gestao)
-        self.tipo = criar_tipo_contrato(self.condominio)
+        self.client.force_login(self.gestao)
 
     def _dados(self, **campos):
         fornecedor = criar_fornecedor(
@@ -170,11 +176,16 @@ class GridDeContratosTests(TestCase):
     passa a acompanhar o objeto quando existe.
     """
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.url = reverse("governanca:contratos")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.tipo = criar_tipo_contrato(cls.condominio, nome="Manutenção preventiva")
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.url = reverse("governanca:contratos")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
-        self.tipo = criar_tipo_contrato(self.condominio, nome="Manutenção preventiva")
+        self.client.force_login(self.gestao)
 
     def _na_lista(self, **campos):
         contrato = contrato_de_teste(self.condominio, self.gestao, **campos)
@@ -275,10 +286,15 @@ class ModalDeContratoTests(TestCase):
     o Bootstrap não limita a altura do corpo e o botão de salvar sai da tela.
     """
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.url = reverse("governanca:contratos")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.url = reverse("governanca:contratos")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def test_o_formulario_e_o_proprio_conteudo_do_modal(self):
         achatado = _achatado(self.client.get(self.url))
@@ -319,9 +335,14 @@ class ModalDeContratoTests(TestCase):
 class VigenciaDoContratoTests(TestCase):
     """A situação do contrato é lida do prazo: nada é guardado como estado."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
+        self.client.force_login(self.gestao)
 
     def _contrato(self, **campos):
         return contrato_de_teste(self.condominio, self.gestao, **campos)
@@ -359,10 +380,15 @@ class VigenciaDoContratoTests(TestCase):
 class ServicoDeContratoTests(TestCase):
     """O domínio recusa o que atravessa a fronteira do condomínio."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.fornecedor = contrato_de_teste(cls.condominio, cls.gestao).fornecedor
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
-        self.fornecedor = contrato_de_teste(self.condominio, self.gestao).fornecedor
+        self.client.force_login(self.gestao)
 
     def test_local_de_outro_condominio_e_recusado_no_servico(self):
         alheio = criar_local_do(criar_condominio("Beta"), self.gestao)
@@ -388,21 +414,22 @@ class ContratoHistoricoImportadoTests(TestCase):
     proveniência — e o cadastro comum continua exigindo quem o fez.
     """
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao.carga@exemplo.test", "Gestão da carga")
-        self.fornecedor = criar_fornecedor(self.condominio, criado_por=self.gestao)
-        self.lote = LoteImportacaoHistorica.objects.create(
-            condominio=self.condominio,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao.carga@exemplo.test", "Gestão da carga")
+        cls.fornecedor = criar_fornecedor(cls.condominio, criado_por=cls.gestao)
+        cls.lote = LoteImportacaoHistorica.objects.create(
+            condominio=cls.condominio,
             origem=OrigemImportacaoHistorica.DRIVE,
             nome_original="Contratos do condomínio.xlsx",
-            criado_por=self.gestao,
+            criado_por=cls.gestao,
         )
-        self.item, _ = ItemImportacaoHistorica.objects.registrar_item(
-            lote=self.lote,
+        cls.item, _ = ItemImportacaoHistorica.objects.registrar_item(
+            lote=cls.lote,
             identificador_externo="contrato-elevadores-2019",
             file_id="arquivo-001",
-            criado_por=self.gestao,
+            criado_por=cls.gestao,
         )
 
     def _dados(self, **campos):

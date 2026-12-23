@@ -21,8 +21,9 @@ from apps.demandas.tests.apoio import criar_condominio, criar_pessoa, criar_vinc
 class VisibilidadeTests(TestCase):
     """Quem enxerga o módulo e em qual condomínio."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
 
     def _com_papel(self, papel, email):
         pessoa = criar_pessoa(email, papel)
@@ -59,8 +60,9 @@ class VisibilidadeTests(TestCase):
 class CriacaoTests(TestCase):
     """Quem pode registrar demanda (§14)."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
 
     def _pode_criar(self, papel, email):
         pessoa = criar_pessoa(email, papel)
@@ -96,10 +98,11 @@ class CriacaoTests(TestCase):
 class EdicaoTests(TestCase):
     """Editar o conteúdo é responder pelo condomínio (§14, §15)."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
-        self.demanda = Demanda.objects.create(
-            condominio=self.condominio,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.demanda = Demanda.objects.create(
+            condominio=cls.condominio,
             titulo="Demanda",
             criado_por=criar_pessoa("criador@exemplo.test", "Criador"),
         )
@@ -182,8 +185,9 @@ class StatusPermitidosTests(TestCase):
 class ResponsaveisElegiveisTests(TestCase):
     """O responsável precisa poder acompanhar a demanda que assume (§7)."""
 
-    def setUp(self):
-        self.condominio = criar_condominio()
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
 
     def test_traz_quem_enxerga_o_modulo(self):
         sindica = criar_pessoa("s@exemplo.test", "Síndica")

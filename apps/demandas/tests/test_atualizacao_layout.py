@@ -29,10 +29,13 @@ RELATO = "O elevador voltou a operar depois da troca do cabo de tração."
 class ModalDeAtualizacaoTests(TestCase):
     """A janela de atualização de uma demanda comum, aberta pela gestão."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
         self.demanda = criar_demanda(
             condominio=self.condominio,
@@ -270,18 +273,21 @@ class AtualizacaoVaziaTests(TestCase):
     página fica atrás do modal, e quem registra não a veria.
     """
 
-    def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
-        self.client.force_login(self.gestao)
-        self.demanda = criar_demanda(
-            condominio=self.condominio,
-            criado_por=self.gestao,
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Fernanda")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.demanda = criar_demanda(
+            condominio=cls.condominio,
+            criado_por=cls.gestao,
             titulo="Elevador parado no oitavo andar",
         )
-        self.destino = reverse("demandas:atualizar", args=[self.demanda.pk])
-        self.aviso = "Conte o que aconteceu, anexe uma prova ou mude a situação."
+        cls.destino = reverse("demandas:atualizar", args=[cls.demanda.pk])
+        cls.aviso = "Conte o que aconteceu, anexe uma prova ou mude a situação."
+
+    def setUp(self):
+        self.client.force_login(self.gestao)
 
     def _janela(self, resposta):
         html = resposta.content.decode()

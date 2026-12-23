@@ -64,10 +64,13 @@ def recado(conteudo=b"RIFF....WEBM", nome="relato.webm", tipo="audio/webm"):
 class RotinaPorAudioTests(TestCase):
     """A porta de áudio das Rotinas e quem pode passar por ela."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     def _ditar(self, **extra):
@@ -147,10 +150,13 @@ class RotinaPorAudioTests(TestCase):
 class TelaDaRotinaTests(TestCase):
     """O microfone da lista aponta para a porta de áudio das Rotinas."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     @override_settings(**CONFIGURADO)

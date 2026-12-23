@@ -107,10 +107,13 @@ class SaudacaoNoRelatoTests(SimpleTestCase):
 class FluxoDeVozTests(TestCase):
     """§1: a fala válida leva às Informações; a que não basta fica na Descrição."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     def _ditar(self, arquivo=None, **extra):
@@ -179,10 +182,13 @@ class FluxoDeVozTests(TestCase):
 class PipelineUnicoTests(TestCase):
     """§2: texto digitado e texto transcrito seguem o mesmo caminho."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     def _relatar(self, relato):
@@ -247,10 +253,13 @@ class PipelineUnicoTests(TestCase):
 class ClassificacaoAutomaticaTests(TestCase):
     """§3 e §5: o EITHRA propõe a classificação; a pessoa confere, não classifica."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     def _descricao(self, relato, **extra):
@@ -326,10 +335,13 @@ class ClassificacaoAutomaticaTests(TestCase):
 class PrioridadeEscolhidaPeloUsuarioTests(TestCase):
     """§1 e §4: o peso chega do motor; a correção humana prevalece."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     def _registrar(self, relato, **extra):
@@ -372,12 +384,15 @@ class PrazoNaoAutomaticoTests(TestCase):
     a configuração preenchida.
     """
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.hoje = timezone.localdate()
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
-        self.hoje = timezone.localdate()
 
     def _descricao(self, relato, **extra):
         dados = {
@@ -443,10 +458,13 @@ class PrazoNaoAutomaticoTests(TestCase):
 class CorrecaoHumanaTests(TestCase):
     """§11: a correção da pessoa vale para aquela demanda — e não vira regra."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     def _registrar(self, relato, **extra):
@@ -485,10 +503,13 @@ class CorrecaoHumanaTests(TestCase):
 class NaoInventaTests(TestCase):
     """§4 e §13: o que não está no cadastro não é inventado."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Gestão")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     def test_o_equipamento_incerto_nao_e_inventado(self):
@@ -530,10 +551,13 @@ class SinteseDaEtapaDeInformacoesTests(TestCase):
 
     LAMPADA = "Uma das lâmpadas da Garagem G2 está queimada."
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao@exemplo.test", "Maria Fernanda Duccini")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = criar_pessoa("gestao@exemplo.test", "Maria Fernanda Duccini")
-        criar_vinculo(self.gestao, self.condominio, papel=Papel.SINDICA)
         self.client.force_login(self.gestao)
 
     def _descricao(self, relato, **extra):

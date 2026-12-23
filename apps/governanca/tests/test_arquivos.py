@@ -12,7 +12,12 @@ from django.test import TestCase
 from django.urls import reverse
 
 from apps.balancos.tests.apoio import StorageDeMentira
-from apps.cadastros.tests.apoio import criar_condominio, entrar_como
+from apps.cadastros.tests.apoio import (
+    criar_condominio,
+    criar_pessoa,
+    criar_vinculo,
+    entrar_como,
+)
 from apps.condominios.constants import Papel
 from apps.core.storage import ErroDeStorage
 from apps.governanca.models import ArquivoDocumento
@@ -35,10 +40,15 @@ def arquivo_png(nome="certificado.png") -> SimpleUploadedFile:
 class BaseDeArquivos(TestCase):
     """Uma gestão com um documento, e um armazenamento de mentira no lugar."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("pessoa@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.documento = criar_documento(cls.condominio, cls.gestao)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.gestao = entrar_como(self.client, Papel.SINDICA, self.condominio)
-        self.documento = criar_documento(self.condominio, self.gestao)
+        self.client.force_login(self.gestao)
         self.provider = StorageDeMentira("bucket-documentos")
 
         patcher = patch(

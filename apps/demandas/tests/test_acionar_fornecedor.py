@@ -41,16 +41,19 @@ RELATO_EMERGENCIA = "Elevador parou no 7º, pessoa presa"
 class BaseDoAcionamento(TestCase):
     """Um condomínio com gestão, portaria, operação e um morador."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.sindica = criar_pessoa("sindica@exemplo.test", "Síndica")
+        criar_vinculo(cls.sindica, cls.condominio, papel=Papel.SINDICA)
+        cls.porteiro = criar_pessoa("portaria@exemplo.test", "Portaria")
+        criar_vinculo(cls.porteiro, cls.condominio, papel=Papel.PORTEIRO)
+        cls.operacional = criar_pessoa("operacao@exemplo.test", "Operação")
+        criar_vinculo(cls.operacional, cls.condominio, papel=Papel.OPERACIONAL)
+        cls.morador = criar_pessoa("morador@exemplo.test", "Moradora")
+        criar_vinculo(cls.morador, cls.condominio, papel=Papel.MORADOR)
+
     def setUp(self):
-        self.condominio = criar_condominio("Alpha")
-        self.sindica = criar_pessoa("sindica@exemplo.test", "Síndica")
-        criar_vinculo(self.sindica, self.condominio, papel=Papel.SINDICA)
-        self.porteiro = criar_pessoa("portaria@exemplo.test", "Portaria")
-        criar_vinculo(self.porteiro, self.condominio, papel=Papel.PORTEIRO)
-        self.operacional = criar_pessoa("operacao@exemplo.test", "Operação")
-        criar_vinculo(self.operacional, self.condominio, papel=Papel.OPERACIONAL)
-        self.morador = criar_pessoa("morador@exemplo.test", "Moradora")
-        criar_vinculo(self.morador, self.condominio, papel=Papel.MORADOR)
         self.client.force_login(self.sindica)
 
     def _fornecedor(self, nome_fantasia, **campos):

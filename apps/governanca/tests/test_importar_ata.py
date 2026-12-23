@@ -18,7 +18,12 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from apps.cadastros.tests.apoio import criar_condominio, entrar_como
+from apps.cadastros.tests.apoio import (
+    criar_condominio,
+    criar_pessoa,
+    criar_vinculo,
+    entrar_como,
+)
 from apps.condominios.constants import Papel
 from apps.core.tests.apoio import StorageDeMentira, pdf
 from apps.governanca import importacao, services
@@ -115,11 +120,14 @@ class IALocalTests(TestCase):
 class GravacaoDaImportacaoTests(TestCase):
     """Gravar usa os serviços de sempre e fecha o rascunho."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Aurora")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Aurora")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
+        self.client.force_login(self.gestao)
 
     def _dados(self, **campos):
         padrao = {"tipo": TipoAta.AGO, "data": date(2026, 6, 10), "assunto": "Reforma"}
@@ -245,11 +253,14 @@ class GravacaoDaImportacaoTests(TestCase):
 class ImportarPelaTelaTests(TestCase):
     """A importação pela tela: o arquivo entra, o rascunho nasce para conferir."""
 
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Aurora")
+        cls.gestao = criar_pessoa("sindica@exemplo.test", Papel.SINDICA)
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+
     def setUp(self):
-        self.condominio = criar_condominio("Aurora")
-        self.gestao = entrar_como(
-            self.client, Papel.SINDICA, self.condominio, email="sindica@exemplo.test"
-        )
+        self.client.force_login(self.gestao)
         self.provider = StorageDeMentira("bucket-documentos")
         patcher = patch(
             "apps.governanca.arquivos.obter_provider", return_value=self.provider
@@ -272,8 +283,9 @@ class ImportarPelaTelaTests(TestCase):
 class PermissaoDaImportacaoTests(TestCase):
     """Só quem responde pelo condomínio importa; a supervisão lê, não grava."""
 
-    def setUp(self):
-        self.condominio = criar_condominio("Aurora")
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Aurora")
 
     def test_morador_recebe_403(self):
         entrar_como(
