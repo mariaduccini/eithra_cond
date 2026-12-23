@@ -3,13 +3,14 @@
 
 {% comment %}
   "Pergunte ao prédio": a síndica pergunta em voz ou texto e a resposta vem das
-  consultas do próprio sistema — nunca da cabeça da IA. A IA local só escolhe
-  qual consulta roda; quem responde é o Eithra, com os números das fontes, e
-  cada resposta traz o link de onde ela veio.
+  contas, das atas e das manutenções do condomínio — nunca da cabeça da IA. A
+  IA local só entende a pergunta e escolhe onde procurar; quem busca, soma e
+  data é o código (``apps.core.pergunte.servico``). Cada resposta traz as fontes
+  numeradas com o link de onde ela saiu.
 
-  A tela não calcula nada: recebe a resposta já montada por ``apps.core.pergunte``
-  e apenas a apresenta. O histórico das últimas perguntas é da própria pessoa e
-  vive na sessão — não há resposta guardada aqui.
+  A tela não calcula nada: recebe a resposta já montada e apenas a apresenta.
+  As últimas perguntas da própria pessoa vêm de ``PerguntaFeita`` e servem para
+  repetir com um toque; a resposta nunca é guardada.
 {% endcomment %}
 
 {% block title %}Pergunte ao prédio · Eithra{% endblock %}
@@ -28,8 +29,13 @@
   </header>
 
   <div class="eithra-pergunte-barra" data-eithra-campo-voz>
-    <form method="get" action="{% url 'core:pergunte' %}" class="eithra-pergunte-form" role="search">
-      <i class="bx bx-search eithra-pergunte-icone" aria-hidden="true"></i>
+    <form
+      method="get"
+      action="{% url 'core:pergunte' %}"
+      class="eithra-pergunte-form"
+      role="search"
+      data-eithra-processando="Lendo…">
+      <i class="bx bx-conversation eithra-pergunte-icone" aria-hidden="true"></i>
       <label class="visually-hidden" for="pergunta">Sua pergunta</label>
       <input
         type="search"
@@ -37,7 +43,7 @@
         name="q"
         class="form-control"
         value="{{ termo }}"
-        placeholder="Ex.: quanto gastamos com a piscina em 2025?"
+        placeholder="Pergunte sobre o prédio..."
         autocomplete="off">
       {% if condominio_atual %}
         <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
@@ -77,24 +83,42 @@
         <i class="bx bx-message-square-dots" aria-hidden="true"></i>
         <p class="mb-0">{{ resultado.resposta }}</p>
       </div>
+
       {% if resultado.fontes %}
         <div class="eithra-pergunte-fontes">
-          <span class="eithra-pergunte-fontes-rotulo">De onde saiu:</span>
+          <span class="eithra-pergunte-fontes-rotulo">Fontes</span>
           <ul class="eithra-pergunte-fontes-lista">
             {% for fonte in resultado.fontes %}
               <li>
                 <a href="{{ fonte.url }}">
-                  <i class="bx bx-link-external" aria-hidden="true"></i>{{ fonte.texto }}
+                  <i class="bx bx-link-external" aria-hidden="true"></i>[{{ fonte.numero }}] {{ fonte.texto }}
                 </a>
               </li>
             {% endfor %}
           </ul>
         </div>
       {% endif %}
-      {% if resultado.niveis %}
-        <a class="eithra-predio-ver" href="{% url 'core:predio' %}?pergunta={{ termo|urlencode }}{% if condominio_atual %}&amp;condominio={{ condominio_atual.pk }}{% endif %}">
-          <i class="bx bx-map" aria-hidden="true"></i> Ver no prédio
-        </a>
+
+      {% comment %}No plano B a IA não escreveu a resposta: a tela mostra as
+      fontes agrupadas por tipo, com o resumo que o código já calculou.{% endcomment %}
+      {% if resultado.plano_b and resultado.grupos %}
+        <div class="eithra-pergunte-grupos">
+          <span class="eithra-pergunte-fontes-rotulo">O que encontrei</span>
+          {% for grupo in resultado.grupos %}
+            <div class="eithra-pergunte-grupo">
+              <p class="eithra-pergunte-grupo-titulo">{{ grupo.titulo }} — {{ grupo.resumo }}</p>
+              <ul class="eithra-pergunte-fontes-lista">
+                {% for item in grupo.itens %}
+                  <li>
+                    <a href="{{ item.url }}">
+                      <i class="bx bx-link-external" aria-hidden="true"></i>{{ item.texto }}
+                    </a>
+                  </li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endfor %}
+        </div>
       {% endif %}
     </section>
   {% elif not termo %}
@@ -113,22 +137,23 @@
   {% endif %}
 
   {% if historico %}
-    <section class="eithra-cartao eithra-pergunte-historico">
-      <div class="eithra-cartao-cabecalho">
+    <details class="eithra-cartao eithra-pergunte-historico">
+      <summary class="eithra-pergunte-historico-resumo">
         <i class="bx bx-history" aria-hidden="true"></i>
-        <h2 class="eithra-cartao-titulo">Suas últimas perguntas</h2>
-      </div>
+        <span>Suas últimas perguntas</span>
+        <i class="bx bx-chevron-down eithra-pergunte-historico-seta" aria-hidden="true"></i>
+      </summary>
       <ul class="eithra-pergunte-historico-lista">
         {% for item in historico %}
           <li>
             <a href="{% url 'core:pergunte' %}?q={{ item.pergunta|urlencode }}{% if condominio_atual %}&amp;condominio={{ condominio_atual.pk }}{% endif %}">
               <span class="eithra-pergunte-historico-texto">{{ item.pergunta }}</span>
-              <span class="eithra-pergunte-historico-quando">{{ item.quando }}</span>
+              <span class="eithra-pergunte-historico-quando">{{ item.criado_em|date:"d/m/Y H:i" }}</span>
             </a>
           </li>
         {% endfor %}
       </ul>
-    </section>
+    </details>
   {% endif %}
 {% endblock %}
 

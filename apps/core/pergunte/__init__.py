@@ -66,8 +66,18 @@ PAPEIS_DA_PERGUNTA = frozenset(
 
 
 def pode_perguntar(user) -> bool:
-    """Diz se a pessoa responde por algum condomínio e pode usar as perguntas."""
-    return condominios_com_papel(user, PAPEIS_DA_PERGUNTA).exists()
+    """Diz se a pessoa responde por algum condomínio e pode usar as perguntas.
+
+    O menu e o ícone do topo fazem a mesma pergunta na mesma requisição, e ela
+    custa uma consulta: a resposta fica presa à pessoa, para não se repetir.
+    """
+    if user is None:
+        return False
+    marca = getattr(user, "_pode_perguntar", None)
+    if marca is None:
+        marca = condominios_com_papel(user, PAPEIS_DA_PERGUNTA).exists()
+        user._pode_perguntar = marca
+    return marca
 
 
 # Quantas fontes cada resposta mostra, no máximo: a resposta é curta e a lista

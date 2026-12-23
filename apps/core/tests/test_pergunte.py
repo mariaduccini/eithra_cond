@@ -1,12 +1,15 @@
-"""Testes de "Pergunte ao prédio": a IA escolhe a consulta, o sistema responde.
+"""Testes de "Pergunte ao prédio": a IA escolhe o caminho, o sistema responde.
 
 A IA é simulada de propósito — o que estes testes travam é o contrato entre a
-escolha da IA e o catálogo do sistema, não a qualidade generativa do modelo:
-cada consulta recebe os parâmetros certos, o que está fora do catálogo é
-recusado, a resposta só cita números que a consulta encontrou e quem não
-responde pelo condomínio não entra. Nenhuma chamada real à IA acontece aqui.
+escolha da IA e as ferramentas do sistema, não a qualidade generativa do modelo:
+cada ferramenta acha por palavra sem acento e soma sozinha, o que está fora do
+catálogo é ignorado, JSON inválido ou tempo esgotado caem no plano B, a resposta
+sem resultado diz "Não encontrei", nada de outro condomínio aparece e o único
+registro gravado é ``PerguntaFeita``. Nenhuma chamada real à IA acontece aqui.
 """
+import time
 from datetime import date
+from decimal import Decimal
 from unittest import mock
 
 from django.test import TestCase
@@ -18,16 +21,21 @@ from apps.balancos.tests.apoio import (
     criar_balanco_confirmado,
     linha_de_despesa,
 )
+from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
 from apps.condominios.constants import Papel
 from apps.core import pergunte
+from apps.core.models import PerguntaFeita
+from apps.core.pergunte import ferramentas, servico
 from apps.demandas.models import Demanda
 from apps.demandas.tests.apoio import (
     criar_condominio,
     criar_pessoa,
     criar_vinculo,
 )
+from apps.estoque.constants import DestinoDoItem, StatusCompra
+from apps.estoque.models import Compra, ItemCompra
 from apps.governanca.constants import TipoAta, TipoItemAta
-from apps.governanca.models import Ata, ItemAta
+from apps.governanca.models import Ata, ContratoFornecedor, ItemAta
 from apps.manutencoes.constants import StatusManutencao
 from apps.manutencoes.models import Manutencao
 
@@ -244,16 +252,32 @@ class TelaTests(TestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertContains(resposta, "Pergunte ao prédio")
 
-    def test_pergunta_entra_no_historico_da_sessao(self):
+    def test_pergunta_fica_guardada_para_repetir(self):
         self.client.force_login(self.sindica)
-        with simulando("caixa_em", mes="2026-10"):
+        with mock.patch("apps.core.pergunte.servico._pedir_plano", return_value=None):
             resposta = self.client.get(
                 reverse("core:pergunte"), {"q": "qual o caixa de outubro?"}
             )
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(PerguntaFeita.objects.count(), 1)
         self.assertEqual(
             resposta.context["historico"][0]["pergunta"], "qual o caixa de outubro?"
         )
-        self.assertEqual(resposta.context["historico"][0]["funcao"], "caixa_em")
+
+    def test_nada_alem_da_pergunta_e_gravado(self):
+        Compra.objects.create(
+            condominio=self.condominio,
+            data_compra=date(2026, 4, 1),
+            status=StatusCompra.CONFIRMADA,
+            confirmada_em=timezone.now(),
+            observacao="Material de limpeza",
+        )
+        compras_antes = Compra.objects.count()
+        self.client.force_login(self.sindica)
+        with mock.patch("apps.core.pergunte.servico._pedir_plano", return_value=None):
+            self.client.get(reverse("core:pergunte"), {"q": "material de limpeza"})
+        self.assertEqual(Compra.objects.count(), compras_antes)
+        self.assertEqual(PerguntaFeita.objects.count(), 1)
 
     def test_o_icone_do_topo_so_aparece_para_quem_responde(self):
         self.client.force_login(self.sindica)
@@ -265,3 +289,318 @@ class TelaTests(TestCase):
         self.client.force_login(morador)
         sem_acesso = self.client.get(reverse("core:home"))
         self.assertNotContains(sem_acesso, reverse("core:pergunte"))
+
+
+class FerramentasTests(TestCase):
+    """Cada ferramenta procura sem acento, por sinônimo, e soma sozinha."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.usuario = criar_pessoa("sindica@exemplo.test", "Síndica")
+        criar_vinculo(cls.usuario, cls.condominio, papel=Papel.SINDICA)
+
+    def test_compras_acham_por_palavra_sem_acento_e_somam(self):
+        compra = Compra.objects.create(
+            condominio=self.condominio,
+            data_compra=date(2026, 4, 1),
+            status=StatusCompra.CONFIRMADA,
+            confirmada_em=timezone.now(),
+            observacao="Reposição de material",
+        )
+        ItemCompra.objects.create(
+            compra=compra,
+            descricao="Água sanitária",
+            quantidade=Decimal("2"),
+            valor_unitario=Decimal("10.00"),
+            destino=DestinoDoItem.USO_IMEDIATO,
+            quantidade_uso_imediato=Decimal("2"),
+        )
+        resultado = ferramentas.compras(self.condominio, texto="reposicao")
+        self.assertEqual(resultado["achados"], 1)
+        self.assertIn("R$ 20,00", resultado["resumo"])
+        self.assertEqual(
+            resultado["itens"][0]["url"],
+            reverse("compras:detalhe", kwargs={"pk": compra.pk}),
+        )
+
+    def test_sinonimo_limpeza_alcanca_saco_de_lixo(self):
+        compra = Compra.objects.create(
+            condominio=self.condominio,
+            data_compra=date(2026, 4, 2),
+            status=StatusCompra.CONFIRMADA,
+            confirmada_em=timezone.now(),
+        )
+        ItemCompra.objects.create(
+            compra=compra,
+            descricao="Saco de lixo 100L",
+            quantidade=Decimal("3"),
+            valor_unitario=Decimal("5.00"),
+            destino=DestinoDoItem.USO_IMEDIATO,
+            quantidade_uso_imediato=Decimal("3"),
+        )
+        resultado = ferramentas.compras(self.condominio, texto="limpeza")
+        self.assertEqual(resultado["achados"], 1)
+        self.assertIn("R$ 15,00", resultado["resumo"])
+
+    def test_pagamentos_somam_despesas_do_balancete(self):
+        criar_balanco_confirmado(
+            self.condominio,
+            self.usuario,
+            linha_de_despesa("Pintura da fachada", "900.00", fornecedor="Atlas"),
+            linha_de_despesa("Troca de lâmpada", "100.00"),
+            competencia=COMPETENCIA_PADRAO,
+        )
+        resultado = ferramentas.pagamentos_balancete(self.condominio, texto="fachada")
+        self.assertEqual(resultado["achados"], 1)
+        self.assertIn("R$ 900,00", resultado["resumo"])
+
+    def test_saldo_balancete_traz_receitas_despesas_e_saldo(self):
+        balanco = criar_balanco_confirmado(
+            self.condominio, self.usuario, competencia=COMPETENCIA_PADRAO
+        )
+        dados = balanco.dados_validados
+        dados["saldo_anterior"] = "200.00"
+        balanco.dados_validados = dados
+        balanco.save(update_fields=["dados_validados"])
+        resultado = ferramentas.saldo_balancete(self.condominio, competencia="2026-10")
+        self.assertEqual(resultado["achados"], 1)
+        self.assertIn("R$ 1.000,00", resultado["resumo"])
+        self.assertIn("saldo final R$ 600,00", resultado["resumo"])
+
+    def test_atas_acham_item_por_assunto(self):
+        ata = Ata.objects.create(
+            condominio=self.condominio,
+            tipo=TipoAta.AGE,
+            data=date(2026, 3, 10),
+            assunto="Fachada",
+            criado_por=self.usuario,
+        )
+        ItemAta.objects.create(
+            ata=ata,
+            numero=1,
+            tipo=TipoItemAta.DECISAO,
+            resumo="Aprovar o reparo da fachada",
+        )
+        resultado = ferramentas.atas(self.condominio, texto="fachada")
+        self.assertEqual(resultado["achados"], 1)
+        self.assertIn("fachada", resultado["itens"][0]["texto"])
+        self.assertEqual(
+            resultado["itens"][0]["url"],
+            reverse("governanca:conferir_ata", kwargs={"pk": ata.pk}),
+        )
+
+    def test_predio_acha_por_palavra_sem_acento(self):
+        LocalOperacional.objects.create(
+            condominio=self.condominio, nome="Portão principal"
+        )
+        resultado = ferramentas.predio(self.condominio, texto="portao")
+        self.assertEqual(resultado["achados"], 1)
+
+    def test_predio_conta_os_equipamentos_por_local(self):
+        local = LocalOperacional.objects.create(
+            condominio=self.condominio, nome="Casa de bombas"
+        )
+        Equipamento.objects.create(
+            condominio=self.condominio,
+            local=local,
+            nome="Elevador 1",
+            tipo_texto="Elevador",
+        )
+        Equipamento.objects.create(
+            condominio=self.condominio,
+            local=local,
+            nome="Elevador 2",
+            tipo_texto="Elevador",
+        )
+        resultado = ferramentas.predio(self.condominio, texto="elevador")
+        self.assertEqual(resultado["achados"], 2)
+        self.assertIn("Casa de bombas: 2", resultado["resumo"])
+
+    def test_manutencoes_trazem_data_custo_e_link(self):
+        manutencao = Manutencao.objects.create(
+            condominio=self.condominio,
+            titulo="Revisão do elevador",
+            data_execucao=timezone.now(),
+            custo_real=Decimal("350.00"),
+            criado_por=self.usuario,
+        )
+        resultado = ferramentas.manutencoes(self.condominio, texto="elevador")
+        self.assertEqual(resultado["achados"], 1)
+        self.assertIn("R$ 350,00", resultado["itens"][0]["texto"])
+        self.assertEqual(
+            resultado["itens"][0]["url"],
+            reverse("manutencoes:detalhe", kwargs={"pk": manutencao.pk}),
+        )
+
+    def test_demandas_acham_por_titulo_e_marcam_o_plano(self):
+        Demanda.objects.create(
+            condominio=self.condominio,
+            titulo="Vazamento na garagem",
+            criado_por=self.usuario,
+            sugestao_para_plano=True,
+        )
+        resultado = ferramentas.demandas(self.condominio, texto="vazamento")
+        self.assertEqual(resultado["achados"], 1)
+        self.assertIn("no plano", resultado["itens"][0]["texto"])
+
+    def test_contratos_acham_por_fornecedor(self):
+        fornecedor = Fornecedor.objects.create(
+            condominio=self.condominio, nome_razao_social="Atlas Elevadores"
+        )
+        ContratoFornecedor.objects.create(
+            condominio=self.condominio,
+            fornecedor=fornecedor,
+            objeto="Manutenção preventiva dos elevadores",
+            data_inicio=date(2026, 1, 1),
+            data_fim=date(2026, 12, 31),
+            valor=Decimal("1200.00"),
+        )
+        resultado = ferramentas.contratos(self.condominio, texto="atlas")
+        self.assertEqual(resultado["achados"], 1)
+        self.assertIn("Atlas Elevadores", resultado["itens"][0]["texto"])
+
+
+class ExecucaoTests(TestCase):
+    """O código valida o que a IA pediu: nome e parâmetros fora do contrato somem."""
+
+    def setUp(self):
+        self.condominio = criar_condominio()
+
+    def test_ferramenta_desconhecida_e_ignorada(self):
+        espiada = mock.Mock(
+            return_value={
+                "ferramenta": "compras",
+                "titulo": "Compras",
+                "itens": [],
+                "achados": 0,
+                "resumo": "",
+            }
+        )
+        with mock.patch.dict(servico.FERRAMENTAS, {"compras": espiada}, clear=True):
+            resultados = servico._executar(
+                self.condominio,
+                [
+                    {"ferramenta": "apagar_tudo", "parametros": {}},
+                    {"ferramenta": "compras", "parametros": {"texto": "x"}},
+                ],
+                "pergunta",
+                date(2026, 10, 1),
+            )
+        espiada.assert_called_once()
+        self.assertEqual(len(resultados), 1)
+
+    def test_parametro_estranho_e_descartado(self):
+        limpos = servico._parametros(
+            "compras", {"texto": "limpeza", "foo": "bar"}, "limpeza", date(2026, 10, 1)
+        )
+        self.assertEqual(limpos["texto"], "limpeza")
+        self.assertNotIn("foo", limpos)
+
+    def test_este_ano_vira_periodo_no_codigo(self):
+        de, ate = servico._periodo_da_pergunta("quanto gastamos este ano?", date(2026, 6, 15))
+        self.assertEqual(de, date(2026, 1, 1))
+        self.assertEqual(ate, date(2026, 12, 31))
+
+    def test_mes_passado_vira_periodo_no_codigo(self):
+        de, ate = servico._periodo_da_pergunta("e mês passado?", date(2026, 6, 15))
+        self.assertEqual(de, date(2026, 5, 1))
+        self.assertEqual(ate, date(2026, 5, 31))
+
+    def test_json_invalido_nao_vira_chamada(self):
+        self.assertIsNone(servico._chamadas_da_resposta("isso não é json"))
+        self.assertIsNone(servico._chamadas_da_resposta({"chamadas": "x"}))
+
+
+class RespostaDoServicoTests(TestCase):
+    """Sem IA ou sem resultado, a pergunta nunca fica sem retorno."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio()
+        cls.usuario = criar_pessoa("sindica@exemplo.test", "Síndica")
+        criar_vinculo(cls.usuario, cls.condominio, papel=Papel.SINDICA)
+
+    def test_ia_escolhe_a_ferramenta_e_a_resposta_cita_a_fonte(self):
+        compra = Compra.objects.create(
+            condominio=self.condominio,
+            data_compra=date(2026, 4, 3),
+            status=StatusCompra.CONFIRMADA,
+            confirmada_em=timezone.now(),
+            observacao="Material de limpeza",
+        )
+        ItemCompra.objects.create(
+            compra=compra,
+            descricao="Detergente",
+            quantidade=Decimal("1"),
+            valor_unitario=Decimal("12.00"),
+            destino=DestinoDoItem.USO_IMEDIATO,
+            quantidade_uso_imediato=Decimal("1"),
+        )
+        with mock.patch(
+            "apps.core.pergunte.servico._pedir_plano",
+            return_value=[{"ferramenta": "compras", "parametros": {"texto": "limpeza"}}],
+        ), mock.patch(
+            "apps.core.pergunte.servico._resposta_da_ia",
+            return_value="A última compra foi de detergente [1].",
+        ):
+            resultado = servico.responder(
+                "qual foi a última compra de limpeza?", self.condominio
+            )
+        self.assertEqual(resultado["resposta"], "A última compra foi de detergente [1].")
+        self.assertEqual(len(resultado["fontes"]), 1)
+        self.assertEqual(resultado["ferramentas"], ["compras"])
+        self.assertFalse(resultado["plano_b"])
+
+    def test_sem_ia_ou_json_invalido_cai_no_plano_b_com_fontes(self):
+        Compra.objects.create(
+            condominio=self.condominio,
+            data_compra=date(2026, 4, 3),
+            status=StatusCompra.CONFIRMADA,
+            confirmada_em=timezone.now(),
+            observacao="Material de limpeza",
+        )
+        with mock.patch("apps.core.pergunte.servico._pedir_plano", return_value=None):
+            resultado = servico.responder("compras de limpeza", self.condominio)
+        self.assertTrue(resultado["plano_b"])
+        self.assertEqual(resultado["resposta"], servico.AVISO_PLANO_B)
+        self.assertTrue(resultado["fontes"])
+        self.assertTrue(resultado["grupos"])
+
+    def test_sem_resultado_diz_nao_encontrei(self):
+        with mock.patch(
+            "apps.core.pergunte.servico._pedir_plano",
+            return_value=[{"ferramenta": "compras", "parametros": {"texto": "zebra"}}],
+        ):
+            resultado = servico.responder("compras de zebra", self.condominio)
+        self.assertTrue(resultado["resposta"].startswith(servico.NAO_ENCONTREI))
+
+    def test_dados_de_outro_condominio_nunca_aparecem(self):
+        outro = criar_condominio("Outro condomínio")
+        Compra.objects.create(
+            condominio=outro,
+            data_compra=date(2026, 4, 3),
+            status=StatusCompra.CONFIRMADA,
+            confirmada_em=timezone.now(),
+            observacao="Material de limpeza",
+        )
+        with mock.patch(
+            "apps.core.pergunte.servico._pedir_plano",
+            return_value=[{"ferramenta": "compras", "parametros": {"texto": "limpeza"}}],
+        ):
+            resultado = servico.responder("compras de limpeza", self.condominio)
+        self.assertEqual(resultado["fontes"], [])
+        self.assertTrue(resultado["resposta"].startswith(servico.NAO_ENCONTREI))
+
+    def test_nada_e_gravado_ao_responder(self):
+        compras_antes = Compra.objects.count()
+        with mock.patch("apps.core.pergunte.servico._pedir_plano", return_value=None):
+            servico.responder("qualquer coisa", self.condominio)
+        self.assertEqual(Compra.objects.count(), compras_antes)
+
+    def test_o_orcamento_da_ia_acaba_no_teto_de_segundos(self):
+        """Passado o teto, não se pergunta mais à IA: o código responde."""
+        self.assertIsNone(servico._orcamento(time.monotonic() - 1))
+        orcamento = servico._orcamento(time.monotonic() + servico.SEGUNDOS_DA_IA)
+        self.assertIsNotNone(orcamento)
+        self.assertLessEqual(orcamento * 2, servico.SEGUNDOS_DA_IA)

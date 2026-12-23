@@ -53,6 +53,18 @@ NAVIGATION = [
         "icon": "bx-home",
         "secao": None,
     },
+    {
+        # A caixa de perguntas ao prédio: pergunta em voz ou texto, resposta das
+        # contas, das atas e das manutenções, com as fontes. Só aparece para quem
+        # responde pelo condomínio — síndica, administradora e supervisão. O menu
+        # não autoriza: a view é que decide.
+        "label": "Pergunte ao prédio",
+        "view_name": "core:pergunte",
+        "icon": "bx-conversation",
+        "visivel_para": pode_perguntar,
+        "active_prefixes": ("core:pergunte",),
+        "secao": None,
+    },
     # -- DIA A DIA ------------------------------------------------------------
     # O que se toca todos os dias, na ordem em que a operação procura: as
     # demandas que chegam, o que se repete sem ninguém lembrar, a portaria e as

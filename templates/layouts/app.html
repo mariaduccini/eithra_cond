@@ -113,17 +113,18 @@
               </li>
               {% if pode_perguntar %}
                 {% comment %}
-                  A caixa de perguntas ao prédio: um ícone de busca no alto, ao
-                  lado da conta. Só aparece para quem responde pelo condomínio —
-                  a mesma regra do backend. O ícone não autoriza: a view decide.
+                  A caixa de perguntas ao prédio: o ícone de conversa no alto,
+                  ao lado da conta. Só aparece para quem responde pelo
+                  condomínio — a mesma regra do backend. O ícone não autoriza:
+                  a view decide.
                 {% endcomment %}
                 <li class="nav-item">
                   <a
                     class="nav-link eithra-navbar-pergunte"
                     href="{% url 'core:pergunte' %}"
-                    aria-label="Perguntar ao prédio por voz ou texto"
-                    title="Perguntar ao prédio">
-                    <i class="icon-base bx bx-search-alt icon-md" aria-hidden="true"></i>
+                    aria-label="Pergunte ao prédio por voz ou texto"
+                    title="Pergunte ao prédio">
+                    <i class="icon-base bx bx-conversation icon-md" aria-hidden="true"></i>
                   </a>
                 </li>
               {% endif %}

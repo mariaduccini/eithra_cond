@@ -41,6 +41,8 @@ from apps.condominios.acesso import condominios_com_papel
 from apps.condominios.constants import Papel
 from apps.core import audio, economia, email_acoes, rede
 from apps.core import pergunte as pergunte_servico
+from apps.core.models import PerguntaFeita
+from apps.core.pergunte import servico as pergunte_resposta
 from apps.core.predio import fora_de_uso, niveis_do_predio, sinais_acesos
 from apps.core.acompanhamento import (
     GESTO_ATUALIZAR,
@@ -536,14 +538,28 @@ def _locais_do_desenho(condominio):
 
 # -- Pergunte ao prédio ---------------------------------------------------------
 #
-# A pergunta em voz ou texto é respondida por consultas do sistema, não pela IA:
-# a IA local só escolhe qual consulta roda. Quem pergunta é quem responde pelo
-# condomínio — síndica, administradora e supervisão. O histórico recente fica na
-# sessão da própria pessoa e nunca guarda a resposta.
+# A pergunta em voz ou texto é entendida pela IA local, que só escolhe **onde
+# procurar**; quem busca, soma e data é o código. Quem pergunta é quem responde
+# pelo condomínio — síndica, administradora e supervisão. As perguntas ficam
+# guardadas (``PerguntaFeita``) para repetir com um toque, e a resposta nunca é
+# guardada: ela é recalculada a cada pergunta. O histórico de sessão continua
+# servindo à caixa de perguntas do desenho do prédio (``core:predio``).
 
 PAPEIS_DA_PERGUNTA = pergunte_servico.PAPEIS_DA_PERGUNTA
 CHAVE_HISTORICO = "pergunte_ao_predio_historico"
 LIMITE_HISTORICO = 20
+# As últimas perguntas que a tela oferece para repetir com um toque.
+LIMITE_DAS_PERGUNTAS = 10
+
+# Os exemplos em chips: perguntas reais, uma para cada tipo de ferramenta.
+_EXEMPLOS = (
+    "Quando foi a última compra de material de limpeza?",
+    "Quanto pagamos à Atlas em 2026?",
+    "O que a ata decidiu sobre a fachada?",
+    "O que tem no G1?",
+    "Quando foi a última manutenção do elevador 2?",
+    "Quais contratos vencem nos próximos 60 dias?",
+)
 
 
 @login_required
@@ -552,8 +568,10 @@ def pergunte(request):
 
     A tela resolve o condomínio em vista pela mesma regra do resto — a escolha
     do endereço conferida contra a lista autorizada — e barra quem não responde
-    pelo condomínio. A pergunta chega por texto ou por voz e é lida pelo
-    catálogo de ``apps.core.pergunte``; a resposta vem com os links de origem.
+    pelo condomínio. A pergunta chega por texto ou por voz; quem entende a
+    pergunta e escolhe onde procurar é a IA local, e quem busca, soma e data é o
+    código (``apps.core.pergunte.servico``). A resposta vem com as fontes e os
+    links de origem, e a pergunta fica guardada para repetir depois.
     """
     condominios = list(condominios_com_papel(request.user, PAPEIS_DA_PERGUNTA))
     condominio = _condominio_da_home(request, condominios)
@@ -563,9 +581,8 @@ def pergunte(request):
     pergunta = (request.GET.get("q") or "").strip()
     resultado = None
     if pergunta:
-        resultado = pergunte_servico.escolher(pergunta, condominio)
-        pergunte_servico.registrar_escolha(pergunta, resultado, condominio)
-        _anotar_no_historico(request, pergunta, resultado.get("funcao") or "")
+        resultado = pergunte_resposta.responder(pergunta, condominio)
+        _registrar_pergunta(condominio, request.user, pergunta, resultado)
 
     return render(
         request,
@@ -577,13 +594,36 @@ def pergunte(request):
             "mostrar_seletor": len(condominios) > 1,
             "termo": pergunta,
             "resultado": resultado,
-            "historico": request.session.get(CHAVE_HISTORICO, []),
-            "exemplos": [
-                "Quanto gastamos com a piscina em 2025?",
-                "Quando foi a última limpeza da caixa d'água?",
-                "O que a AGE decidiu sobre a fachada?",
-            ],
+            "historico": _ultimas_perguntas(condominio, request.user),
+            "exemplos": _EXEMPLOS,
         },
+    )
+
+
+def _registrar_pergunta(condominio, usuario, pergunta, resultado) -> None:
+    """Anota a pergunta feita — o único registro que esta tela grava.
+
+    Guarda só o texto da pergunta, as ferramentas usadas, os segundos e se caiu
+    no plano B. A resposta nunca entra aqui: ela é recalculada a cada pergunta.
+    """
+    if resultado is None:
+        return
+    PerguntaFeita.objects.create(
+        usuario=usuario,
+        condominio=condominio,
+        pergunta=pergunta[:500],
+        ferramentas=", ".join(resultado.get("ferramentas") or [])[:200],
+        segundos=resultado.get("segundos"),
+        usou_plano_b=bool(resultado.get("plano_b")),
+    )
+
+
+def _ultimas_perguntas(condominio, usuario):
+    """As últimas perguntas da própria pessoa, para repetir com um toque."""
+    return list(
+        PerguntaFeita.objects.filter(condominio=condominio, usuario=usuario)
+        .order_by("-criado_em")
+        .values("pergunta", "criado_em")[:LIMITE_DAS_PERGUNTAS]
     )
 
 

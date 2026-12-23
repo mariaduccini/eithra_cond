@@ -720,3 +720,47 @@ class UsoDeIA(models.Model):
 
     def __str__(self) -> str:
         return f"{self.get_tipo_display()} · {self.modulo or 'geral'}"
+
+
+class PerguntaFeita(models.Model):
+    """A pergunta que a gestora fez ao prédio — só o texto e a data.
+
+    Serve para repetir a pergunta com um toque e para saber o que se procura,
+    sem guardar a resposta: o que fica aqui é o texto perguntado, as ferramentas
+    usadas, quantos segundos levou e se caiu no plano B. Nenhum dado de morador
+    entra — quem pergunta responde pelo condomínio. É o único registro que o
+    "Pergunte ao prédio" grava; o resto é só leitura.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="perguntas_feitas",
+        verbose_name="Quem perguntou",
+    )
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.CASCADE,
+        related_name="perguntas_feitas",
+        verbose_name="Condomínio",
+    )
+    pergunta = models.CharField("Pergunta", max_length=500)
+    ferramentas = models.CharField("Ferramentas", max_length=200, blank=True, default="")
+    segundos = models.FloatField("Segundos", null=True, blank=True)
+    usou_plano_b = models.BooleanField("Plano B", default=False)
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "pergunta feita"
+        verbose_name_plural = "perguntas feitas"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(
+                fields=["usuario", "condominio", "criado_em"],
+                name="perguntafeita_user_cond_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.pergunta[:60]
