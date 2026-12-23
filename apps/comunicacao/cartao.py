@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import io
 
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont, UnidentifiedImageError
 
 from apps.condominios import cores as cores_do_condominio
@@ -66,6 +68,19 @@ TAMANHOS = {
     OrientacaoDoCard.VERTICAL: (1080, 1350),
     OrientacaoDoCard.HORIZONTAL: (1350, 1080),
 }
+
+# A fonte do card é a mesma Montserrat que o modelo do prédio usa, guardada no
+# repositório. A fonte padrão do Pillow não traz os acentos do português — com
+# ela, "água" saía do card virado em caixa. Sem o arquivo, o desenho não quebra:
+# cai na fonte padrão.
+_PASTA_DAS_FONTES = Path(__file__).resolve().parent / "fontes"
+FONTE_DO_TEXTO = _PASTA_DAS_FONTES / "Montserrat.ttf"
+
+# Os pesos do desenho: título, rótulo e nome do condomínio são fortes; o texto
+# corrido é um pouco mais leve. A Montserrat é variável, e o peso é escolhido por
+# eixo — sem isso ela sai no traço fino, e o card perde o contraste.
+PESO_TITULO = 800
+PESO_TEXTO = 600
 
 
 def cores_do_modelo(modelo: str, *, condominio=None) -> dict[str, str]:
@@ -150,7 +165,7 @@ def desenhar_cartao(*, comunicacao, logo_bytes: bytes | None = None) -> bytes:
         topo = _desenhar_paragrafo(
             desenho,
             texto=comunicacao.periodo_do_evento,
-            fonte=_fonte(int(altura * 0.058)),
+            fonte=_fonte(int(altura * 0.058), PESO_TITULO),
             x=margem,
             y=topo,
             largura_max=largura - 2 * margem,
@@ -163,7 +178,7 @@ def desenhar_cartao(*, comunicacao, logo_bytes: bytes | None = None) -> bytes:
     topo = _desenhar_paragrafo(
         desenho,
         texto=comunicacao.titulo,
-        fonte=_fonte(int(altura * 0.052)),
+        fonte=_fonte(int(altura * 0.052), PESO_TITULO),
         x=margem,
         y=topo,
         largura_max=largura - 2 * margem,
@@ -232,7 +247,7 @@ def _desenhar_faixa(
     _desenhar_paragrafo(
         desenho,
         texto=nome or "",
-        fonte=_fonte(int(escala * 0.030)),
+        fonte=_fonte(int(escala * 0.030), PESO_TITULO),
         x=margem,
         y=int(altura_da_faixa * 0.36),
         largura_max=largura_do_nome,
@@ -249,7 +264,7 @@ def _desenhar_faixa(
 
 def _desenhar_rotulo(desenho, *, rotulo, paleta, x, y, escala) -> int:
     """O rótulo do modelo, como uma etiqueta colorida. Devolve a base do rótulo."""
-    fonte = _fonte(int(escala * 0.020))
+    fonte = _fonte(int(escala * 0.020), PESO_TITULO)
     altura = int(escala * 0.042)
     largura = int(desenho.textlength(rotulo.upper(), font=fonte)) + int(escala * 0.030)
     desenho.rounded_rectangle(
@@ -358,8 +373,26 @@ def _encurtar(linha, desenho, fonte, largura_max) -> str:
 # -- Fontes e imagem ------------------------------------------------------------
 
 
-def _fonte(tamanho: int):
-    """Uma fonte escalável; sem a fonte dimensionada, cai na padrão do Pillow."""
+def _fonte(tamanho: int, peso: int = PESO_TEXTO):
+    """A Montserrat do projeto no peso pedido, que cobre os acentos do português.
+
+    Sem o arquivo da fonte, cai na fonte padrão do Pillow: o texto perde os
+    acentos e o peso, mas o card continua saindo — nada quebra por causa do
+    arquivo.
+    """
+    try:
+        fonte = ImageFont.truetype(str(FONTE_DO_TEXTO), tamanho)
+    except (OSError, ValueError):
+        return _fonte_padrao(tamanho)
+    try:
+        fonte.set_variation_by_axes([peso])
+    except (OSError, ValueError, AttributeError):
+        pass
+    return fonte
+
+
+def _fonte_padrao(tamanho: int):
+    """A fonte escalável do próprio Pillow, como rede de segurança."""
     try:
         return ImageFont.load_default(size=tamanho)
     except (TypeError, OSError, ImportError, ValueError):

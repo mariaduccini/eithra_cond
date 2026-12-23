@@ -530,11 +530,15 @@ _ICONES_PARA_O_MODELO = (
 _RE_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _RE_TELEFONE = re.compile(r"\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b")
 _RE_CPF = re.compile(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b")
-# Unidade seguida de um nome próprio: "apto 302 Fulano", "bloco B José".
+# Unidade seguida de um nome próprio: "apto 302 Fulano", "bloco B José". O nome
+# pode vir com sobrenomes — "apto 302 Fulano Silva" —, e todos entram na marca:
+# deixar o sobrenome de fora ainda seria o nome do morador no card.
+_RE_NOME_PROPRIO = r"[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]{2,}"
 _RE_UNIDADE_NOME = re.compile(
     r"\b(?:apto|apt|apartamento|unidade|ap|casa|bloco|torre|sala|cobertura|loja)"
     r"\.?\s*\d+\s*[A-Za-zÁÉÍÓÚÂÊÔÃÕÇáéíóúâêôãõç]*\s+"
-    r"[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]{2,}",
+    r"(?:" + _RE_NOME_PROPRIO + r")"
+    r"(?:\s+(?:" + _RE_NOME_PROPRIO + r"))*",
     re.IGNORECASE,
 )
 # Valor em reais: "R$ 5.000", "R$5000,00". Nunca vai para o morador.

@@ -296,6 +296,7 @@ class TextoSugeridoTests(TestCase):
         resumo = services.resumo_da_origem({"origem_demanda": demanda})
 
         self.assertNotIn("Fulano", resumo)
+        self.assertNotIn("Silva", resumo)
         self.assertNotIn("302", resumo)
         self.assertNotIn("D-1234", resumo)
         self.assertNotIn("João", resumo)
