@@ -20,10 +20,13 @@ from .constants import (
     MeioAutorizacaoPortaria,
     NaturezaObjetoCorreios,
     OrigemPortaria,
+    PeriodoPedidoEntrada,
     RelacaoLiberado,
     StatusAutorizacaoPortaria,
+    StatusPedidoEntrada,
     TIPOS_DE_ENTREGA,
     TipoAcessoPortaria,
+    TipoPedidoEntrada,
 )
 
 
@@ -210,6 +213,12 @@ class AutorizacaoPortaria(models.Model):
         on_delete=models.PROTECT,
         related_name="autorizacoes_registradas_na_portaria",
         verbose_name="Registrado por",
+        null=True,
+        blank=True,
+        help_text=(
+            "Quem registrou a autorização. Fica vazio quando ela nasceu "
+            "automaticamente de um e-mail do morador — a origem diz de onde veio."
+        ),
     )
     resultado_registrado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -300,6 +309,177 @@ class AutorizacaoPortaria(models.Model):
     @property
     def autorizador_para_exibir(self) -> str:
         return _nome_da_pessoa(self.autorizador_pessoa) or self.autorizador_nome
+
+
+class PedidoDeEntradaPorEmailQuerySet(models.QuerySet):
+    def do_condominio(self, condominio):
+        if condominio is None or not getattr(condominio, "pk", None):
+            return self.none()
+        return self.filter(condominio_id=condominio.pk)
+
+    def para_confirmar(self):
+        """Os pedidos que ainda dependem do porteiro conferir com o morador."""
+        return self.filter(status=StatusPedidoEntrada.AGUARDANDO)
+
+    def do_dia(self, dia=None):
+        return self.filter(criado_em__date=dia or timezone.localdate())
+
+
+class PedidoDeEntradaPorEmail(models.Model):
+    """Um pedido de entrada que chegou por e-mail — lido, verificado e anotado.
+
+    Aqui vive a memória da leitura: quem escreveu, o que a mensagem dizia, o
+    veredito de autenticação do Gmail (dkim/spf/dmarc) e o que as regras
+    conseguiram ler. O status diz em qual fila da portaria ele aparece — e a
+    mensagem nunca aparece em duas.
+
+    O texto original fica guardado: sem ele, o porteiro que recebe um pedido
+    "para confirmar" não teria o que ler para interfonar ao morador. Não é o
+    corpo do e-mail do condomínio — é o recado do morador sobre a própria
+    visita, e é por isso que ele pode ser mostrado à portaria.
+
+    A autorização de verdade, quando o pedido é aceito, nasce em
+    ``AutorizacaoPortaria`` (``autorizacao``) — este registro é o rastro da
+    leitura, não a autorização.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="pedidos_de_entrada_por_email",
+        verbose_name="Condomínio",
+    )
+    message_id = models.CharField("Identificador da mensagem", max_length=200, db_index=True)
+    thread_id = models.CharField("Fio da conversa", max_length=200, blank=True, default="")
+    remetente = models.EmailField("Remetente", blank=True, default="")
+    pessoa = models.ForeignKey(
+        Pessoa,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pedidos_de_entrada_por_email",
+        verbose_name="Morador",
+    )
+    unidade = models.ForeignKey(
+        Unidade,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pedidos_de_entrada_por_email",
+        verbose_name="Unidade",
+    )
+    assunto = models.CharField("Assunto", max_length=255, blank=True, default="")
+    texto = models.TextField("Texto lido", blank=True, default="")
+    # O veredito de autenticação do Gmail, guardado como veio: dkim, spf e
+    # dmarc, cada um com o seu resultado, e a decisão que os regras tiraram.
+    autenticado = models.BooleanField("Autenticado", default=False)
+    dkim = models.CharField("DKIM", max_length=16, blank=True, default="")
+    spf = models.CharField("SPF", max_length=16, blank=True, default="")
+    dmarc = models.CharField("DMARC", max_length=16, blank=True, default="")
+    # O que as regras leram do pedido. Vazio quando não deu para ler.
+    nome = models.CharField("Visitante", max_length=180, blank=True, default="")
+    data_pedida = models.DateField("Data pedida", null=True, blank=True)
+    periodo = models.CharField(
+        "Período",
+        max_length=16,
+        choices=PeriodoPedidoEntrada.choices,
+        blank=True,
+        default="",
+    )
+    tipo_acesso = models.CharField(
+        "Tipo",
+        max_length=30,
+        choices=TipoAcessoPortaria.choices,
+        default=TipoAcessoPortaria.VISITANTE,
+    )
+    placa = models.CharField("Placa", max_length=10, blank=True, default="")
+    tipo = models.CharField(
+        "O que o morador quis",
+        max_length=20,
+        choices=TipoPedidoEntrada.choices,
+        default=TipoPedidoEntrada.OUTRO,
+    )
+    status = models.CharField(
+        "Situação",
+        max_length=24,
+        choices=StatusPedidoEntrada.choices,
+        default=StatusPedidoEntrada.AGUARDANDO,
+    )
+    motivo = models.CharField(
+        "Por que precisa confirmar", max_length=255, blank=True, default=""
+    )
+    autorizacao = models.ForeignKey(
+        AutorizacaoPortaria,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pedidos_de_entrada",
+        verbose_name="Autorização criada",
+    )
+    confirmado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pedidos_de_entrada_confirmados",
+        verbose_name="Confirmado por",
+    )
+    confirmado_em = models.DateTimeField("Confirmado em", null=True, blank=True)
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+
+    objects = PedidoDeEntradaPorEmailQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "Pedido de entrada por e-mail"
+        verbose_name_plural = "Pedidos de entrada por e-mail"
+        ordering = ["-criado_em"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["condominio", "message_id"],
+                name="portaria_pedido_email_unico",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["condominio", "status", "criado_em"],
+                name="portaria_pedido_email_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.nome or self.remetente} · {self.get_status_display()}"
+
+    def save(self, *args, **kwargs):
+        self.remetente = (self.remetente or "").strip().lower()
+        self.assunto = _texto(self.assunto)
+        self.nome = _texto(self.nome)
+        self.placa = _placa(self.placa)
+        self.motivo = _texto(self.motivo)
+        super().save(*args, **kwargs)
+
+    @property
+    def autenticacao_para_exibir(self) -> str:
+        """O veredito de autenticação em uma linha, para quem confere."""
+        partes = [
+            f"{nome}={valor or 'ausente'}"
+            for nome, valor in (("dkim", self.dkim), ("spf", self.spf), ("dmarc", self.dmarc))
+        ]
+        return "; ".join(partes)
+
+    @property
+    def periodo_para_exibir(self) -> str:
+        return self.get_periodo_display() if self.periodo else ""
+
+    @property
+    def data_para_exibir(self) -> str:
+        if self.data_pedida is None:
+            return ""
+        return self.data_pedida.strftime("%d/%m/%Y")
+
+    @property
+    def precisa_confirmacao(self) -> bool:
+        return self.status == StatusPedidoEntrada.AGUARDANDO
 
 
 class LiberacaoPermanente(models.Model):

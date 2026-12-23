@@ -52,6 +52,11 @@ from apps.core.gmail import (
 )
 from apps.core.models import ItemImportacaoHistorica, LoteImportacaoHistorica
 
+# O pedido de entrada do morador tem destino próprio — a portaria — e por isso é
+# conferido antes de qualquer outra coisa. A mensagem que este módulo assume não
+# vira item da carga histórica, e não aparece em duas filas.
+from apps.portaria.pedido_de_entrada import processar_mensagem
+
 logger = logging.getLogger(__name__)
 
 # Quantas mensagens uma execução sem filtro declarado pode trazer. Existe para
@@ -304,6 +309,12 @@ def ingerir_do_gmail(
         if dry_run:
             # Em simulação nada é gravado: só se confirma que a mensagem é
             # legível e se conta.
+            continue
+
+        # O recado do morador sobre uma visita pertence à portaria. Quando é ele,
+        # a mensagem já foi tratada e não vira item da fila de e-mail — assim ela
+        # nunca aparece nas duas filas.
+        if processar_mensagem(condominio=condominio, mensagem=mensagem):
             continue
 
         try:

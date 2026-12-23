@@ -136,6 +136,39 @@ class OrigemPortaria(models.TextChoices):
     EMAIL = "email", "E-mail"
 
 
+class StatusPedidoEntrada(models.TextChoices):
+    """Onde parou um pedido de entrada que chegou por e-mail do morador.
+
+    Não é o estado da autorização da portaria — é o estado da *leitura*. Um
+    pedido pode virar autorização (``AUTORIZADO``), esperar o porteiro conferir
+    com o morador (``AGUARDANDO``), ser recusado (``RECUSADO``) ou cancelar uma
+    autorização existente (``CANCELADO``). A mensagem nunca aparece em duas
+    filas: é o status que diz em qual delas ela vive.
+    """
+
+    AUTORIZADO = "autorizado", "Autorizado"
+    AGUARDANDO = "aguardando_confirmacao", "Precisa confirmar"
+    RECUSADO = "recusado", "Recusado"
+    CANCELADO = "cancelado", "Cancelado"
+
+
+class TipoPedidoEntrada(models.TextChoices):
+    """O que o morador quis com a mensagem, pelo que as regras leram."""
+
+    ENTRADA = "entrada", "Pedido de entrada"
+    CANCELAMENTO = "cancelamento", "Cancelamento"
+    OUTRO = "outro", "Não é pedido de entrada"
+
+
+# O período do dia em que a visita foi pedida, quando a mensagem o disse. É
+# rótulo humano, não janela: quem define a janela é a data pedida.
+class PeriodoPedidoEntrada(models.TextChoices):
+    MANHA = "manha", "Manhã"
+    TARDE = "tarde", "Tarde"
+    NOITE = "noite", "Noite"
+    DIA_INTEIRO = "dia", "Dia inteiro"
+
+
 class EventoAcessoPortaria(models.TextChoices):
     """O que aconteceu com um acesso depois de registrado.
 

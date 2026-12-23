@@ -400,6 +400,15 @@ class Pessoa(models.Model):
         ),
     )
     email = models.EmailField("E-mail", blank=True, default="")
+    email_autoriza_entrada = models.BooleanField(
+        "Autoriza entrada por este e-mail",
+        default=False,
+        help_text=(
+            "O morador declarou que autoriza visitas por este e-mail. Só os "
+            "pedidos de entrada vindos de um e-mail marcado assim são aceitos "
+            "pela portaria. Sem esta marca, o pedido precisa de confirmação."
+        ),
+    )
     codigo_entrega = models.CharField(
         "Código de entrega",
         max_length=10,
@@ -422,6 +431,39 @@ class Pessoa(models.Model):
         blank=True,
         default="",
         help_text="Anotação da gestão. Não é mostrada ao morador.",
+    )
+    # A foto fica no armazenamento privado; aqui vive apenas a referência do
+    # objeto. Ela só aparece na portaria quando o morador autorizou — sem a
+    # autorização, nem a guarita a vê.
+    foto_storage_provider = models.CharField(
+        "provedor da foto", max_length=40, blank=True, default=""
+    )
+    foto_storage_bucket = models.CharField(
+        "bucket da foto", max_length=120, blank=True, default=""
+    )
+    foto_storage_key = models.CharField(
+        "referência da foto", max_length=255, blank=True, default=""
+    )
+    foto_autorizada_portaria = models.BooleanField(
+        "Foto autorizada para a portaria",
+        default=False,
+        help_text=(
+            "Só com esta autorização a foto do morador aparece na portaria. "
+            "Desmarcar esconde a foto na hora."
+        ),
+    )
+    foto_autorizada_em = models.DateField(
+        "Foto autorizada em",
+        null=True,
+        blank=True,
+        help_text="Quando o morador autorizou o uso da foto na portaria.",
+    )
+    foto_autorizacao_como = models.CharField(
+        "Autorização da foto por",
+        max_length=120,
+        blank=True,
+        default="",
+        help_text='Como a autorização foi dada. Ex.: "termo assinado", "e-mail de 10/12".',
     )
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -551,6 +593,18 @@ class Pessoa(models.Model):
             return Veiculo.objects.none()
         ids = self.vinculos_veiculo.vigentes().values_list("veiculo_id", flat=True)
         return Veiculo.objects.filter(pk__in=list(ids)).distinct().order_by("placa")
+
+    # -- Foto para a portaria ------------------------------------------------
+
+    @property
+    def tem_foto(self) -> bool:
+        """Diz se há uma foto guardada para esta pessoa."""
+        return bool((self.foto_storage_key or "").strip())
+
+    @property
+    def foto_visivel_na_portaria(self) -> bool:
+        """Diz se a portaria pode ver a foto: só com a autorização do morador."""
+        return self.tem_foto and self.foto_autorizada_portaria
 
 
 # ---------------------------------------------------------------------------

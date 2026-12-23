@@ -57,6 +57,37 @@
           <h2 class="h6 mb-0">A pessoa</h2>
         </div>
         <div class="card-body">
+          <div class="d-flex align-items-center gap-3 pb-3 mb-2 border-bottom">
+            {% if pessoa.foto_endereco %}
+              <img
+                src="{{ pessoa.foto_endereco }}"
+                alt="Foto de {{ pessoa.chamado }}"
+                width="72"
+                height="72"
+                class="rounded flex-shrink-0"
+                style="width: 72px; height: 72px; object-fit: cover;">
+            {% else %}
+              <span
+                class="d-inline-flex align-items-center justify-content-center rounded bg-label-secondary flex-shrink-0"
+                style="width: 72px; height: 72px;"
+                aria-hidden="true">
+                <i class="bx bx-user fs-2"></i>
+              </span>
+            {% endif %}
+            <div>
+              <p class="mb-1 fw-medium">Foto para a portaria</p>
+              {% if pessoa.foto_autorizada_portaria %}
+                <span class="badge bg-label-success">Autorizada</span>
+                <div class="text-body-secondary small mt-1">
+                  {% if pessoa.foto_autorizada_em %}{{ pessoa.foto_autorizada_em|date:"d/m/Y" }}{% endif %}
+                  {% if pessoa.foto_autorizacao_como %}· {{ pessoa.foto_autorizacao_como }}{% endif %}
+                </div>
+              {% else %}
+                <span class="badge bg-label-secondary">Não autorizada</span>
+                <div class="text-body-secondary small mt-1">A portaria não vê esta foto.</div>
+              {% endif %}
+            </div>
+          </div>
           <div class="d-flex justify-content-between gap-3 py-1">
             <span class="text-body-secondary">Nome</span>
             <span class="fw-medium text-end">{{ pessoa.nome }}</span>
@@ -299,6 +330,7 @@
           class="modal-content"
           method="post"
           action="{% url 'comunidade:editar_pessoa' pessoa.pk %}"
+          enctype="multipart/form-data"
           novalidate>
           {% csrf_token %}
           <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
@@ -326,10 +358,24 @@
                 {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.nome_social %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.telefone %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.email %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.email_autoriza_entrada %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.documento %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.observacao_interna %}
               </div>
             {% endwith %}
+
+            <hr>
+            <p class="text-body-secondary small mb-2">Foto para a portaria (só com a autorização do morador)</p>
+            {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.foto %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.foto_autorizada_portaria %}
+            <div class="row">
+              <div class="col-12 col-sm-6">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.foto_autorizada_em %}
+              </div>
+              <div class="col-12 col-sm-6">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.foto_autorizacao_como %}
+              </div>
+            </div>
             {% for erro in formulario_pessoa.non_field_errors %}
               <div class="text-danger small mb-2">{{ erro }}</div>
             {% endfor %}

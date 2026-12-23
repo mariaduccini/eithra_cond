@@ -185,6 +185,12 @@ class MensagemGmail:
     # leitura paga — o conteúdo não pesa nessa decisão.
     lista_de_cancelamento: bool = False
     precedencia: str = ""
+    # O veredito de autenticação que o Gmail anexou à mensagem, quando houve:
+    # ``dkim=pass``, ``spf=pass``, ``dmarc=fail`` e afins vivem neste cabeçalho.
+    # É o que permite a quem lê decidir se o remetente é quem diz ser antes de
+    # aceitar um pedido de entrada. Vem cru, sem interpretação — quem julga é a
+    # camada de cima, que conhece a regra.
+    authentication_results: str = ""
 
 
 @dataclass(frozen=True)
@@ -526,6 +532,9 @@ def _mensagem_do_json(carga) -> MensagemGmail:
         anexos=tuple(anexos),
         lista_de_cancelamento=bool((cabecalhos.get("list-unsubscribe") or "").strip()),
         precedencia=" ".join((cabecalhos.get("precedence") or "").split()),
+        authentication_results=" ".join(
+            (cabecalhos.get("authentication-results") or "").split()
+        ),
     )
 
 

@@ -27,7 +27,11 @@ Variáveis: termo; resultados (nome, contexto, iniciais, url).
             class="eithra-liberacao-corpo"
             href="{{ item.url }}"
             aria-label="{{ item.nome }}, {{ item.contexto }}">
-            <span class="eithra-avatar" aria-hidden="true">{{ item.iniciais }}</span>
+            {% if item.foto %}
+              <img class="eithra-avatar-foto" src="{{ item.foto }}" alt="" aria-hidden="true">
+            {% else %}
+              <span class="eithra-avatar" aria-hidden="true">{{ item.iniciais }}</span>
+            {% endif %}
             <span class="eithra-person-result-corpo">
               <span class="eithra-person-result-nome">{{ item.nome }}</span>
               <span class="eithra-person-result-contexto">{{ item.contexto }}</span>
@@ -43,7 +47,11 @@ Variáveis: termo; resultados (nome, contexto, iniciais, url).
           class="eithra-autorizador-opcao eithra-person-result"
           href="{{ item.url }}"
           aria-label="{{ item.nome }}, {{ item.contexto }}">
-          <span class="eithra-avatar" aria-hidden="true">{{ item.iniciais }}</span>
+          {% if item.foto %}
+            <img class="eithra-avatar-foto" src="{{ item.foto }}" alt="" aria-hidden="true">
+          {% else %}
+            <span class="eithra-avatar" aria-hidden="true">{{ item.iniciais }}</span>
+          {% endif %}
           <span class="eithra-person-result-corpo">
             <span class="eithra-person-result-nome">{{ item.nome }}</span>
             <span class="eithra-person-result-contexto">{{ item.contexto }}</span>
@@ -52,7 +60,11 @@ Variáveis: termo; resultados (nome, contexto, iniciais, url).
         </a>
       {% else %}
         <div class="eithra-autorizador-opcao eithra-person-result eithra-person-result-informativo">
-          <span class="eithra-avatar" aria-hidden="true">{{ item.iniciais }}</span>
+          {% if item.foto %}
+            <img class="eithra-avatar-foto" src="{{ item.foto }}" alt="" aria-hidden="true">
+          {% else %}
+            <span class="eithra-avatar" aria-hidden="true">{{ item.iniciais }}</span>
+          {% endif %}
           <span class="eithra-person-result-corpo">
             <span class="eithra-person-result-nome">{{ item.nome }}</span>
             <span class="eithra-person-result-contexto">{{ item.contexto }}</span>

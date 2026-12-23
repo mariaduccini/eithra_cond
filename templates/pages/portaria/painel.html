@@ -502,7 +502,14 @@
                   <i class="bx bx-briefcase" aria-hidden="true"></i>
                 </span>
                 <div class="eithra-linha-corpo">
-                  <div class="eithra-linha-nome">{{ item.nome }}</div>
+                  <div class="eithra-linha-nome">
+                    {{ item.nome }}
+                    {% if item.por_email %}
+                      <span class="badge bg-label-info" title="Autorizado por e-mail do morador">
+                        <i class="bx bx-envelope" aria-hidden="true"></i>Por e-mail
+                      </span>
+                    {% endif %}
+                  </div>
                   <div class="eithra-linha-contexto">{{ item.horario }} · {{ item.contexto_secundario|default:item.contexto }}</div>
                 </div>
                 <div class="eithra-linha-acao">
@@ -542,6 +549,60 @@
           <p class="eithra-portaria-vazio">Nenhuma chegada prevista.</p>
         {% endif %}
       </section>
+
+      {% comment %}
+        O que chegou por e-mail do morador e não pôde autorizar sozinho. O
+        porteiro confere com o morador pelo interfone e decide: confirmar vira
+        autorização; recusar tira o pedido da fila. O texto original fica à
+        vista porque é ele que o porteiro precisa ler para interfonar.
+      {% endcomment %}
+      {% if pedidos_email %}
+        <section class="eithra-portaria-superficie-interna">
+          <div class="eithra-portaria-cabecalho-secao">
+            <h2 class="eithra-portaria-secao-titulo-grande mb-0">
+              <i class="bx bx-envelope eithra-portaria-secao-icone" aria-hidden="true"></i>Pedidos por e-mail para confirmar
+            </h2>
+            {% if pode_ver_pedidos_email %}
+              <a class="eithra-portaria-link" href="{% url 'portaria:historico_pedidos_email' %}?condominio={{ condominio_atual.pk }}">
+                <i class="bx bx-history" aria-hidden="true"></i>Ver histórico
+              </a>
+            {% endif %}
+          </div>
+
+          <ul class="eithra-lista eithra-portaria-lista">
+            {% for pedido in pedidos_email %}
+              <li class="eithra-linha eithra-portaria-linha">
+                <span class="eithra-avatar eithra-avatar--warning" aria-hidden="true">
+                  <i class="bx bx-envelope" aria-hidden="true"></i>
+                </span>
+                <div class="eithra-linha-corpo">
+                  <div class="eithra-linha-nome">{{ pedido.nome }}</div>
+                  <div class="eithra-linha-contexto">
+                    {{ pedido.remetente }}{% if pedido.unidade %} · {{ pedido.unidade }}{% endif %}{% if pedido.data %} · {{ pedido.data }}{% endif %}{% if pedido.periodo %} ({{ pedido.periodo }}){% endif %}
+                  </div>
+                  <div class="eithra-linha-contexto"><strong>{{ pedido.motivo }}</strong></div>
+                  {% if pedido.texto %}
+                    <div class="eithra-linha-contexto">{{ pedido.texto|linebreaksbr }}</div>
+                  {% endif %}
+                  <div class="eithra-linha-contexto">Autenticação: {{ pedido.autenticacao }}</div>
+                </div>
+                <div class="eithra-linha-acao">
+                  <form method="post" action="{{ pedido.confirmar_url }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                    <button type="submit" class="btn btn-sm btn-success">Confirmei com o morador</button>
+                  </form>
+                  <form method="post" action="{{ pedido.recusar_url }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                    <button type="submit" class="btn btn-sm btn-label-secondary">Recusar</button>
+                  </form>
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
 
       {% comment %}
         A encomenda não é presença de gente: o entregador não sobe, ela fica na

@@ -156,7 +156,29 @@ class PessoaForm(forms.ModelForm):
 
     Não há campo de conta aqui: ligar a pessoa a uma conta no Eithra é uma
     decisão à parte, e ter conta não faz ninguém morar em lugar nenhum.
+
+    A foto e a autorização da foto vivem à parte do cadastro de texto: o
+    arquivo não é campo do modelo, e sim processado por ``foto_morador``. Por
+    isso ``foto`` é um campo do formulário que só a view usa — os serviços de
+    comunidade recebem os dados do cadastro sem ela.
     """
+
+    foto = forms.FileField(
+        label="Foto do morador",
+        required=False,
+        widget=forms.ClearableFileInput(
+            attrs={
+                "class": "form-control",
+                "accept": "image/*",
+                # Abre a câmera no celular; no computador, escolhe o arquivo.
+                "capture": "environment",
+            }
+        ),
+        help_text=(
+            "JPG, PNG ou WEBP. A foto é reduzida para 600 px e guardada sem "
+            "metadados. Só aparece na portaria se o morador autorizar abaixo."
+        ),
+    )
 
     class Meta:
         model = Pessoa
@@ -168,8 +190,12 @@ class PessoaForm(forms.ModelForm):
             "whatsapp",
             "aceita_avisos_whatsapp",
             "email",
+            "email_autoriza_entrada",
             "documento",
             "observacao_interna",
+            "foto_autorizada_portaria",
+            "foto_autorizada_em",
+            "foto_autorizacao_como",
         )
         widgets = {
             # Três alternativas que mudam o sentido do cadastro: os botões ficam
@@ -195,11 +221,25 @@ class PessoaForm(forms.ModelForm):
                 attrs={"class": "form-check-input"}
             ),
             "email": forms.EmailInput(attrs={**TEXTO, "autocomplete": "off"}),
+            "email_autoriza_entrada": forms.CheckboxInput(
+                attrs={"class": "form-check-input"}
+            ),
             "documento": forms.TextInput(
                 attrs={**TEXTO, "placeholder": "CPF ou CNPJ", "autocomplete": "off"}
             ),
             "observacao_interna": forms.Textarea(
                 attrs={**TEXTO, "rows": 2, "placeholder": "Anotação interna da gestão"}
+            ),
+            "foto_autorizada_portaria": forms.CheckboxInput(
+                attrs={"class": "form-check-input"}
+            ),
+            "foto_autorizada_em": forms.DateInput(attrs=DATA),
+            "foto_autorizacao_como": forms.TextInput(
+                attrs={
+                    **TEXTO,
+                    "placeholder": 'Ex.: "termo assinado", "e-mail de 10/12"',
+                    "autocomplete": "off",
+                }
             ),
         }
 
@@ -211,6 +251,8 @@ class PessoaForm(forms.ModelForm):
         self.fields["tipo_pessoa"].choices = [("", "Não informado")] + list(
             TipoPessoa.choices
         )
+        self.fields["foto_autorizada_em"].required = False
+        self.fields["foto_autorizacao_como"].required = False
         if condominio is not None:
             self.instance.condominio = condominio
 

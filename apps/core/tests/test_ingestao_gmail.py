@@ -32,6 +32,7 @@ from apps.core.models import (
 from apps.demandas.models import Demanda
 from apps.governanca.models import DocumentoOperacional
 from apps.manutencoes.models import Manutencao
+from apps.portaria.models import PedidoDeEntradaPorEmail
 
 CLIENTE = "cliente-de-teste.apps.googleusercontent.com"
 SEGREDO = "segredo-de-teste-nao-vaza"  # noqa: S105 — é de teste, não é real
@@ -631,3 +632,79 @@ class SimulacaoTests(BaseIngestaoTests):
         self.executar_com(provedor, limite=10, dry_run=True)
 
         self.assertIn("Mensagens encontradas: 2", self.texto_da_saida)
+
+
+# ---------------------------------------------------------------------------
+# A separação das filas: o pedido do morador não é carga histórica
+# ---------------------------------------------------------------------------
+
+
+# O veredito de autenticidade como o Gmail o anexa: dkim aprovado e um segundo
+# sinal também aprovado.
+AUTENTICADO = (
+    "mx.google.com; dkim=pass header.i=@exemplo.test; "
+    "spf=pass smtp.mailfrom=exemplo.test; dmarc=pass header.from=exemplo.test"
+)
+
+
+class SeparacaoDeFilaTests(BaseIngestaoTests):
+    """A mensagem que é pedido de entrada não vira item da fila de e-mail.
+
+    O morador escreve na mesma caixa que o condomínio usa para tudo. Quando o
+    recado é um pedido de visita, ele pertence à portaria e a ingestão o entrega
+    ao leitor de pedidos em vez de registrá-lo como carga histórica — assim a
+    mesma mensagem nunca aparece nas duas filas.
+    """
+
+    def setUp(self):
+        super().setUp()
+        from apps.comunidade.tests import apoio as comunidade_apoio
+
+        self.unidade = comunidade_apoio.criar_unidade(
+            self.condominio, identificador="101"
+        )
+        self.moradora = comunidade_apoio.criar_pessoa_da_comunidade(
+            self.condominio,
+            "Moradora Exemplo",
+            email="moradora@exemplo.test",
+            email_autoriza_entrada=True,
+        )
+        comunidade_apoio.criar_vinculo_pessoa_unidade(
+            self.condominio, self.moradora, self.unidade
+        )
+
+    def test_pedido_do_morador_nao_vira_item_da_carga(self):
+        pedido = mensagem(
+            "msg-1",
+            remetente="moradora@exemplo.test",
+            texto="Autorizo a visita do João amanhã à tarde.",
+            authentication_results=AUTENTICADO,
+        )
+        provedor = ProvedorFalso(
+            paginas=[pagina("msg-1")], mensagens={"msg-1": pedido}
+        )
+
+        self.executar_com(provedor, limite=10)
+
+        # Não é carga histórica: é pedido de entrada, e foi para a portaria.
+        self.assertEqual(ItemImportacaoHistorica.objects.count(), 0)
+        self.assertEqual(PedidoDeEntradaPorEmail.objects.count(), 1)
+        self.assertEqual(
+            PedidoDeEntradaPorEmail.objects.get().message_id, "msg-1"
+        )
+
+    def test_mensagem_que_nao_e_pedido_vira_item_da_carga(self):
+        aviso = mensagem(
+            "msg-2",
+            remetente="moradora@exemplo.test",
+            assunto="Ata da reunião",
+            texto="Segue a ata da reunião do conselho.",
+        )
+        provedor = ProvedorFalso(
+            paginas=[pagina("msg-2")], mensagens={"msg-2": aviso}
+        )
+
+        self.executar_com(provedor, limite=10)
+
+        self.assertEqual(ItemImportacaoHistorica.objects.count(), 1)
+        self.assertEqual(PedidoDeEntradaPorEmail.objects.count(), 0)

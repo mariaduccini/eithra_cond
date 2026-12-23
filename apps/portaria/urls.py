@@ -63,4 +63,19 @@ urlpatterns = [
     path("turno/encerrar/", views.encerrar_turno, name="encerrar_turno"),
     path("turno/ler/", views.ler_recado_do_turno, name="ler_turno"),
     path("passagens/", views.passagens_de_turno, name="passagens"),
+    path(
+        "pedidos-email/<uuid:pk>/confirmar/",
+        views.confirmar_pedido_email,
+        name="confirmar_pedido_email",
+    ),
+    path(
+        "pedidos-email/<uuid:pk>/recusar/",
+        views.recusar_pedido_email,
+        name="recusar_pedido_email",
+    ),
+    path(
+        "pedidos-email/historico/",
+        views.historico_pedidos_email,
+        name="historico_pedidos_email",
+    ),
 ]

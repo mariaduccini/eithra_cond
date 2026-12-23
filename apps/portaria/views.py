@@ -19,6 +19,7 @@ from django.utils.html import format_html
 from django.views.decorators.http import require_POST
 
 from apps.cadastros.models import Equipamento, Fornecedor, LocalOperacional
+from apps.comunidade import foto_morador
 from apps.comunidade.models import (
     Pessoa,
     Unidade,
@@ -53,6 +54,7 @@ from .constants import (
     InstrucaoEntrega,
     IntencaoPortaria,
     MeioAutorizacaoPortaria,
+    OrigemPortaria,
     StatusAutorizacaoPortaria,
     TipoAcessoPortaria,
 )
@@ -76,11 +78,14 @@ from .models import (
     HistoricoAcessoPortaria,
     LiberacaoPermanente,
     PassagemDeTurno,
+    PedidoDeEntradaPorEmail,
 )
+from .pedido_de_entrada import confirmar_pedido, recusar_pedido
 from .permissoes import (
     condominios_para_ver,
     pode_operar_portaria,
     pode_ver_passagens,
+    pode_ver_pedidos_por_email,
     pode_ver_portaria,
 )
 from .services import (
@@ -828,6 +833,64 @@ def chegou(request, pk):
         )
     messages.success(request, recado)
     return redirect(_destino("portaria:painel", condominio))
+
+
+@login_required
+@require_POST
+def confirmar_pedido_email(request, pk):
+    """O porteiro confirmou com o morador: o pedido vira autorização agora.
+
+    É o desfecho do que não autorizou sozinho — quem está na guarita falou com
+    o morador e assume a decisão. A autorização nasce com a marca da portaria, e
+    o pedido guarda quem confirmou e quando.
+    """
+    condominio = _condominio_para_operar(request)
+    pedido = _obter_ou_404(
+        PedidoDeEntradaPorEmail.objects.do_condominio(condominio), pk
+    )
+    confirmar_pedido(pedido=pedido, usuario=request.user)
+    messages.success(request, "Entrada confirmada com o morador.")
+    return redirect(_destino("portaria:painel", condominio))
+
+
+@login_required
+@require_POST
+def recusar_pedido_email(request, pk):
+    """O porteiro falou com o morador e o pedido não se confirma."""
+    condominio = _condominio_para_operar(request)
+    pedido = _obter_ou_404(
+        PedidoDeEntradaPorEmail.objects.do_condominio(condominio), pk
+    )
+    recusar_pedido(pedido=pedido, usuario=request.user)
+    messages.warning(request, "Pedido recusado.")
+    return redirect(_destino("portaria:painel", condominio))
+
+
+@login_required
+def historico_pedidos_email(request):
+    """O histórico completo dos pedidos de entrada por e-mail — só a síndica.
+
+    Aqui está o rastro inteiro: quem escreveu, o veredito de autenticação do
+    Gmail, o texto lido e quem confirmou o que precisou de confirmação. A
+    portaria opera os pedidos, mas este histórico é de quem responde pelo
+    condomínio.
+    """
+    condominios = _condominios_para_ver(request)
+    atual = _condominio_atual(request, condominios)
+    if not pode_ver_pedidos_por_email(request.user, atual):
+        raise PermissionDenied(
+            "Só a síndica vê o histórico dos pedidos de entrada por e-mail."
+        )
+    pedidos = (
+        PedidoDeEntradaPorEmail.objects.do_condominio(atual)
+        .select_related("pessoa", "unidade", "autorizacao", "confirmado_por")
+        .order_by("-criado_em")
+    )
+    return render(
+        request,
+        "pages/portaria/pedidos_email.html",
+        {**_base_da_pagina(request), "pedidos": pedidos},
+    )
 
 
 @login_required
@@ -2256,6 +2319,10 @@ def _render_painel(
             atual, inicio_do_resumo(atual), base["agora"]
         ),
         "pode_ver_passagens": pode_ver_passagens(request.user, atual),
+        # O histórico completo dos pedidos por e-mail é leitura da síndica: a
+        # portaria opera a fila, mas o link do histórico só aparece para quem
+        # pode abri-lo.
+        "pode_ver_pedidos_email": pode_ver_pedidos_por_email(request.user, atual),
         # O prédio agora: o mesmo desenho da gestão, com a camada de marcadores
         # da portaria. O que está parado já vem marcado, para os sinais de fora
         # de uso acenderem também aqui.
@@ -2449,10 +2516,22 @@ def _painel_operacional(condominio, agora, termo_encomenda=""):
     acessos_do_dia = AcessoPortaria.objects.do_condominio(condominio).filter(
         entrada_em__date=agora.date()
     ).count()
+    # A fila do que chegou por e-mail e não pôde autorizar sozinho. O porteiro
+    # confere com o morador pelo interfone antes de liberar — por isso a lista
+    # traz o texto, o remetente e o motivo, e não só o nome.
+    pedidos_email = [
+        _linha_do_pedido_email(pedido)
+        for pedido in PedidoDeEntradaPorEmail.objects.do_condominio(condominio)
+        .para_confirmar()
+        .do_dia(agora.date())
+        .select_related("unidade", "pessoa")
+        .order_by("criado_em")
+    ]
     return {
         "chegando": chegando,
         "na_portaria": na_portaria,
         "aqui_agora": aqui_agora,
+        "pedidos_email": pedidos_email,
         "busca_encomenda": busca["termo"],
         "entregar_todas": busca["unidade"],
         # Indicador é leitura de relance, não painel: os números cabem em blocos
@@ -2711,6 +2790,9 @@ def _linha_de_autorizacao(autorizacao, agora):
         "tom": tom,
         "contexto": contexto,
         "contexto_secundario": _contexto_da_autorizacao(autorizacao, agora),
+        # O selo "Por e-mail" só marca o que nasceu do recado do morador, para o
+        # porteiro saber que aquele nome não foi digitado por ninguém da guarita.
+        "por_email": autorizacao.origem == OrigemPortaria.EMAIL,
         "acao_label": "Chegou"
         if autorizacao.status == StatusAutorizacaoPortaria.AUTORIZADO
         else "Verificar",
@@ -2720,6 +2802,30 @@ def _linha_de_autorizacao(autorizacao, agora):
         "acao_post": autorizacao.status == StatusAutorizacaoPortaria.AUTORIZADO,
         "aviso_servico": aviso_servico,
         "destinatario": destinatario["primeiro_nome"] if destinatario else "",
+    }
+
+
+def _linha_do_pedido_email(pedido) -> dict:
+    """Como um pedido por e-mail "para confirmar" aparece para a portaria.
+
+    Traz o que o porteiro precisa para interfonar ao morador: quem escreveu, o
+    que o texto dizia, o motivo de não ter autorizado e a data pedida. O que
+    não deu para ler aparece como o pedido chegou, sem inventar dado.
+    """
+    return {
+        "pk": pedido.pk,
+        "nome": pedido.nome or "Não foi possível ler o nome",
+        "remetente": pedido.remetente,
+        "unidade": pedido.unidade.rotulo if pedido.unidade_id else "",
+        "assunto": pedido.assunto,
+        "texto": pedido.texto,
+        "data": pedido.data_para_exibir,
+        "periodo": pedido.periodo_para_exibir,
+        "tipo": pedido.get_tipo_acesso_display(),
+        "motivo": pedido.motivo,
+        "autenticacao": pedido.autenticacao_para_exibir,
+        "confirmar_url": reverse("portaria:confirmar_pedido_email", args=[pedido.pk]),
+        "recusar_url": reverse("portaria:recusar_pedido_email", args=[pedido.pk]),
     }
 
 
@@ -3502,6 +3608,7 @@ def _resultados_da_portaria(condominio, termo):
         unidade_pk=None,
         registrar=None,
         faixa=None,
+        foto=None,
     ):
         if not nome or chave in vistos:
             return
@@ -3516,6 +3623,7 @@ def _resultados_da_portaria(condominio, termo):
                 "unidade_pk": unidade_pk,
                 "registrar_url": registrar,
                 "faixa": faixa,
+                "foto": foto or "",
             }
         )
 
@@ -3569,6 +3677,9 @@ def _resultados_da_portaria(condominio, termo):
             str(pessoa),
             contexto,
             _destino_do_historico(condominio, str(pessoa)),
+            # A foto só chega aqui quando o morador autorizou; sem autorização,
+            # o endereço é vazio e a busca mostra as iniciais.
+            foto=foto_morador.endereco_da_portaria(pessoa),
         )
     for resumo in achados["unidades"]:
         registro = resumo["registro"]

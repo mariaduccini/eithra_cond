@@ -58,6 +58,11 @@ urlpatterns = [
     ),
     # -- Pessoas -----------------------------------------------------------
     path("pessoas/", views.pessoas, name="pessoas"),
+    path(
+        "pessoas/fotos-para-portaria/",
+        views.fotos_para_portaria,
+        name="fotos_para_portaria",
+    ),
     path("pessoas/registrar/", views.criar_pessoa, name="criar_pessoa"),
     path("pessoas/<uuid:pk>/", views.pessoa, name="pessoa"),
     path("pessoas/<uuid:pk>/editar/", views.editar_pessoa, name="editar_pessoa"),

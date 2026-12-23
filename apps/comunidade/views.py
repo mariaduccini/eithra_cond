@@ -32,7 +32,7 @@ from apps.portaria.constants import DIAS_DA_LIBERACAO
 from apps.portaria.forms import LiberacaoPermanenteForm, PreferenciaUnidadeForm
 from apps.portaria.models import LiberacaoPermanente
 
-from . import services
+from . import foto_morador, services
 from .forms import (
     PessoaForm,
     TransferirUnidadeForm,
@@ -391,17 +391,41 @@ def pessoa(request, pk):
 
 
 @login_required
+def fotos_para_portaria(request):
+    """As fotos que a portaria pode ver — só as autorizadas pelo morador.
+
+    É o retrato do que a guarita enxerga: sem autorização, a foto não está
+    aqui nem na portaria. A contagem de unidades mostra a cobertura do que já
+    foi autorizado.
+    """
+    base = _base_da_pagina(request)
+    atual = base["condominio_atual"]
+    contexto = {
+        **base,
+        "pode_operar": pode_operar(request.user, atual),
+        "fotos": [
+            _foto_autorizada_para_tela(pessoa)
+            for pessoa in _pessoas_com_foto_autorizada(atual)
+        ],
+        "unidades_com_foto": _unidades_com_foto_autorizada(atual),
+    }
+    return render(request, "pages/comunidade/fotos_portaria.html", contexto)
+
+
+@login_required
 @require_POST
 def criar_pessoa(request):
     """Registra uma pessoa nova. Só quem opera o cadastro cadastra."""
     atual = _condominio_para_operar(request)
-    formulario = PessoaForm(request.POST, condominio=atual)
+    formulario = PessoaForm(request.POST, request.FILES, condominio=atual)
     if not formulario.is_valid():
         return _render_pessoas(request, formulario_criacao=formulario, modal="criar", status=400)
 
-    services.criar_pessoa(
-        condominio=atual, criado_por=request.user, dados=formulario.cleaned_data
+    dados, arquivo = _separar_foto(formulario)
+    pessoa = services.criar_pessoa(
+        condominio=atual, criado_por=request.user, dados=dados
     )
+    _guardar_foto(request, pessoa, arquivo)
     messages.success(request, "Pessoa cadastrada.")
     return redirect(_destino("comunidade:pessoas", atual))
 
@@ -414,13 +438,17 @@ def editar_pessoa(request, pk):
     atual = base["condominio_atual"]
     _exigir_operacao(request, atual)
     registro = _obter_ou_404(Pessoa.objects.filter(condominio=atual), pk)
-    formulario = PessoaForm(request.POST, instance=registro, condominio=atual)
+    formulario = PessoaForm(
+        request.POST, request.FILES, instance=registro, condominio=atual
+    )
     if not formulario.is_valid():
         return _render_pessoa(
             request, base, registro, formulario_pessoa=formulario, modal="editar", status=400
         )
 
-    services.editar_pessoa(pessoa=registro, dados=formulario.cleaned_data)
+    dados, arquivo = _separar_foto(formulario)
+    services.editar_pessoa(pessoa=registro, dados=dados)
+    _guardar_foto(request, registro, arquivo)
     messages.success(request, "Pessoa atualizada.")
     return redirect(_destino("comunidade:pessoa", atual, pk=registro.pk))
 
@@ -1199,13 +1227,88 @@ def _pessoa_para_tela(pessoa) -> dict:
         "telefone": pessoa.telefone,
         "whatsapp": pessoa.whatsapp,
         "email": pessoa.email,
+        "email_autoriza_entrada": pessoa.email_autoriza_entrada,
         "documento": pessoa.documento_formatado,
         "observacao_interna": pessoa.observacao_interna,
         "origem": pessoa.get_origem_display(),
         "criada_em": pessoa.criado_em,
         "atualizada_em": pessoa.atualizado_em,
+        "tem_foto": pessoa.tem_foto,
+        "foto_endereco": foto_morador.endereco_da_gestao(pessoa),
+        "foto_autorizada_portaria": pessoa.foto_autorizada_portaria,
+        "foto_autorizada_em": pessoa.foto_autorizada_em,
+        "foto_autorizacao_como": pessoa.foto_autorizacao_como,
         **_situacao(pessoa.ativa, ativo_texto="Ativa", inativo_texto="Inativa"),
     }
+
+
+def _separar_foto(formulario):
+    """Tira do cadastro o arquivo da foto; o resto segue para o serviço."""
+    dados = dict(formulario.cleaned_data)
+    arquivo = dados.pop("foto", None)
+    return dados, arquivo
+
+
+def _guardar_foto(request, pessoa, arquivo):
+    """Guarda a foto enviada e completa a autorização com a data de hoje.
+
+    A autorização sem data fica com a data de hoje — o dia em que a gestão
+    colheu o "sim" do morador. Sem arquivo novo, nada muda. A recusa do
+    domínio aparece na tela e não derruba o cadastro já gravado.
+    """
+    if pessoa.foto_autorizada_portaria and pessoa.foto_autorizada_em is None:
+        pessoa.foto_autorizada_em = timezone.localdate()
+        pessoa.save(update_fields=["foto_autorizada_em", "atualizado_em"])
+    if arquivo is None:
+        return
+    try:
+        foto_morador.definir_foto(pessoa=pessoa, arquivo=arquivo)
+    except foto_morador.ErroDeFotoDoMorador as erro:
+        messages.error(request, str(erro))
+
+
+def _pessoas_com_foto_autorizada(condominio):
+    """As pessoas cuja foto o morador autorizou para a portaria."""
+    return (
+        Pessoa.objects.filter(
+            condominio=condominio, foto_autorizada_portaria=True
+        )
+        .exclude(foto_storage_key="")
+        .prefetch_related(
+            Prefetch(
+                "vinculos_unidade",
+                queryset=VinculoPessoaUnidade.objects.vigentes().select_related(
+                    "unidade"
+                ),
+            )
+        )
+        .order_by("nome")
+    )
+
+
+def _foto_autorizada_para_tela(pessoa) -> dict:
+    """Uma foto autorizada, como a lista de fotos da portaria precisa dela."""
+    return {
+        "pk": pessoa.pk,
+        "chamado": pessoa.nome_social or pessoa.nome,
+        "unidades_resumo": _resumo_de_unidades(
+            {vinculo.unidade.rotulo for vinculo in pessoa.vinculos_unidade.all()}
+        ),
+        "foto_endereco": foto_morador.endereco_da_gestao(pessoa),
+        "autorizada_em": pessoa.foto_autorizada_em,
+        "autorizacao_como": pessoa.foto_autorizacao_como,
+    }
+
+
+def _unidades_com_foto_autorizada(condominio) -> int:
+    """Quantas unidades têm ao menos um morador com foto autorizada."""
+    ids = (
+        VinculoPessoaUnidade.objects.vigentes()
+        .filter(condominio=condominio, pessoa__foto_autorizada_portaria=True)
+        .exclude(pessoa__foto_storage_key="")
+        .values_list("unidade_id", flat=True)
+    )
+    return Unidade.objects.filter(pk__in=list(ids)).distinct().count()
 
 
 def _veiculos_para_tela(condominio, termo="", pedido=None):

@@ -16,6 +16,12 @@ PAPEIS_QUE_VEEM_PASSAGENS = frozenset(
     {Papel.ADMINISTRADORA, Papel.SINDICA, Papel.SUPERVISORA}
 )
 
+# O rastro completo dos pedidos de entrada por e-mail — quem escreveu, o veredito
+# de autenticação, o texto lido e quem confirmou — é leitura da síndica, e só
+# dela. A portaria vê o que precisa para operar; o histórico fica com quem
+# responde pelo condomínio.
+PAPEIS_QUE_VEEM_PEDIDOS_EMAIL = frozenset({Papel.SINDICA})
+
 
 def _com_papel(usuario, papeis: frozenset[str]) -> QuerySet[Condominio]:
     """Condomínios em que a pessoa atua com algum destes papéis.
@@ -60,6 +66,19 @@ def pode_ver_passagens(usuario, condominio) -> bool:
     if condominio is None or not getattr(condominio, "pk", None):
         return False
     return _com_papel(usuario, PAPEIS_QUE_VEEM_PASSAGENS).filter(
+        pk=condominio.pk
+    ).exists()
+
+
+def pode_ver_pedidos_por_email(usuario, condominio) -> bool:
+    """Diz se a pessoa pode ver o histórico completo dos pedidos por e-mail.
+
+    É o rastro com o veredito de autenticação e quem confirmou — leitura da
+    síndica. A portaria opera os pedidos, mas não abre este histórico.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+    return _com_papel(usuario, PAPEIS_QUE_VEEM_PEDIDOS_EMAIL).filter(
         pk=condominio.pk
     ).exists()
 

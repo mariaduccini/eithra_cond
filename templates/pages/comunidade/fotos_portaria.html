@@ -1,0 +1,76 @@
+{% extends "layouts/app.html" %}
+
+{# O que a portaria pode ver. Só entra aqui a foto que o morador autorizou: sem a
+   autorização, a foto não aparece nem na guarita nem nesta lista. A contagem de
+   unidades mostra a cobertura do que já foi autorizado. #}
+
+{% block title %}Fotos para a portaria · Eithra{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <a
+        href="{% url 'comunidade:pessoas' %}?condominio={{ condominio_atual.pk }}"
+        class="text-body-secondary text-decoration-none small d-inline-flex align-items-center mb-1">
+        <i class="bx bx-chevron-left" aria-hidden="true"></i> Pessoas
+      </a>
+      <h1 class="h4 mb-1">Fotos para a portaria</h1>
+      <p class="text-body-secondary mb-0">
+        Só aparecem aqui as fotos que o morador autorizou. Sem autorização, a
+        portaria não vê a foto — nem nesta lista.
+      </p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+    </div>
+  </div>
+
+  <div class="alert alert-info d-flex align-items-center gap-2" role="status">
+    <i class="bx bx-buildings fs-4" aria-hidden="true"></i>
+    <span>
+      <strong>{{ unidades_com_foto }}</strong>
+      unidade{{ unidades_com_foto|pluralize }} com foto autorizada neste condomínio.
+    </span>
+  </div>
+
+  <div class="card">
+    {% if fotos %}
+      <ul class="list-group list-group-flush">
+        {% for foto in fotos %}
+          <li class="list-group-item d-flex flex-wrap align-items-center gap-3">
+            {% if foto.foto_endereco %}
+              <img
+                src="{{ foto.foto_endereco }}"
+                alt="Foto de {{ foto.chamado }}"
+                width="72"
+                height="72"
+                class="rounded"
+                style="width: 72px; height: 72px; object-fit: cover;">
+            {% else %}
+              <span
+                class="d-inline-flex align-items-center justify-content-center rounded bg-label-secondary flex-shrink-0"
+                style="width: 72px; height: 72px;"
+                aria-hidden="true">
+                <i class="bx bx-user fs-2"></i>
+              </span>
+            {% endif %}
+            <div class="flex-grow-1">
+              <a
+                href="{% url 'comunidade:pessoa' foto.pk %}?condominio={{ condominio_atual.pk }}"
+                class="fw-medium text-decoration-none">{{ foto.chamado }}</a>
+              <div class="text-body-secondary small">{{ foto.unidades_resumo }}</div>
+              <div class="text-body-secondary small">
+                Autorizada
+                {% if foto.autorizada_em %}em {{ foto.autorizada_em|date:"d/m/Y" }}{% endif %}
+                {% if foto.autorizacao_como %}· {{ foto.autorizacao_como }}{% endif %}
+              </div>
+            </div>
+            <span class="badge bg-label-success flex-shrink-0">Autorizada</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      {% include "components/state.html" with state_icon="bx-image" state_title="Nenhuma foto autorizada" state_message="Quando o morador autorizar o uso da foto na portaria, ela aparece aqui e na busca da guarita." %}
+    {% endif %}
+  </div>
+{% endblock %}

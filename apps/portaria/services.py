@@ -280,6 +280,31 @@ def verificar_autorizacao(
 
 
 @transaction.atomic
+def cancelar_autorizacao(
+    *, autorizacao: AutorizacaoPortaria, usuario=None, motivo: str = ""
+) -> AutorizacaoPortaria:
+    """Cancela uma autorização de entrada que ainda não gerou passagem.
+
+    Quem cancela costuma ser o próprio morador — pelo e-mail, quando escreve
+    que a visita não vem mais. O cancelamento não apaga nada: muda a situação
+    para "não autorizado" e guarda quem decidiu e quando, para que a portaria
+    saiba que aquela pessoa não deve ser liberada, em vez de deixá-la sumir sem
+    explicação. Autorização que já gerou entrada não se cancela.
+    """
+    autorizacao = AutorizacaoPortaria.objects.select_for_update().get(pk=autorizacao.pk)
+    if autorizacao.acessos.exists():
+        raise ErroDePortaria("Esta autorização já gerou entrada; não há o que cancelar.")
+    autorizacao.status = StatusAutorizacaoPortaria.NAO_AUTORIZADO
+    autorizacao.resultado_registrado_por = usuario
+    autorizacao.resultado_registrado_em = timezone.localtime()
+    if (motivo or "").strip():
+        autorizacao.observacao = motivo.strip()
+    _validar(autorizacao)
+    autorizacao.save()
+    return autorizacao
+
+
+@transaction.atomic
 def registrar_chegada_nao_prevista(
     *, condominio, usuario, dados: dict
 ) -> AutorizacaoPortaria:

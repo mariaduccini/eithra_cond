@@ -16,6 +16,11 @@
     <div class="d-flex flex-wrap align-items-center gap-2">
       {% include "pages/cadastros/_seletor_condominio.html" %}
       {% include "components/busca.html" with busca_id="busca-pessoas" busca_rotulo="Buscar pessoa" busca_exemplo="Nome, telefone, WhatsApp ou e-mail" %}
+      <a
+        href="{% url 'comunidade:fotos_para_portaria' %}?condominio={{ condominio_atual.pk }}"
+        class="btn btn-label-secondary">
+        <i class="bx bx-image me-1" aria-hidden="true"></i> Fotos para a portaria
+      </a>
       {% if pode_operar %}
         <button
           type="button"
@@ -154,7 +159,7 @@
       aria-hidden="{% if modal_aberto == 'criar' %}false{% else %}true{% endif %}"
       {% if modal_aberto == 'criar' %}style="display: block; background-color: rgba(0, 0, 0, 0.5);"{% endif %}>
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-        <form class="modal-content" method="post" action="{% url 'comunidade:criar_pessoa' %}" novalidate>
+        <form class="modal-content" method="post" action="{% url 'comunidade:criar_pessoa' %}" enctype="multipart/form-data" novalidate>
           {% csrf_token %}
           <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
           <div class="modal-header">
@@ -181,10 +186,24 @@
                 {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.nome_social %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.telefone %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.email %}
+                {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.email_autoriza_entrada %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.documento %}
                 {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.observacao_interna %}
               </div>
             {% endwith %}
+
+            <hr>
+            <p class="text-body-secondary small mb-2">Foto para a portaria (só com a autorização do morador)</p>
+            {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.foto %}
+            {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.foto_autorizada_portaria %}
+            <div class="row">
+              <div class="col-12 col-sm-6">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.foto_autorizada_em %}
+              </div>
+              <div class="col-12 col-sm-6">
+                {% include "pages/cadastros/_campo.html" with campo=formulario_pessoa.foto_autorizacao_como %}
+              </div>
+            </div>
             {% for erro in formulario_pessoa.non_field_errors %}
               <div class="text-danger small mb-2">{{ erro }}</div>
             {% endfor %}

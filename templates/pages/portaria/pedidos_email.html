@@ -1,0 +1,69 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Pedidos de entrada por e-mail · Eithra{% endblock %}
+
+{% block content %}
+  <div class="eithra-portaria">
+    <div class="eithra-portaria-topo">
+      <div>
+        <h1 class="eithra-portaria-titulo">Pedidos de entrada por e-mail</h1>
+        <p class="eithra-portaria-subtitulo">
+          O rastro completo: quem escreveu, o veredito de autenticação do Gmail,
+          o texto lido e quem confirmou. Leitura da síndica.
+        </p>
+      </div>
+      <div class="eithra-portaria-topo-acoes">
+        {% include "pages/cadastros/_seletor_condominio.html" %}
+        <a class="btn btn-label-secondary" href="{% url 'portaria:painel' %}?condominio={{ condominio_atual.pk }}">
+          <i class="bx bx-arrow-back" aria-hidden="true"></i>Voltar para a portaria
+        </a>
+      </div>
+    </div>
+
+    <div class="eithra-portaria-superficie">
+      {% if pedidos %}
+        <ul class="eithra-lista eithra-portaria-lista">
+          {% for pedido in pedidos %}
+            <li class="eithra-linha eithra-portaria-linha">
+              <span class="eithra-avatar eithra-avatar--info" aria-hidden="true">
+                <i class="bx bx-envelope" aria-hidden="true"></i>
+              </span>
+              <div class="eithra-linha-corpo">
+                <div class="eithra-linha-nome">
+                  {{ pedido.nome|default:"Sem nome lido" }}
+                  <span class="badge bg-label-secondary">{{ pedido.get_status_display }}</span>
+                </div>
+                <div class="eithra-linha-contexto">
+                  {{ pedido.remetente }}{% if pedido.unidade %} · {{ pedido.unidade.rotulo }}{% endif %} · {{ pedido.criado_em|date:"d/m/Y H:i" }}
+                </div>
+                {% if pedido.data_para_exibir or pedido.periodo_para_exibir %}
+                  <div class="eithra-linha-contexto">
+                    Pedido para {{ pedido.data_para_exibir }}{% if pedido.periodo_para_exibir %} ({{ pedido.periodo_para_exibir }}){% endif %} · {{ pedido.get_tipo_acesso_display }}
+                  </div>
+                {% endif %}
+                <div class="eithra-linha-contexto">Autenticação: {{ pedido.autenticacao_para_exibir }}</div>
+                {% if pedido.motivo %}
+                  <div class="eithra-linha-contexto">{{ pedido.motivo }}</div>
+                {% endif %}
+                {% if pedido.texto %}
+                  <div class="eithra-linha-contexto">{{ pedido.texto|linebreaksbr }}</div>
+                {% endif %}
+                {% if pedido.confirmado_por %}
+                  <div class="eithra-linha-contexto">
+                    Confirmado por {{ pedido.confirmado_por.full_name|default:pedido.confirmado_por.get_username }}
+                    {% if pedido.confirmado_em %} · {{ pedido.confirmado_em|date:"d/m/Y H:i" }}{% endif %}
+                  </div>
+                {% endif %}
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="eithra-vazio">
+          <i class="bx bx-envelope" aria-hidden="true"></i>
+          Nenhum pedido de entrada por e-mail registrado ainda.
+        </p>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}
