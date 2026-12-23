@@ -564,6 +564,16 @@ EITHRA_GMAIL_CONTA = env("EITHRA_GMAIL_CONTA", default="").strip()
 # Tempo máximo de espera ao conversar com a API do Gmail, em segundos.
 EITHRA_GMAIL_TIMEOUT = env.float("EITHRA_GMAIL_TIMEOUT", default=30.0)
 
+# Os anexos que chegam por e-mail ficam em bucket privado próprio, pelo mesmo
+# motivo dos demais domínios: o arquivo de um domínio não se mistura com o de
+# outro. O acesso é temporário e gerado na hora, nunca uma URL pública guardada.
+CAIXA_ENTRADA_STORAGE_BUCKET = env("CAIXA_ENTRADA_STORAGE_BUCKET", default="")
+# 25 MB por anexo: nota fiscal, comprovante, relatório ou contrato. É o teto de
+# um arquivo de trabalho; acima disso a recusa protege o servidor.
+CAIXA_ENTRADA_MAX_ANEXO_BYTES = env.int(
+    "CAIXA_ENTRADA_MAX_ANEXO_BYTES", default=25 * 1024 * 1024
+)
+
 # ---------------------------------------------------------------------------
 # Automação: quem assina o que o Eithra faz sozinho
 # ---------------------------------------------------------------------------

@@ -39,7 +39,7 @@ from apps.comunicacao.permissoes import pode_criar_comunicacao
 from apps.condominios import logo
 from apps.condominios.acesso import condominios_com_papel
 from apps.condominios.constants import Papel
-from apps.core import audio, economia, email_acoes, rede
+from apps.core import audio, caixa_entrada, economia, email_acoes, gmail, rede
 from apps.core import pergunte as pergunte_servico
 from apps.core.models import PerguntaFeita
 from apps.core.pergunte import servico as pergunte_resposta
@@ -1615,6 +1615,74 @@ def _competencia_para_tela(competencia: date) -> str:
     return f"{meses[competencia.month - 1].capitalize()} de {competencia.year}"
 
 
+# A caixa de entrada do e-mail tem três recortes, e só três: o que ainda espera
+# decisão, o que já foi conferido e o que a leitura não conseguiu terminar.
+ABAS_DA_CAIXA = (
+    ("pendentes", "Para conferir"),
+    ("resolvidos", "Conferidas"),
+    ("erros", "Com erro"),
+)
+
+_FONTE_DA_ABA = {
+    "pendentes": email_acoes.aguardando_para,
+    "resolvidos": email_acoes.resolvidos_para,
+    "erros": email_acoes.com_erro_para,
+}
+
+
+@login_required
+def caixa_de_entrada(request):
+    """A fila do que chegou por e-mail e pede a conferência da gestão.
+
+    Não é o Gmail: é a lista do que a leitura classificou, com os anexos que
+    chegaram e o destino provável de cada um. Confirmar ou trocar o destino
+    acontece na tela de sempre — aqui só se reúne o que precisa de decisão.
+    """
+    if not email_acoes.pode_ver_caixa_de_entrada(request.user):
+        raise PermissionDenied("Esta pessoa não vê a caixa de entrada do e-mail.")
+
+    aba = (request.GET.get("aba") or "pendentes").strip().lower()
+    if aba not in _FONTE_DA_ABA:
+        aba = "pendentes"
+
+    itens = _FONTE_DA_ABA[aba](request.user).prefetch_related("anexos_recebidos")
+    contagens = {
+        chave: fonte(request.user).count() for chave, fonte in _FONTE_DA_ABA.items()
+    }
+
+    return render(
+        request,
+        "pages/core/caixa_entrada.html",
+        {
+            "aba": aba,
+            "abas": [
+                {"chave": chave, "rotulo": rotulo, "total": contagens[chave]}
+                for chave, rotulo in ABAS_DA_CAIXA
+            ],
+            "linhas": [_linha_da_caixa(item) for item in itens],
+            "gmail_ligado": gmail.ativo(),
+        },
+    )
+
+
+def _linha_da_caixa(item) -> dict:
+    """Uma mensagem da fila, com os anexos e o destino provável de cada um."""
+    return {"item": item, "anexos": _anexos_recebidos(item)}
+
+
+def _anexos_recebidos(item) -> list[dict]:
+    """Os anexos guardados da mensagem, com o destino que o tipo sugere."""
+    return [
+        {
+            "nome": anexo.nome_original or anexo.get_tipo_display(),
+            "tipo": anexo.get_tipo_display(),
+            "destino": caixa_entrada.destino_sugerido(anexo.tipo),
+            "so_guardado": anexo.guardado_apenas,
+        }
+        for anexo in item.anexos_recebidos.all()
+    ]
+
+
 @login_required
 def confirmacao(request, pk):
     """A leitura de uma mensagem, para decisão humana.
@@ -1637,6 +1705,7 @@ def confirmacao(request, pk):
             "contexto": _contexto_da_leitura(leitura),
             "acao": acao,
             "rotulo_da_acao": email_acoes.rotulo_da_acao(acao),
+            "anexos": _anexos_recebidos(item),
         },
     )
 

@@ -27,6 +27,7 @@ from .constants import (
     EntidadeImportacaoHistorica,
     OrigemImportacaoHistorica,
     ResultadoImportacaoHistorica,
+    TipoDeAnexo,
 )
 from .texto import normalizar_endereco_email
 
@@ -639,6 +640,118 @@ class VinculoImportacaoHistorica(models.Model):
         erros = {}
         if self.item_id and self.condominio_id and self.item.condominio_id != self.condominio_id:
             erros["condominio"] = "O item da fonte pertence a outro condomínio."
+        if erros:
+            raise ValidationError(erros)
+
+
+# ---------------------------------------------------------------------------
+# Anexos que chegaram por e-mail
+# ---------------------------------------------------------------------------
+
+
+class AnexoRecebido(models.Model):
+    """Um arquivo que chegou anexado a uma mensagem lida do e-mail.
+
+    Guarda só a referência do objeto no armazenamento privado — nunca URL
+    pública nem caminho local. O mesmo binário, reconhecido pelo SHA-256, entra
+    uma vez só por condomínio: o segundo registro reaproveita o que já existe em
+    vez de duplicar o arquivo.
+
+    ``guardado_apenas`` marca o arquivo bancário (CNAB): ele é guardado e
+    mostrado, e por decisão de privacidade não é aberto, não é lido por OCR e
+    não é enviado a nenhuma IA. Nenhum outro tipo de anexo é barrado por isso.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    item = models.ForeignKey(
+        ItemImportacaoHistorica,
+        on_delete=models.CASCADE,
+        related_name="anexos_recebidos",
+        verbose_name="Item da fonte",
+    )
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="anexos_recebidos",
+        verbose_name="Condomínio",
+    )
+    nome_original = models.CharField(
+        "Nome original", max_length=255, blank=True, default=""
+    )
+    tipo = models.CharField(
+        "Tipo",
+        max_length=20,
+        choices=TipoDeAnexo.choices,
+        default=TipoDeAnexo.OUTRO,
+    )
+    mime_type = models.CharField(
+        "Tipo de conteúdo", max_length=120, blank=True, default=""
+    )
+    tamanho_bytes = models.PositiveBigIntegerField("Tamanho (bytes)", default=0)
+    sha256 = models.CharField(
+        "SHA-256",
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="Reconhece o mesmo binário: o arquivo repetido entra uma vez só.",
+    )
+    guardado_apenas = models.BooleanField(
+        "Guardado apenas",
+        default=False,
+        help_text="Arquivo bancário (CNAB): guardado, nunca lido nem enviado à IA.",
+    )
+    storage_provider = models.CharField(
+        "Provedor de storage", max_length=40, blank=True, default=""
+    )
+    storage_bucket = models.CharField(
+        "Bucket", max_length=120, blank=True, default=""
+    )
+    storage_key = models.CharField(
+        "Chave do objeto", max_length=512, blank=True, default=""
+    )
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "anexo recebido"
+        verbose_name_plural = "anexos recebidos"
+        ordering = ["nome_original", "criado_em"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["condominio", "sha256"],
+                condition=~models.Q(sha256=""),
+                name="anexorecebido_unico_por_hash",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["condominio", "tipo"],
+                name="anexorecebido_cond_tipo_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.nome_original or self.get_tipo_display()
+
+    def save(self, *args, **kwargs):
+        """Guarda o anexo já normalizado."""
+        self.nome_original = _texto_curto(self.nome_original)[:255]
+        self.sha256 = (self.sha256 or "").lower()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        """Recusa inconsistências básicas do anexo."""
+        from apps.core.storage import erros_de_referencia_de_storage
+
+        erros = {}
+
+        if self.item_id and self.condominio_id and self.item.condominio_id != self.condominio_id:
+            erros["condominio"] = "O item da fonte pertence a outro condomínio."
+
+        if self.sha256 and not re.fullmatch(r"[0-9a-f]{64}", self.sha256):
+            erros["sha256"] = "O hash do anexo deve ter 64 caracteres hexadecimais."
+
+        erros.update(erros_de_referencia_de_storage(self))
+
         if erros:
             raise ValidationError(erros)
 

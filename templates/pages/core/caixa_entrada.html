@@ -1,0 +1,78 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Chegou por e-mail · Eithra{% endblock %}
+
+{% block content %}
+  {% comment %}
+    A fila do que chegou ao e-mail do condomínio. Nada vai para o lugar sozinho:
+    a tela reúne o que a leitura classificou, mostra os anexos e o destino
+    provável de cada um, e leva à decisão — que continua acontecendo na tela de
+    sempre.
+  {% endcomment %}
+  <div class="eithra-detail-header mb-3">
+    <div class="text-body-secondary small">Caixa de entrada</div>
+    <h1 class="h4 mb-1">Chegou por e-mail</h1>
+    <p class="text-body-secondary small mb-0">
+      O que os e-mails do condomínio trouxeram e ainda depende de uma decisão.
+    </p>
+  </div>
+
+  {% if not gmail_ligado %}
+    {% include "components/state.html" with state_icon="bx-plug" state_tone="warning" state_title="A leitura do e-mail está desligada" state_message="Ligue a leitura do Gmail para o Eithra buscar as mensagens que chegam." %}
+  {% else %}
+    <nav class="eithra-abas" aria-label="Recorte da caixa">
+      {% for escolha in abas %}
+        <a class="eithra-aba{% if aba == escolha.chave %} active{% endif %}"
+           href="?aba={{ escolha.chave }}"
+           {% if aba == escolha.chave %}aria-current="page"{% endif %}>
+          {{ escolha.rotulo }}{% if escolha.total %} ({{ escolha.total }}){% endif %}
+        </a>
+      {% endfor %}
+    </nav>
+
+    {% if linhas %}
+      <ul class="eithra-lista">
+        {% for linha in linhas %}
+          <li class="eithra-linha">
+            <div class="eithra-linha-corpo">
+              <a class="eithra-linha-nome eithra-duas-linhas text-decoration-none"
+                 href="{% url 'core:confirmacao' linha.item.pk %}">
+                {{ linha.item.assunto|default:"Mensagem recebida" }}
+              </a>
+              <div class="eithra-linha-contexto">
+                {{ linha.item.remetente }}
+                {% if linha.item.condominio %}
+                  <span aria-hidden="true">·</span> {{ linha.item.condominio.nome }}
+                {% endif %}
+              </div>
+              {% if linha.anexos %}
+                <div class="d-flex flex-wrap gap-1 mt-1">
+                  {% for anexo in linha.anexos %}
+                    <span class="badge bg-label-secondary" title="{{ anexo.nome }}">
+                      <i class="bx bx-paperclip" aria-hidden="true"></i> {{ anexo.tipo }}
+                      {% if anexo.destino %}<span class="text-body-secondary">→ {{ anexo.destino }}</span>{% endif %}
+                    </span>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            </div>
+            <span class="eithra-linha-hora">{{ linha.item.momento_da_mensagem|date:"d/m H:i" }}</span>
+            <div class="eithra-linha-acao">
+              <a class="btn btn-sm btn-label-secondary" href="{% url 'core:confirmacao' linha.item.pk %}">
+                {% if aba == 'pendentes' %}Conferir{% else %}Abrir{% endif %}
+              </a>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      {% if aba == 'pendentes' %}
+        {% include "components/state.html" with state_icon="bx-envelope-open" state_tone="info" state_title="Nada esperando você" state_message="Nenhuma mensagem do e-mail aguarda decisão agora." %}
+      {% elif aba == 'resolvidos' %}
+        {% include "components/state.html" with state_icon="bx-check-circle" state_tone="info" state_title="Nada conferido ainda" state_message="As mensagens já decididas aparecem aqui." %}
+      {% else %}
+        {% include "components/state.html" with state_icon="bx-error-circle" state_tone="info" state_title="Nenhum erro na leitura" state_message="Mensagens que a leitura não conseguiu terminar aparecem aqui." %}
+      {% endif %}
+    {% endif %}
+  {% endif %}
+{% endblock %}

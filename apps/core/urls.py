@@ -22,6 +22,9 @@ urlpatterns = [
     path("pergunte/", views.pergunte, name="pergunte"),
     path("pergunte/transcrever/", views.pergunte_transcrever, name="pergunte_transcrever"),
     path("transparencia/<uuid:pk>/", views.transparencia, name="transparencia"),
+    # A caixa de entrada do e-mail: a fila do que chegou e espera a decisão da
+    # gestão. A decisão em si continua na tela de sempre.
+    path("caixa-de-entrada/", views.caixa_de_entrada, name="caixa_entrada"),
     path("decisoes/<uuid:pk>/", views.confirmacao, name="confirmacao"),
     path("decisoes/<uuid:pk>/confirmar/", views.confirmar, name="confirmar"),
     path(

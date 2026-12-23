@@ -29,6 +29,7 @@ from apps.cadastros.permissoes import pode_ver_cadastros_em_algum
 from apps.comunicacao.permissoes import pode_ver_comunicacao_em_algum
 from apps.comunidade.permissoes import pode_ver_comunidade_em_algum
 from apps.condominios import logo
+from apps.core import email_acoes
 from apps.core.pergunte import pode_perguntar
 from apps.demandas.permissoes import pode_ver_alguma_demanda
 from apps.estoque.permissoes import (
@@ -47,6 +48,12 @@ from apps.portaria.permissoes import (
 )
 from apps.rotinas.permissoes import pode_ver_alguma_rotina
 from apps.vision.permissoes import pode_ver_vision_em_algum
+
+
+def _contar_caixa_de_entrada(usuario) -> int:
+    """Quantas mensagens do e-mail ainda esperam a decisão da gestão."""
+    return email_acoes.aguardando_para(usuario).count()
+
 
 NAVIGATION = [
     {
@@ -74,6 +81,19 @@ NAVIGATION = [
     # demandas que chegam, o que se repete sem ninguém lembrar, a portaria e as
     # câmeras do prédio. A manutenção não tem item próprio: o serviço mora
     # dentro da demanda que o pediu, e a lista dele continua no endereço.
+    {
+        # A caixa de entrada do e-mail: o que chegou e ainda espera a decisão da
+        # gestão. Só aparece para quem responde pelo condomínio — síndica,
+        # administradora e supervisão —, a mesma regra do backend. O contador é
+        # quantas mensagens aguardam conferência. O menu não autoriza.
+        "label": "Chegou por e-mail",
+        "view_name": "core:caixa_entrada",
+        "icon": "bx-envelope",
+        "visivel_para": email_acoes.pode_ver_caixa_de_entrada,
+        "active_prefixes": ("core:caixa_entrada",),
+        "secao": "DIA A DIA",
+        "contador": _contar_caixa_de_entrada,
+    },
     {
         "label": "Demandas",
         "view_name": "demandas:listagem",
@@ -519,7 +539,13 @@ def _preparar(item, usuario, aberta, consulta, respondidas):
         if _aparece_para(filho, usuario, respondidas)
     ]
     ativo = _esta_ativo(item, aberta, consulta) or any(filho["ativo"] for filho in filhos)
-    return {**item, "filhos": filhos, "ativo": ativo}
+    contador = item.get("contador")
+    return {
+        **item,
+        "filhos": filhos,
+        "ativo": ativo,
+        "contador": contador(usuario) if contador is not None else None,
+    }
 
 
 def _aparece_para(item, usuario, respondidas) -> bool:

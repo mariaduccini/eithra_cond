@@ -269,9 +269,10 @@ class CustoDoPredioTests(BaseDoPredioTests):
     """A tela do prédio lê tudo em consultas fixas — nada cresce por local."""
 
     # A leitura agregada do prédio mais o que a requisição autenticada sempre
-    # gasta. Não é um número mágico: é o orçamento da tela, com a folga de uma
+    # gasta — inclusive o item de menu "Chegou por e-mail" e o contador dele.
+    # Não é um número mágico: é o orçamento da tela, com a folga de uma
     # consulta. Se a leitura passar a consultar por local, este teto acusa.
-    LIMITE_DE_CONSULTAS = 31
+    LIMITE_DE_CONSULTAS = 33
 
     def test_a_tela_nao_multiplica_consultas_por_local(self):
         for numero in range(1, 17):

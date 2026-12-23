@@ -74,7 +74,7 @@
               <li class="menu-item{% if item.ativo %} active{% endif %}"{% if item.view_name == "core:predio" or item.view_name == "projetos:lista" or item.view_name == "governanca:documentos" %} data-eithra-reuniao{% endif %}>
                 <a href="{% url item.view_name %}{% if item.query %}?{{ item.query }}{% endif %}" class="menu-link">
                   <i class="menu-icon tf-icons bx {{ item.icon }}" aria-hidden="true"></i>
-                  <div class="text-truncate">{{ item.label }}</div>
+                  <div class="text-truncate">{{ item.label }}{% if item.contador %} <span class="badge bg-label-primary ms-1">{{ item.contador }}</span>{% endif %}</div>
                 </a>
               </li>
             {% endif %}

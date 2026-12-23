@@ -53,6 +53,27 @@
       </section>
     {% endif %}
 
+    {% if anexos %}
+      <section class="eithra-detail-section">
+        <h2 class="h6 mb-3">O que veio anexado</h2>
+        <ul class="list-unstyled mb-0">
+          {% for anexo in anexos %}
+            <li class="d-flex flex-wrap align-items-center gap-2 mb-1">
+              <i class="bx bx-paperclip" aria-hidden="true"></i>
+              <span>{{ anexo.nome }}</span>
+              <span class="badge bg-label-secondary">{{ anexo.tipo }}</span>
+              {% if anexo.destino %}
+                <span class="small text-body-secondary">Sugerido: {{ anexo.destino }}</span>
+              {% endif %}
+              {% if anexo.so_guardado %}
+                <span class="small text-body-secondary">Só guardado — não é aberto nem lido.</span>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+
     <section class="eithra-detail-section">
       <h2 class="h6 mb-3">O que dá para fazer</h2>
       <p class="mb-1">{{ leitura.proposta.rotulo }}</p>

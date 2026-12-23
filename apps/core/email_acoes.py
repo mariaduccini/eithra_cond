@@ -24,7 +24,8 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from apps.condominios.acesso import tem_acesso_ativo
+from apps.condominios.acesso import condominios_com_papel, tem_acesso_ativo
+from apps.condominios.constants import Papel
 from apps.core import gmail
 from apps.core.constants import (
     EntidadeImportacaoHistorica,
@@ -159,6 +160,49 @@ def pendencias_para(usuario):
         )
         .select_related("condominio")
         .order_by("-momento_da_mensagem", "-criado_em")
+    )
+
+
+# Quem responde pelo condomínio acompanha a fila do e-mail: a síndica, a
+# administradora e a supervisão. A operação pura não entra — mensagem
+# administrativa não é assunto de quem só executa.
+PAPEIS_DA_CAIXA = frozenset({Papel.SINDICA, Papel.ADMINISTRADORA, Papel.SUPERVISORA})
+
+
+def pode_ver_caixa_de_entrada(usuario) -> bool:
+    """Diz se a pessoa responde por algum condomínio — a mesma regra do backend."""
+    if usuario is None or not getattr(usuario, "is_authenticated", False):
+        return False
+    return condominios_com_papel(usuario, PAPEIS_DA_CAIXA).exists()
+
+
+def aguardando_para(usuario):
+    """As mensagens que ainda esperam decisão da gestão."""
+    return _da_caixa(usuario, (EstadoProcessamentoImportacao.AGUARDANDO_CONFIRMACAO,))
+
+
+def resolvidos_para(usuario):
+    """O que a gestão já conferiu, nos condomínios em que ela responde."""
+    return _da_caixa(usuario, (EstadoProcessamentoImportacao.PROCESSADO,))
+
+
+def com_erro_para(usuario):
+    """As mensagens cuja leitura falhou — para a gestão tentar de novo."""
+    return _da_caixa(usuario, (EstadoProcessamentoImportacao.ERRO,))
+
+
+def _da_caixa(usuario, estados):
+    """Itens da fila do e-mail neste conjunto de estados, no escopo da pessoa."""
+    if not pode_ver_caixa_de_entrada(usuario) or not gmail.ativo():
+        return ItemImportacaoHistorica.objects.none()
+    return (
+        ItemImportacaoHistorica.objects.filter(
+            condominio__in=condominios_com_papel(usuario, PAPEIS_DA_CAIXA),
+            origem=OrigemImportacaoHistorica.GMAIL,
+            estado_processamento__in=estados,
+        )
+        .select_related("condominio")
+        .order_by("-criado_em")
     )
 
 
@@ -745,9 +789,13 @@ __all__ = [
     "PermissaoNegada",
     "ResultadoConfirmacaoEmail",
     "acao_disponivel",
+    "aguardando_para",
+    "com_erro_para",
     "confirmar_acao_email",
     "leitura_atual",
     "pendencias_para",
+    "pode_ver_caixa_de_entrada",
+    "resolvidos_para",
     "rotulo_da_acao",
 ]
 

@@ -18,10 +18,12 @@ O que entra aqui:
 * a conta do Gmail de onde ela veio e o condomínio a que a execução se refere;
 * um lote, que é o registro da execução.
 
-O que **não** entra: o corpo da mensagem e os anexos. O texto é obtido do
-provider apenas para confirmar que a mensagem existe e é legível — ele não é
-gravado no item, no lote, no log nem na saída do comando, porque nesta fase
-ainda não é usado para nada. Nenhum anexo é baixado.
+O que **não** entra: o corpo da mensagem. O texto é obtido do provider apenas
+para confirmar que a mensagem existe e é legível — ele não é gravado no item, no
+lote, no log nem na saída do comando, porque nesta fase ainda não é usado para
+nada. No lugar, os anexos são baixados e guardados no armazenamento privado
+(``apps.core.caixa_entrada``), com o hash SHA-256 reconhecendo o arquivo
+repetido: o mesmo binário entra uma vez só.
 
 A execução é manual, controlada e auditável: um lote por rodada, mensagem nova
 nasce ``PENDENTE`` e mensagem que já existe apenas atualiza metadados legítimos,
@@ -40,7 +42,7 @@ from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.condominios.models import Condominio
-from apps.core import gmail
+from apps.core import caixa_entrada, gmail
 from apps.core.constants import OrigemImportacaoHistorica
 from apps.core.gmail import (
     GmailCredencialInvalida,
@@ -318,7 +320,7 @@ def ingerir_do_gmail(
             continue
 
         try:
-            _, criado = ItemImportacaoHistorica.objects.registrar_item(
+            item, criado = ItemImportacaoHistorica.objects.registrar_item(
                 lote=resumo.lote,
                 identificador_externo=mensagem.message_id,
                 message_id=mensagem.message_id,
@@ -338,6 +340,14 @@ def ingerir_do_gmail(
             resumo.novas += 1
         else:
             resumo.existentes += 1
+
+        # Os anexos só são baixados uma vez: mensagem que já tem os arquivos
+        # guardados não é rebaixada a cada rodada. A falha de um anexo não trava
+        # a mensagem — o item da fila existe sem ele.
+        if not item.anexos_recebidos.exists():
+            caixa_entrada.guardar_anexos(
+                item=item, mensagem=mensagem, provedor=provedor
+            )
 
     return resumo
 

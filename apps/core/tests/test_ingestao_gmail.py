@@ -3,8 +3,8 @@
 O provedor é sempre falso — nenhum teste toca a rede. O que se verifica é o
 contrato da ingestão: o que ela registra, o que ela nunca grava, o que ela
 preserva ao rodar duas vezes, e o que ela deixa de fazer (não interpreta, não
-cria vínculo, não cria demanda, não cria manutenção, não cria documento, não
-baixa anexo).
+cria vínculo, não cria demanda, não cria manutenção, não cria documento). Os
+anexos, agora, são guardados uma vez só — o mesmo binário não entra de novo.
 
 A pergunta que a ingestão responde é só uma — "esta mensagem já está
 registrada?" — e é isso que estes testes cobram.
@@ -25,6 +25,7 @@ from apps.core.constants import (
     OrigemImportacaoHistorica,
 )
 from apps.core.models import (
+    AnexoRecebido,
     ItemImportacaoHistorica,
     LoteImportacaoHistorica,
     VinculoImportacaoHistorica,
@@ -68,14 +69,16 @@ class ProvedorFalso:
     """Um provedor de mentira: entrega o que o teste mandar, sem rede.
 
     Registra o que lhe foi pedido para que os testes possam conferir consulta,
-    paginação e limite — e recusa baixar anexo, porque nesta fase a ingestão não
-    deve baixar nenhum.
+    paginação e limite. O anexo vem dos bytes que o teste fornecer; sem bytes
+    para o identificador, o anexo é tratado como vazio e fica de fora — a
+    mensagem continua registrada do mesmo jeito.
     """
 
-    def __init__(self, *, paginas=None, mensagens=None, erro_ao_listar=None):
+    def __init__(self, *, paginas=None, mensagens=None, erro_ao_listar=None, anexos=None):
         self.paginas = list(paginas or [])
         self.mensagens = dict(mensagens or {})
         self.erro_ao_listar = erro_ao_listar
+        self.anexos = dict(anexos or {})
         self.chamadas_de_listagem = []
         self.mensagens_pedidas = []
         self.anexos_baixados = []
@@ -108,7 +111,29 @@ class ProvedorFalso:
 
     def baixar_anexo(self, message_id, attachment_id):
         self.anexos_baixados.append((message_id, attachment_id))
-        raise AssertionError("Nenhum anexo deve ser baixado nesta fase.")
+        return self.anexos.get(attachment_id, b"")
+
+
+class ArmazenamentoFalso:
+    """Um bucket em memória: nenhum teste escreve em disco de verdade."""
+
+    nome = "falso"
+    bucket = "teste"
+
+    def __init__(self):
+        self.enviados = {}
+
+    def enviar(self, *, key, conteudo, content_type):
+        self.enviados[key] = conteudo
+
+    def remover(self, *, key):
+        self.enviados.pop(key, None)
+
+    def url_assinada(self, *, key, validade_segundos):
+        return f"/falso/{key}"
+
+    def baixar(self, *, key):
+        return self.enviados[key]
 
 
 def mensagem(message_id="msg-1", **campos):
@@ -151,6 +176,7 @@ class BaseIngestaoTests(TestCase):
         self.condominio = Condominio.objects.create(nome="Condomínio de Teste")
         self.outro_condominio = Condominio.objects.create(nome="Outro Condomínio")
         self.saida = StringIO()
+        self.armazenamento = ArmazenamentoFalso()
 
     def executar(self, provedor, *argumentos, **opcoes):
         """Roda o comando com o provider dado, sem tocar o Gmail."""
@@ -158,6 +184,9 @@ class BaseIngestaoTests(TestCase):
         with patch(
             "apps.core.management.commands.sincronizar_gmail.obter_provedor",
             return_value=provedor,
+        ), patch(
+            "apps.core.caixa_entrada.provedor_dos_anexos",
+            return_value=self.armazenamento,
         ):
             return call_command("sincronizar_gmail", *argumentos, **opcoes)
 
@@ -297,14 +326,33 @@ class RegistroDaMensagemTests(BaseIngestaoTests):
         self.assertNotIn(CORPO_SIGILOSO, campos)
         self.assertNotIn(CORPO_SIGILOSO, self.texto_da_saida)
 
-    def test_nenhum_anexo_e_baixado(self):
-        provedor = ProvedorFalso(
-            paginas=[pagina("msg-1")], mensagens={"msg-1": mensagem("msg-1")}
+    def test_o_anexo_e_guardado_uma_vez_e_nao_e_baixado_de_novo(self):
+        """A mensagem guarda o anexo na primeira vez e não o rebusca depois."""
+        conteudo = b"%PDF-1.4 orcamento do elevador social"
+        primeiro = ProvedorFalso(
+            paginas=[pagina("msg-1")],
+            mensagens={"msg-1": mensagem("msg-1")},
+            anexos={"att-1": conteudo},
         )
 
-        self.executar_com(provedor, limite=10)
+        self.executar_com(primeiro, limite=10)
 
-        self.assertEqual(provedor.anexos_baixados, [])
+        self.assertEqual(primeiro.anexos_baixados, [("msg-1", "att-1")])
+        self.assertEqual(AnexoRecebido.objects.count(), 1)
+        self.assertIn(
+            AnexoRecebido.objects.get().storage_key, self.armazenamento.enviados
+        )
+
+        segundo = ProvedorFalso(
+            paginas=[pagina("msg-1")],
+            mensagens={"msg-1": mensagem("msg-1")},
+            anexos={"att-1": conteudo},
+        )
+        self.executar_com(segundo, limite=10)
+
+        # A mensagem já tinha o anexo guardado: nada foi baixado de novo.
+        self.assertEqual(segundo.anexos_baixados, [])
+        self.assertEqual(AnexoRecebido.objects.count(), 1)
 
     def test_um_lote_por_execucao(self):
         provedor = ProvedorFalso(

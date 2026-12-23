@@ -64,6 +64,28 @@ class EntidadeImportacaoHistorica(models.TextChoices):
     AUTORIZACAO_PORTARIA = "autorizacao_portaria", "Autorização de portaria"
 
 
+class TipoDeAnexo(models.TextChoices):
+    """O que um anexo recebido por e-mail parece ser, pelas regras locais.
+
+    A leitura é determinística — extensão, tipo declarado e palavras do nome —
+    e serve apenas para sugerir destino. Nunca é fonte de verdade: quem confirma
+    é a gestão. O arquivo bancário (CNAB) é reconhecido só para ser guardado com
+    o rótulo certo: ele não é aberto, não é lido por OCR e não vai para nenhuma
+    IA.
+    """
+
+    NOTA_FISCAL = "nota_fiscal", "Nota fiscal"
+    COMPROVANTE = "comprovante", "Comprovante"
+    RELATORIO = "relatorio", "Relatório"
+    CONTRATO = "contrato", "Contrato"
+    LAUDO = "laudo", "Laudo"
+    BOLETO = "boleto", "Boleto"
+    PLANILHA = "planilha", "Planilha"
+    IMAGEM = "imagem", "Imagem"
+    ARQUIVO_BANCARIO = "arquivo_bancario", "Arquivo bancário"
+    OUTRO = "outro", "Outro"
+
+
 class ResultadoImportacaoHistorica(models.TextChoices):
     """Como terminou a tentativa de registrar um item da carga histórica."""
 
