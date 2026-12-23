@@ -22,6 +22,22 @@ PAPEIS_QUE_VEEM_PASSAGENS = frozenset(
 # responde pelo condomínio.
 PAPEIS_QUE_VEEM_PEDIDOS_EMAIL = frozenset({Papel.SINDICA})
 
+# A lista das consultas feitas na tela da guarita — o que a portaria procurou,
+# quando e quantos resultados achou — é leitura da síndica: é ela quem responde
+# pela operação e quem audita o uso da tela.
+PAPEIS_QUE_VEEM_CONSULTAS = frozenset({Papel.SINDICA})
+
+# Avisar a portaria por dentro de uma demanda ou manutenção é ato de quem
+# responde pelo condomínio ou supervisiona — a operação executa, não decide o
+# que a guarita precisa saber.
+PAPEIS_QUE_AVISAM_A_PORTARIA = frozenset(
+    {Papel.ADMINISTRADORA, Papel.SINDICA, Papel.SUPERVISORA}
+)
+
+# Imprimir a lista da portaria (o documento confidencial das unidades) é de quem
+# responde pelo condomínio: a síndica e a administradora.
+PAPEIS_QUE_IMPRIMEM_A_LISTA = frozenset({Papel.ADMINISTRADORA, Papel.SINDICA})
+
 
 def _com_papel(usuario, papeis: frozenset[str]) -> QuerySet[Condominio]:
     """Condomínios em que a pessoa atua com algum destes papéis.
@@ -81,4 +97,53 @@ def pode_ver_pedidos_por_email(usuario, condominio) -> bool:
     return _com_papel(usuario, PAPEIS_QUE_VEEM_PEDIDOS_EMAIL).filter(
         pk=condominio.pk
     ).exists()
+
+
+def pode_ver_consultas(usuario, condominio) -> bool:
+    """Diz se a pessoa pode ler a lista das consultas da tela da guarda.
+
+    O que a portaria procurou, quando e quantos resultados achou — leitura da
+    síndica. Sem certeza, a resposta é negar.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+    return _com_papel(usuario, PAPEIS_QUE_VEEM_CONSULTAS).filter(
+        pk=condominio.pk
+    ).exists()
+
+
+def pode_avisar_a_portaria(usuario, condominio) -> bool:
+    """Diz se a pessoa pode avisar a portaria a partir de uma demanda/manutenção."""
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+    return _com_papel(usuario, PAPEIS_QUE_AVISAM_A_PORTARIA).filter(
+        pk=condominio.pk
+    ).exists()
+
+
+def pode_imprimir_a_lista(usuario, condominio) -> bool:
+    """Diz se a pessoa pode imprimir a lista da portaria (documento confidencial)."""
+    if condominio is None or not getattr(condominio, "pk", None):
+        return False
+    return _com_papel(usuario, PAPEIS_QUE_IMPRIMEM_A_LISTA).filter(
+        pk=condominio.pk
+    ).exists()
+
+
+def e_somente_porteiro(usuario) -> bool:
+    """Diz se a pessoa só opera a portaria como PORTEIRO.
+
+    É o caso do celular da guarita: quem entra nele não responde pelo
+    condomínio nem supervisiona — só consulta a portaria. Para essa pessoa o
+    menu se reduz à própria tela e nada mais, e o sistema a leva direto a ela.
+    """
+    if not getattr(usuario, "is_authenticated", False):
+        return False
+    if not condominios_com_papel(usuario, PAPEIS_QUE_OPERAM).exists():
+        return False
+    de_gestao = condominios_com_papel(
+        usuario,
+        PAPEIS_QUE_AVISAM_A_PORTARIA | PAPEIS_QUE_IMPRIMEM_A_LISTA,
+    ).exists()
+    return not de_gestao
 

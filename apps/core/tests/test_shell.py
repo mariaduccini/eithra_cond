@@ -70,12 +70,13 @@ class HomeTests(TestCase):
         self.assertContains(response, "João Lima")
         self.assertContains(response, "morador@exemplo.com.br")
 
-    def test_menu_do_porteiro_exibe_portaria(self):
+    def test_home_do_porteiro_vai_direto_para_a_portaria(self):
+        """O celular da guarita abre o sistema já na tela da portaria."""
         condominio = criar_condominio()
         criar_vinculo(self.user, condominio, papel=Papel.PORTEIRO)
         self.client.force_login(self.user)
         response = self.client.get(reverse("core:home"))
-        self.assertContains(response, reverse("portaria:painel"))
+        self.assertRedirects(response, reverse("portaria:tela"))
 
 
 class MenuEstreitoTests(TestCase):

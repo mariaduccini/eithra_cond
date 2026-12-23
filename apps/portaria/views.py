@@ -10,7 +10,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -31,11 +31,13 @@ from apps.core import audio, texto
 from apps.core.imagem import validar_imagem
 from apps.core.paginacao import paginar_do_pedido
 from apps.core.predio import fora_de_uso, sinais_acesos
+from apps.demandas.models import Demanda
 from apps.estoque.permissoes import pode_ver_estoque
 from apps.governanca.constants import ItemDoRegimento
 from apps.manutencoes.constants import TipoManutencao
+from apps.manutencoes.models import Manutencao
 
-from . import etiqueta, interpretacao, numero_falado
+from . import etiqueta, interpretacao, lista_impressa, numero_falado
 from . import avisos
 from . import leitura_print
 from .predio_agora import leitura_do_predio
@@ -57,6 +59,7 @@ from .constants import (
     OrigemPortaria,
     StatusAutorizacaoPortaria,
     TipoAcessoPortaria,
+    ValidadeAvisoPortaria,
 )
 from .ficha import ficha_da_unidade, liberacao_por_nome
 from .forms import (
@@ -75,6 +78,7 @@ from .fotos import (
 from .models import (
     AcessoPortaria,
     AutorizacaoPortaria,
+    ConsultaDaPortaria,
     HistoricoAcessoPortaria,
     LiberacaoPermanente,
     PassagemDeTurno,
@@ -83,13 +87,19 @@ from .models import (
 from .pedido_de_entrada import confirmar_pedido, recusar_pedido
 from .permissoes import (
     condominios_para_ver,
+    pode_avisar_a_portaria,
+    pode_imprimir_a_lista,
     pode_operar_portaria,
+    pode_ver_consultas,
     pode_ver_passagens,
     pode_ver_pedidos_por_email,
     pode_ver_portaria,
 )
 from .services import (
     ErroDePortaria,
+    avisar_portaria,
+    buscar_na_portaria,
+    copia_offline,
     empresas_conhecidas,
     entregar_turno,
     ha_quantos_dias,
@@ -100,10 +110,14 @@ from .services import (
     registrar_aviso_whatsapp,
     registrar_chegada,
     registrar_chegada_com_resultado,
+    registrar_consulta,
     registrar_esperado,
     registrar_retirada,
     registrar_saida,
+    resumo_da_portaria,
     resumo_do_turno,
+    sugestao_de_aviso,
+    unidades_para_a_lista,
     verificar_autorizacao,
 )
 
@@ -186,6 +200,204 @@ def buscar_portaria(request):
         "pages/portaria/_busca.html",
         {"termo": termo, "resultados": _resultados_da_portaria(condominio, termo)},
     )
+
+
+# -- A tela da portaria no celular -------------------------------------------
+
+
+@login_required
+def tela(request):
+    """A consulta da guarita, num celular só, com tudo o que a portaria precisa.
+
+    Quem opera a portaria entra direto aqui: digita o que sabe, a tela responde
+    enquanto digita e, abaixo, mostra o que muda o turno — os avisos, quem
+    chega, o que está parado, as obras, os recados aos moradores e os telefones.
+    As telas de registro (registrar chegada, Aqui agora) continuam à mão, pelos
+    ícones do alto. Nada disto autoriza: a permissão é conferida a cada
+    requisição, e os dados mostrados são só os que a portaria pode ver.
+    """
+    condominio = _condominio_para_operar(request)
+    base = _base_da_pagina(request)
+    return render(
+        request,
+        "pages/portaria/tela.html",
+        {
+            **base,
+            "resumo": resumo_da_portaria(condominio, base["agora"]),
+            "pode_avisar": pode_avisar_a_portaria(request.user, condominio),
+            "pode_imprimir": pode_imprimir_a_lista(request.user, condominio),
+            "pode_ver_consultas": pode_ver_consultas(request.user, condominio),
+            "pode_ver_pedidos_email": pode_ver_pedidos_por_email(
+                request.user, condominio
+            ),
+            "url_busca": reverse("portaria:buscar_celular"),
+            "url_resumo": reverse("portaria:resumo"),
+            "url_offline": reverse("portaria:copia_offline"),
+            "url_painel": reverse("portaria:painel"),
+            "url_predio": reverse("portaria:predio_agora"),
+        },
+    )
+
+
+@login_required
+def buscar_no_celular(request):
+    """A busca da tela da guarita, em JSON, ao vivo enquanto a pessoa digita.
+
+    A partir de dois caracteres a resposta é a mesma do domínio — por unidade,
+    por nome ou por placa — sem CPF, e-mail, valores ou observação interna, e
+    com o telefone só quando o cadastro o autoriza. Cada busca real fica
+    registrada para a síndica ler depois.
+    """
+    condominio = _condominio_para_operar(request)
+    termo = (request.GET.get("q") or "").strip()
+    resultado = buscar_na_portaria(condominio, termo)
+    total = (
+        len(resultado["unidades"])
+        + len(resultado["pessoas"])
+        + len(resultado["veiculos"])
+    )
+    if len(texto.normalizar(termo)) >= 2:
+        registrar_consulta(
+            condominio=condominio,
+            usuario=request.user,
+            termo=termo,
+            resultados=total,
+        )
+    resultado["total"] = total
+    return JsonResponse(resultado, json_dumps_params={"ensure_ascii": False})
+
+
+@login_required
+def resumo(request):
+    """As seções da tela da guarita, prontas para a tela se refazer sozinha.
+
+    A cada cinco minutos, e toda vez que a aba volta à frente, o celular pede
+    este pedaço de volta: o que muda o turno — avisos, autorizados, chegadas,
+    o que está parado, obras, recados e telefones. A renderização é a mesma da
+    primeira carga, para não haver duas verdades sobre o que a tela mostra.
+    """
+    condominio = _condominio_para_operar(request)
+    return render(
+        request,
+        "pages/portaria/_resumo.html",
+        {
+            "resumo": resumo_da_portaria(condominio),
+            "condominio_atual": condominio,
+            "pode_ver_pedidos_email": pode_ver_pedidos_por_email(
+                request.user, condominio
+            ),
+        },
+    )
+
+
+@login_required
+def copia_para_offline(request):
+    """A cópia mínima que o celular da guarita guarda para trabalhar sem rede."""
+    condominio = _condominio_para_operar(request)
+    return JsonResponse(
+        copia_offline(condominio), json_dumps_params={"ensure_ascii": False}
+    )
+
+
+@login_required
+@require_POST
+def avisar_a_portaria(request):
+    """Registra um aviso à portaria, a partir de uma demanda ou de uma manutenção.
+
+    Quem responde pelo condomínio ou supervisiona escreve o recado; ele aparece
+    no topo da tela da guarita e, quando há e-mail configurado, sai também por
+    e-mail. A demanda ou a manutenção ganha a linha "Portaria avisada em ..." no
+    histórico, e o aviso "Até resolver" some quando a origem é concluída.
+    """
+    condominio = _condominio_para_operar(request)
+    if not pode_avisar_a_portaria(request.user, condominio):
+        raise PermissionDenied("Esta pessoa não avisa a portaria deste condomínio.")
+    demanda = _registro_do_aviso(Demanda, condominio, request.POST.get("demanda"))
+    manutencao = _registro_do_aviso(
+        Manutencao, condominio, request.POST.get("manutencao")
+    )
+    texto = (request.POST.get("texto") or "").strip()
+    titulo = (request.POST.get("titulo") or "").strip() or _titulo_do_aviso(texto)
+    try:
+        avisar_portaria(
+            condominio=condominio,
+            usuario=request.user,
+            titulo=titulo,
+            texto=texto,
+            validade=(request.POST.get("validade") or "").strip(),
+            demanda=demanda,
+            manutencao=manutencao,
+        )
+    except ErroDePortaria as erro:
+        messages.error(request, str(erro))
+    else:
+        messages.success(request, "Portaria avisada.")
+    return redirect(_volta_do_aviso(request, condominio))
+
+
+@login_required
+def consultas(request):
+    """O que a guarita procurou, quando e quantos resultados — leitura da síndica."""
+    base = _base_da_pagina(request)
+    condominio = base["condominio_atual"]
+    if not pode_ver_consultas(request.user, condominio):
+        raise PermissionDenied("Esta pessoa não lê as consultas da portaria.")
+    lista = (
+        ConsultaDaPortaria.objects.do_condominio(condominio)
+        .dos_ultimos_dias(90)
+        .select_related("usuario")
+        .order_by("-criado_em")[:300]
+    )
+    return render(
+        request, "pages/portaria/consultas.html", {**base, "consultas": lista}
+    )
+
+
+@login_required
+def imprimir_lista(request):
+    """A lista da portaria em PDF A4 — documento confidencial, só da gestão."""
+    condominio = _condominio_para_operar(request)
+    if not pode_imprimir_a_lista(request.user, condominio):
+        raise PermissionDenied("Esta pessoa não imprime a lista da portaria.")
+    conteudo = lista_impressa.desenhar_pdf(
+        condominio=condominio,
+        unidades=unidades_para_a_lista(condominio),
+        agora=timezone.localtime(),
+    )
+    resposta = HttpResponse(conteudo, content_type="application/pdf")
+    resposta["Content-Disposition"] = 'inline; filename="lista-da-portaria.pdf"'
+    return resposta
+
+
+def _registro_do_aviso(modelo, condominio, valor):
+    """O registro citado pelo aviso, se ele é mesmo deste condomínio."""
+    if not valor or not _eh_uuid(valor):
+        return None
+    return modelo.objects.filter(pk=valor, condominio=condominio).first()
+
+
+def _titulo_do_aviso(texto, limite: int = 120) -> str:
+    """O título curto que o aviso à portaria ganha a partir do próprio texto.
+
+    A tela escreve um recado só; o título é o começo dele — a primeira frase,
+    ou o que couber no limite —, para o assunto do e-mail e o topo da tela da
+    guarita dizerem o essencial sem repetir tudo.
+    """
+    texto = " ".join((texto or "").split())
+    if not texto:
+        return ""
+    ponto = texto.find(".")
+    if 0 < ponto <= limite:
+        return texto[: ponto + 1]
+    return texto[:limite].strip()
+
+
+def _volta_do_aviso(request, condominio):
+    """De volta para onde o aviso foi escrito, sem sair do próprio sistema."""
+    proximo = (request.POST.get("proximo") or "").strip()
+    if proximo.startswith("/") and not proximo.startswith("//"):
+        return proximo
+    return _destino("portaria:tela", condominio)
 
 
 @login_required

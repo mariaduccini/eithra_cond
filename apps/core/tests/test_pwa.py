@@ -66,6 +66,8 @@ class ServiceWorkerTests(TestCase):
         self.assertIn("eithra-paginas", conteudo)
         # A limpeza no login é o que protege o aparelho compartilhado da portaria.
         self.assertIn("/conta/entrar", conteudo)
+        # A cópia offline da portaria vive no IndexedDB e sai junto com as telas.
+        self.assertIn('deleteDatabase("eithra-portaria")', conteudo)
 
 
 class TelaSemInternetTests(TestCase):

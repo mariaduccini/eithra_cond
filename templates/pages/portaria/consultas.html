@@ -1,0 +1,58 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Consultas da portaria · Eithra{% endblock %}
+
+{% block content %}
+  {% comment %}
+    O rastro das buscas feitas na tela da guarita: quem procurou, quando, o que
+    digitou e quantos resultados achou. Leitura da síndica, guardada por 90
+    dias. Não é a cópia dos dados dos moradores — é só o uso da tela.
+  {% endcomment %}
+  <div class="eithra-portaria">
+    <div class="eithra-portaria-topo">
+      <div>
+        <h1 class="eithra-portaria-titulo">Consultas da portaria</h1>
+        <p class="eithra-portaria-subtitulo">
+          O que a guarita procurou, quando e quantos resultados achou. Guardado por 90 dias.
+        </p>
+      </div>
+      <div class="eithra-portaria-topo-acoes">
+        {% include "pages/cadastros/_seletor_condominio.html" %}
+        <a
+          class="eithra-acao-icone"
+          href="{% url 'portaria:tela' %}?condominio={{ condominio_atual.pk }}"
+          title="Voltar para a portaria"
+          aria-label="Voltar para a tela da portaria">
+          <i class="bx bx-arrow-back" aria-hidden="true"></i>
+        </a>
+      </div>
+    </div>
+
+    <div class="eithra-portaria-superficie">
+      {% if consultas %}
+        <ul class="eithra-lista eithra-portaria-lista">
+          {% for consulta in consultas %}
+            <li class="eithra-linha eithra-portaria-linha">
+              <span class="eithra-avatar eithra-avatar--info" aria-hidden="true">
+                <i class="bx bx-search" aria-hidden="true"></i>
+              </span>
+              <div class="eithra-linha-corpo">
+                <div class="eithra-linha-nome">{{ consulta.termo|default:"—" }}</div>
+                <div class="eithra-linha-contexto">
+                  {{ consulta.usuario.full_name|default:consulta.usuario.email }} ·
+                  {{ consulta.criado_em|date:"d/m/Y H:i" }} ·
+                  {{ consulta.resultados }} resultado{{ consulta.resultados|pluralize }}
+                </div>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="eithra-portaria-vazio">
+          <i class="bx bx-search" aria-hidden="true"></i>
+          Nenhuma consulta registrada nos últimos 90 dias.
+        </p>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

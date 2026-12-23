@@ -1,27 +1,53 @@
 """Operações do domínio da Portaria."""
+import re
 from datetime import timedelta
 from urllib.parse import quote
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.cadastros.models import Fornecedor
-from apps.demandas.constants import OrigemDemanda
-from apps.demandas.models import Demanda
+from apps.comunicacao.models import Comunicacao
+from apps.comunidade import foto_morador
+from apps.comunidade.models import (
+    Pessoa,
+    Unidade,
+    Veiculo,
+    VinculoPessoaUnidade,
+)
+from apps.condominios.models import somente_digitos
+from apps.core.predio import fora_de_uso
+from apps.core.texto import normalizar
+from apps.demandas.constants import AreaDemanda, OrigemDemanda, TipoEventoDemanda
+from apps.demandas.models import Demanda, HistoricoDemanda
+from apps.governanca.models import ContratoFornecedor
+from apps.manutencoes.constants import TipoEventoManutencao
+from apps.manutencoes.models import HistoricoManutencao, Manutencao
+from apps.rotinas.models import ExecucaoRotina
 
 from .constants import (
+    HORA_DE_ABERTURA,
+    HORA_DE_FECHAMENTO,
     TIPOS_DE_ENTREGA,
     EventoAcessoPortaria,
     OrigemPortaria,
     StatusAutorizacaoPortaria,
+    TipoAcessoPortaria,
+    ValidadeAvisoPortaria,
 )
 from .models import (
     AcessoPortaria,
     AutorizacaoPortaria,
+    AvisoDaPortaria,
+    ConsultaDaPortaria,
     HistoricoAcessoPortaria,
+    LiberacaoPermanente,
     PassagemDeTurno,
+    PedidoDeEntradaPorEmail,
 )
 
 
@@ -660,3 +686,722 @@ def receber_turno(*, passagem: PassagemDeTurno, usuario, agora=None) -> Passagem
     passagem.recebido_em = agora or timezone.localtime()
     passagem.save(update_fields=["recebido_por", "recebido_em"])
     return passagem
+
+
+# ---------------------------------------------------------------------------
+# Avisar a portaria
+# ---------------------------------------------------------------------------
+
+
+def avisar_portaria(
+    *,
+    condominio,
+    usuario,
+    titulo,
+    texto="",
+    validade,
+    demanda=None,
+    manutencao=None,
+):
+    """Registra um aviso à portaria e tenta enviá-lo por e-mail.
+
+    O aviso é da portaria — vive na tela da guarita. Quando a origem é uma
+    demanda ou uma manutenção, fica também a lembrança no histórico dela, para
+    que "a portaria foi avisada?" tenha resposta sem depender da memória. O
+    e-mail é tentativa: sem endereço no condomínio ou sem a conta de envio
+    configurada, o aviso continua valendo só na tela.
+    """
+    titulo = " ".join((titulo or "").split())
+    if not titulo:
+        raise ErroDePortaria("Escreva o aviso para a portaria.")
+    if validade not in ValidadeAvisoPortaria.values:
+        validade = ValidadeAvisoPortaria.HOJE
+
+    with transaction.atomic():
+        aviso = AvisoDaPortaria.objects.create(
+            condominio=condominio,
+            titulo=titulo,
+            texto=texto or "",
+            validade=validade,
+            demanda=demanda,
+            manutencao=manutencao,
+            criado_por=usuario,
+        )
+        _registrar_aviso_no_historico(aviso, usuario)
+
+    _enviar_aviso_por_email(aviso)
+    return aviso
+
+
+def _registrar_aviso_no_historico(aviso, usuario) -> None:
+    agora = timezone.localtime()
+    descricao = f"Portaria avisada em {agora:%d/%m %H:%M}"
+    if aviso.demanda_id:
+        HistoricoDemanda.objects.create(
+            demanda_id=aviso.demanda_id,
+            usuario=usuario,
+            tipo_evento=TipoEventoDemanda.PORTARIA,
+            descricao=descricao,
+        )
+    if aviso.manutencao_id:
+        HistoricoManutencao.objects.create(
+            manutencao_id=aviso.manutencao_id,
+            usuario=usuario,
+            tipo_evento=TipoEventoManutencao.PORTARIA,
+            descricao=descricao,
+        )
+
+
+def _enviar_aviso_por_email(aviso) -> bool:
+    """Manda o aviso para o e-mail do condomínio, quando isso está configurado.
+
+    Só sai e-mail quando há endereço no condomínio e a conta de envio tem
+    usuário e senha de app. Sem qualquer um dos dois, não há o que fazer — e
+    nada quebra: o aviso segue na tela da portaria.
+    """
+    destinatario = (getattr(aviso.condominio, "email_administrativo", "") or "").strip()
+    if not destinatario:
+        return False
+    if not (settings.EMAIL_HOST_USER and settings.EMAIL_HOST_PASSWORD):
+        return False
+    assunto = f"Portaria · AVISO · {aviso.titulo}"
+    corpo = aviso.texto_para_exibir
+    try:
+        send_mail(
+            assunto,
+            corpo,
+            settings.DEFAULT_FROM_EMAIL,
+            [destinatario],
+            fail_silently=True,
+        )
+    except Exception:  # pragma: no cover - o envio nunca derruba o aviso
+        return False
+    return True
+
+
+def resolver_avisos_de(*, demanda=None, manutencao=None, quando=None) -> int:
+    """Tira do ar os avisos presos a uma demanda ou manutenção concluída."""
+    filtro = {}
+    if demanda is not None:
+        filtro["demanda_id"] = getattr(demanda, "pk", demanda)
+    if manutencao is not None:
+        filtro["manutencao_id"] = getattr(manutencao, "pk", manutencao)
+    if not filtro:
+        return 0
+    return (
+        AvisoDaPortaria.objects.filter(resolvido_em__isnull=True, **filtro)
+        .update(resolvido_em=quando or timezone.now())
+    )
+
+
+def avisos_no_ar(condominio, agora=None):
+    """Os avisos que a portaria deve ver neste momento, do mais novo ao antigo."""
+    return list(
+        AvisoDaPortaria.objects.do_condominio(condominio)
+        .no_ar(agora)
+        .select_related("demanda", "manutencao")
+        .order_by("-criado_em")
+    )
+
+
+def registrar_consulta(*, condominio, usuario, termo, resultados) -> ConsultaDaPortaria | None:
+    """Anota uma busca feita na tela da portaria — para a síndica ler depois."""
+    if condominio is None or not getattr(condominio, "pk", None):
+        return None
+    return ConsultaDaPortaria.objects.create(
+        condominio=condominio,
+        usuario=usuario,
+        termo=" ".join((termo or "").split())[:180],
+        resultados=int(resultados or 0),
+    )
+
+
+# ---------------------------------------------------------------------------
+# A tela do celular da portaria
+# ---------------------------------------------------------------------------
+
+# Os telefones que a guarita precisa ter à mão mesmo sem cadastro nenhum.
+EMERGENCIA = (
+    ("SAMU", "192"),
+    ("Bombeiros", "193"),
+    ("Polícia Militar", "190"),
+)
+
+# Os tipos de acesso que são de prestador de serviço — quem chega para trabalhar
+# na unidade ou no prédio. São eles que alimentam "Chegam hoje".
+TIPOS_DE_PRESTADOR = (
+    TipoAcessoPortaria.PRESTADOR,
+    TipoAcessoPortaria.TECNICO,
+    TipoAcessoPortaria.FORNECEDOR,
+)
+
+# Quantos itens cada bloco da busca devolve. A tela da guarita não é lugar de
+# rolar uma lista comprida: quem não aparece, a portaria confirma pelo interfone.
+LIMITE_DA_BUSCA = 12
+
+
+def _chave_da_busca(valor) -> str:
+    """A forma comparável de um texto: sem acento, sem maiúsculas, sem sobra."""
+    return normalizar(valor or "")
+
+
+def sugestao_de_aviso(*, demanda=None, manutencao=None) -> str:
+    """O aviso curto sugerido para a portaria, a partir da demanda ou da manutenção.
+
+    Quem abre "Avisar a portaria" já encontra o texto pronto, em linguagem de
+    aviso — o que está parado e para quando há previsão. Editar é livre: a
+    sugestão poupa a digitação, não decide o recado.
+    """
+    if demanda is not None:
+        titulo = demanda.titulo
+        prazo = demanda.prazo
+    elif manutencao is not None:
+        titulo = manutencao.titulo
+        prazo = manutencao.data_prevista
+    else:
+        return ""
+    titulo = " ".join((titulo or "").split())
+    if not titulo:
+        return ""
+    if prazo:
+        return f"{titulo} parado. Previsão: {prazo:%d/%m}."
+    return f"{titulo} parado."
+
+
+def unidades_para_a_lista(condominio) -> list[dict]:
+    """As unidades em ordem, com quem mora, quem é liberado e as placas.
+
+    É o conteúdo da lista confidencial que a gestão imprime e entrega à
+    guarita: só o que a portaria precisa para reconhecer quem chega. Nada de
+    CPF, telefone, e-mail ou observação — o papel circula pela portaria.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return []
+    resultado = []
+    for unidade in (
+        Unidade.objects.do_condominio(condominio)
+        .ativas()
+        .order_by("bloco_torre", "identificador")
+    ):
+        moradores = [
+            {
+                "nome": str(vinculo.pessoa),
+                "vinculo": vinculo.get_tipo_vinculo_display(),
+            }
+            for vinculo in VinculoPessoaUnidade.objects.do_condominio(condominio)
+            .vigentes()
+            .filter(unidade=unidade)
+            .select_related("pessoa")
+            .order_by("pessoa__nome")
+        ]
+        autorizados = [
+            {"nome": liberacao.nome, "relacao": liberacao.get_relacao_display()}
+            for liberacao in LiberacaoPermanente.objects.filter(
+                unidade=unidade, ativa=True
+            ).order_by("nome")
+        ]
+        veiculos = [
+            {"placa": veiculo.placa, "modelo": veiculo.modelo, "cor": veiculo.cor}
+            for veiculo in unidade.veiculos_relacionados()
+        ]
+        resultado.append(
+            {
+                "rotulo": unidade.rotulo,
+                "moradores": moradores,
+                "autorizados": autorizados,
+                "veiculos": veiculos,
+            }
+        )
+    return resultado
+
+
+def _telefone_para_a_portaria(pessoa) -> str:
+    """O telefone da pessoa só aparece com a marca explícita no cadastro."""
+    if not getattr(pessoa, "mostrar_telefone_portaria", False):
+        return ""
+    return pessoa.telefone or pessoa.whatsapp or ""
+
+
+def _avisos_para_a_tela(condominio, agora):
+    return [
+        {
+            "titulo": aviso.titulo,
+            "texto": aviso.texto_para_exibir,
+            "quando": aviso.criado_em,
+        }
+        for aviso in avisos_no_ar(condominio, agora)
+    ]
+
+
+def _autorizados_de_hoje(condominio, agora):
+    """As visitas e entregas autorizadas cuja janela vale hoje.
+
+    Os prestadores ficam em "Chegam hoje"; aqui entram os demais acessos — a
+    visita do morador e a entrega — mais qualquer autorização que tenha chegado
+    por e-mail, que leva o selo "Por e-mail".
+    """
+    hoje = agora.date()
+    achados = (
+        AutorizacaoPortaria.objects.do_condominio(condominio)
+        .autorizadas()
+        .exclude(tipo_acesso__in=TIPOS_DE_PRESTADOR)
+        .select_related("pessoa", "unidade", "local", "veiculo")
+        .filter(inicio_previsto__date__lte=hoje, fim_previsto__date__gte=hoje)
+        .order_by("inicio_previsto")
+    )
+    return [
+        {
+            "nome": autorizacao.nome_para_exibir,
+            "destino": autorizacao.destino_para_exibir,
+            "horario": autorizacao.inicio_previsto,
+            "por_email": autorizacao.origem == OrigemPortaria.EMAIL,
+        }
+        for autorizacao in achados
+    ]
+
+
+def _chegadas_de_hoje(condominio, agora):
+    hoje = agora.date()
+    achados = (
+        AutorizacaoPortaria.objects.do_condominio(condominio)
+        .autorizadas()
+        .filter(inicio_previsto__date=hoje, tipo_acesso__in=TIPOS_DE_PRESTADOR)
+        .select_related("pessoa", "unidade", "local", "veiculo")
+        .order_by("inicio_previsto")
+    )
+    return [
+        {
+            "horario": autorizacao.inicio_previsto,
+            "empresa": autorizacao.empresa or autorizacao.nome_para_exibir,
+            "servico": autorizacao.motivo
+            or autorizacao.get_tipo_acesso_display(),
+            "destino": autorizacao.destino_para_exibir,
+            "autorizado_por": autorizacao.autorizador_para_exibir,
+        }
+        for autorizacao in achados
+    ]
+
+
+def _pedidos_por_confirmar(condominio):
+    achados = (
+        PedidoDeEntradaPorEmail.objects.do_condominio(condominio)
+        .para_confirmar()
+        .select_related("pessoa", "unidade")
+        .order_by("criado_em")
+    )
+    return [
+        {
+            "pk": str(pedido.pk),
+            "nome": pedido.nome or (str(pedido.pessoa) if pedido.pessoa_id else "")
+            or "Pedido por e-mail",
+            "unidade": pedido.unidade.rotulo if pedido.unidade_id else "",
+            "texto": pedido.texto,
+            "quando": pedido.criado_em,
+            # Os botões do PT2 vêm prontos: confirmar já autoriza a entrada,
+            # recusar encerra o pedido. A tela só os põe à mão da portaria.
+            "confirmar_url": reverse("portaria:confirmar_pedido_email", args=[pedido.pk]),
+            "recusar_url": reverse("portaria:recusar_pedido_email", args=[pedido.pk]),
+        }
+        for pedido in achados
+    ]
+
+
+def _parados_de_agora(condominio):
+    """O que está parado, com a previsão da demanda que acendeu o sinal."""
+    parados = fora_de_uso(condominio)
+    if not parados:
+        return []
+    titulos = [item["titulo"] for item in parados]
+    previsoes = {
+        linha["titulo"]: linha["prazo"]
+        for linha in Demanda.objects.filter(
+            condominio=condominio, ativo=True, titulo__in=titulos
+        )
+        .exclude(area=AreaDemanda.ADMINISTRATIVA)
+        .abertas()
+        .values("titulo", "prazo")
+    }
+    return [
+        {"titulo": item["titulo"], "previsao": previsoes.get(item["titulo"])}
+        for item in parados
+    ]
+
+
+def _obras_de_hoje(condominio, agora):
+    """As rotinas que caem hoje, com o horário permitido para obra no prédio."""
+    hoje = agora.date()
+    execucoes = (
+        ExecucaoRotina.objects.filter(condominio=condominio, data_prevista=hoje)
+        .select_related("rotina", "rotina__local", "rotina__fornecedor")
+        .order_by("rotina__titulo")
+    )
+    regras = getattr(condominio, "regras_da_convencao", None)
+    horario = ""
+    if regras is not None:
+        horario = f"{regras.mudanca_inicio:%H:%M}–{regras.mudanca_fim:%H:%M}"
+    return [
+        {
+            "titulo": execucao.rotina.titulo,
+            "local": execucao.rotina.local.nome if execucao.rotina.local_id else "",
+            "fornecedor": (
+                str(execucao.rotina.fornecedor)
+                if execucao.rotina.fornecedor_id
+                else ""
+            ),
+            "horario": horario,
+        }
+        for execucao in execucoes
+    ]
+
+
+def _avisos_aos_moradores(condominio, agora):
+    limite = agora - timedelta(days=7)
+    achados = (
+        Comunicacao.objects.do_condominio(condominio)
+        .vigentes(agora)
+        .filter(criado_em__gte=limite)
+        .order_by("-criado_em")
+    )
+    return [
+        {
+            "titulo": comunicacao.titulo,
+            "mensagem": comunicacao.mensagem,
+            "quando": comunicacao.criado_em,
+        }
+        for comunicacao in achados
+    ]
+
+
+def _telefones_uteis(condominio, agora):
+    contratos = (
+        ContratoFornecedor.objects.do_condominio(condominio)
+        .ativos()
+        .select_related("fornecedor")
+        .order_by("fornecedor__nome_razao_social")
+    )
+    resultados = []
+    vistos = set()
+    for contrato in contratos:
+        fornecedor = contrato.fornecedor
+        if fornecedor is None or fornecedor.pk in vistos:
+            continue
+        telefone = somente_digitos(getattr(fornecedor, "telefone", ""))
+        if not telefone:
+            continue
+        vistos.add(fornecedor.pk)
+        resultados.append(
+            {
+                "nome": fornecedor.nome_fantasia or fornecedor.nome_razao_social,
+                "servico": contrato.objeto,
+                "telefone": telefone,
+            }
+        )
+    return {
+        "fornecedores": resultados,
+        "emergencia": [
+            {"nome": nome, "telefone": telefone} for nome, telefone in EMERGENCIA
+        ],
+    }
+
+
+def resumo_da_portaria(condominio, agora=None) -> dict:
+    """Tudo o que a tela da guarita mostra abaixo da busca, na ordem do pedido.
+
+    Uma leitura só, para a tela do celular não montar a informação em pedaços:
+    os avisos urgentes, quem está autorizado hoje, quem chega, o que está
+    parado, as obras do dia, os avisos aos moradores e os telefones úteis. Cada
+    bloco vazio some sozinho na tela.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return {
+            "avisos": [],
+            "autorizados": [],
+            "pedidos_email": [],
+            "chegadas": [],
+            "fora_de_uso": [],
+            "obras": [],
+            "avisos_moradores": [],
+            "telefones": {"fornecedores": [], "emergencia": []},
+        }
+    agora = agora or timezone.localtime()
+    return {
+        "avisos": _avisos_para_a_tela(condominio, agora),
+        "autorizados": _autorizados_de_hoje(condominio, agora),
+        "pedidos_email": _pedidos_por_confirmar(condominio),
+        "chegadas": _chegadas_de_hoje(condominio, agora),
+        "fora_de_uso": _parados_de_agora(condominio),
+        "obras": _obras_de_hoje(condominio, agora),
+        "avisos_moradores": _avisos_aos_moradores(condominio, agora),
+        "telefones": _telefones_uteis(condominio, agora),
+    }
+
+
+def _unidade_para_a_portaria(condominio, unidade) -> dict:
+    vinculos = (
+        VinculoPessoaUnidade.objects.do_condominio(condominio)
+        .vigentes()
+        .filter(unidade=unidade)
+        .select_related("pessoa")
+        .order_by("pessoa__nome")
+    )
+    preferencia = getattr(unidade, "preferencia_portaria", None)
+    return {
+        "rotulo": unidade.rotulo,
+        "moradores": [
+            {
+                "nome": str(vinculo.pessoa),
+                "vinculo": vinculo.get_tipo_vinculo_display(),
+                "telefone": _telefone_para_a_portaria(vinculo.pessoa),
+            }
+            for vinculo in vinculos
+        ],
+        "autorizados": [
+            {"nome": liberacao.nome, "relacao": liberacao.get_relacao_display()}
+            for liberacao in LiberacaoPermanente.objects.filter(
+                unidade=unidade, ativa=True
+            ).order_by("nome")
+        ],
+        "veiculos": [
+            {"modelo": veiculo.modelo, "cor": veiculo.cor, "placa": veiculo.placa}
+            for veiculo in unidade.veiculos_relacionados()
+        ],
+        "observacao": (preferencia.recado_fixo if preferencia else "") or "",
+    }
+
+
+def _pessoa_para_a_portaria(condominio, pessoa) -> dict:
+    vinculos = (
+        VinculoPessoaUnidade.objects.do_condominio(condominio)
+        .vigentes()
+        .filter(pessoa=pessoa)
+        .select_related("unidade")
+        .order_by("unidade__bloco_torre", "unidade__identificador")
+    )
+    return {
+        "nome": str(pessoa),
+        # A foto só entra quando o morador autorizou; nunca na cópia offline.
+        "foto": foto_morador.endereco_da_portaria(pessoa),
+        "telefone": _telefone_para_a_portaria(pessoa),
+        "vinculos": [
+            {
+                "unidade": vinculo.unidade.rotulo,
+                "vinculo": vinculo.get_tipo_vinculo_display(),
+            }
+            for vinculo in vinculos
+        ],
+    }
+
+
+def _veiculo_para_a_portaria(veiculo) -> dict:
+    return {
+        "placa": veiculo.placa,
+        "modelo": veiculo.modelo,
+        "cor": veiculo.cor,
+        "unidades": [unidade.rotulo for unidade in veiculo.unidades_atuais()],
+        "condutores": [str(pessoa) for pessoa in veiculo.pessoas_atuais()],
+    }
+
+
+def buscar_na_portaria(condominio, termo) -> dict:
+    """A busca da guarita: por unidade, por nome ou por placa, numa resposta só.
+
+    Sem acento e sem maiúsculas, e a placa sem hífen. Devolve apenas o que a
+    portaria pode saber — nunca CPF, e-mail, data de nascimento, valores ou
+    observação interna. O telefone só aparece quando o cadastro o autoriza.
+    """
+    vazio = {"termo": (termo or "").strip(), "unidades": [], "pessoas": [], "veiculos": []}
+    if condominio is None or not getattr(condominio, "pk", None):
+        return vazio
+    alvo = _chave_da_busca(termo)
+    if len(alvo) < 2:
+        return vazio
+
+    alvo_placa = alvo.replace("-", "").replace(" ", "").replace(".", "")
+    unidades = []
+    for unidade in (
+        Unidade.objects.do_condominio(condominio)
+        .ativas()
+        .order_by("bloco_torre", "identificador")
+    ):
+        if alvo not in _chave_da_busca(unidade.rotulo) and alvo not in _chave_da_busca(
+            unidade.identificador
+        ):
+            continue
+        unidades.append(_unidade_para_a_portaria(condominio, unidade))
+        if len(unidades) >= LIMITE_DA_BUSCA:
+            break
+
+    pessoas = []
+    for pessoa in (
+        Pessoa.objects.do_condominio(condominio).ativas().order_by("nome")
+    ):
+        if alvo not in _chave_da_busca(pessoa.nome) and alvo not in _chave_da_busca(
+            pessoa.nome_social
+        ):
+            continue
+        pessoas.append(_pessoa_para_a_portaria(condominio, pessoa))
+        if len(pessoas) >= LIMITE_DA_BUSCA:
+            break
+
+    veiculos = []
+    for veiculo in (
+        Veiculo.objects.do_condominio(condominio).ativos().order_by("placa")
+    ):
+        placa_chave = _chave_da_busca(veiculo.placa).replace("-", "").replace(" ", "")
+        if (
+            not alvo_placa
+            or alvo_placa not in placa_chave
+        ) and alvo not in _chave_da_busca(veiculo.modelo) and alvo not in _chave_da_busca(
+            veiculo.marca
+        ):
+            continue
+        veiculos.append(_veiculo_para_a_portaria(veiculo))
+        if len(veiculos) >= LIMITE_DA_BUSCA:
+            break
+
+    return {
+        "termo": (termo or "").strip(),
+        "unidades": unidades,
+        "pessoas": pessoas,
+        "veiculos": veiculos,
+    }
+
+
+def buscar_na_copia(copia, termo) -> dict:
+    """A busca sobre a cópia offline: acha pela unidade, pelo nome ou pela placa.
+
+    É a mesma leitura de ``buscar_na_portaria``, feita no que a cópia guarda —
+    sem CPF, telefone, e-mail, foto ou observação, porque a cópia não tem nada
+    disso. Sem internet, o celular da guarita usa este caminho; o JS espelha
+    exatamente estas regras, para a resposta offline ser a mesma da online.
+    """
+    vazio = {
+        "termo": (termo or "").strip(),
+        "unidades": [],
+        "pessoas": [],
+        "veiculos": [],
+    }
+    if not copia:
+        return vazio
+    alvo = _chave_da_busca(termo)
+    if len(alvo) < 2:
+        return vazio
+
+    alvo_placa = alvo.replace("-", "").replace(" ", "").replace(".", "")
+    unidades = [item for item in copia.get("unidades", []) if alvo in item.get("busca", "")]
+    pessoas = [item for item in copia.get("pessoas", []) if alvo in item.get("busca", "")]
+    veiculos = []
+    for item in copia.get("veiculos", []):
+        bate_placa = alvo_placa and alvo_placa in item.get("busca", "")
+        bate_modelo = alvo in _chave_da_busca(item.get("modelo", ""))
+        if bate_placa or bate_modelo:
+            veiculos.append(item)
+    return {
+        "termo": (termo or "").strip(),
+        "unidades": unidades[:LIMITE_DA_BUSCA],
+        "pessoas": pessoas[:LIMITE_DA_BUSCA],
+        "veiculos": veiculos[:LIMITE_DA_BUSCA],
+    }
+
+
+def copia_offline(condominio, agora=None) -> dict:
+    """A cópia mínima que o celular da guarita guarda para trabalhar sem internet.
+
+    Só o que a portaria precisa para reconhecer quem chega: unidade, nome,
+    vínculo, autorizados e placas, mais os avisos, as chegadas e as autorizações
+    do dia e os telefones úteis. Ficam de fora — por serem dados de quem mora —
+    CPF, telefone do morador, e-mail, foto e observações: a cópia vive no
+    aparelho que passa pela guarita.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return {}
+    agora = agora or timezone.localtime()
+
+    unidades_copia = []
+    pessoas_copia = []
+    veiculos_copia = []
+    for unidade in (
+        Unidade.objects.do_condominio(condominio)
+        .ativas()
+        .order_by("bloco_torre", "identificador")
+    ):
+        vinculos = (
+            VinculoPessoaUnidade.objects.do_condominio(condominio)
+            .vigentes()
+            .filter(unidade=unidade)
+            .select_related("pessoa")
+            .order_by("pessoa__nome")
+        )
+        moradores = []
+        for vinculo in vinculos:
+            nome = str(vinculo.pessoa)
+            moradores.append(nome)
+            pessoas_copia.append(
+                {
+                    "nome": nome,
+                    "busca": _chave_da_busca(nome),
+                    "unidade": unidade.rotulo,
+                    "vinculo": vinculo.get_tipo_vinculo_display(),
+                }
+            )
+        autorizados = [
+            {"nome": liberacao.nome, "relacao": liberacao.get_relacao_display()}
+            for liberacao in LiberacaoPermanente.objects.filter(
+                unidade=unidade, ativa=True
+            ).order_by("nome")
+        ]
+        veiculos = []
+        for veiculo in unidade.veiculos_relacionados():
+            veiculos.append(
+                {"placa": veiculo.placa, "modelo": veiculo.modelo, "cor": veiculo.cor}
+            )
+            veiculos_copia.append(
+                {
+                    "placa": veiculo.placa,
+                    "busca": _chave_da_busca(veiculo.placa).replace("-", ""),
+                    "modelo": veiculo.modelo,
+                    "cor": veiculo.cor,
+                    "unidade": unidade.rotulo,
+                }
+            )
+        unidades_copia.append(
+            {
+                "rotulo": unidade.rotulo,
+                "busca": _chave_da_busca(unidade.rotulo),
+                "moradores": moradores,
+                "autorizados": autorizados,
+                "veiculos": veiculos,
+            }
+        )
+
+    resumo = resumo_da_portaria(condominio, agora)
+    return {
+        "gerado_em": agora.isoformat(),
+        "unidades": unidades_copia,
+        "pessoas": pessoas_copia,
+        "veiculos": veiculos_copia,
+        "avisos": [
+            {"titulo": aviso["titulo"], "texto": aviso["texto"]}
+            for aviso in resumo["avisos"]
+        ],
+        "autorizados": [
+            {
+                "nome": item["nome"],
+                "destino": item["destino"],
+                "horario": item["horario"].isoformat() if item["horario"] else "",
+                "por_email": item["por_email"],
+            }
+            for item in resumo["autorizados"]
+        ],
+        "chegadas": [
+            {
+                "horario": item["horario"].isoformat() if item["horario"] else "",
+                "empresa": item["empresa"],
+                "servico": item["servico"],
+                "destino": item["destino"],
+                "autorizado_por": item["autorizado_por"],
+            }
+            for item in resumo["chegadas"]
+        ],
+        "telefones": resumo["telefones"],
+    }

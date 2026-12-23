@@ -858,6 +858,12 @@ def alterar_status(
     )
     demanda.status = novo_status
     demanda.save(update_fields=campos)
+    # Encerrada a demanda, o aviso "Até resolver" que ela pôs na portaria sai do
+    # ar: resolvido o motivo, o recado não tem mais o que dizer.
+    if novo_status in (StatusDemanda.CONCLUIDA, StatusDemanda.CANCELADA):
+        from apps.portaria.services import resolver_avisos_de
+
+        resolver_avisos_de(demanda=demanda)
     return evento
 
 

@@ -71,6 +71,8 @@ from apps.manutencoes.constants import StatusConferencia, TipoManutencao
 from apps.manutencoes.models import SITUACOES_ENCERRADAS, Manutencao
 from apps.manutencoes.permissoes import pode_criar_manutencao
 from apps.manutencoes.services import ErroDeManutencao, concluir_manutencao
+from apps.portaria.permissoes import pode_avisar_a_portaria
+from apps.portaria.services import sugestao_de_aviso
 
 from . import acionamento, movimentacao, rascunhos
 from .constants import (
@@ -2433,6 +2435,16 @@ def _render_detalhe(
         previa_do_morador=previa_do_morador,
         acoes_rapidas=acoes_rapidas,
         mais_acoes=mais_acoes,
+        avisar_portaria=(
+            {
+                "sugestao": sugestao_de_aviso(demanda=demanda),
+                "url": reverse("portaria:avisar"),
+                "demanda": str(demanda.pk),
+                "proximo": request.get_full_path(),
+            }
+            if pode_avisar_a_portaria(request.user, demanda.condominio)
+            else None
+        ),
     )
     # A linha do tempo mostra os fatos, não as provas: a foto vive na seção
     # Evidências, e não presa ao evento que a trouxe. A frase-resumo é lida do
@@ -2456,6 +2468,7 @@ def _render_detalhe(
         "topo_chips": topo["chips"],
         "topo_acoes": topo["acoes"],
         "topo_menu": topo["menu"],
+        "topo_avisar": topo.get("avisar"),
         "frase": frase_parada or frase,
         "frase_alerta": bool(frase_parada),
         "dados": dados,
@@ -4821,6 +4834,7 @@ def _topo_da_demanda(
     previa_do_morador,
     acoes_rapidas,
     mais_acoes,
+    avisar_portaria=None,
 ):
     """O topo do detalhe: chips do contexto e as ações como ícones.
 
@@ -4981,7 +4995,18 @@ def _topo_da_demanda(
         }
         for acao in mais_acoes
     ]
-    return {"chips": chips, "acoes": acoes, "menu": menu}
+    # Avisar a portaria: o recado curto que a guarita precisa saber agora. Fica
+    # no ⋮ porque é raro e é de quem responde pelo condomínio.
+    if avisar_portaria:
+        menu.append(
+            {
+                "tipo": "modal",
+                "icone": "bx-bell",
+                "rotulo": "Avisar a portaria",
+                "alvo": "#eithra-avisar-portaria",
+            }
+        )
+    return {"chips": chips, "acoes": acoes, "menu": menu, "avisar": avisar_portaria}
 
 
 def _dados_da_demanda(demanda):

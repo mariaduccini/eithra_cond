@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.contrib.sessions.models import Session
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
@@ -624,6 +625,7 @@ class PrimeiroAcessoPelaGestaoTests(TestCase):
             [
                 "Editar acesso",
                 "Redefinir senha",
+                "Encerrar sessões deste usuário",
                 "Reenviar primeiro acesso",
                 "Retirar acesso",
             ],
@@ -633,6 +635,7 @@ class PrimeiroAcessoPelaGestaoTests(TestCase):
             [
                 "Editar acesso",
                 "Redefinir senha",
+                "Encerrar sessões deste usuário",
                 "Enviar redefinição de senha",
                 "Retirar acesso",
             ],
@@ -1448,3 +1451,53 @@ class FotoDoUsuarioTests(TestCase):
 
         self.assertEqual(resposta.status_code, 200)
         self.assertContains(resposta, 'aria-hidden="true">PN</span>', html=False)
+
+
+class EncerrarSessoesTests(TestCase):
+    """A gestão derruba as sessões abertas de uma conta, em qualquer aparelho.
+
+    É o botão para quando o celular da guarita some ou troca de mãos: a sessão
+    que ficou aberta deixa de valer e a pessoa precisa entrar de novo.
+    """
+
+    def setUp(self):
+        self.condominio = criar_condominio("Alpha")
+        self.gestao = entrar_como(self.client, Papel.ADMINISTRADORA, self.condominio)
+        self.porteiro = criar_pessoa("guarita@exemplo.test", "Porteiro")
+        self.vinculo = criar_vinculo(
+            self.porteiro, self.condominio, papel=Papel.PORTEIRO
+        )
+        self.url = reverse(
+            "cadastros:encerrar_sessoes_acesso", args=[self.vinculo.pk]
+        )
+
+    def _abrir_sessao_do_porteiro(self):
+        aparelho = Client()
+        aparelho.post(
+            reverse("accounts:login"),
+            {"username": "guarita@exemplo.test", "password": SENHA},
+        )
+        return aparelho
+
+    def _sessoes_de(self, usuario):
+        alvo = str(usuario.pk)
+        return [
+            sessao
+            for sessao in Session.objects.all()
+            if sessao.get_decoded().get("_auth_user_id") == alvo
+        ]
+
+    def test_encerra_as_sessoes_abertas_da_conta(self):
+        self._abrir_sessao_do_porteiro()
+        self.assertTrue(self._sessoes_de(self.porteiro))
+
+        resposta = self.client.post(
+            self.url, {"condominio": str(self.condominio.pk)}
+        )
+
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(self._sessoes_de(self.porteiro), [])
+
+    def test_a_acao_aparece_na_tela_da_gestao(self):
+        resposta = self.client.get(reverse("cadastros:acessos"))
+        self.assertContains(resposta, "Encerrar sessões deste usuário")

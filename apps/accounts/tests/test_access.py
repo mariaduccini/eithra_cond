@@ -14,6 +14,13 @@ from django.test import (
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.cadastros.tests.apoio import (
+    SENHA,
+    criar_condominio,
+    criar_pessoa,
+    criar_vinculo,
+)
+from apps.condominios.constants import Papel
 
 
 class LoginTests(TestCase):
@@ -210,3 +217,42 @@ class ConfiguracaoDoAcessoRemotoTests(SimpleTestCase):
             getattr(base, "CSRF_TRUSTED_ORIGINS", []),
         )
         self.assertIn("https://*.trycloudflare.com", development.CSRF_TRUSTED_ORIGINS)
+
+
+class SessaoDoCelularDaPortariaTests(TestCase):
+    """O celular da guarita fica sete dias dentro; quem responde pelo condomínio, não.
+
+    O aparelho da portaria fica parado na guarita e precisa continuar dentro
+    entre um turno e outro. Quem responde pelo condomínio entra de vez em quando
+    e mantém a validade padrão do sistema.
+    """
+
+    SETE_DIAS = 7 * 24 * 60 * 60
+
+    def setUp(self):
+        self.condominio = criar_condominio()
+
+    def _entrar(self, email):
+        return self.client.post(
+            reverse("accounts:login"),
+            {"username": email, "password": SENHA},
+        )
+
+    def test_o_porteiro_tem_sessao_de_sete_dias(self):
+        porteiro = criar_pessoa("guarita@exemplo.test", "Porteiro")
+        criar_vinculo(porteiro, self.condominio, papel=Papel.PORTEIRO)
+
+        self._entrar("guarita@exemplo.test")
+
+        self.assertIn("_auth_user_id", self.client.session)
+        self.assertAlmostEqual(
+            self.client.session.get_expiry_age(), self.SETE_DIAS, delta=60
+        )
+
+    def test_a_sindica_mantem_a_sessao_padrao(self):
+        sindica = criar_pessoa("sindica@exemplo.test", "Síndica")
+        criar_vinculo(sindica, self.condominio, papel=Papel.SINDICA)
+
+        self._entrar("sindica@exemplo.test")
+
+        self.assertGreater(self.client.session.get_expiry_age(), self.SETE_DIAS)

@@ -40,7 +40,11 @@ from apps.governanca.permissoes import (
     pode_ver_governanca_em_algum,
 )
 from apps.inspecao.permissoes import pode_ver_inspecao_em_algum
-from apps.portaria.permissoes import condominios_para_ver, pode_ver_portaria_em_algum
+from apps.portaria.permissoes import (
+    condominios_para_ver,
+    e_somente_porteiro,
+    pode_ver_portaria_em_algum,
+)
 from apps.rotinas.permissoes import pode_ver_alguma_rotina
 from apps.vision.permissoes import pode_ver_vision_em_algum
 
@@ -98,7 +102,7 @@ NAVIGATION = [
     },
     {
         "label": "Portaria",
-        "view_name": "portaria:painel",
+        "view_name": "portaria:tela",
         "icon": "bx-door-open",
         "visivel_para": pode_ver_portaria_em_algum,
         # O módulo inteiro acende: o item não some ao abrir uma tela de dentro
@@ -475,6 +479,13 @@ def navigation(request):
         for item in NAVIGATION
         if _aparece_para(item, usuario, respondidas)
     ]
+    # O celular da guarita abre o sistema direto na tela da portaria: para quem
+    # só opera a portaria como PORTEIRO, o menu se reduz a essa tela. O "Sair"
+    # não é item de menu — vive no alto, na conta. A pergunta custa consultas e
+    # só muda o menu nas telas que a guarita alcança; nas demais o menu fica
+    # como está e a página não paga por essa checagem.
+    if (aberta or "").startswith("portaria:") and e_somente_porteiro(usuario):
+        visiveis = [item for item in visiveis if item["label"] == "Portaria"]
     return {"navigation": _com_secoes(visiveis)}
 
 

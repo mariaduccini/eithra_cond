@@ -88,7 +88,7 @@ class IconeDoAvisoTests(BaseDoAviso):
 
         resposta = self._painel()
 
-        self.assertNotContains(resposta, "bxl-whatsapp")
+        self.assertNotContains(resposta, "wa.me/55")
         self.assertContains(resposta, "Sem WhatsApp autorizado nesta unidade")
 
     def test_sem_whatsapp_nao_oferece_o_icone(self):
@@ -98,7 +98,7 @@ class IconeDoAvisoTests(BaseDoAviso):
 
         resposta = self._painel()
 
-        self.assertNotContains(resposta, "bxl-whatsapp")
+        self.assertNotContains(resposta, "wa.me/55")
         self.assertContains(resposta, "Sem WhatsApp autorizado nesta unidade")
 
     def test_link_wa_me_leva_a_mensagem_certa(self):

@@ -20,7 +20,7 @@
 
 /* Ao mudar o conteúdo abaixo, troque a versão: o navegador só aplica uma
    revisão nova do worker quando o texto muda. */
-var VERSAO = "eithra-2026.12.12";
+var VERSAO = "eithra-2026.12.24";
 var CACHE_SHELL = "eithra-shell-" + VERSAO;
 var CACHE_PAGINAS = "eithra-paginas-" + VERSAO;
 
@@ -76,9 +76,29 @@ function guardar(nomeDoCache, requisicao, resposta) {
   return resposta;
 }
 
-/* Descarta as telas guardadas. Chamado quando alguém entra no sistema. */
+/* Descarta as telas guardadas e a cópia da portaria. Chamado quando alguém
+   entra no sistema: a sessão anterior terminou, e o aparelho pode ser
+   compartilhado. A cópia offline da portaria vive no IndexedDB, que o worker
+   também alcança — por isso ela sai junto com as páginas. */
 function limparPaginas() {
-  return caches.delete(CACHE_PAGINAS);
+  var tarefas = [caches.delete(CACHE_PAGINAS)];
+  if (self.indexedDB) {
+    tarefas.push(
+      new Promise(function (resolve) {
+        var pedido = self.indexedDB.deleteDatabase("eithra-portaria");
+        pedido.onsuccess = function () {
+          resolve();
+        };
+        pedido.onerror = function () {
+          resolve();
+        };
+        pedido.onblocked = function () {
+          resolve();
+        };
+      })
+    );
+  }
+  return Promise.all(tarefas);
 }
 
 self.addEventListener("fetch", function (evento) {

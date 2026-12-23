@@ -1,0 +1,226 @@
+{% comment %}
+O que muda o turno da portaria, na ordem em que a guarita precisa ler: os
+avisos urgentes, quem está autorizado a entrar hoje, os pedidos por e-mail
+para confirmar, quem chega, o que está parado, as obras do dia, o que a gestão
+avisou aos moradores e os telefones úteis. Cada bloco vazio some sozinho — a
+tela da guarita não tem seção vazia.
+
+Este arquivo é a única renderização do resumo: a tela usa no carregamento e o
+celular o pede de volta a cada cinco minutos, e ao voltar para a aba.
+
+Variáveis: resumo; condominio_atual; pode_ver_pedidos_email.
+{% endcomment %}
+
+{% if resumo.avisos %}
+  <section class="eithra-portaria-superficie-interna eithra-portaria-secao-atencao">
+    <div class="eithra-portaria-cabecalho-secao">
+      <h2 class="eithra-portaria-secao-titulo-grande mb-0">
+        <i class="bx bx-bell eithra-portaria-secao-icone" aria-hidden="true"></i>Avisos urgentes
+      </h2>
+    </div>
+    <ul class="eithra-lista eithra-portaria-lista">
+      {% for aviso in resumo.avisos %}
+        <li class="eithra-linha eithra-portaria-linha">
+          <span class="eithra-avatar eithra-avatar--warning" aria-hidden="true"><i class="bx bx-bell" aria-hidden="true"></i></span>
+          <div class="eithra-linha-corpo">
+            <div class="eithra-linha-nome">{{ aviso.titulo }}</div>
+            <div class="eithra-linha-contexto">{{ aviso.texto }}</div>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+{% if resumo.autorizados %}
+  <section class="eithra-portaria-superficie-interna">
+    <div class="eithra-portaria-cabecalho-secao">
+      <h2 class="eithra-portaria-secao-titulo-grande mb-0">
+        <i class="bx bx-id-card eithra-portaria-secao-icone" aria-hidden="true"></i>Autorizados hoje
+      </h2>
+    </div>
+    <ul class="eithra-lista eithra-portaria-lista">
+      {% for item in resumo.autorizados %}
+        <li class="eithra-linha eithra-portaria-linha">
+          <span class="eithra-avatar eithra-avatar--info" aria-hidden="true"><i class="bx bx-user-check" aria-hidden="true"></i></span>
+          <div class="eithra-linha-corpo">
+            <div class="eithra-linha-nome">
+              {{ item.nome }}
+              {% if item.por_email %}<span class="badge bg-label-secondary">Por e-mail</span>{% endif %}
+            </div>
+            <div class="eithra-linha-contexto">
+              {% if item.horario %}{{ item.horario|date:"H:i" }} · {% endif %}{{ item.destino }}
+            </div>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+{% if resumo.pedidos_email %}
+  <section class="eithra-portaria-superficie-interna">
+    <div class="eithra-portaria-cabecalho-secao">
+      <h2 class="eithra-portaria-secao-titulo-grande mb-0">
+        <i class="bx bx-envelope eithra-portaria-secao-icone" aria-hidden="true"></i>Pedidos por e-mail para confirmar
+      </h2>
+      {% if pode_ver_pedidos_email %}
+        <a class="eithra-portaria-link" href="{% url 'portaria:historico_pedidos_email' %}?condominio={{ condominio_atual.pk }}">
+          <i class="bx bx-history" aria-hidden="true"></i>Ver histórico
+        </a>
+      {% endif %}
+    </div>
+    <ul class="eithra-lista eithra-portaria-lista">
+      {% for pedido in resumo.pedidos_email %}
+        <li class="eithra-linha eithra-portaria-linha">
+          <span class="eithra-avatar eithra-avatar--warning" aria-hidden="true"><i class="bx bx-envelope" aria-hidden="true"></i></span>
+          <div class="eithra-linha-corpo">
+            <div class="eithra-linha-nome">{{ pedido.nome }}{% if pedido.unidade %} · {{ pedido.unidade }}{% endif %}</div>
+            {% if pedido.texto %}<div class="eithra-linha-contexto">{{ pedido.texto|linebreaksbr }}</div>{% endif %}
+          </div>
+          <div class="eithra-linha-acao">
+            <form method="post" action="{{ pedido.confirmar_url }}">
+              {% csrf_token %}
+              <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+              <button type="submit" class="btn btn-sm btn-success">Confirmei com o morador</button>
+            </form>
+            <form method="post" action="{{ pedido.recusar_url }}">
+              {% csrf_token %}
+              <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+              <button type="submit" class="btn btn-sm btn-label-secondary">Recusar</button>
+            </form>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+{% if resumo.chegadas %}
+  <section class="eithra-portaria-superficie-interna">
+    <div class="eithra-portaria-cabecalho-secao">
+      <h2 class="eithra-portaria-secao-titulo-grande mb-0">
+        <i class="bx bx-wrench eithra-portaria-secao-icone" aria-hidden="true"></i>Chegam hoje
+      </h2>
+    </div>
+    <ul class="eithra-lista eithra-portaria-lista">
+      {% for item in resumo.chegadas %}
+        <li class="eithra-linha eithra-portaria-linha">
+          <span class="eithra-portaria-horario"><i class="bx bxs-time" aria-hidden="true"></i>{% if item.horario %}{{ item.horario|date:"H:i" }}{% else %}—{% endif %}</span>
+          <div class="eithra-linha-corpo">
+            <div class="eithra-linha-nome">{{ item.empresa }}</div>
+            <div class="eithra-linha-contexto">
+              {{ item.servico }}{% if item.destino %} · {{ item.destino }}{% endif %}
+              {% if item.autorizado_por %} · Autorizado por {{ item.autorizado_por }}{% endif %}
+            </div>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+{% if resumo.fora_de_uso %}
+  <section class="eithra-portaria-superficie-interna">
+    <div class="eithra-portaria-cabecalho-secao">
+      <h2 class="eithra-portaria-secao-titulo-grande mb-0">
+        <i class="bx bx-block eithra-portaria-secao-icone" aria-hidden="true"></i>Fora de uso agora
+      </h2>
+    </div>
+    <ul class="eithra-lista eithra-portaria-lista">
+      {% for item in resumo.fora_de_uso %}
+        <li class="eithra-linha eithra-portaria-linha">
+          <span class="eithra-avatar eithra-avatar--warning" aria-hidden="true"><i class="bx bx-block" aria-hidden="true"></i></span>
+          <div class="eithra-linha-corpo">
+            <div class="eithra-linha-nome">{{ item.titulo }}</div>
+            <div class="eithra-linha-contexto">
+              Parado{% if item.previsao %} · Previsão: {{ item.previsao|date:"d/m H:i" }}{% endif %}
+            </div>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+{% if resumo.obras %}
+  <section class="eithra-portaria-superficie-interna">
+    <div class="eithra-portaria-cabecalho-secao">
+      <h2 class="eithra-portaria-secao-titulo-grande mb-0">
+        <i class="bx bx-paint eithra-portaria-secao-icone" aria-hidden="true"></i>Obras e serviços hoje
+      </h2>
+    </div>
+    <ul class="eithra-lista eithra-portaria-lista">
+      {% for item in resumo.obras %}
+        <li class="eithra-linha eithra-portaria-linha">
+          <span class="eithra-avatar" aria-hidden="true"><i class="bx bx-paint" aria-hidden="true"></i></span>
+          <div class="eithra-linha-corpo">
+            <div class="eithra-linha-nome">{{ item.titulo }}</div>
+            <div class="eithra-linha-contexto">
+              {% if item.local %}{{ item.local }}{% endif %}
+              {% if item.fornecedor %}{% if item.local %} · {% endif %}{{ item.fornecedor }}{% endif %}
+              {% if item.horario %}{% if item.local or item.fornecedor %} · {% endif %}Permitido: {{ item.horario }}{% endif %}
+            </div>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+{% if resumo.avisos_moradores %}
+  <section class="eithra-portaria-superficie-interna">
+    <div class="eithra-portaria-cabecalho-secao">
+      <h2 class="eithra-portaria-secao-titulo-grande mb-0">
+        <i class="bx bx-broadcast eithra-portaria-secao-icone" aria-hidden="true"></i>Recados aos moradores
+      </h2>
+    </div>
+    <ul class="eithra-lista eithra-portaria-lista">
+      {% for item in resumo.avisos_moradores %}
+        <li class="eithra-linha eithra-portaria-linha">
+          <span class="eithra-avatar eithra-avatar--info" aria-hidden="true"><i class="bx bx-broadcast" aria-hidden="true"></i></span>
+          <div class="eithra-linha-corpo">
+            <div class="eithra-linha-nome">{{ item.titulo }}</div>
+            <div class="eithra-linha-contexto">{{ item.mensagem }}</div>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+{% if resumo.telefones.fornecedores or resumo.telefones.emergencia %}
+  <section class="eithra-portaria-superficie-interna">
+    <div class="eithra-portaria-cabecalho-secao">
+      <h2 class="eithra-portaria-secao-titulo-grande mb-0">
+        <i class="bx bx-phone eithra-portaria-secao-icone" aria-hidden="true"></i>Telefones úteis
+      </h2>
+    </div>
+    <ul class="eithra-lista eithra-portaria-lista">
+      {% for item in resumo.telefones.fornecedores %}
+        <li class="eithra-linha eithra-portaria-linha">
+          <span class="eithra-avatar" aria-hidden="true"><i class="bx bx-wrench" aria-hidden="true"></i></span>
+          <div class="eithra-linha-corpo">
+            <div class="eithra-linha-nome">{{ item.nome }}</div>
+            <div class="eithra-linha-contexto">{{ item.servico }}</div>
+          </div>
+          <a class="btn btn-sm btn-label-primary" href="tel:{{ item.telefone }}" aria-label="Ligar para {{ item.nome }}">
+            <i class="bx bx-phone" aria-hidden="true"></i>{{ item.telefone }}
+          </a>
+        </li>
+      {% endfor %}
+      {% for item in resumo.telefones.emergencia %}
+        <li class="eithra-linha eithra-portaria-linha">
+          <span class="eithra-avatar eithra-avatar--warning" aria-hidden="true"><i class="bx bx-plus-medical" aria-hidden="true"></i></span>
+          <div class="eithra-linha-corpo">
+            <div class="eithra-linha-nome">{{ item.nome }}</div>
+            <div class="eithra-linha-contexto">Emergência</div>
+          </div>
+          <a class="btn btn-sm btn-label-secondary" href="tel:{{ item.telefone }}" aria-label="Ligar para {{ item.nome }}">
+            <i class="bx bx-phone" aria-hidden="true"></i>{{ item.telefone }}
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}

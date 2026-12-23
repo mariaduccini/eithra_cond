@@ -400,6 +400,14 @@ class Pessoa(models.Model):
         ),
     )
     email = models.EmailField("E-mail", blank=True, default="")
+    mostrar_telefone_portaria = models.BooleanField(
+        "Mostrar telefone para a portaria",
+        default=False,
+        help_text=(
+            "Só com esta marca a portaria vê o telefone desta pessoa. Sem ela, "
+            "o número fica fora da tela da guarita."
+        ),
+    )
     email_autoriza_entrada = models.BooleanField(
         "Autoriza entrada por este e-mail",
         default=False,

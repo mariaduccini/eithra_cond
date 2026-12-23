@@ -734,6 +734,32 @@ def alternar_acesso(request, pk):
     return redirect(_destino("cadastros:acessos", atual))
 
 
+@login_required
+@require_POST
+def encerrar_sessoes_acesso(request, pk):
+    """Derruba todas as sessões abertas da conta, em qualquer aparelho.
+
+    É o botão da gestão para o celular da guarita: quando o aparelho some ou
+    troca de mãos, a sessão que ficou aberta deixa de valer. A cópia que a tela
+    da portaria guardou para uso sem internet se apaga sozinha na próxima vez
+    em que o aparelho falar com o sistema e descobrir que a sessão caiu.
+    """
+    atual = _condominio_para_acessos(request)
+    vinculo = _obter_ou_404(
+        AcessoUsuarioCondominio.objects.filter(condominio=atual), pk
+    )
+    encerradas = servicos_de_acesso.encerrar_sessoes_do_usuario(vinculo.usuario)
+    quem = vinculo.usuario.full_name or vinculo.usuario.email
+    if encerradas:
+        messages.success(
+            request,
+            f"Sessões encerradas para {quem}. Vai precisar entrar de novo.",
+        )
+    else:
+        messages.success(request, f"{quem} não tinha sessões abertas.")
+    return redirect(_destino("cadastros:acessos", atual))
+
+
 def _render_acessos(
     request,
     *,
@@ -2027,6 +2053,16 @@ def _acesso_para_tela(vinculo, *, pode_gerenciar=False) -> dict:
                 "icon": "bx-lock-alt",
                 "url": f"?condominio={vinculo.condominio_id}&abrir=senha&item={vinculo.pk}",
                 "post": False,
+            }
+        )
+        acoes.append(
+            {
+                "label": "Encerrar sessões deste usuário",
+                "icon": "bx-log-out",
+                "url": _endereco_de_acao(
+                    "cadastros:encerrar_sessoes_acesso", vinculo
+                ),
+                "post": True,
             }
         )
     acoes.append(

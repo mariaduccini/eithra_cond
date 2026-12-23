@@ -190,6 +190,7 @@ class PessoaForm(forms.ModelForm):
             "whatsapp",
             "aceita_avisos_whatsapp",
             "email",
+            "mostrar_telefone_portaria",
             "email_autoriza_entrada",
             "documento",
             "observacao_interna",
@@ -221,6 +222,9 @@ class PessoaForm(forms.ModelForm):
                 attrs={"class": "form-check-input"}
             ),
             "email": forms.EmailInput(attrs={**TEXTO, "autocomplete": "off"}),
+            "mostrar_telefone_portaria": forms.CheckboxInput(
+                attrs={"class": "form-check-input"}
+            ),
             "email_autoriza_entrada": forms.CheckboxInput(
                 attrs={"class": "form-check-input"}
             ),

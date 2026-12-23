@@ -13,6 +13,11 @@ from apps.accounts.forms import (
     DefinirSenhaForm,
     SolicitarRedefinicaoForm,
 )
+from apps.portaria.permissoes import e_somente_porteiro
+
+# A sessão do celular da guarita: o aparelho fica ligado o dia inteiro e o
+# porteiro não digita a senha a cada troca de turno. Sete dias.
+DIAS_DE_SESSAO_DO_PORTEIRO = 7
 
 
 class LoginView(auth_views.LoginView):
@@ -21,6 +26,17 @@ class LoginView(auth_views.LoginView):
     template_name = "registration/login.html"
     authentication_form = AuthenticationForm
     redirect_authenticated_user = True
+
+    def form_valid(self, form):
+        resposta = super().form_valid(form)
+        # Só quem é porteiro e nada mais ganha a sessão longa: quem responde
+        # pelo condomínio entra com a validade padrão, mesmo usando o mesmo
+        # navegador. O bloqueio por tentativas (axes) continua valendo.
+        if e_somente_porteiro(self.request.user):
+            self.request.session.set_expiry(
+                DIAS_DE_SESSAO_DO_PORTEIRO * 24 * 60 * 60
+            )
+        return resposta
 
 
 class LogoutView(auth_views.LogoutView):

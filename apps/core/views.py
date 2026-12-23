@@ -83,6 +83,7 @@ from apps.governanca.constants import PeriodicidadeCobranca
 from apps.governanca.models import ContratoFornecedor
 from apps.governanca.permissoes import condominios_para_gerenciar
 from apps.manutencoes.services import ErroDeManutencao
+from apps.portaria.permissoes import e_somente_porteiro
 from apps.rotinas.services import ErroDeRotina
 
 # O "Meu dia" na Home é só um aperitivo: os três primeiros itens e o atalho
@@ -137,6 +138,12 @@ def home(request):
     derivada mora em ``apps.core.supervisao`` — a Home só agrupa por bloco e
     apresenta. Quem não tem o papel não recebe a área.
     """
+    # O celular da guarita é do porteiro e de mais ninguém: quem só opera a
+    # portaria cai direto na tela da portaria, sem passar pela home. A home
+    # fala de demanda, compra e finanças — o que não é assunto da guarita.
+    if e_somente_porteiro(request.user):
+        return redirect("portaria:tela")
+
     condominios_financeiros = list(
         (condominios_para_ler(request.user) | condominios_para_ler_publicados(
             request.user

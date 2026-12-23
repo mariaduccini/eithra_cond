@@ -55,6 +55,11 @@ urlpatterns = [
         views.alternar_acesso,
         name="alternar_acesso",
     ),
+    path(
+        "acessos/<uuid:pk>/sessoes/encerrar/",
+        views.encerrar_sessoes_acesso,
+        name="encerrar_sessoes_acesso",
+    ),
     path("locais/", views.locais, name="locais"),
     path("locais/registrar/", views.criar_local, name="criar_local"),
     path("locais/<uuid:pk>/", views.local, name="local"),

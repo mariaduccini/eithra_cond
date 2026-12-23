@@ -53,6 +53,8 @@ from apps.estoque.services import material_da_manutencao
 from apps.governanca import acervo
 from apps.governanca import propostas_tela
 from apps.governanca.permissoes import pode_gerenciar_acervo, pode_ver_acervo
+from apps.portaria.permissoes import pode_avisar_a_portaria
+from apps.portaria.services import sugestao_de_aviso
 
 from . import interpretacao
 from .atencao import _atencao_da_manutencao, _dias_de_antecedencia
@@ -1663,6 +1665,16 @@ def _render_detalhe(
         pode_cancelar=pode_cancelar_agora,
         pode_gerar_comunicado=pode_gerar_comunicado,
         pode_comprar=pode_comprar,
+        avisar_portaria=(
+            {
+                "sugestao": sugestao_de_aviso(manutencao=manutencao),
+                "url": reverse("portaria:avisar"),
+                "manutencao": str(manutencao.pk),
+                "proximo": request.get_full_path(),
+            }
+            if pode_avisar_a_portaria(request.user, manutencao.condominio)
+            else None
+        ),
     )
 
     dados = _dados_da_manutencao(detalhe)
@@ -1689,6 +1701,7 @@ def _render_detalhe(
 
     contexto = {
         "manutencao": detalhe,
+        "topo_avisar": topo.get("avisar"),
         # Os orçamentos desta vez só existem na ocorrência de um plano: a
         # proposta responde à vez, não ao plano. Sem plano, a seção não aparece.
         "orcamentos": (
@@ -2533,6 +2546,7 @@ def _topo_da_manutencao(
     pode_cancelar,
     pode_gerar_comunicado,
     pode_comprar,
+    avisar_portaria=None,
 ):
     """O topo do detalhe: chips do contexto e as ações como ícones.
 
@@ -2689,7 +2703,18 @@ def _topo_da_manutencao(
                     "perigo": True,
                 }
             )
-    return {"chips": chips, "acoes": acoes, "menu": menu}
+    # Avisar a portaria: o recado curto que a guarita precisa saber agora. Vive
+    # no ⋮ porque é raro e é de quem responde pelo condomínio.
+    if avisar_portaria:
+        menu.append(
+            {
+                "tipo": "modal",
+                "icone": "bx-bell",
+                "rotulo": "Avisar a portaria",
+                "alvo": "#eithra-avisar-portaria",
+            }
+        )
+    return {"chips": chips, "acoes": acoes, "menu": menu, "avisar": avisar_portaria}
 
 
 def _dados_da_manutencao(manutencao):

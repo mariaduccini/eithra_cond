@@ -2,6 +2,7 @@
 import hashlib
 import re
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -14,6 +15,8 @@ from apps.comunidade.models import Pessoa, Unidade, Veiculo
 from apps.condominios.models import Condominio, somente_digitos
 
 from .constants import (
+    HORAS_DE_AVISO_CURTO,
+    VALIDADES_CURTAS_DE_AVISO,
     EventoAcessoPortaria,
     InstrucaoChegada,
     InstrucaoEntrega,
@@ -27,6 +30,7 @@ from .constants import (
     TIPOS_DE_ENTREGA,
     TipoAcessoPortaria,
     TipoPedidoEntrada,
+    ValidadeAvisoPortaria,
 )
 
 
@@ -1083,3 +1087,151 @@ class PassagemDeTurno(models.Model):
     def lida(self) -> bool:
         """Diz se quem entrou já confirmou a leitura desta passagem."""
         return self.recebido_em is not None
+
+
+class AvisoDaPortariaQuerySet(models.QuerySet):
+    def do_condominio(self, condominio):
+        if condominio is None or not getattr(condominio, "pk", None):
+            return self.none()
+        return self.filter(condominio_id=condominio.pk)
+
+    def no_ar(self, agora=None):
+        """Os avisos que a portaria deve ver neste momento.
+
+        Um aviso curto vive as últimas 48 horas; o "Até resolver" vive até que a
+        demanda ou a manutenção que o gerou seja concluída. Quando alguém resolve
+        a origem, o aviso sai — e não volta.
+        """
+        referencia = agora or timezone.now()
+        limite = referencia - timedelta(hours=HORAS_DE_AVISO_CURTO)
+        return self.filter(resolvido_em__isnull=True).filter(
+            Q(validade__in=VALIDADES_CURTAS_DE_AVISO, criado_em__gte=limite)
+            | Q(validade=ValidadeAvisoPortaria.ATE_RESOLVER)
+        )
+
+
+class AvisoDaPortaria(models.Model):
+    """Um recado da gestão para a guarita, no topo da tela da portaria.
+
+    Não é um comunicado ao morador nem uma tarefa: é o que a síndica precisa que
+    a portaria saiba agora — o elevador parado, a água da garagem, a obra de
+    amanhã. Nasce de uma demanda, de uma manutenção ou de nada, e sai sozinho
+    pelo prazo ou quando a origem é concluída.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="avisos_da_portaria",
+        verbose_name="Condomínio",
+    )
+    titulo = models.CharField("Título", max_length=180)
+    texto = models.TextField("Aviso", blank=True, default="")
+    validade = models.CharField(
+        "Validade",
+        max_length=16,
+        choices=ValidadeAvisoPortaria.choices,
+        default=ValidadeAvisoPortaria.HOJE,
+    )
+    demanda = models.ForeignKey(
+        "demandas.Demanda",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="avisos_da_portaria",
+        verbose_name="Demanda",
+    )
+    manutencao = models.ForeignKey(
+        "manutencoes.Manutencao",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="avisos_da_portaria",
+        verbose_name="Manutenção",
+    )
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="avisos_de_portaria_criados",
+        verbose_name="Criado por",
+    )
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+    resolvido_em = models.DateTimeField("Resolvido em", null=True, blank=True)
+
+    objects = AvisoDaPortariaQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "Aviso à portaria"
+        verbose_name_plural = "Avisos à portaria"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(
+                fields=["condominio", "resolvido_em", "criado_em"],
+                name="portaria_aviso_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.titulo
+
+    def save(self, *args, **kwargs):
+        self.titulo = _texto(self.titulo)
+        self.texto = _texto_longo(self.texto)
+        super().save(*args, **kwargs)
+
+    @property
+    def texto_para_exibir(self) -> str:
+        return self.texto or self.titulo
+
+
+class ConsultaDaPortariaQuerySet(models.QuerySet):
+    def do_condominio(self, condominio):
+        if condominio is None or not getattr(condominio, "pk", None):
+            return self.none()
+        return self.filter(condominio_id=condominio.pk)
+
+    def dos_ultimos_dias(self, dias: int = 90, agora=None):
+        referencia = agora or timezone.now()
+        return self.filter(criado_em__gte=referencia - timedelta(days=dias))
+
+
+class ConsultaDaPortaria(models.Model):
+    """O rastro de cada busca feita na tela da portaria.
+
+    Guarda quem procurou o quê e quantos resultados voltaram — visível apenas à
+    síndica. Não guarda o conteúdo mostrado: é registro de uso, não a cópia dos
+    dados dos moradores. Vence em 90 dias.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    condominio = models.ForeignKey(
+        Condominio,
+        on_delete=models.PROTECT,
+        related_name="consultas_da_portaria",
+        verbose_name="Condomínio",
+    )
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="consultas_de_portaria",
+        verbose_name="Quem consultou",
+    )
+    termo = models.CharField("Texto buscado", max_length=180, blank=True, default="")
+    resultados = models.PositiveIntegerField("Resultados", default=0)
+    criado_em = models.DateTimeField("Consultado em", auto_now_add=True)
+
+    objects = ConsultaDaPortariaQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "Consulta da portaria"
+        verbose_name_plural = "Consultas da portaria"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(
+                fields=["condominio", "criado_em"], name="portaria_consulta_idx"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.termo or '—'} · {self.resultados} resultado(s)"

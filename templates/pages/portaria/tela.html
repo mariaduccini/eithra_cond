@@ -1,0 +1,107 @@
+{% extends "layouts/app.html" %}
+{% load static %}
+
+{% block title %}Portaria · Eithra{% endblock %}
+
+{% block content %}
+  {% comment %}
+    A tela do celular da guarita. Quem opera a portaria entra direto aqui: um
+    campo grande no alto, que responde enquanto se digita — unidade, nome ou
+    placa —, e, abaixo, só o que muda o turno. Os ícones do alto levam às telas
+    de sempre (registrar chegada, Aqui agora) e, para a gestão, à impressão da
+    lista e às consultas. Nada aqui autoriza: o backend confere a cada pedido.
+  {% endcomment %}
+  <div
+    class="eithra-portaria eithra-portaria-celular"
+    data-eithra-celular
+    data-url-busca="{{ url_busca }}"
+    data-url-resumo="{{ url_resumo }}"
+    data-url-offline="{{ url_offline }}"
+    data-condominio="{{ condominio_atual.pk }}">
+
+    <div class="eithra-portaria-topo">
+      <div>
+        <h1 class="eithra-portaria-titulo">Portaria</h1>
+        <p class="eithra-portaria-subtitulo">Consulta rápida: unidade, nome ou placa.</p>
+      </div>
+      <div class="eithra-portaria-topo-acoes">
+        {% include "pages/cadastros/_seletor_condominio.html" %}
+        <a
+          class="eithra-acao-icone"
+          href="{{ url_painel }}?condominio={{ condominio_atual.pk }}"
+          title="Registrar chegada"
+          aria-label="Registrar uma chegada">
+          <i class="bx bx-log-in-circle" aria-hidden="true"></i>
+        </a>
+        <a
+          class="eithra-acao-icone"
+          href="{{ url_predio }}?condominio={{ condominio_atual.pk }}"
+          title="Aqui agora"
+          aria-label="Ver quem está no prédio agora">
+          <i class="bx bx-buildings" aria-hidden="true"></i>
+        </a>
+        {% if pode_imprimir %}
+          <a
+            class="eithra-acao-icone"
+            href="{% url 'portaria:imprimir' %}?condominio={{ condominio_atual.pk }}"
+            title="Imprimir lista da portaria"
+            aria-label="Imprimir a lista da portaria">
+            <i class="bx bx-printer" aria-hidden="true"></i>
+          </a>
+        {% endif %}
+        {% if pode_ver_consultas %}
+          <a
+            class="eithra-acao-icone"
+            href="{% url 'portaria:consultas' %}?condominio={{ condominio_atual.pk }}"
+            title="Consultas da portaria"
+            aria-label="Ver as consultas feitas na portaria">
+            <i class="bx bx-list-ul" aria-hidden="true"></i>
+          </a>
+        {% endif %}
+        <span class="eithra-portaria-agora">
+          <i class="bx bx-calendar" aria-hidden="true"></i>{{ agora|date:"d/m/Y" }} · {{ agora|date:"H:i" }}
+        </span>
+      </div>
+    </div>
+
+    {% comment %}
+      Sem internet, a tela trabalha com a cópia guardada e diz de quando ela é —
+      quem lê precisa saber que o que está na frente pode ter mudado.
+    {% endcomment %}
+    <div class="eithra-portaria-sem-rede" data-eithra-sem-rede hidden role="status">
+      <i class="bx bx-wifi-off" aria-hidden="true"></i>
+      <span data-eithra-sem-rede-texto>Sem internet</span>
+    </div>
+
+    <div class="eithra-portaria-barra">
+      <div class="eithra-portaria-barra-busca">
+        <label class="visually-hidden" for="eithra-portaria-busca">Unidade, nome ou placa</label>
+        <div class="eithra-busca">
+          <i class="bx bx-search eithra-busca-icone" aria-hidden="true"></i>
+          <input
+            type="search"
+            class="form-control"
+            id="eithra-portaria-busca"
+            placeholder="Unidade, nome ou placa"
+            autocomplete="off"
+            enterkeyhint="search"
+            data-eithra-portaria-busca>
+        </div>
+        <div
+          class="eithra-portaria-busca-resultado"
+          data-eithra-portaria-resultado
+          role="listbox"
+          aria-label="Resultados da busca"></div>
+      </div>
+    </div>
+
+    <div class="eithra-portaria-celular-secoes" data-eithra-portaria-resumo>
+      {% include "pages/portaria/_resumo.html" %}
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <script src="{% static 'js/eithra-portaria-celular.js' %}"></script>
+{% endblock %}

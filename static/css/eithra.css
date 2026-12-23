@@ -3454,6 +3454,68 @@ button:focus-visible,
   text-align: center;
 }
 
+/* O celular da guarita ------------------------------------------------------ */
+/* A tela é lida de pé, com pressa e à distância de um braço: o texto cresce um
+   pouco e as seções ganham respiro, sem inventar cards. O escopo é só esta
+   tela — as demais telas da portaria seguem como estão. */
+.eithra-portaria-celular {
+  max-inline-size: 44rem;
+  font-size: 1.0625rem;
+}
+
+.eithra-portaria-celular .eithra-portaria-topo {
+  margin-block-end: 0.75rem;
+}
+
+.eithra-portaria-celular .eithra-portaria-titulo {
+  font-size: 1.5rem;
+}
+
+.eithra-portaria-celular .eithra-portaria-secao-titulo-grande {
+  font-size: 1.1875rem;
+}
+
+.eithra-portaria-celular .eithra-linha-nome {
+  font-size: 1.0625rem;
+}
+
+.eithra-portaria-celular-secoes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+/* Dentro do contêiner flex o espaçamento é o gap: a margem que as seções
+   trazem entre si viraria distância dobrada. */
+.eithra-portaria-celular-secoes > .eithra-portaria-superficie-interna
+  + .eithra-portaria-superficie-interna {
+  margin-block-start: 0;
+}
+
+/* A faixa de "sem internet": âmbar, no topo, para quem lê saber que o dado na
+   frente pode estar velho. */
+.eithra-portaria-sem-rede {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-end: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid #f4d58d;
+  border-radius: 0.75rem;
+  background-color: #fff7ed;
+  color: #92400e;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.eithra-portaria-sem-rede[hidden] {
+  display: none;
+}
+
+.eithra-portaria-sem-rede .bx {
+  font-size: 1.125rem;
+}
+
 /* Quem entrou antes do turno de hoje continua dentro: a marca é discreta,
    em âmbar, para não confundir com chegada recente. */
 .eithra-portaria-turno-anterior {

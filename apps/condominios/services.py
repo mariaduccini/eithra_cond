@@ -21,6 +21,7 @@ Toda operação roda em uma transação: a alteração do vínculo e o registro 
 histórico acontecem juntos, ou não acontecem.
 """
 from django.contrib.auth import get_user_model
+from django.contrib.sessions.models import Session
 from django.db import transaction
 
 from apps.condominios.constants import EventoAcesso, PAPEIS_DE_GESTAO, Papel
@@ -332,3 +333,24 @@ def definir_senha_de_acesso(
         novos=_retrato(vinculo),
     )
     return vinculo
+
+
+def encerrar_sessoes_do_usuario(usuario) -> int:
+    """Apaga as sessões abertas de uma conta e devolve quantas caíram.
+
+    Serve ao celular da guarita: quando o aparelho some ou troca de mãos, a
+    sessão que ficou aberta deixa de valer. A sessão padrão do Django vive no
+    banco, e cada registro diz de quem é pelo ``_auth_user_id``; apagar o
+    registro invalida o cookie, e o aparelho volta à tela de entrada.
+
+    A cópia que a tela da portaria guardou para uso sem internet não está no
+    banco e não é tocada aqui: ela se descarta sozinha na próxima vez em que o
+    aparelho falar com o sistema e não conseguir mais entrar.
+    """
+    alvo = str(usuario.pk)
+    encerradas = 0
+    for sessao in Session.objects.all():
+        if sessao.get_decoded().get("_auth_user_id") == alvo:
+            sessao.delete()
+            encerradas += 1
+    return encerradas

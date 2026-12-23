@@ -222,3 +222,25 @@ class ContextoAcessoPortaria(models.TextChoices):
 # encerrar nada.
 HORA_DE_ABERTURA = 7
 HORA_DE_FECHAMENTO = 19
+
+
+class ValidadeAvisoPortaria(models.TextChoices):
+    """Até quando um aviso à portaria continua no ar.
+
+    Não é prioridade nem gravidade: é o tempo que o recado precisa durar na
+    tela da guarita. "Hoje" e "2 dias" vencem sozinhos; "Até resolver" só sai
+    quando a demanda ou a manutenção que o gerou for concluída.
+    """
+
+    HOJE = "hoje", "Hoje"
+    DOIS_DIAS = "dois_dias", "2 dias"
+    ATE_RESOLVER = "ate_resolver", "Até resolver"
+
+
+# As seções de aviso que ainda precisam de prazo curto — as que vencem sozinhas.
+VALIDADES_CURTAS_DE_AVISO = frozenset(
+    {ValidadeAvisoPortaria.HOJE, ValidadeAvisoPortaria.DOIS_DIAS}
+)
+
+# Quanto tempo um aviso de validade curta fica no ar: as últimas 48 horas.
+HORAS_DE_AVISO_CURTO = 48

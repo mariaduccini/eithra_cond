@@ -212,3 +212,6 @@ class TipoEventoManutencao(models.TextChoices):
     # serviço enquanto ele acontecia — o técnico chegou, a peça foi pedida. Não
     # é decisão nem mudança de situação; é a memória curta de quem conduz.
     ACOMPANHAMENTO = "acompanhamento", "Acompanhamento"
+    # A gestão avisou a portaria sobre esta manutenção. O aviso vive na portaria;
+    # aqui fica só a lembrança de que a guarita foi avisada, com quem e quando.
+    PORTARIA = "portaria", "Portaria avisada"

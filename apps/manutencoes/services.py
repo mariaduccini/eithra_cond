@@ -724,6 +724,11 @@ def concluir_manutencao(
     _lembrar_na_demanda_de_origem(
         manutencao, usuario, f"Manutenção «{manutencao.titulo}» concluída"
     )
+    # Concluída a manutenção, o aviso "Até resolver" que ela pôs na portaria sai
+    # do ar: resolvido o motivo, o recado não tem mais o que dizer.
+    from apps.portaria.services import resolver_avisos_de
+
+    resolver_avisos_de(manutencao=manutencao)
     return manutencao
 
 

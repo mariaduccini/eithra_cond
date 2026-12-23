@@ -301,6 +301,10 @@ class TipoEventoDemanda(models.TextChoices):
     # lista ativa (ou a devolve a ela) e a entrega à assembleia: nada é apagado,
     # e o evento guarda quem decidiu e quando.
     PLANO = "plano", "Plano do condomínio"
+    # A gestão avisou a portaria sobre esta demanda. O fato é da portaria — o
+    # aviso vive lá — e aqui fica só a lembrança de que a guarita foi avisada,
+    # com quem avisou e quando.
+    PORTARIA = "portaria", "Portaria avisada"
 
 
 class EtapaDoRascunho(models.TextChoices):

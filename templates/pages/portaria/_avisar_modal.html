@@ -1,0 +1,58 @@
+{% comment %}
+O modal de "Avisar a portaria", aberto pelo ⋮ da demanda ou da manutenção. O
+texto já vem sugerido em linguagem de aviso e é livre para editar; a validade
+diz por quanto tempo o recado fica no topo da tela da guarita. A origem vai no
+corpo do formulário para que o histórico registre "Portaria avisada em ..." e o
+aviso "Até resolver" saia sozinho quando a origem for concluída.
+
+Variável: topo_avisar (sugestao, url, demanda, manutencao, proximo).
+{% endcomment %}
+{% if topo_avisar %}
+  <div
+    class="modal fade"
+    id="eithra-avisar-portaria"
+    tabindex="-1"
+    aria-labelledby="eithra-avisar-portaria-titulo"
+    aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form method="post" action="{{ topo_avisar.url }}" class="modal-content">
+        {% csrf_token %}
+        <div class="modal-header">
+          <h5 class="modal-title" id="eithra-avisar-portaria-titulo">Avisar a portaria</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" name="proximo" value="{{ topo_avisar.proximo }}">
+          {% if topo_avisar.demanda %}<input type="hidden" name="demanda" value="{{ topo_avisar.demanda }}">{% endif %}
+          {% if topo_avisar.manutencao %}<input type="hidden" name="manutencao" value="{{ topo_avisar.manutencao }}">{% endif %}
+          <label class="form-label" for="eithra-avisar-texto">Aviso para a portaria</label>
+          <textarea class="form-control" id="eithra-avisar-texto" name="texto" rows="3" required>{{ topo_avisar.sugestao }}</textarea>
+          <div class="form-text">Linguagem de aviso, direto: o que está parado e para quando.</div>
+          <fieldset class="mt-3">
+            <legend class="form-label">Validade</legend>
+            <div class="d-flex flex-wrap gap-3">
+              <div class="form-check">
+                <input class="form-check-input" type="radio" name="validade" id="eithra-aviso-hoje" value="hoje" checked>
+                <label class="form-check-label" for="eithra-aviso-hoje">Hoje</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="radio" name="validade" id="eithra-aviso-dois" value="dois_dias">
+                <label class="form-check-label" for="eithra-aviso-dois">2 dias</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="radio" name="validade" id="eithra-aviso-resolver" value="ate_resolver">
+                <label class="form-check-label" for="eithra-aviso-resolver">Até resolver</label>
+              </div>
+            </div>
+          </fieldset>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">
+            <i class="bx bx-bell" aria-hidden="true"></i>Avisar a portaria
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endif %}

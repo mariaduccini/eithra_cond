@@ -5,7 +5,18 @@ from . import views
 app_name = "portaria"
 
 urlpatterns = [
-    path("", views.painel, name="painel"),
+    # A tela da portaria: a consulta da guarita, no celular. O PORTEIRO entra
+    # aqui direto; a gestão abre a mesma tela para avisar e imprimir.
+    path("", views.tela, name="tela"),
+    # A tela operacional (registrar chegada, Aqui agora), como sempre foi —
+    # agora alcançada pelos ícones do alto da tela da portaria.
+    path("painel/", views.painel, name="painel"),
+    path("consultas/", views.consultas, name="consultas"),
+    path("avisar/", views.avisar_a_portaria, name="avisar"),
+    path("imprimir/", views.imprimir_lista, name="imprimir"),
+    path("resumo/", views.resumo, name="resumo"),
+    path("offline/", views.copia_para_offline, name="copia_offline"),
+    path("celular/busca/", views.buscar_no_celular, name="buscar_celular"),
     path("predio-agora/", views.predio_agora, name="predio_agora"),
     path("interpretar/", views.interpretar_relato, name="interpretar"),
     path("transcrever/", views.transcrever_audio, name="transcrever"),
