@@ -13,7 +13,7 @@ import re
 
 from apps.cadastros.niveis import PREDIO
 from apps.core.predio import BAIXOS, DUPLEX, TITULOS, URGENTE, fora_de_uso, niveis_do_predio
-from apps.demandas.constants import TipoProblema
+from apps.demandas.constants import OrigemDemanda, TipoProblema
 
 # Apartamentos do prédio: andar 1 a 16 + final 01 a 09 (101 … 1609). Não pega
 # ano (2025), norma (NBR 16747) nem valor.
@@ -131,6 +131,21 @@ def predio_para_assembleia(condominio, leitura=None) -> dict:
         Demanda.objects.filter(pk__in=pks).values_list("pk", "tipo_problema")
     ) if pks else {}
 
+    # Pedido de morador nunca aparece pelo texto dele: pelo assunto curto, ou "Pedido de morador".
+    # O pedido já marcado como sugestão para o plano não expõe nem o assunto — a
+    # assembleia não mostra a sugestão do morador; ele aparece como "Pedido de morador".
+    from django.db.models import Q
+
+    pedido_de_morador = set(
+        Demanda.objects.filter(pk__in=pks)
+        .filter(Q(origem=OrigemDemanda.MORADOR) | Q(solicitante__isnull=False))
+        .values_list("pk", flat=True)
+    ) if pks else set()
+    assunto_do_pedido = dict(
+        Demanda.objects.filter(pk__in=pedido_de_morador, sugestao_para_plano=False)
+        .values_list("pk", "assunto_do_plano")
+    ) if pedido_de_morador else {}
+
     linhas = []
     for nivel in leitura.lista:
         demandas = nivel.get("agora") or []
@@ -146,7 +161,11 @@ def predio_para_assembleia(condominio, leitura=None) -> dict:
             (
                 {
                     "pk": str(d["pk"]),
-                    "titulo": sem_unidade(d.get("titulo") or ""),
+                    "titulo": sem_unidade(
+                        (assunto_do_pedido.get(d["pk"]) or "Pedido de morador")
+                        if d["pk"] in pedido_de_morador
+                        else (d.get("titulo") or "")
+                    ),
                     "onde": sem_unidade(d.get("onde") or "") or "Outros locais",
                 }
                 for d in demandas

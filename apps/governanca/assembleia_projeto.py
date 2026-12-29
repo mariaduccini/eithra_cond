@@ -189,7 +189,7 @@ def projetos_para_escolher(condominio) -> list[dict]:
     return [
         {
             "pk": str(projeto.pk),
-            "nome": projeto.nome,
+            "nome": sem_unidade(projeto.nome),
             "situacao": projeto.get_status_display(),
             "local": (locais_marcados(projeto) or [""])[0],
             "discreta": obra_discreta(projeto),
