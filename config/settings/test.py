@@ -46,3 +46,12 @@ WHITENOISE_AUTOREFRESH = True
 
 # Evita redirecionamentos HTTPS durante os testes.
 SECURE_SSL_REDIRECT = False
+
+# Testes nunca chamam IA de verdade: sem custo, sem rede e sempre o mesmo resultado.
+# Quem testa a IA usa leitor falso, mock ou override_settings.
+EITHRA_LLM_API_KEY = ""
+EITHRA_LLM_MODEL = ""
+EITHRA_INSPETOR_BASE_URL = ""
+EITHRA_INSPETOR_API_KEY = ""
+EITHRA_AUDIO_BASE_URL = ""
+EITHRA_AUDIO_API_KEY = ""
