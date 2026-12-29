@@ -8,6 +8,8 @@ uma vez só, para aparecerem iguais nos dois lugares.
 Nada aqui decide nada: o que pode e o que não pode já foi decidido no serviço.
 Esta camada só escreve, em linguagem de tela, o que a leitura guardou.
 """
+from decimal import Decimal, InvalidOperation
+
 from . import propostas as regras
 from .constants import (
     CategoriaDoAchado,
@@ -240,6 +242,29 @@ def url_do_contrato(condominio, proposta, objeto: str = "") -> str:
     return f"{reverse('governanca:contratos')}?{urlencode(parametros)}"
 
 
+def _servicos_para_tela(proposta) -> list[dict]:
+    """P1 — Cada serviço com o valor escrito, ou "incluso no total"."""
+    linhas = []
+    for servico in proposta.servicos():
+        valor = None
+        if servico["valor"]:
+            try:
+                valor = Decimal(str(servico["valor"]))
+            except (InvalidOperation, ValueError):
+                valor = None
+        linhas.append(
+            {
+                "descricao": servico["descricao"],
+                "quantidade": servico["quantidade"],
+                "unidade": servico["unidade"],
+                "ia": servico["origem"] == "ia",
+                "tem_valor": valor is not None,
+                "valor_texto": _moeda(valor) if valor is not None else "incluso no total",
+            }
+        )
+    return linhas
+
+
 def proposta_para_tela(
     proposta, *, escolher_url, descartar_url, contrato_url=None, projeto_url=None
 ) -> dict:
@@ -268,6 +293,8 @@ def proposta_para_tela(
         "atencoes": proposta.atencoes(),
         "atencoes_texto": _texto_das_atencoes(proposta.atencoes()),
         "itens": proposta.resumo_dos_itens(),
+        "servicos": _servicos_para_tela(proposta),
+        "condicoes": proposta.condicoes_lidas(),
         "verificacao": _verificacao_para_tela(proposta),
         "escopo": _escopo_para_tela(proposta),
         "perguntas": _perguntas(proposta),

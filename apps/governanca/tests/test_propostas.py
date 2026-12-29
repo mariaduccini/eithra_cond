@@ -11,6 +11,7 @@ Nenhum teste chama serviço pago nem sai para a rede.
 """
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -672,6 +673,12 @@ class RastreabilidadeTests(TestCase):
             def escopo_da_ia(self):
                 return None
 
+            def servicos(self):
+                return []
+
+            def condicoes_lidas(self):
+                return []
+
             def atencoes(self):
                 return 1
 
@@ -1091,6 +1098,12 @@ class _PropostaFalsa:
     def escopo_da_ia(self):
         return None
 
+    def servicos(self):
+        return []
+
+    def condicoes_lidas(self):
+        return []
+
     def atencoes(self):
         return len(self.conferencias())
 
@@ -1188,7 +1201,8 @@ class ProjetoDaPropostaTests(TestCase):
             demanda=demanda or self.demanda,
         )
 
-    def test_escolhida_vira_projeto_com_valor_e_fornecedor(self):
+    @patch("apps.governanca.propostas.escopo_com_ia", return_value=None)
+    def test_escolhida_vira_projeto_com_valor_e_fornecedor(self, _sem_ia):
         proposta = self._proposta()
         services.escolher_proposta(proposta=proposta, usuario=self.gestao)
 

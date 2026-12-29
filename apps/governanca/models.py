@@ -3247,6 +3247,32 @@ class PropostaFornecedor(models.Model):
         """Quantas linhas a leitura reconheceu na proposta."""
         return len(self.itens or [])
 
+    def servicos(self) -> list[dict]:
+        """P1 — Os serviços lidos, na ordem da proposta, com ou sem valor."""
+        lista = []
+        for linha in self.itens or []:
+            if not isinstance(linha, dict):
+                continue
+            descricao = (linha.get("descricao") or "").strip()
+            if descricao:
+                lista.append(
+                    {
+                        "descricao": descricao,
+                        "valor": linha.get("valor") or "",
+                        "quantidade": linha.get("quantidade") or "",
+                        "unidade": linha.get("unidade") or "",
+                        "origem": linha.get("origem") or "regra",
+                    }
+                )
+        return lista
+
+    def condicoes_lidas(self) -> list[str]:
+        """P1 — Pagamento, prazo, validade e garantia: o que não é serviço."""
+        dados = self.verificacao
+        if isinstance(dados, dict):
+            return [c for c in (dados.get("condicoes") or []) if isinstance(c, str)]
+        return []
+
     def conferencias(self) -> list[dict]:
         """As conferências automáticas, no formato antigo (lista) ou no novo.
 

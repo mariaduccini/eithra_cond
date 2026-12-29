@@ -1693,8 +1693,8 @@ def registrar_proposta(
         fornecedor_nome=leitura.fornecedor_nome,
         cnpj=leitura.cnpj,
         valor_total_declarado=leitura.valor_total_declarado,
-        itens=[item.como_dicionario() for item in leitura.itens],
-        verificacao={"conferencias": conferencias, "ia": escopo},
+        itens=propostas.servicos_completos(leitura, escopo),
+        verificacao={"conferencias": conferencias, "ia": escopo, "condicoes": leitura.condicoes},
         situacao=SituacaoProposta.RECEBIDA,
         criado_por=criado_por,
     )

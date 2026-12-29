@@ -59,6 +59,47 @@ _COMPROMISSO = re.compile(
 _CNPJ = re.compile(r"\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}")
 _EMPRESA = re.compile(r"\b(ltda|eireli|epp|s\.?\s?a\.?|me)\b", re.IGNORECASE)
 
+# --- P1: o que é serviço e o que é condição ---------------------------------
+
+# Começo de linha de lista: "-", "•", "*", "1.", "1)", "1.2", "a)", "II -".
+# Número solto ("15 dias") não é marcador: precisa de ponto, parêntese ou subnível.
+_MARCADOR = re.compile(
+    r"^\s*(?:[-–•*▪●◦·]|\(?[a-z]\)|\d{1,2}[.)]|\d{1,2}(?:\.\d{1,2})+[.)]?|[ivx]{1,4}\s*[-–.)])\s+",
+    re.IGNORECASE,
+)
+# Linha de condição comercial: nunca é serviço, nunca vira entrega.
+_CONDICAO = re.compile(
+    r"forma\s+de\s+pagamento|\bpagamentos?\b|entrada\s+de\s+\d|\bparcelas?\b|\bsinal\b|"
+    r"[àa]\s+vista|\bboleto|\bpix\b|dados\s+banc|\bbanco\s*[:\-]|ag[eê]ncia|conta\s+corrente|"
+    r"\bprazos?\b|\bvalidade\b|v[aá]lida\s+por|\bgarantia\b|\bimpostos?\b|\btributos?\b|"
+    r"nota\s+fiscal|\breajuste|\bmulta\b|\bvencimento|condi[cç][oõ]es",
+    re.IGNORECASE,
+)
+# Endereço, contato e site: não é serviço.
+_CONTATO = re.compile(
+    r"@|www\.|https?://|\btel\b|telefone|whats|\(\d{2}\)\s*\d|\bcep\b|^\s*(rua|avenida|av\.)\b",
+    re.IGNORECASE,
+)
+# Título de seção que abre a lista de serviços.
+_CABECALHO_ESCOPO = re.compile(
+    r"^\s*(?:\d+(?:\.\d+)*[.)]?\s*)?"
+    r"(escopo|servi[cç]os?|descri[cç][aã]o|itens|discrimina[cç][aã]o|composi[cç][aã]o|"
+    r"especifica[cç][oõ]es|o\s+que\s+ser[aá]\s+feito|objeto|atividades)\b",
+    re.IGNORECASE,
+)
+# Título de seção de condições: o que vem embaixo dele é condição.
+_CABECALHO_CONDICAO = re.compile(
+    r"^\s*(?:\d+(?:\.\d+)*[.)]?\s*)?"
+    r"(condi[cç][oõ]es|forma\s+de\s+pagamento|pagamento|prazos?|garantia|validade|"
+    r"observa[cç][oõ]es|considera[cç][oõ]es|exclus[oõ]es|n[aã]o\s+incluso|dados\s+banc[aá]rios)\b",
+    re.IGNORECASE,
+)
+# Fim da proposta: depois da despedida e da assinatura não há mais serviço.
+_FIM_DA_PROPOSTA = re.compile(r"^\s*(atenciosamente|cordialmente|sem\s+mais|assinatura)\b", re.IGNORECASE)
+LIMITE_DO_CABECALHO = 70
+LIMITE_DA_LINHA_DE_ESCOPO = 140
+LIMITE_DE_SERVICOS = 80
+
 # Uma linha fala de prazo quando trata de prazo, entrega, execução, conclusão,
 # vigência ou duração — e traz um tempo em dias, meses, semanas, horas ou anos.
 # Nem toda linha com número é prazo: "30 dias" de validade não é prazo de execução.
@@ -306,6 +347,7 @@ class ItemProposta:
     quantidade: Decimal | None = None
     unidade: str = ""
     valor: Decimal | None = None
+    origem: str = "regra"
 
     def como_dicionario(self) -> dict:
         """A linha como ela é guardada no JSON da proposta."""
@@ -314,6 +356,7 @@ class ItemProposta:
             "quantidade": _texto_do_valor(self.quantidade) if self.quantidade is not None else "",
             "unidade": self.unidade,
             "valor": _texto_do_valor(self.valor),
+            "origem": self.origem,
         }
 
 
@@ -326,6 +369,7 @@ class LeituraProposta:
     cnpj: str = ""
     fornecedor_nome: str = ""
     valores_soltos: list[Decimal] = field(default_factory=list)
+    condicoes: list[str] = field(default_factory=list)
 
 
 def _descricao_da_linha(linha: str) -> str:
@@ -360,8 +404,48 @@ def _item_da_linha(linha: str) -> ItemProposta | None:
     return item
 
 
+def _eh_cabecalho(linha: str, padrao) -> bool:
+    """Um título curto de seção ("ESCOPO DOS SERVIÇOS", "3. Condições:").
+
+    Linha com conteúdo depois dos dois-pontos ("Forma de pagamento: 30% de
+    entrada") não é título: é a própria condição, ou o próprio serviço.
+    """
+    if len(linha) > LIMITE_DO_CABECALHO or _VALOR.search(linha):
+        return False
+    antes, _, depois = linha.partition(":")
+    if depois.strip():
+        return False
+    if len(antes.split()) > 6:
+        return False
+    return bool(padrao.match(linha))
+
+
+def _servico_sem_valor(linha: str) -> ItemProposta | None:
+    """Um serviço que a proposta lista sem preço próprio ("incluso no total")."""
+    texto = _MARCADOR.sub("", linha, count=1)
+    texto = " ".join(texto.split()).strip(" -·:;")
+    if len(texto) < 4 or len(texto) > LIMITE_DA_DESCRICAO:
+        return None
+    if linha.rstrip().endswith(":"):
+        return None  # subtítulo dentro do escopo, não um serviço
+    if len(re.findall(r"[A-Za-zÀ-ÿ]{2,}", texto)) < 2:
+        return None  # uma palavra solta ou só números
+    item = ItemProposta(descricao=texto)
+    quantidade = _QUANTIDADE_UNIDADE.search(linha)
+    if quantidade:
+        item.quantidade = _decimal_do_token(quantidade.group(1))
+        item.unidade = quantidade.group(2).upper().replace("²", "2")
+    return item
+
+
 def ler_proposta(texto: str) -> LeituraProposta:
-    """A leitura determinística: itens, total, CNPJ e nome do fornecedor."""
+    """A leitura determinística: serviços, condições, total, CNPJ e fornecedor.
+
+    P1 — Todo serviço da proposta entra, com ou sem preço: as linhas com valor em
+    reais, os itens de lista e as linhas da seção de escopo. Forma de pagamento,
+    prazo, validade, garantia, dados bancários e impostos vão para ``condicoes``
+    e nunca viram serviço. O total continua vindo da linha de total.
+    """
     texto = texto or ""
     leitura = LeituraProposta()
     achado_cnpj = _CNPJ.search(texto)
@@ -369,8 +453,10 @@ def ler_proposta(texto: str) -> LeituraProposta:
         leitura.cnpj = somente_digitos(achado_cnpj.group(0))
 
     usados: set[Decimal] = set()
+    vistos: set[str] = set()
     primeira_linha = ""
     linha_da_empresa = ""
+    secao = ""  # "escopo", "condicoes", "fim" ou vazio
     for linha in texto.splitlines():
         limpa = linha.strip()
         if not limpa:
@@ -379,7 +465,6 @@ def ler_proposta(texto: str) -> LeituraProposta:
             primeira_linha = limpa
         if not linha_da_empresa and _EMPRESA.search(limpa):
             linha_da_empresa = limpa
-        valores = _VALOR.findall(limpa)
         if _TOTAL.search(limpa):
             total = _valor_da_linha(limpa)
             if total is not None:
@@ -387,11 +472,41 @@ def ler_proposta(texto: str) -> LeituraProposta:
                 usados.add(total)
                 usados.add(total.quantize(Decimal("1")))
                 continue
+        if _FIM_DA_PROPOSTA.match(limpa):
+            secao = "fim"
+            continue
+        if secao == "fim":
+            continue
+        if _eh_cabecalho(limpa, _CABECALHO_CONDICAO):
+            secao = "condicoes"
+            if len(limpa.split()) > 2:  # "Garantia de 90 dias" é título e condição
+                leitura.condicoes.append(_recorte(limpa))
+            continue
+        if _eh_cabecalho(limpa, _CABECALHO_ESCOPO):
+            secao = "escopo"
+            continue
+        if secao == "condicoes" or _CONDICAO.search(limpa):
+            recorte = _recorte(limpa)
+            if recorte and recorte not in leitura.condicoes:
+                leitura.condicoes.append(recorte)
+            continue
+        if _CONTATO.search(limpa) or _CNPJ.search(limpa):
+            continue
         item = _item_da_linha(limpa)
-        if item is not None:
-            leitura.itens.append(item)
-            if item.valor is not None:
-                usados.add(item.valor)
+        if item is None and (
+            _MARCADOR.match(limpa)
+            or (secao == "escopo" and len(limpa) <= LIMITE_DA_LINHA_DE_ESCOPO)
+        ):
+            item = _servico_sem_valor(limpa)
+        if item is None:
+            continue
+        chave = _normalizar(item.descricao)
+        if not chave or chave in vistos or len(leitura.itens) >= LIMITE_DE_SERVICOS:
+            continue
+        vistos.add(chave)
+        leitura.itens.append(item)
+        if item.valor is not None:
+            usados.add(item.valor)
 
     # O nome do fornecedor: a linha com cara de empresa, ou a primeira linha.
     nome = linha_da_empresa or primeira_linha
@@ -408,6 +523,29 @@ def ler_proposta(texto: str) -> LeituraProposta:
         if valor not in leitura.valores_soltos:
             leitura.valores_soltos.append(valor)
     return leitura
+
+
+def servicos_completos(leitura: "LeituraProposta", escopo: dict | None) -> list[dict]:
+    """Os serviços lidos pelas regras e, quando faltam, os que a IA nomeou.
+
+    Com menos de 2 serviços pelas regras (proposta em texto corrido), entram os
+    itens que a IA leu, marcados ``origem: ia`` e sempre sem valor: número
+    nunca vem da IA. Item da IA parecido com um das regras não repete.
+    """
+    servicos = [item.como_dicionario() for item in leitura.itens]
+    ia = (escopo or {}).get("itens") or []
+    if len(servicos) >= 2 or not ia:
+        return servicos
+    chaves = {_normalizar(s["descricao"]) for s in servicos}
+    for descricao in ia:
+        chave = _normalizar(descricao)
+        if not chave or chave in chaves or len(servicos) >= LIMITE_DE_SERVICOS:
+            continue
+        chaves.add(chave)
+        servicos.append(
+            {"descricao": descricao[:LIMITE_DA_DESCRICAO], "quantidade": "", "unidade": "", "valor": "", "origem": "ia"}
+        )
+    return servicos
 
 
 def _linha(

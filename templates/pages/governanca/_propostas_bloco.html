@@ -86,6 +86,37 @@ dita. A leitura é por regras, e o que não fechou vem como pergunta pronta.
             {% endfor %}
           </ul>
 
+          {% comment %}P1 — os serviços da proposta, com ou sem preço, e as condições.{% endcomment %}
+          {% if proposta.servicos %}
+            <details class="eithra-proposta-servicos mt-2"{% if proposta.servicos|length <= 8 %} open{% endif %}>
+              <summary class="small fw-medium">
+                <i class="bx bx-list-ul me-1" aria-hidden="true"></i>Serviços da proposta ({{ proposta.servicos|length }})
+              </summary>
+              <ul class="list-unstyled small mb-0 mt-1">
+                {% for servico in proposta.servicos %}
+                  <li class="d-flex justify-content-between gap-3 py-1{% if not forloop.last %} border-bottom{% endif %}">
+                    <span>
+                      {{ servico.descricao }}
+                      {% if servico.quantidade %}<span class="text-body-secondary"> · {{ servico.quantidade }} {{ servico.unidade }}</span>{% endif %}
+                      {% if servico.ia %}<span class="badge bg-label-info ms-1">lido pela IA</span>{% endif %}
+                    </span>
+                    <span class="text-nowrap{% if not servico.tem_valor %} text-body-secondary{% endif %}">{{ servico.valor_texto }}</span>
+                  </li>
+                {% endfor %}
+              </ul>
+            </details>
+          {% endif %}
+          {% if proposta.condicoes %}
+            <details class="eithra-proposta-condicoes mt-2">
+              <summary class="small fw-medium">
+                <i class="bx bx-receipt me-1" aria-hidden="true"></i>Condições ({{ proposta.condicoes|length }})
+              </summary>
+              <ul class="small mb-0 mt-1 ps-3">
+                {% for condicao in proposta.condicoes %}<li>{{ condicao }}</li>{% endfor %}
+              </ul>
+            </details>
+          {% endif %}
+
           {% if proposta.documento %}
             <div class="small text-body-secondary mt-1">
               <i class="bx bx-file me-1" aria-hidden="true"></i>Documento de origem: {{ proposta.documento }}
