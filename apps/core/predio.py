@@ -491,3 +491,34 @@ def _mais_recente(atual, data):
     if atual is None or data > atual:
         return data
     return atual
+
+
+def versao_do_predio(condominio, hoje=None) -> str:
+    """Um carimbo curto do que o desenho mostra.
+
+    Muda quando qualquer coisa que pesa no desenho muda: uma demanda (ou um
+    alvo dela), uma manutenção, um plano preventivo, uma rotina, um
+    equipamento ou um local. Entra também o dia de hoje, porque a preventiva
+    vence à meia-noite sem ninguém mexer em nada. Não leva nenhum dado: só o
+    hash de contagens e da última alteração de cada tabela.
+    """
+    import hashlib
+    from django.db.models import Count, Max
+
+    referencia = hoje or timezone.localdate()
+    if condominio is None:
+        return ""
+    partes = [str(referencia)]
+    consultas = [
+        Demanda.objects.filter(condominio=condominio),
+        AlvoDemanda.objects.filter(demanda__condominio=condominio),
+        Manutencao.objects.filter(condominio=condominio),
+        PlanoPreventivo.objects.filter(condominio=condominio),
+        RotinaRecorrente.objects.filter(condominio=condominio),
+        Equipamento.objects.filter(condominio=condominio),
+        LocalOperacional.objects.filter(condominio=condominio),
+    ]
+    for consulta in consultas:
+        agregado = consulta.aggregate(n=Count("pk"), ultima=Max("atualizado_em"))
+        partes.append(f"{agregado['n']}:{agregado['ultima']}")
+    return hashlib.sha1("|".join(partes).encode()).hexdigest()[:16]

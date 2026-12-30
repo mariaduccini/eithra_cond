@@ -308,11 +308,16 @@
     }
   });
 
-  // A tela se refaz sozinha: a cada cinco minutos, se a aba estiver à vista e
-  // ninguém estiver digitando, recarrega guardando o nível aberto no endereço.
-  // Quem está no meio de um campo não perde o que escreveu — a atualização
-  // espera a próxima volta.
-  var INTERVALO_DE_ATUALIZACAO = 5 * 60 * 1000;
+  // A tela se refaz sozinha quando algo muda: a cada 30 segundos pergunta ao
+  // servidor só "mudou?". Se mudou e ninguém está digitando nem com o painel
+  // aberto, recarrega guardando o nível. Se não dá agora, confere de novo
+  // quando o painel fecha ou a aba volta.
+  var raizPredio = document.querySelector(".eithra-predio[data-versao-url]");
+  var urlVersao = raizPredio ? raizPredio.getAttribute("data-versao-url") : "";
+  var versaoAtual = raizPredio ? raizPredio.getAttribute("data-versao") : "";
+  var INTERVALO_DA_CONFERENCIA = 30 * 1000;
+  var mudouEsperando = false;
+  var conferindo = false;
 
   function campoEmFoco() {
     var alvo = document.activeElement;
@@ -327,13 +332,47 @@
     );
   }
 
-  window.setInterval(function () {
-    if (document.visibilityState !== "visible" || campoEmFoco()) {
-      return;
-    }
+  function painelAberto() {
+    return painel && painel.classList.contains("show");
+  }
+
+  function podeRecarregar() {
+    return document.visibilityState === "visible" && !campoEmFoco() && !painelAberto();
+  }
+
+  function recarregar() {
     if (nivelAtual) {
       window.location.hash = "nivel=" + nivelAtual;
     }
     window.location.reload();
-  }, INTERVALO_DE_ATUALIZACAO);
+  }
+
+  function conferir() {
+    if (!urlVersao || conferindo || document.visibilityState !== "visible") {
+      return;
+    }
+    if (mudouEsperando) {
+      if (podeRecarregar()) { recarregar(); }
+      return;
+    }
+    conferindo = true;
+    fetch(urlVersao, { credentials: "same-origin", cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (dados) {
+        if (dados && dados.versao && dados.versao !== versaoAtual) {
+          mudouEsperando = true;
+          if (podeRecarregar()) { recarregar(); }
+        }
+      })
+      .catch(function () { /* sem rede: tenta na próxima volta */ })
+      .finally(function () { conferindo = false; });
+  }
+
+  if (urlVersao) {
+    window.setInterval(conferir, INTERVALO_DA_CONFERENCIA);
+    document.addEventListener("visibilitychange", conferir);
+    if (painel) {
+      painel.addEventListener("hidden.bs.offcanvas", conferir);
+    }
+  }
 })();

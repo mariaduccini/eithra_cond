@@ -43,7 +43,12 @@ from apps.core import audio, caixa_entrada, economia, email_acoes, gmail, rede
 from apps.core import pergunte as pergunte_servico
 from apps.core.models import PerguntaFeita
 from apps.core.pergunte import servico as pergunte_resposta
-from apps.core.predio import fora_de_uso, niveis_do_predio, sinais_acesos
+from apps.core.predio import (
+    fora_de_uso,
+    niveis_do_predio,
+    sinais_acesos,
+    versao_do_predio,
+)
 from apps.core.acompanhamento import (
     GESTO_ATUALIZAR,
     GESTO_ENCERRAR,
@@ -447,6 +452,14 @@ def predio(request):
     """
     if request.GET.get("formato") == "json":
         visao = request.GET.get("visao") or ""
+        if visao == "versao":
+            condominios = list(condominios_para_ver(request.user))
+            condominio_v = _condominio_da_home(request, condominios)
+            if not pode_ver_cadastros(request.user, condominio_v):
+                raise PermissionDenied("Esta pessoa não pode ver o prédio.")
+            resposta_v = JsonResponse({"versao": versao_do_predio(condominio_v)})
+            resposta_v["Cache-Control"] = "no-store"
+            return resposta_v
         if visao == "rede":
             condominio_do_json = _condominio_do_json(request)
             if request.GET.get("painel") == "1" and request.GET.get("no"):
@@ -507,6 +520,9 @@ def predio(request):
             "niveis_lista": leitura.lista,
             "sem_local": leitura.sem_local,
             "vencidas_no_predio": vencidas_no_predio,
+            # O carimbo do que o desenho mostra: a tela pergunta por ele a cada
+            # 30 segundos e só se recarrega quando ele muda.
+            "versao_do_predio": versao_do_predio(condominio),
             # O que está parado agora — a piscina e os elevadores — acende o
             # sinal no desenho, e o motivo viaja junto para aparecer no hover.
             "sinais_acesos": sinais_acesos(condominio),

@@ -31,7 +31,10 @@
 
   <div data-vista-painel="desenho">
   <div class="eithra-predio-layout">
-  <div class="eithra-predio">
+  <div
+    class="eithra-predio"
+    data-versao="{{ versao_do_predio }}"
+    data-versao-url="{% url 'core:predio' %}?formato=json&visao=versao{% if condominio_atual %}&condominio={{ condominio_atual.pk }}{% endif %}">
     <div class="eithra-predio-chaves" role="group" aria-label="O que mostrar no desenho" data-eithra-predio-chaves>
       <label class="eithra-predio-chave">
         <input type="checkbox" data-chave="locais">
