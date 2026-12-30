@@ -137,13 +137,12 @@ def preparar_para_o_desenho(leitura, condominio, hoje=None) -> int:
 
         andares, programado = {}, []
         for registro in nivel["locais"]:
-            ids = {d["pk"] for d in registro["demandas"]}
             sem_compra = [d for d in registro["demandas"] if not d.get("compra")]
             tom = ""
             if sem_compra:
                 tom = URGENTE if any(d["urgente"] for d in sem_compra) else ABERTA
             registro["tom_demanda"] = tom
-            registro["qtd_demandas"] = len(ids)
+            registro["qtd_demandas"] = len({d["pk"] for d in sem_compra})
             registro["pendente"] = bool(tom) or registro["status"] != OK
             andar = registro.get("andar")
             if andar and tom and andares.get(str(andar)) != URGENTE:

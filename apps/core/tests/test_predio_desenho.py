@@ -96,6 +96,15 @@ class DesenhoDasDemandasTests(BaseDoPredioTests):
             self.leitura().niveis["playground"]["selo"]["texto"], "1 urgente"
         )
 
+    def test_contagem_do_local_nao_conta_compra(self):
+        local = self.local("1º andar")
+        self.demanda(local)
+        self.demanda(local, compra=True)
+        baixos = self.leitura().niveis["baixos"]
+        registro = next(r for r in baixos["locais"] if r["pk"] == local.pk)
+        self.assertEqual(registro["qtd_demandas"], 1)
+        self.assertEqual(len(baixos["agora"]), 1)
+
     def test_icones_do_desenho_tem_nome(self):
         resposta = self.get_predio(self.gestao)
         self.assertContains(resposta, 'class="icone-alvo" data-nivel="g3"')
