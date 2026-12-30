@@ -234,9 +234,10 @@ class ListagemDeDemandasTests(TestCase):
         self.assertIn("eithra-acao-icone", celula)
         # O menu de três pontos, com as ações raras.
         self.assertIn("bx-dots-vertical-rounded", celula)
-        # Dois controles clicáveis além dos ícones: o botão do ⋮ é o único
-        # <button> aqui (concluir também é botão; contar novidade é um link).
-        self.assertLessEqual(celula.count("<button"), 2)
+        # Três controles clicáveis além dos ícones: concluir e o ⋮ são <button>,
+        # e o menu guarda a ação "Marcar fora de uso", que também é POST — contar
+        # novidade continua sendo um link.
+        self.assertLessEqual(celula.count("<button"), 3)
         # Nenhum botão com moldura direto na linha — nem lápis, nem olho.
         self.assertNotIn('<a class="btn', celula)
         self.assertNotIn("eithra-acoes", celula)
@@ -270,11 +271,12 @@ class ListagemDeDemandasTests(TestCase):
         for fora in ("Concluir demanda", "Iniciar", "Aguardar"):
             self.assertNotIn(fora, rotulos)
         # A ordem do que fica é a da decisão: manutenção, compra, comunicado,
-        # aviso programado, editar, sugerir para o plano e cancelar — todos com
-        # ícone. Registrar a compra da demanda vem logo depois de criar a
-        # manutenção; o aviso programado acompanha o comunicado, porque é a
-        # mesma capacidade transversal com data marcada; sugerir para o plano
-        # acompanha o editar, porque é a ponte com a assembleia.
+        # aviso programado, editar, sugerir para o plano, fora de uso e cancelar
+        # — todos com ícone. Registrar a compra da demanda vem logo depois de
+        # criar a manutenção; o aviso programado acompanha o comunicado, porque é
+        # a mesma capacidade transversal com data marcada; sugerir para o plano
+        # acompanha o editar, porque é a ponte com a assembleia; e fora de uso
+        # antecede o cancelar, porque também decide sobre o equipamento.
         self.assertEqual(
             rotulos,
             [
@@ -284,6 +286,7 @@ class ListagemDeDemandasTests(TestCase):
                 "Criar aviso programado",
                 "Editar demanda",
                 "Sugerir para o plano do condomínio",
+                "Marcar fora de uso",
                 "Cancelar",
             ],
         )

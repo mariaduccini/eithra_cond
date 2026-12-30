@@ -12,6 +12,7 @@ responde, quando vence, quanto pesa e em que situação está. O que muda ao lon
 do tempo não é escrito por cima: cada alteração que importa vira uma linha de
 histórico, e o histórico nunca é reescrito.
 """
+import unicodedata
 import uuid
 
 from datetime import timedelta
@@ -74,6 +75,42 @@ def parece_compra(titulo: str, natureza: str = "") -> bool:
     """Se o título ou a natureza da demanda falam de compra."""
     alvo = f"{titulo or ''} {natureza or ''}".lower()
     return any(termo in alvo for termo in TERMOS_DE_COMPRA)
+
+
+# O que se diz quando algo não pode ser usado agora. A leitura é simples e nunca
+# bloqueia nada: só decide se a demanda nasce marcada "fora de uso", à espera da
+# confirmação da gestão. É diferente de estar parado — parado é situação, e o
+# prédio só mostra "fora de uso" o que tem esta marca explícita.
+TERMOS_DE_FORA_DE_USO = (
+    "parou",
+    "parado",
+    "parada",
+    "nao funciona",
+    "quebrou",
+    "quebrado",
+    "quebrada",
+    "interditado",
+    "interditada",
+    "sem agua",
+    "sem luz",
+    "vazando muito",
+    "travado",
+    "travada",
+    "travou",
+    "desligado",
+    "desligada",
+)
+
+
+def _sem_acento_minusculo(texto: str) -> str:
+    base = unicodedata.normalize("NFKD", (texto or "").lower())
+    return "".join(letra for letra in base if not unicodedata.combining(letra))
+
+
+def parece_fora_de_uso(texto: str) -> bool:
+    """Se o relato diz que algo não pode ser usado agora."""
+    alvo = _sem_acento_minusculo(texto)
+    return any(termo in alvo for termo in TERMOS_DE_FORA_DE_USO)
 
 
 # As etapas da compra, calculadas — nunca guardadas. A ordem de leitura é a do
@@ -522,6 +559,22 @@ class Demanda(models.Model):
         null=True,
         blank=True,
         help_text="Quanto se estima gastar, quando houver uma estimativa.",
+    )
+    # O equipamento ou o lugar que não pode ser usado agora. É diferente de estar
+    # parado: a seção "Fora de uso" da portaria lê só esta marca, nunca a
+    # situação. Nasce ligada pela leitura do relato quando ele diz que algo não
+    # funciona e há equipamento ou local identificado; a gestão confirma ou
+    # desfaz, e o desfecho (concluir ou cancelar) apaga sozinho.
+    fora_de_uso = models.BooleanField(
+        "Fora de uso",
+        default=False,
+        help_text="O equipamento ou o lugar não pode ser usado agora.",
+    )
+    fora_de_uso_desde = models.DateTimeField(
+        "Fora de uso desde",
+        null=True,
+        blank=True,
+        help_text="Quando a marca fora de uso foi ligada.",
     )
 
     objects = DemandaQuerySet.as_manager()

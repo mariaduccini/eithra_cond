@@ -30,6 +30,7 @@ from .constants import (
     TipoProblema,
 )
 from .models import (
+    SITUACOES_ENCERRADAS,
     TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS,
     AcompanhamentoMorador,
     AlvoDemanda,
@@ -37,6 +38,7 @@ from .models import (
     HistoricoDemanda,
     PedidoAgrupado,
     parece_compra,
+    parece_fora_de_uso,
 )
 
 from . import acionamento
@@ -184,6 +186,7 @@ def criar_demanda(
     o_que_comprar: str = "",
     quantidade: str = "",
     valor_estimado=None,
+    fora_de_uso=None,
 ) -> Demanda:
     """Registra a demanda e nasce o primeiro evento do histórico.
 
@@ -220,6 +223,18 @@ def criar_demanda(
     if e_compra is None:
         e_compra = parece_compra(titulo, _rotulo(TipoProblema, tipo_problema, vazio=""))
 
+    # A marca "fora de uso" nasce da própria leitura do relato quando ele diz que
+    # algo não funciona E há equipamento ou local identificado para apontar. A
+    # demanda de compra fica de fora: comprar não põe nada fora de uso. A marca é
+    # sugestão, e a gestão confirma ou desfaz na mesma tela.
+    if fora_de_uso is None:
+        fora_de_uso = bool(
+            not e_compra
+            and (equipamento or local)
+            and parece_fora_de_uso(f"{titulo} {descricao}")
+        )
+    momento_fora_de_uso = timezone.now() if fora_de_uso else None
+
     demanda = Demanda.objects.create(
         condominio=condominio,
         titulo=_texto(titulo),
@@ -243,6 +258,8 @@ def criar_demanda(
         o_que_comprar=_texto(o_que_comprar),
         quantidade=_texto(quantidade),
         valor_estimado=valor_estimado or None,
+        fora_de_uso=bool(fora_de_uso),
+        fora_de_uso_desde=momento_fora_de_uso,
         criado_por=criado_por,
         criado_em=criado_em or timezone.now(),
     )
@@ -858,6 +875,24 @@ def alterar_status(
     )
     demanda.status = novo_status
     demanda.save(update_fields=campos)
+    # Encerrada a demanda, o que ela apontava como fora de uso volta a funcionar
+    # sozinho: o desfecho é a resposta que a portaria esperava. Se outra demanda
+    # aberta aponta o mesmo equipamento, ele continua na lista — a marca é de
+    # cada registro, e a lista nasce do conjunto.
+    if novo_status in SITUACOES_ENCERRADAS and demanda.fora_de_uso:
+        demanda.fora_de_uso = False
+        demanda.fora_de_uso_desde = None
+        _registrar(
+            demanda,
+            usuario,
+            TipoEventoDemanda.FORA_DE_USO,
+            "Voltou a funcionar",
+            anteriores={"fora_de_uso": True},
+            novos={"fora_de_uso": False},
+        )
+        demanda.save(
+            update_fields=["fora_de_uso", "fora_de_uso_desde", "atualizado_em"]
+        )
     # Encerrada a demanda, o aviso "Até resolver" que ela pôs na portaria sai do
     # ar: resolvido o motivo, o recado não tem mais o que dizer.
     if novo_status in (StatusDemanda.CONCLUIDA, StatusDemanda.CANCELADA):
@@ -865,6 +900,44 @@ def alterar_status(
 
         resolver_avisos_de(demanda=demanda)
     return evento
+
+
+@transaction.atomic
+def definir_fora_de_uso(
+    *, demanda: Demanda, usuario, fora: bool, momento=None
+) -> Demanda:
+    """Liga ou desliga a marca "fora de uso" e registra o evento.
+
+    Ligar aponta o equipamento ou o lugar que não pode ser usado; desligar diz
+    que voltou a funcionar. O histórico guarda os dois sentidos, com quem e
+    quando. Nada muda na situação da demanda.
+    """
+    fora = bool(fora)
+    if demanda.fora_de_uso == fora:
+        return demanda
+
+    momento = momento or timezone.now()
+    if fora:
+        demanda.fora_de_uso = True
+        demanda.fora_de_uso_desde = momento
+        descricao = "Marcado como fora de uso"
+    else:
+        demanda.fora_de_uso = False
+        demanda.fora_de_uso_desde = None
+        descricao = "Voltou a funcionar"
+
+    _registrar(
+        demanda,
+        usuario,
+        TipoEventoDemanda.FORA_DE_USO,
+        descricao,
+        anteriores={"fora_de_uso": not fora},
+        novos={"fora_de_uso": fora},
+    )
+    demanda.save(
+        update_fields=["fora_de_uso", "fora_de_uso_desde", "atualizado_em"]
+    )
+    return demanda
 
 
 @transaction.atomic

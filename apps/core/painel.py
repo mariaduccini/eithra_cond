@@ -155,6 +155,21 @@ def numeros_da_faixa(usuario, condominio, hoje, *, financeiro=None):
             }
         )
 
+        # O que não pode ser usado agora: a mesma leitura da portaria, pela marca
+        # explícita "fora de uso" — e não pela situação "parado". Cada equipamento
+        # ou lugar conta uma vez, mesmo com mais de uma pendência aberta.
+        from apps.core.predio import fora_de_uso_agora
+
+        fora_de_uso = fora_de_uso_agora(condominio)
+        numeros.append(
+            {
+                "rotulo": "Fora de uso",
+                "valor": len(fora_de_uso),
+                "icone": "bx-block",
+                "url": reverse("portaria:tela"),
+            }
+        )
+
     if condominios_com_papel(usuario, PAPEIS_DA_COMPRA).filter(pk=condominio.pk).exists():
         para_comprar = (
             Demanda.objects.filter(condominio=condominio, ativo=True)

@@ -132,6 +132,7 @@ from .services import (
     criar_plano_preventivo,
     definir_ativo,
     definir_ativo_do_modelo,
+    definir_fora_de_uso as definir_fora_de_uso_servico,
     editar_manutencao,
     editar_modelo_conferencia,
     editar_plano_preventivo,
@@ -705,6 +706,27 @@ def alternar_ativo(request, pk):
         messages.success(request, "Manutenção devolvida à operação.")
     else:
         messages.success(request, "Manutenção retirada da operação.")
+    return redirect("manutencoes:detalhe", pk=manutencao.pk)
+
+
+@login_required
+@require_POST
+def definir_fora_de_uso(request, pk):
+    """Liga ou desliga a marca "fora de uso" da manutenção, com registro.
+
+    Fora de uso é explícito: só quem responde pela manutenção diz que o
+    equipamento ou o lugar não pode ser usado. O serviço grava a marca e o
+    evento no histórico na mesma transação, sem mexer na situação do serviço.
+    """
+    manutencao = _manutencao_para_editar(request, pk)
+    fora = not manutencao.fora_de_uso
+    definir_fora_de_uso_servico(
+        manutencao=manutencao, usuario=request.user, fora=fora
+    )
+    if fora:
+        messages.success(request, "Manutenção marcada como fora de uso.")
+    else:
+        messages.success(request, "Manutenção voltou a funcionar.")
     return redirect("manutencoes:detalhe", pk=manutencao.pk)
 
 
@@ -2693,6 +2715,29 @@ def _topo_da_manutencao(
             and manutencao["status_valor"] != StatusManutencao.AGUARDANDO
         ):
             menu.append(comprar_material)
+        # Fora de uso é uma marca explícita de quem responde pela manutenção: diz
+        # que o equipamento ou o lugar não pode ser usado — e o mesmo item
+        # desliga. Some quando a manutenção já encerrou, porque aí ela sai da
+        # lista sozinha.
+        if pode_editar:
+            menu.append(
+                {
+                    "tipo": "post",
+                    "icone": (
+                        "bx-check-circle"
+                        if manutencao.get("fora_de_uso")
+                        else "bx-block"
+                    ),
+                    "rotulo": (
+                        "Voltou a funcionar"
+                        if manutencao.get("fora_de_uso")
+                        else "Marcar fora de uso"
+                    ),
+                    "url": reverse(
+                        "manutencoes:definir_fora_de_uso", args=[manutencao["pk"]]
+                    ),
+                }
+            )
         if pode_cancelar and manutencao["status_valor"] != StatusManutencao.CANCELADA:
             menu.append(
                 {
@@ -2852,6 +2897,7 @@ def _manutencao_para_detalhe(manutencao) -> dict:
             ),
             "demanda_origem_pk": manutencao.demanda_origem_id,
             "ativo": manutencao.ativo,
+            "fora_de_uso": manutencao.fora_de_uso,
             # A conferência é um vocabulário à parte da situação, e a tela lê as
             # três palavras do estado para dizer onde ela está e o que vem agora.
             "exige_conferencia": manutencao.exige_conferencia,

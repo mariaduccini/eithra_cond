@@ -305,6 +305,9 @@ class TipoEventoDemanda(models.TextChoices):
     # aviso vive lá — e aqui fica só a lembrança de que a guarita foi avisada,
     # com quem avisou e quando.
     PORTARIA = "portaria", "Portaria avisada"
+    # O equipamento ou o lugar da demanda entrou ou saiu de "fora de uso". É a
+    # marca que a portaria mostra — e o desfecho da demanda a apaga sozinho.
+    FORA_DE_USO = "fora_de_uso", "Fora de uso"
 
 
 class EtapaDoRascunho(models.TextChoices):

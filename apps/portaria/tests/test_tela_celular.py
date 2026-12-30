@@ -21,6 +21,7 @@ from apps.comunidade.tests import apoio as comunidade_apoio
 from apps.condominios.constants import Papel
 from apps.demandas.constants import StatusDemanda
 from apps.demandas.services import alterar_status, criar_demanda
+from apps.demandas.tests.apoio import criar_equipamento
 from apps.portaria.constants import (
     OrigemPortaria,
     TipoAcessoPortaria,
@@ -194,16 +195,16 @@ class AvisoNaTelaTests(BaseDaGuarita):
         self.assertNotContains(resposta, "Elevador 2 parado")
 
 
-class PiscinaForaDeUsoTests(BaseDaGuarita):
-    """A piscina parada mostra a previsão só do dia — o prazo é data, sem hora."""
+class ForaDeUsoAgoraTests(BaseDaGuarita):
+    """A seção lista só a marca explícita "fora de uso" — e não a situação parada."""
 
-    def test_piscina_parada_mostra_a_previsao_sem_hora(self):
-        local = apoio.criar_local(self.condominio, nome="Piscina")
+    def test_equipamento_marcado_aparece_com_a_previsao(self):
+        elevador = criar_equipamento(self.condominio, nome="Elevador 2")
         criar_demanda(
             condominio=self.condominio,
             criado_por=self.porteiro,
-            titulo="Vazamento na casa de máquinas",
-            local=local,
+            titulo="O elevador 2 parou",
+            equipamento=elevador,
             prazo=date(2027, 1, 5),
         )
 
@@ -211,7 +212,44 @@ class PiscinaForaDeUsoTests(BaseDaGuarita):
 
         self.assertEqual(resposta.status_code, 200)
         self.assertContains(resposta, "Fora de uso agora")
-        self.assertContains(resposta, "Previsão: 05/01")
+        self.assertContains(resposta, "Elevador 2")
+        self.assertContains(resposta, "previsão 05/01")
+
+    def test_compra_parada_nao_aparece(self):
+        local = apoio.criar_local(self.condominio, nome="Hall de entrada")
+        criar_demanda(
+            condominio=self.condominio,
+            criado_por=self.porteiro,
+            titulo="Comprar tapete quebrado para o hall",
+            local=local,
+        )
+
+        resposta = self.client.get(reverse("portaria:tela"))
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertNotContains(resposta, "Fora de uso agora")
+
+
+class ObrasDeHojeTests(BaseDaGuarita):
+    """Só o que traz gente de fora ou muda a circulação aparece em Obras."""
+
+    def test_atividade_interna_nao_aparece(self):
+        from apps.manutencoes.constants import StatusManutencao, TipoManutencao
+        from apps.manutencoes.models import Manutencao
+
+        Manutencao.objects.create(
+            condominio=self.condominio,
+            criado_por=self.porteiro,
+            titulo="Inspeção de iluminação",
+            status=StatusManutencao.ABERTA,
+            tipo=TipoManutencao.PREVENTIVA,
+            data_prevista=timezone.localdate(),
+        )
+
+        resposta = self.client.get(reverse("portaria:tela"))
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertNotContains(resposta, "Inspeção de iluminação")
 
 
 class EmailDoAvisoTests(BaseDaGuarita):

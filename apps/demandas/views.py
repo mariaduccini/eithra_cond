@@ -128,6 +128,7 @@ from .models import (
     RascunhoDeEvidencia,
     TIPOS_ADMINISTRATIVOS_SEMPRE_OCULTOS,
     parece_compra,
+    parece_fora_de_uso,
     peso_da_prioridade,
 )
 from .permissoes import (
@@ -152,6 +153,7 @@ from .services import (
     atualizar_acompanhamento,
     contexto_de_governanca,
     criar_demanda,
+    definir_fora_de_uso as definir_fora_de_uso_servico,
     demandas_parecidas,
     editar_demanda,
     registrar_avaliacao_do_morador,
@@ -352,6 +354,20 @@ def listagem(request):
     return _render_listagem(request, condominios, modal=request.GET.get("abrir"))
 
 
+def _fora_de_uso_do_registro(request):
+    """A marca "fora de uso" como a tela a confirmou, e não como ela nasceu.
+
+    A leitura do relato propõe a marca, e a tela a confirma ou desfaz: o que
+    chega aqui é a decisão de quem registrou. Sem a marca no envio — o caso das
+    integrações, que não passam pelo wizard —, devolve ``None`` para a leitura
+    do domínio responder sozinha.
+    """
+    marca = request.POST.get("fora_de_uso")
+    if marca is None:
+        return None
+    return marca == "1"
+
+
 @login_required
 def criar(request):
     """Registra uma demanda nova a partir do que aconteceu.
@@ -398,6 +414,9 @@ def criar(request):
             modal="criar",
             registro_etapa="revisao",
             revisao=_resumo_do_registro(formulario, request.user),
+            # A marca "fora de uso" confirmada — ou desligada — na etapa anterior
+            # atravessa oculta para o registro: o que se confirmou é o que grava.
+            fora_de_uso=request.POST.get("fora_de_uso") == "1",
             # Antes de registrar, a revisão mostra se este problema já está em
             # acompanhamento. Juntar os dois é uma decisão de quem registra —
             # nada é agrupado sozinho.
@@ -442,6 +461,11 @@ def criar(request):
                     o_que_comprar=dados.get("o_que_comprar") or "",
                     quantidade=dados.get("quantidade") or "",
                     valor_estimado=dados.get("valor_estimado"),
+                    # O chip "Fora de uso" da leitura já chega ligado quando o
+                    # relato sustenta; aqui a tela confirma — ou desliga — o que
+                    # ela propôs. Sem o campo (integrações), a leitura responde
+                    # sozinha.
+                    fora_de_uso=_fora_de_uso_do_registro(request),
                 )
             if arquivos:
                 evento = registrar_evidencia_anexada(
@@ -676,6 +700,27 @@ def voltar_para_ativas(request, pk):
     demanda = _demanda_para_editar(request, pk)
     voltar_do_plano(demanda, usuario=request.user)
     messages.success(request, "Demanda de volta à lista ativa.")
+    return redirect("demandas:detalhe", pk=demanda.pk)
+
+
+@login_required
+@require_POST
+def definir_fora_de_uso(request, pk):
+    """Liga ou desliga a marca "fora de uso" da demanda, com registro.
+
+    Fora de uso é explícito: só quem responde pela demanda diz que o equipamento
+    ou o lugar não pode ser usado. O serviço grava a marca e o evento no
+    histórico na mesma transação, sem mexer na situação da demanda.
+    """
+    demanda = _demanda_para_editar(request, pk)
+    fora = not demanda.fora_de_uso
+    definir_fora_de_uso_servico(
+        demanda=demanda, usuario=request.user, fora=fora
+    )
+    if fora:
+        messages.success(request, "Demanda marcada como fora de uso.")
+    else:
+        messages.success(request, "Demanda voltou a funcionar.")
     return redirect("demandas:detalhe", pk=demanda.pk)
 
 
@@ -2208,6 +2253,7 @@ def _render_listagem(
     revisao=None,
     parecidas=None,
     formulario_conclusao=None,
+    fora_de_uso=None,
     status=200,
 ):
     """Monta a lista com os filtros aplicados e o formulário de nova demanda."""
@@ -2330,6 +2376,9 @@ def _render_listagem(
         "etapas_do_registro": _etapas_para_tela(ETAPAS_DO_REGISTRO, registro_etapa),
         "sugestoes": sugestoes,
         "revisao": revisao,
+        # A marca "fora de uso" confirmada na etapa de informações atravessa a
+        # revisão oculta: o que foi confirmado é o que será gravado.
+        "fora_de_uso": bool(fora_de_uso),
         # As demandas abertas que parecem ser o mesmo problema que este relato.
         # Vazio quando não há com o que parecer — e a revisão não mostra nada.
         "parecidas": parecidas or [],
@@ -3383,8 +3432,28 @@ def _sugestoes_para_tela(formulario, usuario):
     responsavel = dados.get("responsavel") or formulario.responsavel_sugerido(usuario)
     prioridade = dados.get("prioridade") or ""
     propostas = leitura.sugestoes
+    # A marca "fora de uso" pode nascer já ligada: quando o relato diz que algo
+    # não pode ser usado E há equipamento ou lugar para apontar, o chip abre
+    # marcado, para a gestão confirmar — ou desligar com um toque. A demanda de
+    # compra nunca nasce assim: comprar não põe nada fora de uso.
+    tipo = dados.get("tipo_problema")
+    natureza = TipoProblema(tipo).label if tipo else ""
+    e_compra_sugerida = parece_compra(dados.get("titulo") or "", natureza)
+    tem_alvo = bool(
+        dados.get("equipamento") or dados.get("local") or dados.get("local_texto")
+    )
+    texto_do_relato = " ".join(
+        filter(None, (dados.get("titulo"), dados.get("descricao"), dados.get("relato")))
+    )
     return {
         "assunto": {"valor": dados.get("titulo") or leitura.assunto},
+        "fora_de_uso": {
+            "proposto": bool(
+                not e_compra_sugerida
+                and tem_alvo
+                and parece_fora_de_uso(texto_do_relato)
+            ),
+        },
         "local": {
             "valor": leitura.local.nome if leitura.local else dados.get("local_texto") or "",
             # Por que o lugar foi ligado ao relato, quando quem o encontrou foi a
@@ -3744,6 +3813,33 @@ def _mais_acoes_da_demanda(demanda, usuario, permitidos, manutencao):
                     "label": "Sugerir para o plano do condomínio",
                     "icon": "bx-list-plus",
                     "url": f"{destino}?abrir=sugerir",
+                }
+            )
+
+    # Fora de uso é uma marca explícita de quem responde pela demanda: diz que o
+    # equipamento ou o lugar não pode ser usado — e o mesmo item desliga. Some
+    # quando a demanda já encerrou, porque aí ela sai da lista sozinha.
+    if pode_editar_demanda(usuario, demanda) and not demanda.esta_encerrada:
+        if demanda.fora_de_uso:
+            acoes.append(
+                {
+                    "label": "Voltou a funcionar",
+                    "icon": "bx-check-circle",
+                    "tipo": "post",
+                    "url": reverse(
+                        "demandas:definir_fora_de_uso", args=[demanda.pk]
+                    ),
+                }
+            )
+        else:
+            acoes.append(
+                {
+                    "label": "Marcar fora de uso",
+                    "icon": "bx-block",
+                    "tipo": "post",
+                    "url": reverse(
+                        "demandas:definir_fora_de_uso", args=[demanda.pk]
+                    ),
                 }
             )
 

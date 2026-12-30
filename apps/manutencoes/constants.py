@@ -215,3 +215,6 @@ class TipoEventoManutencao(models.TextChoices):
     # A gestão avisou a portaria sobre esta manutenção. O aviso vive na portaria;
     # aqui fica só a lembrança de que a guarita foi avisada, com quem e quando.
     PORTARIA = "portaria", "Portaria avisada"
+    # O equipamento ou o lugar da manutenção entrou ou saiu de "fora de uso". O
+    # desfecho do serviço apaga a marca sozinho.
+    FORA_DE_USO = "fora_de_uso", "Fora de uso"

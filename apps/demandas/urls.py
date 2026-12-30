@@ -38,6 +38,13 @@ urlpatterns = [
         views.voltar_para_ativas,
         name="voltar_para_ativas",
     ),
+    # Ligar ou desligar a marca "fora de uso" da demanda. Escreve, e por isso
+    # chega por POST.
+    path(
+        "<uuid:pk>/fora-de-uso/",
+        views.definir_fora_de_uso,
+        name="definir_fora_de_uso",
+    ),
     path("<uuid:pk>/atualizar/", views.atualizar, name="atualizar"),
     path("<uuid:pk>/concluir/", views.concluir, name="concluir"),
     # Registrar, da própria demanda, a compra que ela pediu: a nota é a entrada.

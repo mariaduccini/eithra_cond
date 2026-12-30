@@ -169,6 +169,25 @@ def _lembrar_na_demanda_de_origem(manutencao, usuario, descricao: str) -> None:
     )
 
 
+def _apagar_fora_de_uso_da_demanda_de_origem(manutencao, usuario) -> None:
+    """Tira a demanda de origem de "fora de uso" quando o serviço que a resolve fecha.
+
+    O serviço que conserta o equipamento é o mesmo fato que o devolve à operação:
+    concluída a manutenção que nasceu da demanda, o equipamento ou o lugar volta
+    a funcionar para quem abre a portaria.
+    """
+    if not manutencao.demanda_origem_id:
+        return
+    demanda = manutencao.demanda_origem
+    if not demanda.fora_de_uso:
+        return
+    from apps.demandas import services as demandas_services
+
+    demandas_services.definir_fora_de_uso(
+        demanda=demanda, usuario=usuario, fora=False
+    )
+
+
 def _completar_local_pelo_equipamento(manutencao) -> None:
     """Quando o equipamento tem local e a manutenção não escolheu nenhum, assume o dele.
 
@@ -721,6 +740,12 @@ def concluir_manutencao(
         novos={"status": StatusManutencao.CONCLUIDA},
     )
     manutencao.save(update_fields=campos)
+    # Concluído o serviço, o que ele apontava como fora de uso volta a funcionar
+    # sozinho — na manutenção e, quando ela nasceu de uma demanda, na demanda
+    # também: o mesmo fato devolve o equipamento à operação para os dois lados.
+    if manutencao.fora_de_uso:
+        definir_fora_de_uso(manutencao=manutencao, usuario=usuario, fora=False)
+    _apagar_fora_de_uso_da_demanda_de_origem(manutencao, usuario)
     _lembrar_na_demanda_de_origem(
         manutencao, usuario, f"Manutenção «{manutencao.titulo}» concluída"
     )
@@ -761,8 +786,50 @@ def cancelar_manutencao(
     manutencao.status = StatusManutencao.CANCELADA
     manutencao.data_conclusao = None
     manutencao.save(update_fields=["status", "data_conclusao", "atualizado_em"])
+    # Cancelada a manutenção, o que ela apontava como fora de uso volta a
+    # funcionar: encerrado o serviço, a portaria não espera mais por ele.
+    if manutencao.fora_de_uso:
+        definir_fora_de_uso(manutencao=manutencao, usuario=usuario, fora=False)
     _lembrar_na_demanda_de_origem(
         manutencao, usuario, f"Manutenção «{manutencao.titulo}» cancelada"
+    )
+    return manutencao
+
+
+@transaction.atomic
+def definir_fora_de_uso(
+    *, manutencao: Manutencao, usuario, fora: bool, momento=None
+) -> Manutencao:
+    """Liga ou desliga a marca "fora de uso" e registra o evento.
+
+    Ligar aponta o equipamento ou o lugar que não pode ser usado enquanto o
+    serviço não termina; desligar diz que voltou a funcionar. O histórico guarda
+    os dois sentidos, com quem e quando.
+    """
+    fora = bool(fora)
+    if manutencao.fora_de_uso == fora:
+        return manutencao
+
+    momento = momento or timezone.now()
+    if fora:
+        manutencao.fora_de_uso = True
+        manutencao.fora_de_uso_desde = momento
+        descricao = "Marcado como fora de uso"
+    else:
+        manutencao.fora_de_uso = False
+        manutencao.fora_de_uso_desde = None
+        descricao = "Voltou a funcionar"
+
+    _registrar(
+        manutencao,
+        usuario,
+        TipoEventoManutencao.FORA_DE_USO,
+        descricao,
+        anteriores={"fora_de_uso": not fora},
+        novos={"fora_de_uso": fora},
+    )
+    manutencao.save(
+        update_fields=["fora_de_uso", "fora_de_uso_desde", "atualizado_em"]
     )
     return manutencao
 

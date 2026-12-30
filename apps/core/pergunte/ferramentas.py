@@ -260,20 +260,30 @@ def atas(condominio, *, texto="") -> dict:
 
 
 def predio(condominio, *, texto="") -> dict:
-    """Locais e equipamentos do prédio, com a contagem por local."""
+    """Locais e equipamentos do prédio, com a contagem por local.
+
+    A situação acompanha cada registro: quando o equipamento ou o lugar está
+    marcado "fora de uso" numa pendência aberta, a linha diz isso — a mesma
+    leitura da portaria, e não a situação "parado".
+    """
     from apps.cadastros.models import Equipamento, LocalOperacional
+    from apps.core.predio import fora_de_uso_agora
 
     grupos = _termos(texto)
+    fora = {item["titulo"]: item for item in fora_de_uso_agora(condominio)}
     itens = []
     achados = 0
+    fora_no_resultado = 0
     por_local: dict[str, int] = {}
     for local in LocalOperacional.objects.filter(condominio=condominio, ativo=True).order_by("nome"):
         if not _casa(grupos, local.nome, local.tipo, local.descricao):
             continue
         achados += 1
+        marca = _fora_de_uso_no_nome(fora, local.nome)
+        fora_no_resultado += 1 if marca else 0
         itens.append(
             {
-                "texto": f"Local: {local.nome} · {local.tipo or 'sem tipo'}",
+                "texto": f"Local: {local.nome} · {local.tipo or 'sem tipo'}{marca}",
                 "url": reverse("cadastros:local", args=[local.pk]),
             }
         )
@@ -286,13 +296,15 @@ def predio(condominio, *, texto="") -> dict:
         if not _casa(grupos, equipamento.nome, equipamento.tipo_texto, nome_local):
             continue
         achados += 1
+        marca = _fora_de_uso_no_nome(fora, equipamento.nome)
+        fora_no_resultado += 1 if marca else 0
         por_local[nome_local or "sem local"] = por_local.get(nome_local or "sem local", 0) + 1
         itens.append(
             {
                 "texto": (
                     f"Equipamento: {equipamento.nome}"
                     + (f" · {nome_local}" if nome_local else "")
-                    + f" · {equipamento.tipo_texto or 'sem tipo'}"
+                    + f" · {equipamento.tipo_texto or 'sem tipo'}{marca}"
                 ),
                 "url": reverse("cadastros:equipamento", args=[equipamento.pk]),
             }
@@ -302,6 +314,8 @@ def predio(condominio, *, texto="") -> dict:
         resumo = f"{_plural(achados, 'registro', 'registros')} no prédio. Por local — {contagem}"
     else:
         resumo = f"{_plural(achados, 'registro', 'registros')} no prédio" if achados else "Nada no prédio sobre isso"
+    if fora_no_resultado:
+        resumo += f" · {fora_no_resultado} fora de uso"
     return _resultado("predio", "Prédio", itens[:LIMITE_LINHAS], achados, resumo)
 
 
@@ -573,6 +587,16 @@ def _nome_do_fornecedor(registro) -> str:
 
 def _data(valor) -> str:
     return f"{valor:%d/%m/%Y}" if valor else "sem data"
+
+
+def _fora_de_uso_no_nome(fora, nome) -> str:
+    """O sufixo que diz que o equipamento ou o lugar está fora de uso agora."""
+    item = fora.get(nome)
+    if not item:
+        return ""
+    if item.get("desde"):
+        return f" · fora de uso desde {item['desde']:%d/%m}"
+    return " · fora de uso"
 
 
 def _vigencia(inicio, fim) -> str:

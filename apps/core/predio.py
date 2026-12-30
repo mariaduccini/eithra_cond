@@ -354,6 +354,115 @@ def sinais_acesos(condominio) -> set:
     return {item["sinal"] for item in fora_de_uso(condominio)}
 
 
+def _chave_do_alvo(registro_chave, equipamento_id, local_id):
+    """A chave que agrupa pelo equipamento ou pelo lugar, antes do registro."""
+    if equipamento_id:
+        return ("equipamento", equipamento_id)
+    if local_id:
+        return ("local", local_id)
+    return registro_chave
+
+
+def _rotulo_do_alvo(equipamento, local, titulo):
+    """O nome que a portaria lê: o equipamento, senão o lugar, senão o título."""
+    if equipamento is not None:
+        return equipamento.nome
+    if local is not None:
+        return local.nome
+    return titulo
+
+
+def fora_de_uso_agora(condominio) -> list:
+    """O que não pode ser usado agora, agrupado por equipamento ou lugar.
+
+    Lê só a marca explícita ``fora_de_uso`` das demandas e manutenções abertas —
+    nunca a situação "parado". Demanda de compra ou administrativa fica de fora:
+    comprar não põe nada fora de uso. Um mesmo equipamento com duas pendências
+    abertas aparece uma vez só, com a marca mais antiga, e só sai da lista quando
+    nenhuma delas estiver aberta.
+
+    Cada linha traz o rótulo (o equipamento ou o lugar), desde quando e a
+    previsão mais próxima informada por qualquer pendência.
+    """
+    if condominio is None or not getattr(condominio, "pk", None):
+        return []
+
+    linhas = []
+    demandas = (
+        Demanda.objects.filter(condominio=condominio, ativo=True, fora_de_uso=True)
+        .exclude(area=AreaDemanda.ADMINISTRATIVA)
+        .abertas()
+        .filter(e_compra=False)
+        .select_related("equipamento", "local")
+    )
+    for demanda in demandas:
+        linhas.append(
+            {
+                "chave": _chave_do_alvo(
+                    ("demanda", demanda.pk), demanda.equipamento_id, demanda.local_id
+                ),
+                "titulo": _rotulo_do_alvo(
+                    demanda.equipamento, demanda.local, demanda.titulo
+                ),
+                "desde": demanda.fora_de_uso_desde,
+                "previsao": demanda.prazo,
+            }
+        )
+
+    manutencoes = (
+        Manutencao.objects.do_condominio(condominio)
+        .filter(ativo=True)
+        .exclude(status__in=SITUACOES_ENCERRADAS)
+        .filter(fora_de_uso=True)
+        .select_related("equipamento", "local")
+    )
+    for manutencao in manutencoes:
+        linhas.append(
+            {
+                "chave": _chave_do_alvo(
+                    ("manutencao", manutencao.pk),
+                    manutencao.equipamento_id,
+                    manutencao.local_id,
+                ),
+                "titulo": _rotulo_do_alvo(
+                    manutencao.equipamento, manutencao.local, manutencao.titulo
+                ),
+                "desde": manutencao.fora_de_uso_desde,
+                "previsao": manutencao.data_prevista,
+            }
+        )
+
+    grupos: dict = {}
+    for linha in linhas:
+        grupo = grupos.get(linha["chave"])
+        if grupo is None:
+            grupos[linha["chave"]] = {
+                "titulo": linha["titulo"],
+                "desde": linha["desde"],
+                "previsao": linha["previsao"],
+            }
+            continue
+        if linha["desde"] is not None and (
+            grupo["desde"] is None or linha["desde"] < grupo["desde"]
+        ):
+            grupo["desde"] = linha["desde"]
+        if linha["previsao"] is not None and (
+            grupo["previsao"] is None or linha["previsao"] < grupo["previsao"]
+        ):
+            grupo["previsao"] = linha["previsao"]
+
+    hoje = timezone.localdate()
+    itens = sorted(
+        grupos.values(),
+        key=lambda grupo: (grupo["desde"] is None, grupo["desde"] or hoje),
+    )
+    for item in itens:
+        item["previsao_vencida"] = bool(
+            item["previsao"] is not None and item["previsao"] < hoje
+        )
+    return itens
+
+
 def _sinal_da_pendencia(local_nome, equipamento_nome) -> str:
     equipamento = _sem_acento(equipamento_nome or "").lower()
     for trecho, sinal in SINAIS_DE_EQUIPAMENTO:

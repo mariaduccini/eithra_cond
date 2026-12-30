@@ -148,6 +148,27 @@
                 {% if sugestoes.local.motivo %}
                   <div class="small text-body-secondary">{{ sugestoes.local.motivo }}</div>
                 {% endif %}
+                {% comment %}A marca "fora de uso": quando o relato diz que algo não pode
+                ser usado E há equipamento ou lugar apontado, a leitura já a sustenta e o
+                chip abre ligado — a gestão confirma ou desliga com um toque. É diferente de
+                "parado": só entra na lista "Fora de uso agora" o que tem esta marca.{% endcomment %}
+                <div class="form-check form-switch mt-3 eithra-fora-de-uso">
+                  <input
+                    type="checkbox"
+                    class="form-check-input"
+                    role="switch"
+                    id="eithra-fora-de-uso"
+                    name="fora_de_uso"
+                    value="1"
+                    aria-label="Fora de uso"
+                    {% if sugestoes.fora_de_uso.proposto %}checked{% endif %}>
+                  <label class="form-check-label" for="eithra-fora-de-uso">
+                    <i class="bx bx-block me-1" aria-hidden="true"></i>Fora de uso
+                  </label>
+                  <div class="eithra-field-help">
+                    Marque quando o equipamento ou o lugar não puder ser usado agora.
+                  </div>
+                </div>
               </div>
 
               {% comment %}O peso chega calculado pelo motor e já vem selecionado. O
@@ -317,6 +338,10 @@
             {{ formulario_demanda.o_que_comprar.as_hidden }}
             {{ formulario_demanda.quantidade.as_hidden }}
             {{ formulario_demanda.valor_estimado.as_hidden }}
+            {% comment %}A marca "fora de uso" confirmada — ou desligada — na etapa anterior
+            atravessa oculta para o registro: o que se confirmou é o que se grava. "0" é uma
+            decisão, e não a ausência dela.{% endcomment %}
+            <input type="hidden" name="fora_de_uso" value="{% if fora_de_uso %}1{% else %}0{% endif %}">
             <div class="modal-body">
               <h6 class="mb-3">Revisar e registrar</h6>
               {% comment %}Antes de registrar, a revisão diz se o problema já está

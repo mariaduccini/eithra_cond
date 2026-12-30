@@ -777,6 +777,20 @@ class Manutencao(models.Model):
         default=True,
         help_text="Desativar retira a manutenção da operação sem apagar o histórico.",
     )
+    # O equipamento ou o lugar que não pode ser usado agora, enquanto o serviço
+    # não termina. Como na demanda, é uma marca explícita — não a situação —, e o
+    # desfecho (concluir ou cancelar) apaga sozinho.
+    fora_de_uso = models.BooleanField(
+        "Fora de uso",
+        default=False,
+        help_text="O equipamento ou o lugar não pode ser usado agora.",
+    )
+    fora_de_uso_desde = models.DateTimeField(
+        "Fora de uso desde",
+        null=True,
+        blank=True,
+        help_text="Quando a marca fora de uso foi ligada.",
+    )
 
     objects = ManutencaoQuerySet.as_manager()
 

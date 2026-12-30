@@ -20,14 +20,18 @@ from apps.comunidade.models import (
     VinculoPessoaUnidade,
 )
 from apps.condominios.models import somente_digitos
-from apps.core.predio import fora_de_uso
+from apps.core.predio import fora_de_uso_agora
 from apps.core.texto import normalizar
-from apps.demandas.constants import AreaDemanda, OrigemDemanda, TipoEventoDemanda
+from apps.demandas.constants import OrigemDemanda, TipoEventoDemanda
 from apps.demandas.models import Demanda, HistoricoDemanda
-from apps.governanca.models import ContratoFornecedor
+from apps.governanca.constants import StatusProjeto
+from apps.governanca.models import ContratoFornecedor, Projeto
 from apps.manutencoes.constants import TipoEventoManutencao
-from apps.manutencoes.models import HistoricoManutencao, Manutencao
-from apps.rotinas.models import ExecucaoRotina
+from apps.manutencoes.models import (
+    SITUACOES_ENCERRADAS,
+    HistoricoManutencao,
+    Manutencao,
+)
 
 from .constants import (
     HORA_DE_ABERTURA,
@@ -1007,51 +1011,84 @@ def _pedidos_por_confirmar(condominio):
 
 
 def _parados_de_agora(condominio):
-    """O que está parado, com a previsão da demanda que acendeu o sinal."""
-    parados = fora_de_uso(condominio)
-    if not parados:
-        return []
-    titulos = [item["titulo"] for item in parados]
-    previsoes = {
-        linha["titulo"]: linha["prazo"]
-        for linha in Demanda.objects.filter(
-            condominio=condominio, ativo=True, titulo__in=titulos
-        )
-        .exclude(area=AreaDemanda.ADMINISTRATIVA)
-        .abertas()
-        .values("titulo", "prazo")
-    }
-    return [
-        {"titulo": item["titulo"], "previsao": previsoes.get(item["titulo"])}
-        for item in parados
-    ]
+    """O que não pode ser usado agora, só pela marca explícita de fora de uso.
+
+    Nada de compra parada ou pendência administrativa: quem põe algo na lista é
+    o campo ``fora_de_uso`` ligado numa demanda ou manutenção aberta. A leitura
+    já devolve o equipamento ou o lugar, desde quando e a previsão mais próxima.
+    """
+    return fora_de_uso_agora(condominio)
 
 
 def _obras_de_hoje(condominio, agora):
-    """As rotinas que caem hoje, com o horário permitido para obra no prédio."""
+    """O que traz gente de fora ou muda a circulação hoje.
+
+    Só entram três coisas: o prestador com visita marcada para hoje, a obra de
+    um projeto em andamento e a manutenção que tem fornecedor para hoje. A
+    atividade interna programada — a inspeção feita pela própria equipe — não
+    aparece: ela não muda a rotina da guarita.
+    """
     hoje = agora.date()
-    execucoes = (
-        ExecucaoRotina.objects.filter(condominio=condominio, data_prevista=hoje)
-        .select_related("rotina", "rotina__local", "rotina__fornecedor")
-        .order_by("rotina__titulo")
-    )
     regras = getattr(condominio, "regras_da_convencao", None)
     horario = ""
     if regras is not None:
         horario = f"{regras.mudanca_inicio:%H:%M}–{regras.mudanca_fim:%H:%M}"
-    return [
-        {
-            "titulo": execucao.rotina.titulo,
-            "local": execucao.rotina.local.nome if execucao.rotina.local_id else "",
-            "fornecedor": (
-                str(execucao.rotina.fornecedor)
-                if execucao.rotina.fornecedor_id
-                else ""
-            ),
-            "horario": horario,
-        }
-        for execucao in execucoes
-    ]
+
+    itens = []
+
+    # 1) O prestador que a portaria espera hoje.
+    for autorizacao in (
+        AutorizacaoPortaria.objects.do_condominio(condominio)
+        .autorizadas()
+        .filter(tipo_acesso__in=TIPOS_DE_PRESTADOR)
+        .filter(inicio_previsto__date__lte=hoje, fim_previsto__date__gte=hoje)
+        .select_related("local")
+        .order_by("inicio_previsto")
+    ):
+        itens.append(
+            {
+                "titulo": autorizacao.nome_para_exibir,
+                "local": autorizacao.destino_para_exibir,
+                "fornecedor": "",
+                "horario": horario,
+            }
+        )
+
+    # 2) A obra de um projeto que está em andamento.
+    for projeto in (
+        Projeto.objects.do_condominio(condominio)
+        .ativos()
+        .filter(status=StatusProjeto.EM_ANDAMENTO)
+        .order_by("nome")
+    ):
+        itens.append(
+            {
+                "titulo": projeto.nome,
+                "local": "",
+                "fornecedor": "",
+                "horario": horario,
+            }
+        )
+
+    # 3) A manutenção com fornecedor marcado para hoje.
+    for manutencao in (
+        Manutencao.objects.do_condominio(condominio)
+        .filter(ativo=True)
+        .exclude(status__in=SITUACOES_ENCERRADAS)
+        .filter(data_prevista=hoje, fornecedor__isnull=False)
+        .select_related("local", "fornecedor")
+        .order_by("titulo")
+    ):
+        itens.append(
+            {
+                "titulo": manutencao.titulo,
+                "local": manutencao.local.nome if manutencao.local_id else "",
+                "fornecedor": str(manutencao.fornecedor),
+                "horario": horario,
+            }
+        )
+
+    return itens
 
 
 def _avisos_aos_moradores(condominio, agora):

@@ -134,7 +134,7 @@ Variáveis: resumo; condominio_atual; pode_ver_pedidos_email.
           <div class="eithra-linha-corpo">
             <div class="eithra-linha-nome">{{ item.titulo }}</div>
             <div class="eithra-linha-contexto">
-              Parado{% if item.previsao %} · Previsão: {{ item.previsao|date:"d/m" }}{% endif %}
+              {% if item.desde %}desde {{ item.desde|date:"d/m" }}{% endif %}{% if item.previsao_vencida %}{% if item.desde %} · {% endif %}previsão vencida em {{ item.previsao|date:"d/m" }}{% elif item.previsao %}{% if item.desde %} · {% endif %}previsão {{ item.previsao|date:"d/m" }}{% endif %}
             </div>
           </div>
         </li>
