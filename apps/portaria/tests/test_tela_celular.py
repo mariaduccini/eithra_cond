@@ -10,7 +10,7 @@ cópia que sustenta o trabalho sem internet e a lista confidencial em PDF.
 Nada aqui toca a rede: o e-mail do aviso vai para o backend em memória.
 """
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.core import mail
 from django.test import TestCase, override_settings
@@ -192,6 +192,26 @@ class AvisoNaTelaTests(BaseDaGuarita):
         self.assertEqual(avisos_no_ar(self.condominio), [])
         resposta = self.client.get(reverse("portaria:tela"))
         self.assertNotContains(resposta, "Elevador 2 parado")
+
+
+class PiscinaForaDeUsoTests(BaseDaGuarita):
+    """A piscina parada mostra a previsão só do dia — o prazo é data, sem hora."""
+
+    def test_piscina_parada_mostra_a_previsao_sem_hora(self):
+        local = apoio.criar_local(self.condominio, nome="Piscina")
+        criar_demanda(
+            condominio=self.condominio,
+            criado_por=self.porteiro,
+            titulo="Vazamento na casa de máquinas",
+            local=local,
+            prazo=date(2027, 1, 5),
+        )
+
+        resposta = self.client.get(reverse("portaria:tela"))
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, "Fora de uso agora")
+        self.assertContains(resposta, "Previsão: 05/01")
 
 
 class EmailDoAvisoTests(BaseDaGuarita):
