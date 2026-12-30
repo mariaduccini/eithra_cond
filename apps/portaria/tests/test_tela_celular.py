@@ -205,6 +205,7 @@ class ForaDeUsoAgoraTests(BaseDaGuarita):
             criado_por=self.porteiro,
             titulo="O elevador 2 parou",
             equipamento=elevador,
+            fora_de_uso=True,
             prazo=date(2027, 1, 5),
         )
 

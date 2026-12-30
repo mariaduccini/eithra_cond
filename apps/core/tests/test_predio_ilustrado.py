@@ -28,7 +28,14 @@ class PredioIlustradoTests(TestCase):
     def _local(self, nome):
         return LocalOperacional.objects.create(condominio=self.condominio, nome=nome)
 
-    def _demanda(self, titulo, local=None, equipamento=None, prioridade=PrioridadeDemanda.NORMAL):
+    def _demanda(
+        self,
+        titulo,
+        local=None,
+        equipamento=None,
+        prioridade=PrioridadeDemanda.NORMAL,
+        fora_de_uso=False,
+    ):
         return Demanda.objects.create(
             condominio=self.condominio,
             criado_por=self.gestao,
@@ -36,6 +43,7 @@ class PredioIlustradoTests(TestCase):
             prioridade=prioridade,
             local=local,
             equipamento=equipamento,
+            fora_de_uso=fora_de_uso,
         )
 
     def _gestao(self):
@@ -74,7 +82,7 @@ class PredioIlustradoTests(TestCase):
         equipamento = Equipamento.objects.create(
             condominio=self.condominio, nome="Elevador social"
         )
-        self._demanda("Elevador social parado", equipamento=equipamento)
+        self._demanda("Elevador social parado", equipamento=equipamento, fora_de_uso=True)
 
         gestao = self._gestao().content.decode()
         self.assertIn('data-sinal="elevador-social"', gestao)

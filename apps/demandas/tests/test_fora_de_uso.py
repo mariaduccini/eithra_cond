@@ -1,31 +1,36 @@
-"""A marca "fora de uso": explícita, automática no registro e efêmera.
+"""A marca "fora de uso": só com confirmação de gente, e só na demanda.
 
 Fora de uso não é a situação "parado": é a marca que diz que o equipamento ou o
-lugar não pode ser usado agora. Nasce da leitura do relato, some sozinha quando
-a pendência encerra e alimenta a lista da portaria agrupada pelo equipamento.
+lugar não pode ser usado agora. Ela nunca nasce sozinha no service — a leitura do
+relato só propõe o chip na revisão, e quem confirma é a gestão. Some quando a
+pendência encerra e alimenta a lista da portaria agrupada pelo equipamento.
 """
 from django.test import TestCase
+from django.urls import reverse
 
+from apps.condominios.constants import Papel
 from apps.core.predio import fora_de_uso_agora
 from apps.demandas.constants import StatusDemanda, TipoEventoDemanda
+from apps.demandas.models import parece_fora_de_uso
 from apps.demandas.services import alterar_status, criar_demanda, definir_fora_de_uso
 from apps.demandas.tests.apoio import (
     criar_condominio,
     criar_equipamento,
     criar_local,
     criar_pessoa,
+    criar_vinculo,
 )
 
 
-class MarcaAutomaticaTests(TestCase):
-    """A leitura do relato liga a marca; a compra nunca nasce fora de uso."""
+class MarcaSoComConfirmacaoTests(TestCase):
+    """O service nunca marca sozinho: só a marca vinda de alguém vale."""
 
     @classmethod
     def setUpTestData(cls):
         cls.condominio = criar_condominio()
         cls.gestao = criar_pessoa("gestao-fu@exemplo.test", "Gestão")
 
-    def test_relato_de_equipamento_parado_marca_fora_de_uso(self):
+    def test_relato_de_equipamento_parado_nao_marca_sozinho(self):
         elevador = criar_equipamento(self.condominio, nome="Elevador 2")
         demanda = criar_demanda(
             condominio=self.condominio,
@@ -34,29 +39,21 @@ class MarcaAutomaticaTests(TestCase):
             equipamento=elevador,
         )
 
+        self.assertFalse(demanda.fora_de_uso)
+        self.assertIsNone(demanda.fora_de_uso_desde)
+
+    def test_marca_confirmada_grava_com_a_data(self):
+        elevador = criar_equipamento(self.condominio, nome="Elevador 2")
+        demanda = criar_demanda(
+            condominio=self.condominio,
+            criado_por=self.gestao,
+            titulo="O elevador 2 parou",
+            equipamento=elevador,
+            fora_de_uso=True,
+        )
+
         self.assertTrue(demanda.fora_de_uso)
         self.assertIsNotNone(demanda.fora_de_uso_desde)
-
-    def test_compra_parada_nao_nasce_fora_de_uso(self):
-        local = criar_local(self.condominio, nome="Hall")
-        demanda = criar_demanda(
-            condominio=self.condominio,
-            criado_por=self.gestao,
-            titulo="Comprar tapete quebrado para o hall",
-            local=local,
-        )
-
-        self.assertTrue(demanda.e_compra)
-        self.assertFalse(demanda.fora_de_uso)
-
-    def test_relato_sem_alvo_nao_marca(self):
-        demanda = criar_demanda(
-            condominio=self.condominio,
-            criado_por=self.gestao,
-            titulo="O portão parou",
-        )
-
-        self.assertFalse(demanda.fora_de_uso)
 
     def test_compra_parada_nao_aparece_em_fora_de_uso(self):
         local = criar_local(self.condominio, nome="Hall de entrada")
@@ -68,6 +65,45 @@ class MarcaAutomaticaTests(TestCase):
         )
 
         self.assertEqual(fora_de_uso_agora(self.condominio), [])
+
+
+class PareceForaDeUsoTests(TestCase):
+    """A leitura do relato: palavra inteira e sem tropeçar na negação."""
+
+    def test_palavra_no_meio_nao_conta(self):
+        self.assertFalse(parece_fora_de_uso("material separado para a obra"))
+
+    def test_negacao_desfaz_a_leitura(self):
+        self.assertFalse(parece_fora_de_uso("o portão não está travado"))
+
+    def test_o_fato_continua_valendo(self):
+        self.assertTrue(parece_fora_de_uso("o portão travou de novo"))
+
+
+class PropostaNoWizardTests(TestCase):
+    """A revisão continua propondo o chip, mesmo sem marcar nada no service."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.condominio = criar_condominio("Alpha")
+        cls.gestao = criar_pessoa("gestao-wizard-fu@exemplo.test", "Gestão")
+        criar_vinculo(cls.gestao, cls.condominio, papel=Papel.SINDICA)
+        cls.local = criar_local(cls.condominio, "Casa de bombas")
+
+    def test_a_revisao_propoe_o_chip(self):
+        self.client.force_login(self.gestao)
+        resposta = self.client.post(
+            reverse("demandas:criar"),
+            {
+                "condominio": str(self.condominio.pk),
+                "relato": "a bomba parou",
+                "local": str(self.local.pk),
+                "wizard": "descricao",
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertTrue(resposta.context["sugestoes"]["fora_de_uso"]["proposto"])
 
 
 class SaidaAutomaticaTests(TestCase):
@@ -85,6 +121,7 @@ class SaidaAutomaticaTests(TestCase):
             criado_por=self.gestao,
             titulo="O elevador 2 parou",
             equipamento=elevador,
+            fora_de_uso=True,
         )
         self.assertEqual(len(fora_de_uso_agora(self.condominio)), 1)
 
@@ -112,12 +149,14 @@ class SaidaAutomaticaTests(TestCase):
             criado_por=self.gestao,
             titulo="O elevador 2 parou de manhã",
             equipamento=elevador,
+            fora_de_uso=True,
         )
         segunda = criar_demanda(
             condominio=self.condominio,
             criado_por=self.gestao,
             titulo="O elevador 2 parou de novo",
             equipamento=elevador,
+            fora_de_uso=True,
         )
         self.assertEqual(len(fora_de_uso_agora(self.condominio)), 1)
 

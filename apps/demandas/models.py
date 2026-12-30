@@ -12,6 +12,7 @@ responde, quando vence, quanto pesa e em que situação está. O que muda ao lon
 do tempo não é escrito por cima: cada alteração que importa vira uma linha de
 histórico, e o histórico nunca é reescrito.
 """
+import re
 import unicodedata
 import uuid
 
@@ -107,10 +108,31 @@ def _sem_acento_minusculo(texto: str) -> str:
     return "".join(letra for letra in base if not unicodedata.combining(letra))
 
 
+# O termo só conta se aparecer como palavra inteira: "parou" não pode bater em
+# "separou", nem "parado" em "preparado", "separada" ou "comparado".
+_TERMOS_DE_FORA_DE_USO_RE = tuple(
+    re.compile(r"\b" + re.escape(termo) + r"\b") for termo in TERMOS_DE_FORA_DE_USO
+)
+
+# A negação logo antes do termo desfaz a leitura: "o portão não está travado"
+# não é o mesmo que "o portão travou".
+_NEGACAO = re.compile(r"\b(nao|nunca|sem estar|deixou de estar)\s+(esta\s+|ficou\s+|fica\s+)?$")
+
+
 def parece_fora_de_uso(texto: str) -> bool:
-    """Se o relato diz que algo não pode ser usado agora."""
+    """Se o relato diz que algo não pode ser usado agora.
+
+    Compara por palavra inteira e ignora a negação logo antes do termo, para não
+    tomar "separado" por "parado" nem "não está travado" por "travado".
+    """
     alvo = _sem_acento_minusculo(texto)
-    return any(termo in alvo for termo in TERMOS_DE_FORA_DE_USO)
+    for padrao in _TERMOS_DE_FORA_DE_USO_RE:
+        for achado in padrao.finditer(alvo):
+            antes = alvo[max(0, achado.start() - 20):achado.start()]
+            if _NEGACAO.search(antes):
+                continue
+            return True
+    return False
 
 
 # As etapas da compra, calculadas — nunca guardadas. A ordem de leitura é a do

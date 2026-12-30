@@ -38,7 +38,6 @@ from .models import (
     HistoricoDemanda,
     PedidoAgrupado,
     parece_compra,
-    parece_fora_de_uso,
 )
 
 from . import acionamento
@@ -223,16 +222,9 @@ def criar_demanda(
     if e_compra is None:
         e_compra = parece_compra(titulo, _rotulo(TipoProblema, tipo_problema, vazio=""))
 
-    # A marca "fora de uso" nasce da própria leitura do relato quando ele diz que
-    # algo não funciona E há equipamento ou local identificado para apontar. A
-    # demanda de compra fica de fora: comprar não põe nada fora de uso. A marca é
-    # sugestão, e a gestão confirma ou desfaz na mesma tela.
-    if fora_de_uso is None:
-        fora_de_uso = bool(
-            not e_compra
-            and (equipamento or local)
-            and parece_fora_de_uso(f"{titulo} {descricao}")
-        )
+    # A marca só nasce confirmada por alguém: a leitura do relato propõe o
+    # chip na revisão, mas o service nunca marca sozinho.
+    fora_de_uso = bool(fora_de_uso)
     momento_fora_de_uso = timezone.now() if fora_de_uso else None
 
     demanda = Demanda.objects.create(
