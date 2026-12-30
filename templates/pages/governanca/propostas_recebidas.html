@@ -1,0 +1,106 @@
+{% extends "layouts/app.html" %}
+
+{# P2 — "Recebi uma proposta": um envio só e as propostas que esperam destino.
+   A leitura é a mesma de toda proposta. A tela sugere, por regras, a demanda
+   ou a etapa de obra que mais combina; quem decide é a gestão, num toque. #}
+
+{% block title %}Recebi uma proposta · Eithra{% endblock %}
+
+{% block content %}
+  <header class="eithra-pagina-topo">
+    <div class="eithra-pagina-topo-texto">
+      <span class="eithra-eyebrow">Propostas</span>
+      <h1 class="eithra-pagina-titulo">Recebi uma proposta</h1>
+      <p class="eithra-pagina-sub">Anexe o arquivo. O sistema lê os serviços e sugere para onde a proposta vai.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+    </div>
+  </header>
+
+  <div class="card mb-3">
+    <div class="card-body">
+      <form class="d-flex flex-wrap gap-2 align-items-center" method="post" action="{% url 'governanca:receber_proposta' %}" enctype="multipart/form-data" data-eithra-processando="Lendo a proposta…">
+        {% csrf_token %}
+        <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+        <input type="file" name="arquivo" class="form-control form-control-sm eithra-propostas-arquivo" accept="application/pdf,image/png,image/jpeg" multiple required aria-label="Arquivo da proposta, em PDF ou foto">
+        <button type="submit" class="btn btn-sm btn-primary">
+          <i class="bx bx-upload me-1" aria-hidden="true"></i> Ler proposta
+        </button>
+      </form>
+    </div>
+  </div>
+
+  {% if itens %}
+    <p class="small text-body-secondary mb-2">{{ itens|length }} proposta{{ itens|length|pluralize }} esperando destino</p>
+    {% for proposta in itens %}
+      <div class="card mb-3 eithra-proposta-recebida">
+        <div class="card-body">
+          <div class="d-flex flex-wrap justify-content-between gap-2 mb-1">
+            <div>
+              <strong>{{ proposta.fornecedor }}</strong>
+              {% if proposta.cnpj %}<span class="small text-body-secondary ms-1">{{ proposta.cnpj }}</span>{% endif %}
+              {% if proposta.documento %}<div class="small text-body-secondary">{{ proposta.documento }}</div>{% endif %}
+            </div>
+            <strong class="text-nowrap">{{ proposta.total|default:"sem total" }}</strong>
+          </div>
+
+          {% include "pages/governanca/_proposta_servicos.html" with proposta=proposta %}
+
+          <div class="eithra-proposta-destino mt-3">
+            <div class="small fw-medium mb-1"><i class="bx bx-directions me-1" aria-hidden="true"></i>Para onde vai?</div>
+            {% if proposta.sugestoes.demandas or proposta.sugestoes.etapas %}
+              <div class="d-flex flex-wrap gap-2 mb-2">
+                {% for demanda in proposta.sugestoes.demandas %}
+                  <form method="post" action="{% url 'governanca:destinar_proposta' proposta.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                    <input type="hidden" name="destino" value="demanda:{{ demanda.pk }}">
+                    <button type="submit" class="btn btn-sm btn-label-primary" title="Demanda">
+                      <i class="bx bx-error-circle me-1" aria-hidden="true"></i>{{ demanda.titulo|truncatechars:60 }}{% if demanda.local_id %} · {{ demanda.local.nome }}{% endif %}
+                    </button>
+                  </form>
+                {% endfor %}
+                {% for etapa in proposta.sugestoes.etapas %}
+                  <form method="post" action="{% url 'governanca:destinar_proposta' proposta.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+                    <input type="hidden" name="destino" value="etapa:{{ etapa.pk }}">
+                    <button type="submit" class="btn btn-sm btn-label-success" title="Obra">
+                      <i class="bx bx-hard-hat me-1" aria-hidden="true"></i>{{ etapa.projeto.nome|truncatechars:50 }} · {{ etapa.nome|truncatechars:30 }}
+                    </button>
+                  </form>
+                {% endfor %}
+              </div>
+            {% endif %}
+            <form class="d-flex flex-wrap gap-2 align-items-center" method="post" action="{% url 'governanca:destinar_proposta' proposta.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+              <select name="destino" class="form-select form-select-sm w-auto" aria-label="Outro destino" required>
+                <option value="">{% if proposta.sugestoes.demandas or proposta.sugestoes.etapas %}Outro destino…{% else %}Escolher destino…{% endif %}</option>
+                {% if etapas %}
+                  <optgroup label="Obras">
+                    {% for etapa in etapas %}<option value="etapa:{{ etapa.pk }}">{{ etapa.projeto.nome|truncatechars:50 }} · {{ etapa.nome|truncatechars:30 }}</option>{% endfor %}
+                  </optgroup>
+                {% endif %}
+                {% if demandas %}
+                  <optgroup label="Demandas abertas">
+                    {% for demanda in demandas %}<option value="demanda:{{ demanda.pk }}">{{ demanda.titulo|truncatechars:70 }}</option>{% endfor %}
+                  </optgroup>
+                {% endif %}
+              </select>
+              <button type="submit" class="btn btn-sm btn-label-secondary">Levar</button>
+            </form>
+            <form class="mt-2" method="post" action="{% url 'governanca:descartar_proposta_recebida' proposta.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="condominio" value="{{ condominio_atual.pk }}">
+              <button type="submit" class="btn btn-sm btn-text-secondary px-0"><i class="bx bx-x me-1" aria-hidden="true"></i>Descartar esta proposta</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  {% else %}
+    <p class="text-body-secondary">Nenhuma proposta esperando destino.</p>
+  {% endif %}
+{% endblock %}

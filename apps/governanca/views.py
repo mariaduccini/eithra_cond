@@ -2169,6 +2169,111 @@ def projeto_da_proposta(request, pk, proposta_pk):
     return redirect("projetos:detalhe", pk=projeto.pk)
 
 
+def _condominio_das_propostas(request):
+    """O condomínio em vista, para quem mantém as propostas dele."""
+    visiveis = _condominios_para_ver(request)
+    atual = _condominio_atual(request, visiveis)
+    if not pode_operar(request.user, atual):
+        raise PermissionDenied("Esta pessoa não mantém as propostas deste condomínio.")
+    return atual
+
+
+def _destino_das_recebidas(atual) -> str:
+    return reverse("governanca:propostas_recebidas") + f"?condominio={atual.pk}"
+
+
+@login_required
+def propostas_recebidas(request):
+    """P2 — "Recebi uma proposta": o envio e as propostas que esperam destino."""
+    from . import propostas_recebidas as recebidas
+
+    atual = _condominio_das_propostas(request)
+    demandas = list(recebidas.demandas_abertas(atual))
+    etapas = list(recebidas.etapas_de_obras_abertas(atual))
+    itens = []
+    for proposta in recebidas.sem_destino(atual):
+        tela = propostas_tela.proposta_para_tela(
+            proposta, escolher_url=lambda p: "", descartar_url=lambda p: ""
+        )
+        tela["sugestoes"] = recebidas.destinos_sugeridos(proposta, demandas=demandas, etapas=etapas)
+        itens.append(tela)
+    contexto = {
+        **_base_da_pagina(request),
+        "itens": itens,
+        "demandas": demandas,
+        "etapas": etapas,
+    }
+    return render(request, "pages/governanca/propostas_recebidas.html", contexto)
+
+
+@login_required
+@require_POST
+def receber_proposta(request):
+    """P2 — Lê os arquivos que chegaram; cada proposta fica esperando destino."""
+    atual = _condominio_das_propostas(request)
+    destino = _destino_das_recebidas(atual)
+    enviados = [arquivo for arquivo in request.FILES.getlist("arquivo") if arquivo]
+    if not enviados:
+        messages.error(request, "Escolha o arquivo da proposta.")
+        return redirect(destino)
+    lidas = 0
+    for arquivo in enviados:
+        try:
+            services.importar_proposta_do_arquivo(
+                condominio=atual, criado_por=request.user, arquivo=arquivo, sem_destino=True
+            )
+        except (arquivos.ErroDeArquivo, ErroDeStorage, services.ErroDeGovernanca) as erro:
+            messages.error(request, f"{arquivo.name}: {erro}")
+            continue
+        lidas += 1
+    if lidas:
+        messages.success(request, f"{lidas} proposta(s) lida(s). Agora diga para onde cada uma vai.")
+    return redirect(destino)
+
+
+@login_required
+@require_POST
+def destinar_proposta(request, proposta_pk):
+    """P2 — Leva a proposta para a demanda ou a etapa escolhida."""
+    from . import propostas_recebidas as recebidas
+
+    atual = _condominio_das_propostas(request)
+    proposta = _obter_ou_404(recebidas.sem_destino(atual), proposta_pk)
+    escolha = (request.POST.get("destino") or "").strip()
+    tipo, _, pk = escolha.partition(":")
+    demanda = etapa = None
+    try:
+        if tipo == "demanda":
+            demanda = _obter_ou_404(recebidas.demandas_abertas(atual), pk)
+        elif tipo == "etapa":
+            etapa = _obter_ou_404(recebidas.etapas_de_obras_abertas(atual), pk)
+        else:
+            raise services.ErroDeGovernanca("Escolha para onde a proposta vai.")
+        services.destinar_proposta(
+            proposta=proposta, usuario=request.user, demanda=demanda, projeto_item=etapa
+        )
+    except services.ErroDeGovernanca as erro:
+        messages.error(request, str(erro))
+        return redirect(_destino_das_recebidas(atual))
+    messages.success(request, "Proposta levada. Confira e compare com as outras.")
+    if demanda is not None:
+        return redirect(reverse("governanca:propostas_demanda", args=[demanda.pk]))
+    return redirect(reverse("projetos:propostas_item", args=[etapa.projeto_id, etapa.pk]))
+
+
+@login_required
+@require_POST
+def descartar_proposta_recebida(request, proposta_pk):
+    """P2 — Descarta a proposta que chegou e não vai para lugar nenhum."""
+    from . import propostas_recebidas as recebidas
+
+    atual = _condominio_das_propostas(request)
+    proposta = _obter_ou_404(recebidas.sem_destino(atual), proposta_pk)
+    services.descartar_proposta(proposta=proposta, motivo=(request.POST.get("motivo") or "").strip()[:200])
+    messages.success(request, "Proposta descartada.")
+    return redirect(_destino_das_recebidas(atual))
+
+
 @login_required
 @require_POST
 def transcrever_audio(request):

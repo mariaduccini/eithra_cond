@@ -164,6 +164,19 @@ urlpatterns = [
         views.descartar_proposta_manutencao,
         name="descartar_proposta_manutencao",
     ),
+    # P2 — "Recebi uma proposta": a proposta que chega sem destino e espera decisão.
+    path("propostas/recebidas/", views.propostas_recebidas, name="propostas_recebidas"),
+    path("propostas/recebidas/receber/", views.receber_proposta, name="receber_proposta"),
+    path(
+        "propostas/recebidas/<uuid:proposta_pk>/destinar/",
+        views.destinar_proposta,
+        name="destinar_proposta",
+    ),
+    path(
+        "propostas/recebidas/<uuid:proposta_pk>/descartar/",
+        views.descartar_proposta_recebida,
+        name="descartar_proposta_recebida",
+    ),
     path("contratos/", views.contratos, name="contratos"),
     path("contratos/registrar/", views.criar_contrato, name="criar_contrato"),
     path("contratos/<uuid:pk>/editar/", views.editar_contrato, name="editar_contrato"),

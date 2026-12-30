@@ -99,6 +99,7 @@ def precisa_de_voce(usuario, condominio, hoje):
         *_das_manutencoes(usuario, condominio, hoje),
         *_das_rotinas(condominio, hoje),
         *_dos_itens_sem_minimo(condominio),
+        *_das_propostas_esperando(condominio),
     ]
     return _unificar(linhas)
 
@@ -645,6 +646,32 @@ def _dos_itens_sem_minimo(condominio):
             atrasado=False,
             acao="Definir",
             url=reverse("estoque:itens") + "?situacao=sem_minimo",
+            dias=0,
+        )
+    ]
+
+
+def _das_propostas_esperando(condominio):
+    """As propostas que chegaram por "Recebi uma proposta" e ainda não têm destino.
+
+    Uma linha só, e só quando há pelo menos uma: o painel não mostra linha zerada.
+    """
+    from apps.governanca.propostas_recebidas import sem_destino
+
+    quantidade = sem_destino(condominio).count()
+    if not quantidade:
+        return []
+    rotulo = "proposta esperando" if quantidade == 1 else "propostas esperando"
+    return [
+        _linha(
+            tipo="Proposta",
+            pk=condominio.pk,
+            titulo=f"{quantidade} {rotulo} destino",
+            local="Propostas",
+            quando="dizer para onde cada uma vai",
+            atrasado=False,
+            acao="Definir",
+            url=reverse("governanca:propostas_recebidas") + f"?condominio={condominio.pk}",
             dias=0,
         )
     ]

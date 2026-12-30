@@ -536,9 +536,8 @@ def bloco_da_manutencao(request, manutencao) -> dict:
         propostas,
         condominio_pk=manutencao.condominio_id,
         pode_operar=pode_operar(request.user, manutencao.condominio),
-        anexar_url=reverse(
-            "governanca:anexar_proposta_manutencao", args=[manutencao.pk]
-        ),
+        # P2 — a proposta nova entra por "Recebi uma proposta" ou pela demanda.
+        anexar_url="",
         comparar_url=reverse(
             "governanca:comparar_propostas_manutencao", args=[manutencao.pk]
         ),

@@ -112,6 +112,18 @@
                 </a>
               </li>
               {% if pode_perguntar %}
+                {% comment %}P2 — "Recebi uma proposta": a porta única para a proposta que chega.{% endcomment %}
+                <li class="nav-item">
+                  <a
+                    class="nav-link eithra-navbar-proposta"
+                    href="{% url 'governanca:propostas_recebidas' %}"
+                    aria-label="Recebi uma proposta"
+                    title="Recebi uma proposta">
+                    <i class="icon-base bx bx-receipt icon-md" aria-hidden="true"></i>
+                  </a>
+                </li>
+              {% endif %}
+              {% if pode_perguntar %}
                 {% comment %}
                   A caixa de perguntas ao prédio: o ícone de conversa no alto,
                   ao lado da conta. Só aparece para quem responde pelo

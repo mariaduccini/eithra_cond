@@ -3209,10 +3209,13 @@ class PropostaFornecedor(models.Model):
         ordering = ["criado_em", "id"]
         constraints = [
             # Uma proposta responde a uma entrega, a uma demanda ou a uma
-            # ocorrência de manutenção — exatamente um destino.
+            # ocorrência de manutenção — exatamente um destino. P2 — ou a
+            # nenhum: a proposta que chegou por "Recebi uma proposta" espera a
+            # gestão decidir para onde vai.
             models.CheckConstraint(
                 condition=(
-                    Q(projeto_item__isnull=False, demanda__isnull=True, manutencao__isnull=True)
+                    Q(projeto_item__isnull=True, demanda__isnull=True, manutencao__isnull=True)
+                    | Q(projeto_item__isnull=False, demanda__isnull=True, manutencao__isnull=True)
                     | Q(projeto_item__isnull=True, demanda__isnull=False, manutencao__isnull=True)
                     | Q(projeto_item__isnull=True, demanda__isnull=True, manutencao__isnull=False)
                 ),

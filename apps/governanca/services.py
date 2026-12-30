@@ -1585,13 +1585,20 @@ def _tipo_de_documento_da_proposta(condominio, criado_por) -> TipoDocumento:
     return tipo
 
 
-def _destino_da_proposta(projeto_item, demanda, manutencao=None):
-    """Recolhe o destino: exatamente um entre a entrega, a demanda e a ocorrência."""
+def _destino_da_proposta(projeto_item, demanda, manutencao=None, *, sem_destino=False):
+    """Recolhe o destino: exatamente um entre a entrega, a demanda e a ocorrência.
+
+    P2 — Com ``sem_destino=True`` (a proposta que chegou por "Recebi uma
+    proposta"), nenhum destino é aceito: ela espera a gestão decidir. Mais de
+    um continua recusado.
+    """
     destinos = (
         projeto_item is not None,
         demanda is not None,
         manutencao is not None,
     )
+    if sem_destino and sum(destinos) == 0:
+        return None, None, None
     if sum(destinos) != 1:
         raise ErroDeGovernanca(
             "Uma proposta responde a uma entrega de projeto, a uma demanda ou a "
@@ -1661,6 +1668,7 @@ def registrar_proposta(
     projeto_item=None,
     demanda=None,
     manutencao=None,
+    sem_destino: bool = False,
 ) -> PropostaFornecedor:
     """Lê o texto da proposta e guarda a leitura com a conferência.
 
@@ -1672,7 +1680,7 @@ def registrar_proposta(
     _exigir_condominio(condominio)
     _exigir_autor(criado_por)
     projeto_item, demanda, manutencao = _destino_da_proposta(
-        projeto_item, demanda, manutencao
+        projeto_item, demanda, manutencao, sem_destino=sem_destino
     )
     leitura = propostas.ler_proposta(texto)
     fornecedor = _fornecedor_por_cnpj(condominio, leitura.cnpj)
@@ -1702,7 +1710,7 @@ def registrar_proposta(
 
 @transaction.atomic
 def importar_proposta_do_arquivo(
-    *, condominio, criado_por, arquivo, projeto_item=None, demanda=None, manutencao=None
+    *, condominio, criado_por, arquivo, projeto_item=None, demanda=None, manutencao=None, sem_destino=False
 ) -> PropostaFornecedor:
     """Lê uma proposta que chegou em arquivo e guarda a leitura e a conferência.
 
@@ -1713,7 +1721,7 @@ def importar_proposta_do_arquivo(
     _exigir_condominio(condominio)
     _exigir_autor(criado_por)
     projeto_item, demanda, manutencao = _destino_da_proposta(
-        projeto_item, demanda, manutencao
+        projeto_item, demanda, manutencao, sem_destino=sem_destino
     )
 
     arquivo.seek(0)
@@ -1743,6 +1751,7 @@ def importar_proposta_do_arquivo(
         projeto_item=projeto_item,
         demanda=demanda,
         manutencao=manutencao,
+        sem_destino=sem_destino,
     )
 
 
@@ -1905,6 +1914,32 @@ def descartar_proposta(
             "atualizado_em",
         ]
     )
+    return proposta
+
+
+@transaction.atomic
+def destinar_proposta(*, proposta, usuario, demanda=None, projeto_item=None) -> PropostaFornecedor:
+    """P2 — Leva a proposta que chegou sem destino para uma demanda ou uma etapa.
+
+    Só a proposta ainda sem destino e ainda "recebida" muda de lugar. O destino
+    precisa ser do mesmo condomínio. Depois disso ela segue o caminho de sempre:
+    comparar, escolher, contratar.
+    """
+    _exigir_autor(usuario)
+    proposta = PropostaFornecedor.objects.select_for_update().get(pk=proposta.pk)
+    if proposta.projeto_item_id or proposta.demanda_id or proposta.manutencao_id:
+        raise ErroDeGovernanca("Esta proposta já tem destino.")
+    if proposta.situacao != SituacaoProposta.RECEBIDA:
+        raise ErroDeGovernanca("Só a proposta recebida muda de destino.")
+    if (demanda is None) == (projeto_item is None):
+        raise ErroDeGovernanca("Escolha uma demanda ou uma etapa de obra — uma só.")
+    if demanda is not None and demanda.condominio_id != proposta.condominio_id:
+        raise ErroDeGovernanca("A demanda é de outro condomínio.")
+    if projeto_item is not None and projeto_item.projeto.condominio_id != proposta.condominio_id:
+        raise ErroDeGovernanca("A obra é de outro condomínio.")
+    proposta.demanda = demanda
+    proposta.projeto_item = projeto_item
+    proposta.save(update_fields=["demanda", "projeto_item", "atualizado_em"])
     return proposta
 
 
