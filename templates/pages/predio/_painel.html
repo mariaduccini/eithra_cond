@@ -128,6 +128,21 @@ na página, e o toque é instantâneo.
           {% endfor %}
         {% endif %}
 
+        {% if nivel.para_comprar %}
+          <details class="eithra-predio-recolhidos">
+            <summary>Para comprar ({{ nivel.para_comprar|length }})</summary>
+            {% for demanda in nivel.para_comprar %}
+              <a class="eithra-predio-demanda eithra-predio-demanda--aberta" href="{{ demanda.url }}">
+                <span class="eithra-predio-demanda-titulo">{{ demanda.titulo }}</span>
+                <span class="eithra-predio-demanda-meta">
+                  {% if demanda.onde %}<span>{{ demanda.onde }}</span>{% endif %}
+                  {% if demanda.dias is not None %}<span>{% if demanda.dias == 0 %}aberta hoje{% else %}aberta há {{ demanda.dias }} dia{{ demanda.dias|pluralize }}{% endif %}</span>{% endif %}
+                </span>
+              </a>
+            {% endfor %}
+          </details>
+        {% endif %}
+
         {% if nivel.programado %}
           <p class="eithra-predio-secao-rotulo">Programado</p>
           {% for item in nivel.programado %}

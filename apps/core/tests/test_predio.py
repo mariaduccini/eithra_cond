@@ -36,13 +36,14 @@ class BaseDoPredioTests(TestCase):
     def local(self, nome):
         return LocalOperacional.objects.create(condominio=self.condominio, nome=nome)
 
-    def demanda(self, local, prioridade=PrioridadeDemanda.NORMAL):
+    def demanda(self, local, prioridade=PrioridadeDemanda.NORMAL, compra=False):
         return Demanda.objects.create(
             condominio=self.condominio,
             criado_por=self.gestao,
             titulo="Ocorrência do nível",
             prioridade=prioridade,
             local=local,
+            e_compra=compra,
         )
 
     def plano(self, local, dias):

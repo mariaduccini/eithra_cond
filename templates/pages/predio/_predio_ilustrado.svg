@@ -173,6 +173,6 @@
 <g class="ponto ponto-{{ niveis.g3.status|default:"ok" }}" data-nivel="g3"><circle class="onda" cx="318" cy="531" r="7"/><circle class="miolo" cx="318" cy="531" r="7"/></g>
 <g class="ponto ponto-{{ niveis.g4.status|default:"ok" }}" data-nivel="g4"><circle class="onda" cx="318" cy="573" r="7"/><circle class="miolo" cx="318" cy="573" r="7"/></g>
 </g>
-<g class="selos">{% for nivel in niveis_lista %}{% if nivel.selo and nivel.selo.y %}<g class="selo selo-{{ nivel.selo.tom }}" data-nivel="{{ nivel.chave }}" transform="translate({{ nivel.selo.x }} {{ nivel.selo.y }})"><title>{{ nivel.titulo }}: {{ nivel.selo.texto }}</title><rect y="-10" width="{{ nivel.selo.largura }}" height="20" rx="10"/><text x="{{ nivel.selo.meio }}" y="4" text-anchor="middle">{{ nivel.selo.texto }}</text></g>{% endif %}{% endfor %}</g>
+<g class="selos">{% for nivel in niveis_lista %}{% if nivel.selo and nivel.selo.y %}<g class="selo selo-{{ nivel.selo.tom }}" data-nivel="{{ nivel.chave }}" transform="translate({{ nivel.selo.x }} {{ nivel.selo.y }})"><title>{{ nivel.titulo }}: {{ nivel.selo.descricao }}</title><rect y="-10" width="{{ nivel.selo.largura }}" height="20" rx="10"/><text x="{{ nivel.selo.meio }}" y="4" text-anchor="middle">{{ nivel.selo.texto }}</text></g>{% endif %}{% endfor %}</g>
 <g class="marcadores-agora"></g>
 </g></svg>

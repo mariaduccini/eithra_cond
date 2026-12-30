@@ -55,17 +55,28 @@ def y_do_andar(nivel, andar):
 
 
 def selo(urgentes, abertas):
-    """O selo do nível: urgente manda; sem urgente, as abertas. Sem nada, nenhum."""
-    if urgentes:
-        texto, tom = f"{urgentes} urgente{'s' if urgentes > 1 else ''}", URGENTE
+    """O selo do nível: as urgentes à frente e, atrás delas, as demais abertas."""
+    if urgentes and abertas:
+        texto = f"{urgentes} urgente{'s' if urgentes > 1 else ''} · {abertas}"
+        descricao = (
+            f"{urgentes} urgente{'s' if urgentes > 1 else ''} e {abertas} em aberto"
+        )
+        tom = URGENTE
+    elif urgentes:
+        texto = f"{urgentes} urgente{'s' if urgentes > 1 else ''}"
+        descricao = texto
+        tom = URGENTE
     elif abertas:
-        texto, tom = f"{abertas} aberta{'s' if abertas > 1 else ''}", ABERTA
+        texto = f"{abertas} aberta{'s' if abertas > 1 else ''}"
+        descricao = texto
+        tom = ABERTA
     else:
         return None
     largura = round(len(texto) * LARGURA_POR_LETRA + FOLGA)
     return {
         "tom": tom,
         "texto": texto,
+        "descricao": descricao,
         "largura": largura,
         "meio": largura // 2,
         "x": BORDA_DIREITA - largura,
@@ -97,7 +108,7 @@ def preparar_para_o_desenho(leitura, condominio, hoje=None) -> int:
 
     total_vencidas = 0
     for nivel in leitura.lista:
-        agora, vistos = [], set()
+        agora, compras, vistos = [], [], set()
         for item in nivel["demandas"]:
             if item["pk"] in vistos:
                 continue
@@ -105,18 +116,21 @@ def preparar_para_o_desenho(leitura, condominio, hoje=None) -> int:
             extra = extras.get(item["pk"], {})
             criado = extra.get("criado_em")
             prazo = extra.get("prazo")
-            agora.append(
-                {
-                    **item,
-                    "tom": URGENTE if item["urgente"] else ABERTA,
-                    "onde": extra.get("local__nome") or "",
-                    "dias": (hoje - timezone.localtime(criado).date()).days if criado else None,
-                    "prazo": prazo,
-                    "prazo_vencido": bool(prazo and prazo < hoje),
-                }
-            )
+            linha = {
+                **item,
+                "tom": URGENTE if item["urgente"] else ABERTA,
+                "onde": extra.get("local__nome") or "",
+                "dias": (hoje - timezone.localtime(criado).date()).days if criado else None,
+                "prazo": prazo,
+                "prazo_vencido": bool(prazo and prazo < hoje),
+            }
+            # A compra não é pendência do prédio: sai da lista "Agora" e do
+            # selo, e vai para a seção "Para comprar" do painel.
+            (compras if item["compra"] else agora).append(linha)
         agora.sort(key=lambda d: (d["tom"] != URGENTE, not d["prazo_vencido"], -(d["dias"] or 0)))
+        compras.sort(key=lambda d: -(d["dias"] or 0))
         nivel["agora"] = agora
+        nivel["para_comprar"] = compras
 
         urgentes = sum(1 for d in agora if d["tom"] == URGENTE)
         nivel["selo"] = selo(urgentes, len(agora) - urgentes)
@@ -124,9 +138,10 @@ def preparar_para_o_desenho(leitura, condominio, hoje=None) -> int:
         andares, programado = {}, []
         for registro in nivel["locais"]:
             ids = {d["pk"] for d in registro["demandas"]}
+            sem_compra = [d for d in registro["demandas"] if not d.get("compra")]
             tom = ""
-            if ids:
-                tom = URGENTE if any(d["urgente"] for d in registro["demandas"]) else ABERTA
+            if sem_compra:
+                tom = URGENTE if any(d["urgente"] for d in sem_compra) else ABERTA
             registro["tom_demanda"] = tom
             registro["qtd_demandas"] = len(ids)
             registro["pendente"] = bool(tom) or registro["status"] != OK

@@ -58,7 +58,7 @@
     <ul class="eithra-predio-legenda" aria-label="Legenda do desenho">
       <li><span class="eithra-bolinha eithra-bolinha-urgente" aria-hidden="true"></span> Demanda urgente</li>
       <li><span class="eithra-bolinha eithra-bolinha-atencao" aria-hidden="true"></span> Demanda em aberto</li>
-      <li class="text-body-secondary">Sem marca: nada em aberto</li>
+      <li class="text-body-secondary">Selo: urgentes · demais em aberto (compras ficam no painel)</li>
       {% if vencidas_no_predio %}
         <li><a href="{% url 'manutencoes:planos' %}{% if condominio_atual %}?condominio={{ condominio_atual.pk }}{% endif %}"><i class="bx bx-calendar-exclamation" aria-hidden="true"></i> {{ vencidas_no_predio }} preventiva{{ vencidas_no_predio|pluralize }} vencida{{ vencidas_no_predio|pluralize }}</a></li>
       {% endif %}
@@ -73,6 +73,9 @@
       aria-label="Ver o que há no prédio inteiro">
       <span class="eithra-bolinha eithra-bolinha-{{ niveis.predio.status|default:'ok' }}" aria-hidden="true"></span>
       <span class="eithra-predio-linha-nome">Prédio inteiro</span>
+      {% if niveis.predio.selo %}
+        <span class="eithra-predio-tom eithra-predio-tom--{{ niveis.predio.selo.tom }}">{{ niveis.predio.selo.texto }}</span>
+      {% endif %}
       <span class="eithra-predio-linha-resumo">Torre, fachadas, depósito, vagas</span>
       <i class="bx bx-chevron-right" aria-hidden="true"></i>
     </button>

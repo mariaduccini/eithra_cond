@@ -120,7 +120,7 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
         Demanda.objects.filter(condominio=condominio, ativo=True)
         .exclude(area=AreaDemanda.ADMINISTRATIVA)
         .abertas()
-        .values("pk", "titulo", "prioridade", "local_id", "equipamento_id")
+        .values("pk", "titulo", "prioridade", "local_id", "equipamento_id", "e_compra")
     )
     for demanda in demandas:
         demandas_abertas.append(demanda["pk"])
@@ -137,14 +137,17 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
         niveis[nivel]["demandas"].append(item)
         if registro is not None:
             registro["demandas"].append(item)
-        if item["urgente"]:
-            niveis[nivel]["_urgente"] = True
-            if registro is not None:
-                registro["_urgente"] = True
-        else:
-            niveis[nivel]["_atencao"] = True
-            if registro is not None:
-                registro["_atencao"] = True
+        # A compra fica na lista do nível para o painel mostrá-la, mas não é
+        # pendência do prédio: não acende o nível nem o local.
+        if not item["compra"]:
+            if item["urgente"]:
+                niveis[nivel]["_urgente"] = True
+                if registro is not None:
+                    registro["_urgente"] = True
+            else:
+                niveis[nivel]["_atencao"] = True
+                if registro is not None:
+                    registro["_atencao"] = True
 
     # 3b) Os lugares que ainda faltam numa demanda que alcança vários: cada alvo
     # pendente conta no nível onde ele está — e aparece na lista daquele lugar,
@@ -500,6 +503,7 @@ def _item_da_demanda(demanda) -> dict:
         "titulo": demanda["titulo"],
         "prioridade": demanda["prioridade"],
         "urgente": demanda["prioridade"] in PRIORIDADES_URGENTES,
+        "compra": bool(demanda["e_compra"]),
         "url": reverse("demandas:detalhe", args=[demanda["pk"]]),
     }
 
