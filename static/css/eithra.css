@@ -4705,6 +4705,26 @@ a:not(.btn):not(.menu-link):hover {
   font-weight: 600;
 }
 
+/* Portaria — a busca "Quem chegou?" em destaque --------------------------
+   A pergunta do porteiro é sempre a mesma e a resposta sai da própria
+   busca. O campo ganha altura, corpo e a cor primária do sistema para ser
+   a primeira coisa que o olho vê. */
+.eithra-busca--destaque .form-control {
+  min-height: 52px;
+  font-size: 1.1rem;
+  border: 2px solid var(--bs-primary);
+  border-radius: .75rem;
+  padding-left: 2.75rem;
+}
+
+.eithra-busca--destaque .eithra-busca-icone {
+  font-size: 1.35rem;
+}
+
+.eithra-busca--destaque .form-control:focus {
+  box-shadow: 0 0 0 .2rem rgba(var(--bs-primary-rgb), .2);
+}
+
 /* Portaria — o relato é a entrada da operação -----------------------------
    O campo "Diga o que aconteceu..." é a peça principal da tela: ganha corpo
    de painel, altura de toque e o foco em teal. */

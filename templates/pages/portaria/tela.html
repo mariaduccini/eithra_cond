@@ -75,14 +75,14 @@
 
     <div class="eithra-portaria-barra">
       <div class="eithra-portaria-barra-busca">
-        <label class="visually-hidden" for="eithra-portaria-busca">Unidade, nome ou placa</label>
-        <div class="eithra-busca">
+        <label class="visually-hidden" for="eithra-portaria-busca">Quem chegou? Nome, apartamento ou placa</label>
+        <div class="eithra-busca eithra-busca--destaque">
           <i class="bx bx-search eithra-busca-icone" aria-hidden="true"></i>
           <input
             type="search"
             class="form-control"
             id="eithra-portaria-busca"
-            placeholder="Unidade, nome ou placa"
+            placeholder="Quem chegou? Nome, apartamento ou placa"
             autocomplete="off"
             enterkeyhint="search"
             data-eithra-portaria-busca>
@@ -104,4 +104,11 @@
 {% block scripts %}
   {{ block.super }}
   <script src="{% static 'js/eithra-portaria-celular.js' %}"></script>
+  <script>
+    // F2 — no computador da guarita, o cursor já começa na busca. No celular, não.
+    (function () {
+      var campo = document.getElementById("eithra-portaria-busca");
+      if (campo && window.matchMedia("(min-width: 992px)").matches) { campo.focus(); }
+    })();
+  </script>
 {% endblock %}
