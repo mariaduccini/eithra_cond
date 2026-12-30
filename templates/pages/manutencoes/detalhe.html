@@ -6,13 +6,19 @@
    ação primária, e nenhuma delas conclui a manutenção — a conclusão é uma
    decisão à parte, e o domínio a cobra. #}
 
-{% block title %}{{ manutencao.titulo }} · Manutenções · Eithra{% endblock %}
+{% block title %}{{ manutencao.titulo }} · Serviço · Eithra{% endblock %}
 
 {% block content %}
-  {% url 'manutencoes:listagem' as url_manutencoes %}
   {% comment %}O topo do documento: voltar, título, chips do contexto e as
-  ações do dia a dia como ícones sem borda. O que é raro vive no menu ⋮.{% endcomment %}
-  {% include "components/_detalhe_topo.html" with topo_voltar_url=url_manutencoes topo_voltar_rotulo="Manutenções" topo_titulo=manutencao.titulo topo_referencia=manutencao.referencia topo_chips=topo_chips topo_acoes=topo_acoes topo_menu=topo_menu %}
+  ações do dia a dia como ícones sem borda. O que é raro vive no menu ⋮.
+  O voltar aponta para a casa do serviço — a demanda, a atividade programada ou
+  o plano; o serviço avulso, que não tem casa, volta para as demandas.{% endcomment %}
+  {% if casa.tipo == 'avulso' %}
+    {% url 'demandas:listagem' as url_casa %}
+    {% include "components/_detalhe_topo.html" with topo_voltar_url=url_casa topo_voltar_rotulo="Demandas" topo_titulo=manutencao.titulo topo_referencia=manutencao.referencia topo_chips=topo_chips topo_acoes=topo_acoes topo_menu=topo_menu %}
+  {% else %}
+    {% include "components/_detalhe_topo.html" with topo_voltar_url=casa.url topo_voltar_rotulo=casa.rotulo topo_titulo=manutencao.titulo topo_referencia=manutencao.referencia topo_chips=topo_chips topo_acoes=topo_acoes topo_menu=topo_menu %}
+  {% endif %}
 
   {% include "components/_frase_resumo.html" with frase=frase frase_alerta=frase_alerta %}
 

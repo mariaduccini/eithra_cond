@@ -314,6 +314,7 @@ def _alvos_abertos_ou_recentes(condominio) -> list[dict]:
         TipoItemAta,
     )
     from apps.governanca.models import ItemAta, ProjetoItem
+    from apps.manutencoes.casa import casa_do_servico
     from apps.manutencoes.constants import StatusManutencao
     from apps.manutencoes.models import Manutencao
 
@@ -322,7 +323,7 @@ def _alvos_abertos_ou_recentes(condominio) -> list[dict]:
     alvos: list[dict] = []
 
     manutencoes = Manutencao.objects.filter(condominio=condominio).select_related(
-        "fornecedor", "local", "equipamento"
+        "fornecedor", "local", "equipamento", "demanda_origem", "plano_preventivo"
     )
     for manutencao in manutencoes:
         recente = (
@@ -345,7 +346,7 @@ def _alvos_abertos_ou_recentes(condominio) -> list[dict]:
                 "data": manutencao.data_execucao or manutencao.data_conclusao,
                 "criado_em": manutencao.criado_em,
                 "local": _texto_do_local(manutencao),
-                "url": reverse("manutencoes:detalhe", args=[manutencao.pk]),
+                "url": casa_do_servico(manutencao)["url"],
             }
         )
 

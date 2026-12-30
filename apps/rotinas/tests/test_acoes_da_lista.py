@@ -82,24 +82,26 @@ class AcoesDaListaDeAtividadesTests(TestCase):
         )
         self.assertTrue(acao["principal"])
 
-    def test_ver_ocorrencias_abre_a_listagem_recortada_pelo_plano(self):
+    def test_ver_ocorrencias_abre_os_planos_com_o_plano_em_edicao(self):
         plano = self._plano_vencido()
-        do_plano = gerar_ocorrencia_preventiva(plano=plano, usuario=self.gestao)
+        gerar_ocorrencia_preventiva(plano=plano, usuario=self.gestao)
         outro = self._plano_vencido(titulo="Climatizar a academia")
-        de_outro = gerar_ocorrencia_preventiva(plano=outro, usuario=self.gestao)
+        gerar_ocorrencia_preventiva(plano=outro, usuario=self.gestao)
 
         linha = self._linha_do_plano(plano)
         self.assertEqual(
             self._acao(linha, "Ver ocorrências")["url"],
-            f"{reverse('manutencoes:listagem')}?plano={plano.pk}",
+            f"{reverse('manutencoes:planos')}?abrir=editar&item={plano.pk}",
         )
 
-        resposta = self.client.get(reverse("manutencoes:listagem"), {"plano": plano.pk})
+        # A lista de manutenções deixou de existir: as ocorrências do plano
+        # abrem na própria tela dos planos, com o plano já em edição.
+        resposta = self.client.get(
+            reverse("manutencoes:planos"), {"abrir": "editar", "item": plano.pk}
+        )
 
         self.assertEqual(resposta.status_code, 200)
-        pks = {item["pk"] for item in resposta.context["manutencoes"]}
-        self.assertIn(do_plano.pk, pks)
-        self.assertNotIn(de_outro.pk, pks)
+        self.assertEqual(resposta.context["plano_em_edicao"].pk, plano.pk)
 
     def test_abrir_a_edicao_do_plano_nao_sai_da_lista(self):
         plano = self._plano_vencido()

@@ -291,9 +291,6 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
         nivel["abrir_demanda_url"] = _url_de_criacao(
             "demandas:listagem", condominio, nivel["locais"]
         )
-        nivel["registrar_manutencao_url"] = _url_de_criacao(
-            "manutencoes:listagem", condominio, nivel["locais"]
-        )
 
     # O mesmo critério do nível, agora por local: é ele que acende a bolinha de
     # cada andar dentro do nível.

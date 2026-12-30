@@ -34,6 +34,7 @@ from apps.demandas.models import Demanda
 from apps.estoque.models import ItemEstoque
 from apps.governanca.vencimentos import vencimentos_proximos
 from apps.manutencoes.atencao import TipoAtencao, obter_atencoes_de_manutencoes
+from apps.manutencoes.casa import casa_do_servico
 from apps.portaria.models import LiberacaoPermanente
 from apps.rotinas.constants import CategoriaRotina, SITUACOES_PENDENTES, StatusExecucao
 from apps.rotinas.models import ExecucaoRotina
@@ -508,11 +509,7 @@ def _das_manutencoes(usuario, condominio, hoje):
         if atencao.tipo == TipoAtencao.PROXIMA:
             continue
         manutencao = atencao.manutencao
-        destino = (
-            reverse("demandas:detalhe", args=[manutencao.demanda_origem_id])
-            if manutencao.demanda_origem_id
-            else reverse("manutencoes:detalhe", args=[manutencao.pk])
-        )
+        destino = casa_do_servico(manutencao)["url"]
         linhas.append(
             _linha(
                 tipo="Manutenção",

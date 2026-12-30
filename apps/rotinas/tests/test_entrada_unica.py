@@ -88,14 +88,6 @@ class MenuTests(BaseDaEntradaUnica):
 class LinkInternoTests(BaseDaEntradaUnica):
     """Os links internos agora levam à lista unificada, já recortada."""
 
-    def test_botao_de_manutencoes_leva_a_lista_filtrada(self):
-        resposta = self.client.get(reverse("manutencoes:listagem"))
-
-        self.assertEqual(resposta.status_code, 200)
-        self.assertContains(
-            resposta, f"{reverse('rotinas:listagem')}?origem=manutencao"
-        )
-
     def test_atividades_do_link_interno_mostram_so_planos(self):
         self._rotina(titulo="Lavar a caixa")
         self._plano(titulo="Trocar o filtro")

@@ -64,28 +64,29 @@ class BaseDeTelas(TestCase):
 
 
 class AcessoAsTelasTests(BaseDeTelas):
-    """Sem vínculo que enxergue o módulo, a resposta é 404."""
+    """A ficha exige vínculo que enxergue o módulo; a lista antiga só redireciona."""
 
     def test_listagem_exige_login(self):
         self.client.logout()
         resposta = self.client.get(reverse("manutencoes:listagem"))
         self.assertEqual(resposta.status_code, 302)
 
-    def test_morador_recebe_404_na_listagem(self):
+    def test_morador_e_redirecionado_da_listagem(self):
+        # A lista deixou de existir: o endereço antigo devolve a porta de sempre.
         morador = criar_pessoa("morador@exemplo.test", "Morador")
         criar_vinculo(morador, self.condominio, papel=Papel.MORADOR)
         self.client.force_login(morador)
-        self.assertEqual(
-            self.client.get(reverse("manutencoes:listagem")).status_code, 404
-        )
+        resposta = self.client.get(reverse("manutencoes:listagem"))
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(resposta.url, reverse("demandas:listagem"))
 
-    def test_porteiro_recebe_404_na_listagem(self):
+    def test_porteiro_e_redirecionado_da_listagem(self):
         porteiro = criar_pessoa("porteiro@exemplo.test", "Porteiro")
         criar_vinculo(porteiro, self.condominio, papel=Papel.PORTEIRO)
         self.client.force_login(porteiro)
-        self.assertEqual(
-            self.client.get(reverse("manutencoes:listagem")).status_code, 404
-        )
+        resposta = self.client.get(reverse("manutencoes:listagem"))
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(resposta.url, reverse("demandas:listagem"))
 
     def test_detalhe_de_outro_condominio_e_404(self):
         outro = criar_condominio("Beta")
@@ -197,7 +198,12 @@ class CriacaoTests(BaseDeTelas):
 
 
 class CriacaoPorDemandaTests(BaseDeTelas):
-    """Criar manutenção a partir da demanda: sugestão, nunca gravação automática."""
+    """Criar manutenção a partir da demanda: a procedência fica gravada.
+
+    A tela que servia de porta (a lista com ``?demanda=``) deixou de existir; a
+    demanda passa a ser a casa do serviço. O que se prende aqui é que gravar não
+    altera a demanda de origem.
+    """
 
     def setUp(self):
         super().setUp()
@@ -209,32 +215,6 @@ class CriacaoPorDemandaTests(BaseDeTelas):
             prioridade=Prioridade.ALTA,
             prazo=timezone.localdate() + timedelta(days=5),
         )
-
-    def test_abrir_a_partir_da_demanda_preenche_o_formulario(self):
-        resposta = self.client.get(
-            reverse("manutencoes:listagem"), {"demanda": str(self.demanda.pk)}
-        )
-        self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(resposta.context["modal_aberto"], "criar")
-        self.assertEqual(resposta.context["demanda_origem"], self.demanda)
-        # Nada é gravado ao abrir: o formulário só chega preenchido.
-        self.assertEqual(Manutencao.objects.count(), 0)
-
-    def test_demanda_com_lugar_e_equipamento_preenche_a_manutencao(self):
-        local = criar_local(self.condominio, "Casa de máquinas")
-        equipamento = criar_equipamento(self.condominio, "Bomba", local=local)
-        demanda = criar_demanda(
-            self.condominio, self.gestao, local=local, equipamento=equipamento
-        )
-
-        resposta = self.client.get(
-            reverse("manutencoes:listagem"), {"demanda": str(demanda.pk)}
-        )
-        formulario = resposta.context["formulario_manutencao"]
-        # A manutenção nasce sabendo onde o problema está: o lugar e o que fica
-        # nele vêm junto, para ninguém refazer o trabalho que o registro fez.
-        self.assertEqual(formulario.initial["local"], local.pk)
-        self.assertEqual(formulario.initial["equipamento"], equipamento.pk)
 
     def test_confirmar_grava_com_a_procedencia(self):
         resposta = self.client.post(
@@ -254,115 +234,6 @@ class CriacaoPorDemandaTests(BaseDeTelas):
         # A demanda permanece como estava.
         self.demanda.refresh_from_db()
         self.assertEqual(self.demanda.prioridade, Prioridade.ALTA)
-
-
-class ListagemEFiltrosTests(BaseDeTelas):
-    """Filtros essenciais e "minhas manutenções"."""
-
-    def test_lista_traz_as_manutencoes_do_condominio(self):
-        self._manutencao(titulo="Uma manutenção")
-        resposta = self.client.get(reverse("manutencoes:listagem"))
-        self.assertEqual(resposta.status_code, 200)
-        titulos = [linha["titulo"] for linha in resposta.context["manutencoes"]]
-        self.assertIn("Uma manutenção", titulos)
-
-    def test_filtro_por_status(self):
-        self._manutencao(titulo="Aberta")
-        self._manutencao(titulo="Em andamento", status=StatusManutencao.EM_ANDAMENTO)
-
-        resposta = self.client.get(
-            reverse("manutencoes:listagem"), {"status": StatusManutencao.EM_ANDAMENTO}
-        )
-        titulos = [linha["titulo"] for linha in resposta.context["manutencoes"]]
-        self.assertEqual(titulos, ["Em andamento"])
-
-    def test_filtro_por_tipo_e_prioridade(self):
-        self._manutencao(titulo="Corretiva", prioridade=Prioridade.NORMAL)
-        self._manutencao(
-            titulo="Preventiva urgente",
-            tipo=TipoManutencao.PREVENTIVA,
-            prioridade=Prioridade.URGENTE,
-        )
-        resposta = self.client.get(
-            reverse("manutencoes:listagem"),
-            {"tipo": TipoManutencao.PREVENTIVA, "prioridade": Prioridade.URGENTE},
-        )
-        titulos = [linha["titulo"] for linha in resposta.context["manutencoes"]]
-        self.assertEqual(titulos, ["Preventiva urgente"])
-
-    def test_manutencao_desativada_nao_aparece_na_lista(self):
-        self._manutencao(titulo="Fora da operação", ativo=False)
-        resposta = self.client.get(reverse("manutencoes:listagem"))
-        titulos = [linha["titulo"] for linha in resposta.context["manutencoes"]]
-        self.assertNotIn("Fora da operação", titulos)
-
-    def test_operacao_nao_ve_as_manutencoes(self):
-        # O módulo saiu do perfil da operação: nem o filtro "minhas" a abre.
-        operacional = criar_pessoa("op@exemplo.test", "Operacional")
-        criar_vinculo(operacional, self.condominio, papel=Papel.OPERACIONAL)
-        self._manutencao(titulo="Minha", responsavel=operacional)
-        self._manutencao(titulo="De outro")
-
-        self.client.force_login(operacional)
-        self.assertEqual(
-            self.client.get(reverse("manutencoes:listagem"), {"minhas": "on"}).status_code,
-            404,
-        )
-
-    def test_filtro_por_local_e_equipamento(self):
-        casa = criar_local(self.condominio, "Casa de máquinas")
-        bomba = criar_equipamento(self.condominio, "Bomba de recalque", local=casa)
-        self._manutencao(titulo="No local", local=casa, equipamento=bomba)
-        self._manutencao(titulo="Sem local")
-
-        por_local = self.client.get(
-            reverse("manutencoes:listagem"), {"local": str(casa.pk)}
-        )
-        self.assertEqual(
-            [linha["titulo"] for linha in por_local.context["manutencoes"]],
-            ["No local"],
-        )
-
-        por_equipamento = self.client.get(
-            reverse("manutencoes:listagem"), {"equipamento": str(bomba.pk)}
-        )
-        self.assertEqual(
-            [linha["titulo"] for linha in por_equipamento.context["manutencoes"]],
-            ["No local"],
-        )
-
-    def test_filtro_por_fornecedor(self):
-        fornecedor = criar_fornecedor(self.condominio, "Elevadores Alfa")
-        self._manutencao(titulo="Terceirizada", fornecedor=fornecedor)
-        self._manutencao(titulo="Própria")
-
-        resposta = self.client.get(
-            reverse("manutencoes:listagem"), {"fornecedor": str(fornecedor.pk)}
-        )
-        titulos = [linha["titulo"] for linha in resposta.context["manutencoes"]]
-        self.assertEqual(titulos, ["Terceirizada"])
-
-    def test_busca_alcanca_local_e_equipamento(self):
-        casa = criar_local(self.condominio, "Subsolo técnico")
-        bomba = criar_equipamento(self.condominio, "Bomba centrífuga", local=casa)
-        self._manutencao(titulo="Sem pistas", local=casa, equipamento=bomba)
-        self._manutencao(titulo="Outra coisa")
-
-        por_local = self.client.get(
-            reverse("manutencoes:listagem"), {"busca": "Subsolo"}
-        )
-        self.assertEqual(
-            [linha["titulo"] for linha in por_local.context["manutencoes"]],
-            ["Sem pistas"],
-        )
-
-        por_equipamento = self.client.get(
-            reverse("manutencoes:listagem"), {"busca": "centrífuga"}
-        )
-        self.assertEqual(
-            [linha["titulo"] for linha in por_equipamento.context["manutencoes"]],
-            ["Sem pistas"],
-        )
 
 
 class AcoesTests(BaseDeTelas):

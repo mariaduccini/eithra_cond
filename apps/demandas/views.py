@@ -68,7 +68,7 @@ from apps.governanca.permissoes import (
     pode_ver_governanca,
 )
 from apps.manutencoes.constants import StatusConferencia, TipoManutencao
-from apps.manutencoes.models import SITUACOES_ENCERRADAS, Manutencao
+from apps.manutencoes.models import SITUACOES_ENCERRADAS
 from apps.manutencoes.permissoes import pode_criar_manutencao
 from apps.manutencoes.services import ErroDeManutencao, concluir_manutencao
 from apps.portaria.permissoes import pode_avisar_a_portaria
@@ -2341,15 +2341,6 @@ def _render_listagem(
         base_do_grupo.filter(pk__in=_demandas_com_projeto_vivo()).distinct().count()
     )
     contagem_gestao = base_do_grupo.filter(area=AreaDemanda.ADMINISTRATIVA).count()
-    contagem_avulsos = (
-        Manutencao.objects.filter(
-            condominio__in=condominios,
-            tipo=TipoManutencao.CORRETIVA,
-            demanda_origem__isnull=True,
-        )
-        .abertas()
-        .count()
-    )
 
     contexto = {
         "demandas": linhas,
@@ -2359,14 +2350,13 @@ def _render_listagem(
         "chips": _chips_da_listagem(request, condominios, filtros, chip),
         "chip": chip,
         "grupo": _grupo_da_listagem(request),
-        # As três portas ao lado dos filtros rápidos: a obra, o escritório e o
-        # serviço avulso, cada uma com o próprio contador.
+        # As duas portas ao lado dos filtros rápidos: a obra e o escritório,
+        # cada uma com o próprio contador.
         "chips_de_grupo": _chips_de_grupo(
-            request, contagem_obras, contagem_gestao, contagem_avulsos
+            request, contagem_obras, contagem_gestao
         ),
         "contagem_obras": contagem_obras,
         "contagem_gestao": contagem_gestao,
-        "contagem_avulsos": contagem_avulsos,
         "pagina_demandas": pagina_demandas,
         "filtros": filtros,
         "filtros_ativos": tem_filtros(filtros),
@@ -3053,17 +3043,14 @@ def _abas_da_listagem(request, condominios, filtros):
     ]
 
 
-def _chips_de_grupo(request, contagem_obras, contagem_gestao, contagem_avulsos):
-    """As três portas que não são o dia a dia da lista.
+def _chips_de_grupo(request, contagem_obras, contagem_gestao):
+    """As duas portas que não são o dia a dia da lista.
 
-    A lista mostra demanda; a obra, o escritório e o serviço avulso têm porta e
-    contador próprios. Os dois primeiros filtram a mesma base por ``grupo``; o
-    terceiro sai da lista de demandas e abre a lista de manutenções no recorte
-    das corretivas que não vieram de demanda. O chip ativo, clicado de novo,
+    A lista mostra demanda; a obra e o escritório têm porta e contador próprios.
+    As duas filtram a mesma base por ``grupo``; o chip ativo, clicado de novo,
     limpa o recorte.
     """
     grupo = _grupo_da_listagem(request)
-    avulsos = reverse("manutencoes:listagem") + "?tipo=corretiva&sem_demanda=1"
     return [
         {
             "titulo": "De obras",
@@ -3090,14 +3077,6 @@ def _chips_de_grupo(request, contagem_obras, contagem_gestao, contagem_avulsos):
                 chip=None,
                 page=None,
             ),
-        },
-        {
-            "titulo": "Serviços avulsos",
-            "icone": "bx-wrench",
-            "tom": "muted",
-            "total": contagem_avulsos,
-            "ativo": False,
-            "url": avulsos,
         },
     ]
 
@@ -3781,6 +3760,8 @@ def _mais_acoes_da_demanda(demanda, usuario, permitidos, manutencao):
 
     # Criar manutenção não é o caminho universal da demanda: aparece aqui quando
     # o fluxo a sustenta — pessoa autorizada e nenhuma manutenção já em curso.
+    # O serviço mora dentro da demanda, então a ação leva à própria demanda, que
+    # já lista os serviços dela; não há mais uma lista de manutenções soltas.
     if (
         not demanda.esta_encerrada
         and manutencao is None
@@ -3790,7 +3771,7 @@ def _mais_acoes_da_demanda(demanda, usuario, permitidos, manutencao):
             {
                 "label": "Criar manutenção",
                 "icon": "bx-wrench",
-                "url": f"{reverse('manutencoes:listagem')}?demanda={demanda.pk}",
+                "url": destino,
             }
         )
 

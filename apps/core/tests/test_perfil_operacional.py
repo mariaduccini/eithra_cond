@@ -187,9 +187,7 @@ class DemandasDoOperacionalTests(BaseDoPerfilOperacional):
         self.assertEqual(resposta.status_code, 200)
         # Sem editar, sem gerar manutenção, compra ou comunicado, sem concluir.
         self.assertNotIn("abrir=editar", conteudo)
-        self.assertNotIn(
-            f"{reverse('manutencoes:listagem')}?demanda={demanda.pk}", conteudo
-        )
+        self.assertNotIn("Criar manutenção", conteudo)
         self.assertNotIn(
             f"{reverse('compras:listagem')}?abrir=manual&demanda={demanda.pk}", conteudo
         )
@@ -231,7 +229,7 @@ class ModulosForaDoPerfilTests(BaseDoPerfilOperacional):
         self.client.force_login(self.operador)
         for nome in (
             "rotinas:listagem",
-            "manutencoes:listagem",
+            "manutencoes:planos",
             "comunicacao:listagem",
             "estoque:itens",
         ):
@@ -263,13 +261,13 @@ class OutrosPapeisTests(BaseDoPerfilOperacional):
             self.client.get(reverse("rotinas:listagem")).status_code, 200
         )
         self.assertEqual(
-            self.client.get(reverse("manutencoes:listagem")).status_code, 200
+            self.client.get(reverse("manutencoes:planos")).status_code, 200
         )
 
     def test_sindica_continua_com_os_modulos_de_gestao(self):
         self.client.force_login(self.sindica)
         self.assertEqual(
-            self.client.get(reverse("manutencoes:listagem")).status_code, 200
+            self.client.get(reverse("manutencoes:planos")).status_code, 200
         )
         self.assertEqual(
             self.client.get(reverse("comunicacao:listagem")).status_code, 200

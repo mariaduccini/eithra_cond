@@ -31,6 +31,7 @@ from apps.core import memoria
 from apps.core.pergunte import MESES, _competencia, _dec, _dias, _moeda, _nome, _texto
 from apps.demandas.constants import StatusDemanda
 from apps.governanca.models import ContratoFornecedor, DocumentoOperacional, Garantia, ItemAta
+from apps.manutencoes.casa import casa_do_servico
 from apps.manutencoes.models import Manutencao
 
 ZERO = Decimal("0.00")
@@ -358,7 +359,7 @@ def manutencoes(condominio, *, texto="", equipamento="", local="") -> dict:
                     f"{_nome(manutencao.fornecedor) or 'sem fornecedor'} · "
                     f"{_moeda(custo) if custo is not None else 'sem custo'}"
                 ),
-                "url": reverse("manutencoes:detalhe", kwargs={"pk": manutencao.pk}),
+                "url": casa_do_servico(manutencao)["url"],
             }
         )
     return _resultado(

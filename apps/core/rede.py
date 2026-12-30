@@ -71,6 +71,7 @@ def _montar(condominio) -> dict:
     from apps.estoque.models import ItemEstoque, MovimentacaoEstoque
     from apps.governanca.models import (ContratoEquipamento, ContratoFornecedor, ContratoLocal,
                                         DocumentoOperacional, ProjetoDemanda)
+    from apps.manutencoes.casa import casa_do_servico
     from apps.manutencoes.models import Manutencao, PlanoPreventivo
     from apps.cadastros.models import Dependencia
     from apps.cadastros.niveis import andar_do_nome
@@ -126,7 +127,7 @@ def _montar(condominio) -> dict:
         data = (m.data_conclusao or m.criado_em).date() if (m.data_conclusao or m.criado_em) else None
         if not aberta and data and data < recente - timedelta(days=JANELA_RECENTE):
             continue
-        k = g.no("servico", m.pk, m.titulo, aberto=aberta, url=_url("manutencoes:detalhe", m.pk))
+        k = g.no("servico", m.pk, m.titulo, aberto=aberta, url=casa_do_servico(m)["url"])
         alvo = f"equipamento:{m.equipamento_id}" if m.equipamento_id else locais.get(m.local_id)
         g.liga(k, alvo, "serviço em", reforco(data))
         f = forn(m.fornecedor)
@@ -278,6 +279,7 @@ def procurar(condominio, texto: str) -> list[dict]:
 def achados(condominio, no_id: str) -> list[dict]:
     """Achados por regra, sem IA, para o painel do nó."""
     from apps.demandas.models import Demanda
+    from apps.manutencoes.casa import casa_do_servico
     from apps.manutencoes.models import Manutencao, PlanoPreventivo
 
     tipo, _, pk = no_id.partition(":")
@@ -305,7 +307,7 @@ def achados(condominio, no_id: str) -> list[dict]:
         m = Manutencao.objects.filter(pk=pk).first()
         if m and m.status not in ("concluida", "cancelada") and m.atualizado_em.date() < hoje - timedelta(days=15):
             saida.append({"texto": "Parado há mais de 15 dias", "acao": "Abrir serviço",
-                          "url": _url("manutencoes:detalhe", m.pk)})
+                          "url": casa_do_servico(m)["url"]})
     return saida
 
 

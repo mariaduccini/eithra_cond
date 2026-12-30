@@ -11,8 +11,6 @@ from apps.condominios.constants import Papel
 from apps.demandas.constants import OrigemDemanda
 from apps.demandas.models import Demanda
 from apps.demandas.services import criar_demanda
-from apps.manutencoes.constants import TipoManutencao
-from apps.manutencoes.models import Manutencao
 from apps.portaria.constants import HORA_DE_ABERTURA, TipoAcessoPortaria
 from apps.portaria.forms import AutorizacaoPortariaForm, ChegadaNaoPrevistaForm
 from apps.portaria.models import AcessoPortaria, AutorizacaoPortaria
@@ -2249,36 +2247,32 @@ class PortariaVisitaDePrestadorTests(TestCase):
         mensagem = " ".join(str(m) for m in resposta.context["messages"])
         self.assertIn("horário não informado", mensagem)
 
-    # --- decisão 5: a manutenção é oferecida, nunca automática -------------
+    # --- decisão 5: a demanda é oferecida, nunca automática ---------------
 
-    def test_a_sindica_recebe_o_botao_de_manutencao(self):
-        """§ decisão 5: quem pode registrar manutenção vê o botão preenchido."""
+    def test_a_sindica_recebe_o_botao_de_demanda(self):
+        """§ decisão 5: quem pode registrar demanda vê o botão preenchido."""
         self._virar_sindica()
 
         resposta = self._entender(self.RELATO)
 
-        self.assertContains(
-            resposta, "Registrar manutenção corretiva no Elevador social"
-        )
+        self.assertContains(resposta, "Registrar demanda")
         self.assertContains(resposta, reverse("portaria:registrar_manutencao"))
 
-    def test_o_porteiro_nao_recebe_o_botao_de_manutencao(self):
+    def test_o_porteiro_nao_recebe_o_botao_de_demanda(self):
         """Sem permissão, o botão não promete um clique que terminaria em erro."""
         resposta = self._entender(self.RELATO)
 
-        self.assertNotContains(
-            resposta, "Registrar manutenção corretiva no Elevador social"
-        )
+        self.assertNotContains(resposta, "Registrar demanda")
 
-    def test_o_botao_nao_cria_manutencao_sozinho(self):
-        """§ decisão 5: ler a fala não cria manutenção — só a portaria cria."""
+    def test_o_botao_nao_cria_nada_sozinho(self):
+        """§ decisão 5: ler a fala não cria demanda — só a portaria cria."""
         self._virar_sindica()
 
         self._entender(self.RELATO)
 
-        self.assertEqual(Manutencao.objects.count(), 0)
+        self.assertEqual(Demanda.objects.count(), 0)
 
-    def test_confirmar_o_botao_cria_a_manutencao_corretiva(self):
+    def test_confirmar_o_botao_cria_a_demanda(self):
         self._virar_sindica()
 
         resposta = self.client.post(
@@ -2287,9 +2281,9 @@ class PortariaVisitaDePrestadorTests(TestCase):
         )
 
         self.assertEqual(resposta.status_code, 302)
-        manutencao = Manutencao.objects.get()
-        self.assertEqual(manutencao.equipamento_id, self.elevador.pk)
-        self.assertEqual(manutencao.tipo, TipoManutencao.CORRETIVA)
+        demanda = Demanda.objects.get()
+        self.assertEqual(demanda.equipamento_id, self.elevador.pk)
+        self.assertEqual(demanda.origem, OrigemDemanda.PORTARIA)
 
     def test_liga_a_demanda_aberta_do_mesmo_equipamento(self):
         """§ decisão 5: demanda aberta do mesmo equipamento vira um link."""

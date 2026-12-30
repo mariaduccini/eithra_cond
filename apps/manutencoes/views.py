@@ -58,6 +58,7 @@ from apps.portaria.services import sugestao_de_aviso
 
 from . import interpretacao
 from .atencao import _atencao_da_manutencao, _dias_de_antecedencia
+from .casa import casa_do_servico
 from .garantia_reincidencia import (
     cobertura_do_servico,
     pks_reincidentes,
@@ -269,9 +270,25 @@ def _frase_do_passo_vencido(manutencao) -> str:
 
 @login_required
 def listagem(request):
-    """As manutenções dos condomínios que esta pessoa pode acompanhar."""
-    condominios = _condominios_para_ver(request)
-    return _render_listagem(request, condominios)
+    """A lista de manutenções deixou de existir: cada serviço abre na sua casa.
+
+    ``?demanda=`` leva à demanda de origem; ``?plano=`` abre a tela de planos
+    com o plano em edição; qualquer outro caso volta para as demandas. Não há
+    mais um endereço que mostre serviços soltos.
+    """
+    demanda_pk = request.GET.get("demanda")
+    if demanda_pk:
+        demanda = get_object_or_404(Demanda, pk=demanda_pk)
+        return redirect("demandas:detalhe", pk=demanda.pk)
+
+    plano_pk = request.GET.get("plano")
+    if plano_pk:
+        plano = get_object_or_404(PlanoPreventivo, pk=plano_pk)
+        return redirect(
+            f"{reverse('manutencoes:planos')}?abrir=editar&item={plano.pk}"
+        )
+
+    return redirect("demandas:listagem")
 
 
 @login_required
@@ -1742,6 +1759,9 @@ def _render_detalhe(
 
     contexto = {
         "manutencao": detalhe,
+        # Onde este serviço mora: a demanda, a atividade programada, o plano ou
+        # a própria ficha (avulso). O topo usa o rótulo e a URL de volta.
+        "casa": casa_do_servico(manutencao),
         "topo_avisar": topo.get("avisar"),
         # Os orçamentos desta vez só existem na ocorrência de um plano: a
         # proposta responde à vez, não ao plano. Sem plano, a seção não aparece.

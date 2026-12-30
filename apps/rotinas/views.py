@@ -2526,7 +2526,7 @@ def _acoes_do_plano(plano, usuario) -> list[dict]:
         {
             "label": "Ver ocorrências",
             "icon": "bx-history",
-            "url": f"{reverse('manutencoes:listagem')}?plano={plano.pk}",
+            "url": f"{reverse('manutencoes:planos')}?abrir=editar&item={plano.pk}",
             "post": False,
         }
     )

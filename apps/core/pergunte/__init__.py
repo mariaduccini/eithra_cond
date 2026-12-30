@@ -43,6 +43,7 @@ from apps.demandas.constants import StatusDemanda
 from apps.demandas.models import Demanda
 from apps.governanca.models import ItemAta
 from apps.governanca.vencimentos import vencimentos_proximos
+from apps.manutencoes.casa import casa_do_servico
 from apps.manutencoes.constants import StatusManutencao
 from apps.manutencoes.models import Manutencao
 from apps.rotinas.constants import StatusExecucao
@@ -353,7 +354,7 @@ def situacao_de(condominio, parametros) -> dict:
     fontes += [
         {
             "texto": f"Manutenção: {manutencao.titulo}",
-            "url": reverse("manutencoes:detalhe", kwargs={"pk": manutencao.pk}),
+            "url": casa_do_servico(manutencao)["url"],
         }
         for manutencao in manutencoes
     ]
@@ -614,7 +615,7 @@ def _ultimas_manutencoes(condominio, termo):
                 f"manutenção «{manutencao.titulo}»",
                 {
                     "texto": f"Manutenção: {manutencao.titulo}",
-                    "url": reverse("manutencoes:detalhe", kwargs={"pk": manutencao.pk}),
+                    "url": casa_do_servico(manutencao)["url"],
                 },
             )
         )

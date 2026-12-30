@@ -422,9 +422,9 @@
                 </form>
               {% endif %}
               {% if proposta.manutencao.disponivel %}
-                {% comment %}A visita de prestador para conserto abre a
-                manutenção corretiva — mas nada nasce sozinho: é a portaria
-                que registra, num toque (§ decisão 5).{% endcomment %}
+                {% comment %}A visita de prestador para conserto abre uma
+                demanda — mas nada nasce sozinho: é a portaria que registra,
+                num toque (§ decisão 5). O serviço nasce dentro da demanda.{% endcomment %}
                 <form method="post" action="{% url 'portaria:registrar_manutencao' %}">
                   {% csrf_token %}
                   {% if condominio_atual %}

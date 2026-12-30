@@ -1120,6 +1120,7 @@ def _trocas_do_equipamento(equipamento) -> list:
     A troca é um serviço concluído com o título "Troca: ...". A tela mostra a
     data e a primeira linha da descrição — o resumo da peça que saiu.
     """
+    from apps.manutencoes.casa import casa_do_servico
     from apps.manutencoes.models import Manutencao
 
     registros = (
@@ -1139,7 +1140,7 @@ def _trocas_do_equipamento(equipamento) -> list:
                 "fornecedor": str(manutencao.fornecedor)
                 if manutencao.fornecedor_id
                 else "",
-                "url": reverse("manutencoes:detalhe", args=[manutencao.pk]),
+                "url": casa_do_servico(manutencao)["url"],
             }
         )
     return trocas

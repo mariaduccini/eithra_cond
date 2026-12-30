@@ -26,6 +26,7 @@ from django.utils import timezone
 from apps.demandas.constants import TipoProblema
 from apps.demandas.models import Demanda
 from apps.governanca.consultas import vigencia_dos_vinculos
+from apps.manutencoes.casa import casa_do_servico
 from apps.manutencoes.models import EvidenciaManutencao
 
 # A janela em que duas ocorrências da mesma natureza contam como repetição. É a
@@ -133,7 +134,7 @@ def _manutencao_aberta_em_linha(manutencao) -> dict:
         "detalhe": manutencao.get_status_display(),
         "quando": _momento_por_extenso(manutencao.criado_em),
         "tom": "info",
-        "url": reverse("manutencoes:detalhe", args=[manutencao.pk]),
+        "url": casa_do_servico(manutencao)["url"],
     }
 
 
@@ -147,7 +148,7 @@ def _manutencao_em_linha(manutencao) -> dict:
             manutencao.data_conclusao or manutencao.data_execucao or manutencao.criado_em
         ),
         "fornecedor": str(manutencao.fornecedor) if manutencao.fornecedor_id else "",
-        "url": reverse("manutencoes:detalhe", args=[manutencao.pk]),
+        "url": casa_do_servico(manutencao)["url"],
     }
 
 
@@ -174,7 +175,7 @@ def _evidencia_em_linha(evidencia) -> dict:
         "tipo": evidencia.get_tipo_midia_display(),
         "contexto": evidencia.get_contexto_display(),
         "quando": _momento_por_extenso(evidencia.capturada_em or evidencia.enviada_em),
-        "url": reverse("manutencoes:detalhe", args=[evidencia.manutencao_id]),
+        "url": casa_do_servico(evidencia.manutencao)["url"],
     }
 
 

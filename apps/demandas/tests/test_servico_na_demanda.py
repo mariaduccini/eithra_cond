@@ -2,9 +2,9 @@
 
 Estes testes prendem o fluxo novo. A manutenção saiu do menu — o serviço mora
 dentro da demanda que o pediu —, e a lista de demandas mostra só o que é
-demanda, com as três portas ao lado: a obra, o escritório e o serviço avulso.
-Concluir a demanda conclui o serviço corretivo que ela abriu; a única coisa que
-trava é a conferência devida e ainda não aprovada. Nenhum teste fala com a rede.
+demanda, com as duas portas ao lado: a obra e o escritório. Concluir a demanda
+conclui o serviço corretivo que ela abriu; a única coisa que trava é a
+conferência devida e ainda não aprovada. Nenhum teste fala com a rede.
 """
 from types import SimpleNamespace
 
@@ -143,7 +143,7 @@ class UmConcluirSoTests(BaseDoServico):
 
 
 class ListaSoComDemandaTests(BaseDoServico):
-    """A lista mostra demanda; a obra, o escritório e o avulso ficam nas portas."""
+    """A lista mostra demanda; a obra e o escritório ficam nas portas."""
 
     def test_demanda_de_obra_sai_da_lista_padrao_e_entra_em_obras(self):
         projeto = Projeto.objects.create(
@@ -174,16 +174,9 @@ class ListaSoComDemandaTests(BaseDoServico):
         self.assertContains(gestao, "Cobrança do bloco B")
         self.assertNotContains(gestao, "Trocar lâmpada do corredor")
 
-    def test_contagem_avulsos_conta_corretiva_sem_demanda(self):
-        self._servico(demanda=None, titulo="Reparo avulso")
-
-        resposta = self._abrir_lista()
-
-        self.assertEqual(resposta.context["contagem_avulsos"], 1)
-
 
 class RotaDaManutencaoTests(BaseDoServico):
-    """A lista de manutenções continua alcançável pelo endereço."""
+    """A ficha do serviço continua alcançável pelo endereço."""
 
     def test_o_detalhe_da_manutencao_abre_para_a_sindica(self):
         servico = self._servico()

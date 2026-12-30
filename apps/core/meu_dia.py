@@ -21,6 +21,7 @@ from apps.condominios.constants import Papel
 from apps.condominios.models import AcessoUsuarioCondominio
 from apps.demandas.models import Demanda
 from apps.demandas.permissoes import condominios_para_ver as demandas_que_vejo
+from apps.manutencoes.casa import casa_do_servico
 from apps.manutencoes.models import Manutencao
 from apps.manutencoes.permissoes import condominios_para_ver as manutencoes_que_vejo
 from apps.rotinas.constants import CategoriaRotina
@@ -279,7 +280,7 @@ def _das_manutencoes(usuario, condominio, hoje) -> list[ItemDoMeuDia]:
     manutencoes = (
         Manutencao.objects.do_condominio(condominio)
         .minhas(usuario)
-        .select_related("local")
+        .select_related("local", "demanda_origem", "plano_preventivo")
     )
     itens = []
     for manutencao in manutencoes:
@@ -290,7 +291,7 @@ def _das_manutencoes(usuario, condominio, hoje) -> list[ItemDoMeuDia]:
                 manutencao.local.nome if manutencao.local_id else "",
                 manutencao.proximo_passo_ate or hoje,
                 hoje,
-                reverse("manutencoes:detalhe", args=[manutencao.pk]),
+                casa_do_servico(manutencao)["url"],
             )
         )
     return itens

@@ -1479,41 +1479,47 @@ def confirmar_relato(request):
 @login_required
 @require_POST
 def registrar_manutencao_do_relato(request):
-    """A manutenção corretiva que a portaria ofereceu — e só quando ela quer.
+    """A demanda que a portaria presenciou — e só quando ela quer.
 
     É a segunda decisão da mesma fala: a leitura já diz o equipamento e o
-    motivo, mas a manutenção não nasce sozinha. O relato é reinterpretado aqui,
-    o equipamento tem de ser do condomínio e quem toca tem de poder registrar
-    manutenção nele — as mesmas travas de sempre (§ decisão 5).
+    motivo, mas nada nasce sozinho. A visita de prestador para conserto abre
+    uma demanda, e não um serviço solto: o serviço nasce dentro da demanda, que
+    é a casa dele. O relato é reinterpretado aqui e usa as mesmas travas de
+    quem registra demanda pela Portaria (§ decisão 5).
     """
     condominio = _condominio_para_operar(request)
     relato = _relato_do_pedido(request)
     intencao = interpretacao.interpretar(relato, condominio=condominio)
 
     oferta = _oferta_de_manutencao(intencao, relato, condominio)
-    if oferta is None or not _pode_registrar_manutencao(request.user, condominio):
-        messages.error(request, "Esta fala não sustenta uma manutenção corretiva.")
+    if oferta is None or not _pode_registrar_demanda(request.user, condominio):
+        messages.error(request, "Esta fala não sustenta uma demanda.")
         return redirect(_destino("portaria:painel", condominio))
 
-    from apps.manutencoes.services import ErroDeManutencao, criar_manutencao
+    from apps.demandas.constants import OrigemDemanda
+    from apps.demandas.services import ErroDeDemanda, criar_demanda
 
+    equipamento = oferta["equipamento"]
+    prioridade = (request.POST.get("prioridade") or "").strip()
     try:
-        manutencao = criar_manutencao(
+        criar_demanda(
             condominio=condominio,
             criado_por=request.user,
             titulo=oferta["titulo"],
-            tipo=oferta["tipo"],
-            descricao_problema=oferta["descricao"],
-            equipamento=oferta["equipamento"],
-            fornecedor=oferta["fornecedor"],
-            data_prevista=oferta["data_prevista"],
+            descricao=oferta["descricao"],
+            origem=OrigemDemanda.PORTARIA,
+            prioridade=(
+                prioridade if prioridade in PRIORIDADES_DA_OCORRENCIA else "normal"
+            ),
+            local=getattr(equipamento, "local", None),
+            equipamento=equipamento,
         )
-    except ErroDeManutencao as erro:
+    except ErroDeDemanda as erro:
         messages.error(request, str(erro))
         return redirect(_destino("portaria:painel", condominio))
 
-    messages.success(request, "Manutenção corretiva registrada.")
-    return redirect("manutencoes:detalhe", pk=manutencao.pk)
+    messages.success(request, "Demanda registrada.")
+    return redirect(_destino("portaria:painel", condominio))
 
 
 @login_required
@@ -1711,7 +1717,7 @@ def _proposta(intencao, relato, *, condominio=None, usuario=None) -> dict:
     if oferta is not None:
         proposta["manutencao"] = {
             "rotulo": oferta["rotulo"],
-            "disponivel": _pode_registrar_manutencao(usuario, condominio),
+            "disponivel": _pode_registrar_demanda(usuario, condominio),
         }
         demanda = _demanda_aberta_do_equipamento(oferta["equipamento"], condominio)
         if demanda is not None:
@@ -1772,7 +1778,7 @@ def _oferta_de_manutencao(intencao, relato, condominio):
         "equipamento": equipamento,
         "fornecedor": fornecedor,
         "data_prevista": data_prevista,
-        "rotulo": f"Registrar manutenção corretiva no {equipamento.nome}",
+        "rotulo": "Registrar demanda",
     }
 
 
@@ -1825,17 +1831,17 @@ def _oferta_de_ocorrencia_regimento(relato, condominio, *, agora=None):
     return None
 
 
-def _pode_registrar_manutencao(usuario, condominio) -> bool:
-    """Se quem está na portaria pode registrar manutenção neste condomínio.
+def _pode_registrar_demanda(usuario, condominio) -> bool:
+    """Se quem está na portaria pode registrar demanda neste condomínio.
 
-    O porteiro puro não pode: a Portaria oferece o botão a quem de fato tem a
-    permissão, em vez de prometer um clique que terminaria em erro.
+    O porteiro puro não pode: a Portaria oferece o botão a quem de fato registra
+    demanda, em vez de prometer um clique que terminaria em erro.
     """
     if usuario is None or condominio is None:
         return False
-    from apps.manutencoes.permissoes import pode_criar_manutencao
+    from apps.demandas.permissoes import pode_criar_demanda
 
-    return pode_criar_manutencao(usuario, condominio)
+    return pode_criar_demanda(usuario, condominio)
 
 
 def _demanda_aberta_do_equipamento(equipamento, condominio):
