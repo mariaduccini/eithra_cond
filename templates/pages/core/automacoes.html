@@ -1,0 +1,75 @@
+{% extends "layouts/app.html" %}
+
+{% comment %}
+  Prédio › Automações: o sistema está rodando?
+
+  Uma linha por tarefa agendada. A tela não calcula nada — recebe do contexto o
+  resumo já lido por ``apps.core.automacoes`` e apenas apresenta: o nome, a
+  última execução em linguagem humana, o resultado, os itens processados e a
+  frequência esperada. Quando a tarefa está atrasada ou a última execução
+  falhou, a linha fica vermelha com a mensagem. Tarefa ainda não ligada
+  (``ativo=False``) aparece marcada como desativada.
+{% endcomment %}
+
+{% block title %}Automações · Eithra{% endblock %}
+
+{% block content %}
+  <header class="eithra-pagina-topo">
+    <div class="eithra-pagina-topo-texto">
+      <span class="eithra-eyebrow">Prédio</span>
+      <h1 class="eithra-pagina-titulo">Automações</h1>
+      <p class="eithra-pagina-sub">As tarefas que rodam sozinhas e quando rodaram por último.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% include "pages/cadastros/_seletor_condominio.html" %}
+      <a class="btn btn-label-secondary" href="{% url 'core:predio' %}{% if condominio_atual %}?condominio={{ condominio_atual.pk }}{% endif %}">
+        <i class="bx bx-arrow-back me-1" aria-hidden="true"></i>Abrir o prédio
+      </a>
+    </div>
+  </header>
+
+  {% if automacoes %}
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead>
+          <tr>
+            <th scope="col">Tarefa</th>
+            <th scope="col">Última execução</th>
+            <th scope="col">Resultado</th>
+            <th scope="col" class="text-end">Itens</th>
+            <th scope="col">Frequência</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in automacoes %}
+            <tr{% if item.atrasada or item.falhou %} class="text-danger"{% endif %}>
+              <td>
+                <span class="fw-semibold">{{ item.rotulo }}</span>
+                {% if not item.ativo %}
+                  <span class="badge bg-label-secondary ms-1">desativada</span>
+                {% endif %}
+                {% if item.nota %}
+                  <span class="d-block text-body-secondary small">{{ item.nota }}</span>
+                {% endif %}
+              </td>
+              <td>{{ item.ha_quanto }}</td>
+              <td>
+                {% if item.falhou %}
+                  Falhou — {{ item.mensagem }}
+                {% elif item.ultima %}
+                  Concluiu com sucesso
+                {% else %}
+                  <span class="text-body-secondary">Nunca rodou</span>
+                {% endif %}
+              </td>
+              <td class="text-end">{{ item.itens_processados }}</td>
+              <td>{{ item.frequencia }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    {% include "components/state.html" with state_icon="bx-time" state_title="Nenhuma tarefa agendada" state_message="Quando houver automações, elas aparecem aqui." %}
+  {% endif %}
+{% endblock %}

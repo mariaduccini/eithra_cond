@@ -15,6 +15,7 @@ outra.
 from django.core.management.base import BaseCommand
 
 from apps.core.automacao import ErroDeAutomacao
+from apps.core.automacoes import registrar_execucao
 from apps.manutencoes.services import gerar_preventivas_pendentes
 from apps.rotinas.models import RotinaRecorrente
 from apps.rotinas.services import gerar_proxima_execucao
@@ -27,24 +28,27 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args, **opcoes):
-        self._gerar_preventivas()
-        self._gerar_rotinas()
+        with registrar_execucao("gerar_programadas") as situacao:
+            ocorrencias = self._gerar_preventivas()
+            rotinas = self._gerar_rotinas()
+            situacao.itens = ocorrencias + rotinas
 
-    def _gerar_preventivas(self) -> None:
+    def _gerar_preventivas(self) -> int:
         try:
             resumo = gerar_preventivas_pendentes()
         except ErroDeAutomacao as erro:
             # Não há quem assine: as preventivas ficam para a próxima rodada, e
             # a falha não impede as rotinas.
             self.stderr.write(f"Preventivas: não geradas — {erro}")
-            return
+            return 0
         self.stdout.write(
             "Preventivas: "
             f"{resumo.ocorrencias_geradas} ocorrência(s) em "
             f"{resumo.planos_processados} plano(s)."
         )
+        return resumo.ocorrencias_geradas
 
-    def _gerar_rotinas(self) -> None:
+    def _gerar_rotinas(self) -> int:
         verificadas = 0
         for rotina in RotinaRecorrente.objects.filter(ativo=True):
             gerar_proxima_execucao(rotina)
@@ -52,3 +56,4 @@ class Command(BaseCommand):
         self.stdout.write(
             f"Rotinas: {verificadas} rotina(s) ativa(s) conferida(s)."
         )
+        return verificadas

@@ -521,23 +521,27 @@ class ManutencaoQuerySet(models.QuerySet):
 
     def atrasadas(self, hoje=None):
         """A data prevista passou e a manutenção continua em aberto."""
-        return self.abertas().filter(data_prevista__lt=hoje or timezone.localdate())
+        return self.abertas().filter(
+            proximo_passo_ate__lt=hoje or timezone.localdate()
+        )
 
     def previstas_para_hoje(self, hoje=None):
         """Previstas para hoje e ainda em aberto."""
-        return self.abertas().filter(data_prevista=(hoje or timezone.localdate()))
+        return self.abertas().filter(
+            proximo_passo_ate=(hoje or timezone.localdate())
+        )
 
     def proximas(self, hoje=None, dias=7):
         """Previstas para os próximos dias, sem contar hoje nem as atrasadas."""
         referencia = hoje or timezone.localdate()
         return self.abertas().filter(
-            data_prevista__gt=referencia,
-            data_prevista__lte=referencia + timedelta(days=dias),
+            proximo_passo_ate__gt=referencia,
+            proximo_passo_ate__lte=referencia + timedelta(days=dias),
         )
 
     def sem_previsao(self):
         """Abertas que ainda não têm data prevista."""
-        return self.abertas().filter(data_prevista__isnull=True)
+        return self.abertas().filter(proximo_passo_ate__isnull=True)
 
     def urgentes(self):
         """Prioridade urgente, ainda em aberto."""
@@ -585,7 +589,7 @@ class ManutencaoQuerySet(models.QuerySet):
                 output_field=models.IntegerField(),
             ),
             _atrasada=models.Case(
-                models.When(data_prevista__lt=hoje, then=0),
+                models.When(proximo_passo_ate__lt=hoje, then=0),
                 default=1,
                 output_field=models.IntegerField(),
             ),
@@ -594,7 +598,7 @@ class ManutencaoQuerySet(models.QuerySet):
             "_urgente",
             "_atrasada",
             "_peso",
-            models.F("data_prevista").asc(nulls_last=True),
+            models.F("proximo_passo_ate").asc(nulls_last=True),
             "-criado_em",
         )
 
@@ -744,6 +748,20 @@ class Manutencao(models.Model):
         null=True,
         blank=True,
         help_text="Quando o serviço está planejado para acontecer.",
+    )
+    proximo_passo = models.CharField(
+        "Próximo passo",
+        max_length=40,
+        blank=True,
+        help_text="O que o serviço espera agora: retirada, orçamento, aprovação, "
+        "peça, entrega. É o nome da espera, não a situação.",
+    )
+    proximo_passo_ate = models.DateField(
+        "Próximo passo até",
+        null=True,
+        blank=True,
+        help_text="Até quando o próximo passo deve acontecer. É esta data que "
+        "diz se o serviço está atrasado — não a data prevista isolada.",
     )
     data_inicio = models.DateTimeField("Iniciada em", null=True, blank=True)
     data_conclusao = models.DateTimeField("Concluída em", null=True, blank=True)

@@ -216,6 +216,7 @@ class MaisDetalhesERevisaoTests(BaseDaListagemObjetiva):
             "responsavel",
             "equipamento",
             "fornecedor",
+            "proximo_passo",
             "data_prevista",
             "custo_previsto",
         ):

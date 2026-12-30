@@ -367,13 +367,30 @@ class DemandaForm(forms.Form):
         "\"Morador\".",
     )
     prazo = forms.DateField(
-        label="Prazo",
+        label="Até quando",
         required=False,
         input_formats=["%Y-%m-%d", "%d/%m/%Y"],
         widget=forms.DateInput(
             attrs={"class": "form-control", "type": "date"},
             format="%Y-%m-%d",
         ),
+        help_text="A data do próximo passo. É ela que diz se a demanda está "
+        "atrasada — não um prazo único de solução.",
+    )
+    proximo_passo = forms.CharField(
+        label="Esperando",
+        max_length=40,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "id": "id_demanda_proximo_passo",
+                "placeholder": "Retirada, orçamento, peça…",
+                "autocomplete": "off",
+            }
+        ),
+        help_text="O que a demanda espera agora. É o nome da espera, não a "
+        "situação.",
     )
     local = forms.ModelChoiceField(
         label="Local",
@@ -1123,6 +1140,35 @@ class AcompanhamentoDaDemandaForm(forms.Form):
         help_text="A data prometida por quem está sendo aguardado. Não é o prazo "
         "da demanda e vencê-la não muda a situação.",
     )
+    # O próximo passo e a data dele andam em par: o nome da espera e até quando
+    # ela vale. É a mesma data do campo "prazo" da edição — uma data só, dois
+    # nomes —, e é ela que diz se a demanda está atrasada.
+    proximo_passo = forms.CharField(
+        label="Esperando",
+        max_length=40,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "id": "id_acompanhamento_proximo_passo",
+                "placeholder": "Retirada, orçamento, peça…",
+                "autocomplete": "off",
+            }
+        ),
+    )
+    proximo_passo_ate = forms.DateField(
+        label="Até quando",
+        required=False,
+        input_formats=["%Y-%m-%d", "%d/%m/%Y"],
+        widget=forms.DateInput(
+            attrs={
+                "class": "form-control",
+                "id": "id_acompanhamento_proximo_passo_ate",
+                "type": "date",
+            },
+            format="%Y-%m-%d",
+        ),
+    )
     impedimento = forms.CharField(
         label="Impedimento",
         max_length=200,
@@ -1169,6 +1215,8 @@ class AcompanhamentoDaDemandaForm(forms.Form):
             "proxima_acao": demanda.proxima_acao,
             "prazo_proxima_acao": demanda.prazo_proxima_acao,
             "previsao": demanda.previsao,
+            "proximo_passo": demanda.proximo_passo,
+            "proximo_passo_ate": demanda.proximo_passo_ate,
             "impedimento": demanda.impedimento,
             "responsavel_acompanhamento": demanda.responsavel_acompanhamento_id,
         }
@@ -1179,8 +1227,17 @@ class AcompanhamentoDaDemandaForm(forms.Form):
         Devolve o conjunto inteiro, e não só o que mudou: quem decidiu limpar um
         campo precisa que a limpeza chegue ao domínio, que é quem sabe comparar
         com o que havia e registrar apenas a diferença.
+
+        O próximo passo e a data dele só entram quando a tela os perguntou: quem
+        não fala do passo não o apaga.
         """
-        return {campo: self.cleaned_data.get(campo) for campo in CAMPOS_DO_ACOMPANHAMENTO}
+        mudancas = {
+            campo: self.cleaned_data.get(campo) for campo in CAMPOS_DO_ACOMPANHAMENTO
+        }
+        for campo in ("proximo_passo", "proximo_passo_ate"):
+            if campo in self.data:
+                mudancas[campo] = self.cleaned_data.get(campo)
+        return mudancas
 
 
 class _VariosArquivosInput(forms.FileInput):

@@ -332,7 +332,7 @@ def _acoes_de_manutencoes(escopo, hoje) -> list[AcaoDaSupervisao]:
 
     acoes = []
     for manutencao in manutencoes:
-        prevista = manutencao.data_prevista
+        prevista = manutencao.proximo_passo_ate
 
         if manutencao.data_execucao is not None:
             tipo = TipoAcao.VISITA_FECHAMENTO
@@ -404,7 +404,7 @@ def _acoes_de_demandas(escopo, hoje) -> list[AcaoDaSupervisao]:
 
     acoes = []
     for demanda in demandas:
-        prazo = demanda.prazo_proxima_acao
+        prazo = demanda.proximo_passo_ate
         if prazo is not None and prazo < hoje:
             tipo = TipoAcao.DEMANDA_ACAO_VENCIDA
         else:

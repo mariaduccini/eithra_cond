@@ -877,3 +877,44 @@ class PerguntaFeita(models.Model):
 
     def __str__(self) -> str:
         return self.pergunta[:60]
+
+
+# ---------------------------------------------------------------------------
+# Automações agendadas: o que o Agendador de Tarefas do Windows roda
+# ---------------------------------------------------------------------------
+
+
+class ExecucaoAgendada(models.Model):
+    """O que cada tarefa agendada rodou, quando e com que resultado.
+
+    Responde à pergunta que a síndica faz quando desconfia do sistema: *as
+    tarefas de fundo estão rodando?* Cada linha é um fato do passado — a tarefa
+    começou, terminou (ou falhou) —, gravada pelo próprio comando quando ele
+    roda. O comando só registra; quem lê e decide se algo está atrasado é
+    ``apps.core.automacoes``. A ``tarefa`` é a chave estável do registro
+    (``inspecionar_predio``, ``vision_checar``, ...), nunca o rótulo da tela. As
+    execuções com mais de 90 dias são apagadas pelo próprio helper.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tarefa = models.CharField("Tarefa", max_length=60, db_index=True)
+    inicio = models.DateTimeField("Início", default=timezone.now)
+    fim = models.DateTimeField("Fim", null=True, blank=True)
+    sucesso = models.BooleanField("Sucesso", default=True)
+    mensagem = models.CharField("Mensagem", max_length=200, blank=True, default="")
+    itens_processados = models.PositiveIntegerField("Itens processados", default=0)
+
+    class Meta:
+        verbose_name = "Execução agendada"
+        verbose_name_plural = "Execuções agendadas"
+        ordering = ["-inicio"]
+        indexes = [
+            models.Index(
+                fields=["tarefa", "inicio"],
+                name="execucao_tarefa_inicio_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        situacao = "ok" if self.sucesso else "falha"
+        return f"{self.tarefa} · {situacao}"

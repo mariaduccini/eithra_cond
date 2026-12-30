@@ -131,6 +131,7 @@ from .services import (
     criar_modelo_conferencia,
     criar_plano_preventivo,
     definir_ativo,
+    definir_proximo_passo,
     definir_ativo_do_modelo,
     definir_fora_de_uso as definir_fora_de_uso_servico,
     editar_manutencao,
@@ -236,6 +237,36 @@ NOVO_STATUS_DA_NOVEDADE = {
     "peca": StatusManutencao.AGUARDANDO,
 }
 
+# Os nomes de espera e os prazos que o "Contar novidade" oferece como chips. Não
+# são um catálogo fechado: "Outro" abre o campo curto, e o campo aceita qualquer
+# texto. Os prazos são contados de hoje; "Escolher data" abre o calendário.
+PASSOS_SUGERIDOS = (
+    "Retirada",
+    "Orçamento",
+    "Aprovação",
+    "Peça",
+    "Entrega",
+    "Execução",
+)
+PRAZOS_SUGERIDOS = (
+    {"rotulo": "Amanhã", "dias": 1},
+    {"rotulo": "Em 3 dias", "dias": 3},
+    {"rotulo": "Em 7 dias", "dias": 7},
+    {"rotulo": "Em 15 dias", "dias": 15},
+)
+
+
+def _frase_do_passo_vencido(manutencao) -> str:
+    """A frase que abre o "Contar novidade" quando a data do passo já passou."""
+    ate = manutencao.proximo_passo_ate
+    if not ate or ate >= timezone.localdate():
+        return ""
+    data = ate.strftime("%d/%m")
+    passo = (manutencao.proximo_passo or "").strip()
+    if passo:
+        return f"{passo} estava previsto para {data}. Qual o próximo passo e até quando?"
+    return f"A data prevista era {data}. Até quando agora?"
+
 
 @login_required
 def listagem(request):
@@ -278,6 +309,7 @@ def criar(request):
             fornecedor=dados["fornecedor"],
             responsavel=dados["responsavel"],
             data_prevista=dados["data_prevista"],
+            proximo_passo=dados["proximo_passo"],
             custo_previsto=dados["custo_previsto"],
             demanda_origem=_demanda_de_origem(request.POST.get("demanda_origem"), dados["condominio"]),
         )
@@ -475,6 +507,7 @@ def editar(request, pk):
             fornecedor=dados["fornecedor"],
             responsavel=dados["responsavel"],
             data_prevista=dados["data_prevista"],
+            proximo_passo=dados["proximo_passo"],
             custo_previsto=dados["custo_previsto"],
             custo_real=dados["custo_real"],
         )
@@ -642,6 +675,14 @@ def contar_novidade(request, pk):
             )
             registrar_atualizacao(
                 manutencao, request.user, formulario.cleaned_data["texto"]
+            )
+            # O próximo passo anda junto com a novidade: quem conta o que mudou
+            # também diz o que espera agora e até quando. Vazio, não mexe.
+            definir_proximo_passo(
+                manutencao,
+                request.user,
+                passo=formulario.cleaned_data["proximo_passo"],
+                ate=formulario.cleaned_data["proximo_passo_ate"],
             )
     except ErroDeManutencao as erro:
         messages.error(request, str(erro))
@@ -1815,7 +1856,18 @@ def _render_detalhe(
         "mais_detalhes_aberto": _detalhes_com_erro(formulario),
         "formulario_status": formulario_status
         or AcaoDeStatusForm(permitidos=permitidos, manutencao=manutencao),
-        "formulario_novidade": formulario_novidade or NovidadeDeManutencaoForm(),
+        "formulario_novidade": formulario_novidade
+        or NovidadeDeManutencaoForm(
+            initial={
+                "proximo_passo": manutencao.proximo_passo,
+                "proximo_passo_ate": manutencao.proximo_passo_ate,
+            }
+        ),
+        # Os chips e a frase do "Contar novidade": a espera e a data vêm
+        # preenchidas com o atual, e trocar é opcional.
+        "passos_sugeridos": PASSOS_SUGERIDOS,
+        "prazos_sugeridos": PRAZOS_SUGERIDOS,
+        "frase_do_passo_vencido": _frase_do_passo_vencido(manutencao),
         "formulario_conclusao": formulario_conclusao or ConclusaoDeManutencaoForm(),
         "formulario_cancelamento": formulario_cancelamento
         or CancelamentoDeManutencaoForm(),
@@ -2240,6 +2292,7 @@ def _iniciais_da_manutencao(manutencao) -> dict:
         "fornecedor": manutencao.fornecedor_id,
         "responsavel": manutencao.responsavel_id,
         "data_prevista": manutencao.data_prevista,
+        "proximo_passo": manutencao.proximo_passo,
         "custo_previsto": manutencao.custo_previsto,
         "custo_real": manutencao.custo_real,
     }
@@ -2296,18 +2349,34 @@ def _momento_por_extenso(momento) -> str:
     return f"{prefixo} {local.strftime('%H:%M')}"
 
 
-def _previsao_situacao(data_prevista, encerrada: bool):
-    """Como a previsão deve ser lida: atrasada, hoje, próxima ou nada."""
-    if data_prevista is None or encerrada:
-        return "", ""
-    hoje = timezone.localdate()
-    if data_prevista < hoje:
-        return "Atrasada", "danger"
-    if data_prevista == hoje:
-        return "Hoje", "warning"
-    if data_prevista <= hoje + timezone.timedelta(days=7):
-        return "Próxima", "secondary"
-    return "", ""
+def _passo_na_tela(manutencao, hoje):
+    """Como a espera aparece na linha: o próximo passo e até quando.
+
+    Vencida, é a própria frase do atraso, com o nome do passo: "Retirada
+    atrasada 3 dias". Em curso, é "Esperando orçamento · até 06/01"; sem passo,
+    a data fala sozinha. Encerrada, é a data, sem julgamento.
+    """
+    ate = manutencao.proximo_passo_ate
+    passo = (manutencao.proximo_passo or "").strip()
+    if manutencao.esta_encerrada:
+        return _data_por_extenso(ate), "", ""
+    if ate and ate < hoje:
+        dias = (hoje - ate).days
+        plural = "s" if dias != 1 else ""
+        if passo:
+            return (
+                _data_por_extenso(ate),
+                f"{passo} atrasado {dias} dia{plural}",
+                "danger",
+            )
+        return _data_por_extenso(ate), f"Atrasada {dias} dia{plural}", "danger"
+    if passo and ate:
+        return f"Esperando {passo.lower()} · até {ate.strftime('%d/%m')}", "", ""
+    if ate:
+        return f"Até {ate.strftime('%d/%m')}", "", ""
+    if passo:
+        return f"Esperando {passo.lower()}", "", ""
+    return "", "", ""
 
 
 def _manutencao_para_tela(manutencao, usuario=None, *, reincidente=False) -> dict:
@@ -2316,7 +2385,7 @@ def _manutencao_para_tela(manutencao, usuario=None, *, reincidente=False) -> dic
     As ações por linha saem da mesma regra do domínio que o resto do sistema: a
     interface só desenha o que a pessoa já poderia fazer.
     """
-    situacao, tom = _previsao_situacao(manutencao.data_prevista, manutencao.esta_encerrada)
+    previsao, situacao, tom = _passo_na_tela(manutencao, timezone.localdate())
     return {
         "pk": manutencao.pk,
         "titulo": manutencao.titulo,
@@ -2330,7 +2399,7 @@ def _manutencao_para_tela(manutencao, usuario=None, *, reincidente=False) -> dic
         "fornecedor": (
             manutencao.fornecedor.nome_razao_social if manutencao.fornecedor else ""
         ),
-        "previsao": _data_por_extenso(manutencao.data_prevista),
+        "previsao": previsao,
         "previsao_situacao": situacao,
         "previsao_tom": tom,
         "prioridade": manutencao.get_prioridade_display(),

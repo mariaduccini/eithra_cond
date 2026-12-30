@@ -783,6 +783,15 @@
 
               <div class="row g-3 mb-6">
                 <div class="col-12 col-sm-6">
+                  <label class="form-label" for="{{ formulario_manutencao.proximo_passo.id_for_label }}">
+                    {{ formulario_manutencao.proximo_passo.label }}
+                  </label>
+                  {{ formulario_manutencao.proximo_passo }}
+                  {% for erro in formulario_manutencao.proximo_passo.errors %}
+                    <div class="text-danger small mt-1">{{ erro }}</div>
+                  {% endfor %}
+                </div>
+                <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.data_prevista.id_for_label }}">
                     {{ formulario_manutencao.data_prevista.label }}
                   </label>
@@ -791,6 +800,9 @@
                     <div class="text-danger small mt-1">{{ erro }}</div>
                   {% endfor %}
                 </div>
+              </div>
+
+              <div class="row g-3 mb-6">
                 <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.custo_previsto.id_for_label }}">
                     {{ formulario_manutencao.custo_previsto.label }}
@@ -800,9 +812,6 @@
                     <div class="text-danger small mt-1">{{ erro }}</div>
                   {% endfor %}
                 </div>
-              </div>
-
-              <div class="row g-3">
                 <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.custo_real.id_for_label }}">
                     {{ formulario_manutencao.custo_real.label }}
@@ -1055,6 +1064,40 @@
               <div class="text-danger small mt-1">{{ erro }}</div>
             {% endfor %}
 
+            <div class="eithra-passo-relato mt-3" data-eithra-passo>
+              {% if frase_do_passo_vencido %}
+                <p class="eithra-modal-pergunta">{{ frase_do_passo_vencido }}</p>
+              {% else %}
+                <p class="eithra-modal-pergunta mb-2">Está esperando algo? Diga até quando.</p>
+              {% endif %}
+              <div class="mb-2">
+                <span class="small text-body-secondary">Esperando:</span>
+                <div class="d-flex flex-wrap gap-2 mt-1" role="group" aria-label="Esperando">
+                  {% for passo in passos_sugeridos %}
+                    <button type="button" class="eithra-chip-opcao" data-eithra-passo-nome="{{ passo }}">{{ passo }}</button>
+                  {% endfor %}
+                  <button type="button" class="eithra-chip-opcao" data-eithra-passo-outro>Outro</button>
+                </div>
+              </div>
+              <div>
+                <span class="small text-body-secondary">Até:</span>
+                <div class="d-flex flex-wrap gap-2 mt-1" role="group" aria-label="Até quando">
+                  {% for opcao in prazos_sugeridos %}
+                    <button type="button" class="eithra-chip-opcao" data-eithra-ate-dias="{{ opcao.dias }}">{{ opcao.rotulo }}</button>
+                  {% endfor %}
+                  <button type="button" class="eithra-chip-opcao" data-eithra-ate-escolher>Escolher data</button>
+                </div>
+              </div>
+              <div class="row g-3 mt-1">
+                <div class="col-12 col-lg-6">
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_novidade.proximo_passo classe="mb-0" %}
+                </div>
+                <div class="col-12 col-lg-6">
+                  {% include "pages/cadastros/_campo.html" with campo=formulario_novidade.proximo_passo_ate classe="mb-0" %}
+                </div>
+              </div>
+            </div>
+
             <div class="mt-3">
               {% comment %}O que mudou é texto livre: pode ser escrito ou ditado, e a
               fala só preenche este campo.{% endcomment %}
@@ -1116,4 +1159,86 @@
       });
     })();
   </script>
+  {% comment %}Os chips do "Contar novidade" só preenchem os dois campos de verdade —
+  o nome da espera e a data. Clicar é atalho; digitar e escolher a data continuam
+  valendo. Nada aqui decide pela pessoa: os campos vêm preenchidos com o atual, e
+  trocar é opcional.{% endcomment %}
+  {% if pode_contar_novidade %}
+    <script>
+      (function () {
+        var bloco = document.querySelector("[data-eithra-passo]");
+        if (!bloco) {
+          return;
+        }
+        var campoPasso = bloco.querySelector("[name='proximo_passo']");
+        var campoAte = bloco.querySelector("[name='proximo_passo_ate']");
+
+        function iso(dias) {
+          var d = new Date();
+          d.setDate(d.getDate() + dias);
+          var mes = String(d.getMonth() + 1).padStart(2, "0");
+          var dia = String(d.getDate()).padStart(2, "0");
+          return d.getFullYear() + "-" + mes + "-" + dia;
+        }
+
+        function vencidoOuVazio() {
+          if (!campoAte || !campoAte.value) {
+            return true;
+          }
+          return campoAte.value < iso(0);
+        }
+
+        bloco.querySelectorAll("[data-eithra-passo-nome]").forEach(function (chip) {
+          chip.addEventListener("click", function () {
+            if (campoPasso) {
+              campoPasso.value = chip.dataset.eithraPassoNome;
+            }
+          });
+        });
+
+        var outro = bloco.querySelector("[data-eithra-passo-outro]");
+        if (outro && campoPasso) {
+          outro.addEventListener("click", function () {
+            campoPasso.focus();
+            campoPasso.select();
+          });
+        }
+
+        bloco.querySelectorAll("[data-eithra-ate-dias]").forEach(function (chip) {
+          chip.addEventListener("click", function () {
+            if (campoAte) {
+              campoAte.value = iso(parseInt(chip.dataset.eithraAteDias, 10));
+            }
+          });
+        });
+
+        var escolher = bloco.querySelector("[data-eithra-ate-escolher]");
+        if (escolher && campoAte) {
+          escolher.addEventListener("click", function () {
+            campoAte.focus();
+            if (campoAte.showPicker) {
+              try {
+                campoAte.showPicker();
+              } catch (erro) {}
+            }
+          });
+        }
+
+        // Esperar o fornecedor costuma levar uma semana: se a data está vencida
+        // ou vazia, o sistema sugere "Em 7 dias" — a pessoa troca se quiser.
+        document.querySelectorAll("[name='situacao']").forEach(function (radio) {
+          radio.addEventListener("change", function () {
+            if (
+              radio.checked &&
+              radio.value === "fornecedor" &&
+              vencidoOuVazio() &&
+              campoAte
+            ) {
+              campoAte.value = iso(7);
+            }
+          });
+        });
+      })();
+    </script>
+  {% endif %}
 {% endblock %}

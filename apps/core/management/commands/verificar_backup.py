@@ -14,6 +14,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.core import backup_verificacao
+from apps.core.automacoes import registrar_execucao
 
 
 class Command(BaseCommand):
@@ -35,31 +36,35 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **opcoes):
-        if opcoes["zip"]:
-            pacote = Path(opcoes["zip"])
-        else:
-            pasta = Path(opcoes["pasta"]) if opcoes["pasta"] else None
-            pacote = backup_verificacao.ultimo_backup(pasta)
+        with registrar_execucao("verificar_backup") as situacao:
+            if opcoes["zip"]:
+                pacote = Path(opcoes["zip"])
+            else:
+                pasta = Path(opcoes["pasta"]) if opcoes["pasta"] else None
+                pacote = backup_verificacao.ultimo_backup(pasta)
 
-        if pacote is None:
+            if pacote is None:
+                backup_verificacao.registrar(
+                    ok=False, detalhe="Nenhum pacote de backup foi encontrado."
+                )
+                self.stderr.write(
+                    "Nenhum pacote de backup encontrado; nada foi verificado."
+                )
+                return
+
+            try:
+                resultado = backup_verificacao.verificar(pacote)
+            except Exception as erro:  # a fronteira do comando: vira aviso, não traceback
+                backup_verificacao.registrar(ok=False, detalhe=str(erro))
+                raise CommandError(f"A verificação do backup falhou: {erro}")
+
             backup_verificacao.registrar(
-                ok=False, detalhe="Nenhum pacote de backup foi encontrado."
+                ok=resultado.get("ok", False),
+                contagens=resultado.get("contagens"),
+                detalhe=resultado.get("detalhe", ""),
             )
-            self.stderr.write("Nenhum pacote de backup encontrado; nada foi verificado.")
-            return
-
-        try:
-            resultado = backup_verificacao.verificar(pacote)
-        except Exception as erro:  # a fronteira do comando: vira aviso, não traceback
-            backup_verificacao.registrar(ok=False, detalhe=str(erro))
-            raise CommandError(f"A verificação do backup falhou: {erro}")
-
-        backup_verificacao.registrar(
-            ok=resultado.get("ok", False),
-            contagens=resultado.get("contagens"),
-            detalhe=resultado.get("detalhe", ""),
-        )
-        self._relatar(pacote, resultado)
+            situacao.itens = len(resultado.get("contagens") or {})
+            self._relatar(pacote, resultado)
 
     def _relatar(self, pacote, resultado) -> None:
         escrever = self.stdout.write

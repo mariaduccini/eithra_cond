@@ -100,6 +100,7 @@ class StatusDoNivelTests(BaseDoPredioTests):
             titulo="Trocar bomba",
             responsavel=self.gestao,
             data_prevista=self.hoje - timedelta(days=3),
+            proximo_passo_ate=self.hoje - timedelta(days=3),
             status=StatusManutencao.ABERTA,
             local=local,
         )
@@ -271,10 +272,11 @@ class CustoDoPredioTests(BaseDoPredioTests):
     # A leitura agregada do prédio mais o que a requisição autenticada sempre
     # gasta — inclusive o item de menu "Chegou por e-mail" e o contador dele —
     # e o carimbo da versão, que soma sete agregados fixos (um por tabela do
-    # desenho) para a tela saber se mudou. Não é um número mágico: é o
-    # orçamento da tela, com a folga de uma consulta. Se a leitura passar a
+    # desenho) para a tela saber se mudou — e a checagem de quem vê o link
+    # "Automações" no topo, que custa uma consulta fixa. Não é um número mágico:
+    # é o orçamento da tela, com a folga de uma consulta. Se a leitura passar a
     # consultar por local, este teto acusa.
-    LIMITE_DE_CONSULTAS = 40
+    LIMITE_DE_CONSULTAS = 41
 
     def test_a_tela_nao_multiplica_consultas_por_local(self):
         for numero in range(1, 17):

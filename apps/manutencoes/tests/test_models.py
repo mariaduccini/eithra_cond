@@ -136,11 +136,11 @@ class LeituraDaListaTests(TestCase):
         base.update(campos)
         return Manutencao.objects.create(**base)
 
-    def test_atrasadas_usa_apenas_data_prevista(self):
+    def test_atrasadas_usa_proximo_passo_ate(self):
         atrasada = self._manutencao(
-            titulo="Atrasada", data_prevista=self.hoje - timedelta(days=2)
+            titulo="Atrasada", proximo_passo_ate=self.hoje - timedelta(days=2)
         )
-        self._manutencao(titulo="Hoje", data_prevista=self.hoje)
+        self._manutencao(titulo="Hoje", proximo_passo_ate=self.hoje)
         self.assertEqual(
             list(Manutencao.objects.atrasadas().values_list("pk", flat=True)),
             [atrasada.pk],
@@ -149,7 +149,7 @@ class LeituraDaListaTests(TestCase):
     def test_encerrada_nao_conta_como_atrasada(self):
         self._manutencao(
             titulo="Concluída",
-            data_prevista=self.hoje - timedelta(days=2),
+            proximo_passo_ate=self.hoje - timedelta(days=2),
             status=StatusManutencao.CONCLUIDA,
             data_conclusao=timezone.now(),
             descricao_servico="Feito.",
@@ -157,9 +157,9 @@ class LeituraDaListaTests(TestCase):
         self.assertFalse(Manutencao.objects.atrasadas().exists())
 
     def test_previstas_para_hoje_e_proximas(self):
-        hoje = self._manutencao(titulo="Hoje", data_prevista=self.hoje)
+        hoje = self._manutencao(titulo="Hoje", proximo_passo_ate=self.hoje)
         proxima = self._manutencao(
-            titulo="Próxima", data_prevista=self.hoje + timedelta(days=3)
+            titulo="Próxima", proximo_passo_ate=self.hoje + timedelta(days=3)
         )
         self.assertEqual(
             list(Manutencao.objects.previstas_para_hoje().values_list("pk", flat=True)),
@@ -172,7 +172,7 @@ class LeituraDaListaTests(TestCase):
 
     def test_sem_previsao(self):
         sem = self._manutencao(titulo="Sem previsão")
-        self._manutencao(titulo="Com previsão", data_prevista=self.hoje)
+        self._manutencao(titulo="Com previsão", proximo_passo_ate=self.hoje)
         self.assertEqual(
             list(Manutencao.objects.sem_previsao().values_list("pk", flat=True)),
             [sem.pk],

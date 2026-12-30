@@ -354,6 +354,7 @@ def criar_manutencao(
     fornecedor=None,
     responsavel=None,
     data_prevista=None,
+    proximo_passo=None,
     custo_previsto=None,
     demanda_origem=None,
 ) -> Manutencao:
@@ -375,6 +376,10 @@ def criar_manutencao(
         fornecedor=fornecedor,
         responsavel=responsavel,
         data_prevista=data_prevista,
+        # A data prevista e a data do próximo passo são a mesma data, com dois
+        # nomes: a criação só pergunta a primeira, e ela espelha a segunda.
+        proximo_passo=_texto(proximo_passo or ""),
+        proximo_passo_ate=data_prevista,
         custo_previsto=custo_previsto,
         criado_por=criado_por,
     )
@@ -407,6 +412,7 @@ def editar_manutencao(
     fornecedor=None,
     responsavel=None,
     data_prevista=None,
+    proximo_passo=None,
     custo_previsto=None,
     custo_real=None,
 ) -> Manutencao:
@@ -555,7 +561,25 @@ def editar_manutencao(
             novos={"data_prevista": data_prevista.isoformat() if data_prevista else None},
         )
         manutencao.data_prevista = data_prevista
-        campos.append("data_prevista")
+        manutencao.proximo_passo_ate = data_prevista
+        campos.extend(["data_prevista", "proximo_passo_ate"])
+
+    # O nome da espera acompanha a data: o mesmo par do acompanhamento. A data
+    # antiga segue guardada, mas espelha a do próximo passo.
+    if proximo_passo is not None:
+        novo_passo = _texto(proximo_passo)
+        if novo_passo != manutencao.proximo_passo:
+            _registrar(
+                manutencao,
+                usuario,
+                TipoEventoManutencao.ACOMPANHAMENTO,
+                f"Esperando: {manutencao.proximo_passo or 'nada definido'} → "
+                f"{novo_passo or 'nada definido'}",
+                anteriores={"proximo_passo": manutencao.proximo_passo or None},
+                novos={"proximo_passo": novo_passo or None},
+            )
+            manutencao.proximo_passo = novo_passo
+            campos.append("proximo_passo")
 
     if custo_previsto != manutencao.custo_previsto:
         _registrar(
@@ -1742,6 +1766,82 @@ def registrar_atualizacao(manutencao, usuario, descricao: str) -> HistoricoManut
     if not texto:
         raise ErroDeManutencao("Escreva a atualização antes de registrar.")
     return _registrar(manutencao, usuario, TipoEventoManutencao.ACOMPANHAMENTO, texto)
+
+
+@transaction.atomic
+def definir_proximo_passo(manutencao, usuario, *, passo, ate) -> HistoricoManutencao | None:
+    """Define o próximo passo do serviço: o nome da espera e até quando.
+
+    O par anda junto — quem chama diz os dois, e o vazio limpa. Só o que mudou
+    vira evento; reafirmar uma data já vencida também é uma decisão e fica dita.
+    A data espelha a previsão antiga, que segue guardada como estava.
+    """
+    passo_novo = _texto(passo or "")
+    ate_novo = ate
+    passo_antes = manutencao.proximo_passo or None
+    ate_antes = manutencao.proximo_passo_ate
+    if passo_novo == manutencao.proximo_passo and ate_novo == ate_antes:
+        if ate_novo is not None and ate_novo < timezone.localdate():
+            return _registrar(
+                manutencao,
+                usuario,
+                TipoEventoManutencao.ACOMPANHAMENTO,
+                "Data vencida mantida",
+            )
+        return None
+    anteriores = {
+        "proximo_passo": passo_antes,
+        "proximo_passo_ate": _iso(ate_antes),
+    }
+    novos = {
+        "proximo_passo": passo_novo or None,
+        "proximo_passo_ate": _iso(ate_novo),
+    }
+    manutencao.proximo_passo = passo_novo
+    manutencao.proximo_passo_ate = ate_novo
+    manutencao.data_prevista = ate_novo
+    manutencao.save(
+        update_fields=[
+            "proximo_passo",
+            "proximo_passo_ate",
+            "data_prevista",
+            "atualizado_em",
+        ]
+    )
+    return _registrar(
+        manutencao,
+        usuario,
+        TipoEventoManutencao.ACOMPANHAMENTO,
+        _frase_do_passo(passo_antes, ate_antes, passo_novo, ate_novo),
+        anteriores=anteriores,
+        novos=novos,
+    )
+
+
+def _iso(valor) -> str | None:
+    """A data como ela vai para o histórico, ou a ausência dela."""
+    return valor.isoformat() if valor else None
+
+
+def _frase_do_passo(passo_antes, ate_antes, passo_depois, ate_depois) -> str:
+    """A frase do próximo passo, lida em par: passo e data juntos.
+
+    Ex.: "Agora esperando orçamento até 06/01 (antes: retirada até 29/12)".
+    """
+    depois = _passo_por_extenso(passo_depois, ate_depois)
+    if passo_antes or ate_antes:
+        antes = _passo_por_extenso(passo_antes, ate_antes, com_verbo=False)
+        return f"Agora {depois} (antes: {antes})"
+    return f"Agora {depois}"
+
+
+def _passo_por_extenso(passo, ate, *, com_verbo: bool = True) -> str:
+    """O próximo passo em uma expressão curta: "esperando peça até 06/01"."""
+    data = ate.strftime("%d/%m") if ate else "sem data"
+    if passo:
+        prefixo = "esperando " if com_verbo else ""
+        return f"{prefixo}{passo.lower()} até {data}"
+    return f"até {data}"
 
 
 @transaction.atomic

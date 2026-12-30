@@ -8,6 +8,7 @@ para nada ficar guardado sem registro que o explique.
 """
 from django.core.management.base import BaseCommand
 
+from apps.core.automacoes import registrar_execucao
 from apps.demandas import rascunhos
 
 
@@ -18,9 +19,10 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args, **opcoes):
-        quantidade = rascunhos.limpar_rascunhos_vencidos()
+        with registrar_execucao("limpar_rascunhos_de_demanda") as situacao:
+            situacao.itens = rascunhos.limpar_rascunhos_vencidos()
         self.stdout.write(
             self.style.SUCCESS(
-                f"{quantidade} rascunho(s) de evidência apagado(s)."
+                f"{situacao.itens} rascunho(s) de evidência apagado(s)."
             )
         )

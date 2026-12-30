@@ -858,10 +858,10 @@ def sugestao_de_aviso(*, demanda=None, manutencao=None) -> str:
     """
     if demanda is not None:
         titulo = demanda.titulo
-        prazo = demanda.prazo
+        prazo = demanda.proximo_passo_ate
     elif manutencao is not None:
         titulo = manutencao.titulo
-        prazo = manutencao.data_prevista
+        prazo = manutencao.proximo_passo_ate
     else:
         return ""
     titulo = " ".join((titulo or "").split())
@@ -1075,7 +1075,7 @@ def _obras_de_hoje(condominio, agora):
         Manutencao.objects.do_condominio(condominio)
         .filter(ativo=True)
         .exclude(status__in=SITUACOES_ENCERRADAS)
-        .filter(data_prevista=hoje, fornecedor__isnull=False)
+        .filter(proximo_passo_ate=hoje, fornecedor__isnull=False)
         .select_related("local", "fornecedor")
         .order_by("titulo")
     ):

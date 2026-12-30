@@ -11,6 +11,7 @@ tempo com o modelo.
 from django.core.management.base import BaseCommand
 
 from apps.condominios.models import Condominio
+from apps.core.automacoes import registrar_execucao
 
 from apps.inspecao import ia, servicos
 from apps.inspecao.models import OrigemInspecao, SituacaoAchado
@@ -27,21 +28,26 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **opcoes):
-        sem_ia = opcoes["sem_ia"]
-        condominios = Condominio.objects.filter(ativo=True)
+        with registrar_execucao("inspecionar_predio") as situacao:
+            sem_ia = opcoes["sem_ia"]
+            condominios = Condominio.objects.filter(ativo=True)
 
-        for condominio in condominios:
-            inspecao = servicos.inspecionar(condominio, origem=OrigemInspecao.AGENDADA)
-            if not sem_ia:
-                ia.resumir_com_ia(inspecao)
-            abertos = condominio.achados_do_inspetor.filter(
-                situacao=SituacaoAchado.ABERTO
-            ).count()
+            for condominio in condominios:
+                inspecao = servicos.inspecionar(
+                    condominio, origem=OrigemInspecao.AGENDADA
+                )
+                if not sem_ia:
+                    ia.resumir_com_ia(inspecao)
+                abertos = condominio.achados_do_inspetor.filter(
+                    situacao=SituacaoAchado.ABERTO
+                ).count()
+                self.stdout.write(
+                    f"{condominio.nome}: inspeção concluída, "
+                    f"{abertos} achado(s) aberto(s)."
+                )
+
+            situacao.itens = condominios.count()
             self.stdout.write(
-                f"{condominio.nome}: inspeção concluída, {abertos} achado(s) aberto(s)."
+                f"Condomínios conferidos: {condominios.count()}"
+                + (" (sem IA)" if sem_ia else "")
             )
-
-        self.stdout.write(
-            f"Condomínios conferidos: {condominios.count()}"
-            + (" (sem IA)" if sem_ia else "")
-        )

@@ -179,7 +179,7 @@ def niveis_do_predio(condominio, hoje=None) -> LeituraDoPredio:
     abertas = ~Q(status__in=SITUACOES_ENCERRADAS)
     manutencoes = (
         Manutencao.objects.filter(condominio=condominio, ativo=True)
-        .filter(Q(status=StatusManutencao.CONCLUIDA) | (Q(data_prevista__lt=referencia) & abertas))
+        .filter(Q(status=StatusManutencao.CONCLUIDA) | (Q(proximo_passo_ate__lt=referencia) & abertas))
         .values("local_id", "equipamento_id", "status", "data_conclusao")
     )
     for manutencao in manutencoes:
@@ -428,7 +428,7 @@ def fora_de_uso_agora(condominio) -> list:
                     manutencao.equipamento, manutencao.local, manutencao.titulo
                 ),
                 "desde": manutencao.fora_de_uso_desde,
-                "previsao": manutencao.data_prevista,
+                "previsao": manutencao.proximo_passo_ate,
             }
         )
 

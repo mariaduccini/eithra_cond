@@ -11,13 +11,17 @@ Uso:
 from django.core.management.base import BaseCommand
 
 from apps.core import economia
+from apps.core.automacoes import registrar_execucao
 
 
 class Command(BaseCommand):
     help = "Apaga as leituras de IA em cache mais velhas que a retenção."
 
     def handle(self, *args, **opcoes):
-        total = economia.limpar_cache_antigo()
+        with registrar_execucao("limpar_cache_ia") as situacao:
+            situacao.itens = economia.limpar_cache_antigo()
         self.stdout.write(
-            self.style.SUCCESS(f"{total} leitura(s) em cache antiga(s) apagada(s).")
+            self.style.SUCCESS(
+                f"{situacao.itens} leitura(s) em cache antiga(s) apagada(s)."
+            )
         )

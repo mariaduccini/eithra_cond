@@ -47,7 +47,8 @@ PRIORIDADE_DA_ACAO = {
     "Definir": 2,
     "Concluir": 3,
     "Renovar": 4,
-    "Fazer": 5,
+    "Conferir": 5,
+    "Fazer": 6,
 }
 
 # A cor da etiqueta de cada ação. É desenho, não regra: acompanha a leitura da
@@ -58,6 +59,7 @@ TOM_DA_ACAO = {
     "Definir": "warning",
     "Concluir": "info",
     "Renovar": "primary",
+    "Conferir": "danger",
     "Fazer": "secondary",
 }
 
@@ -100,6 +102,7 @@ def precisa_de_voce(usuario, condominio, hoje):
         *_das_rotinas(condominio, hoje),
         *_dos_itens_sem_minimo(condominio),
         *_das_propostas_esperando(condominio),
+        *_das_automacoes(usuario, condominio),
     ]
     return _unificar(linhas)
 
@@ -143,7 +146,7 @@ def numeros_da_faixa(usuario, condominio, hoje, *, financeiro=None):
             Demanda.objects.filter(condominio=condominio, ativo=True)
             .fora_do_plano()
             .abertas()
-            .filter(Q(prazo__lt=hoje) | Q(previsao__lt=hoje))
+            .filter(Q(proximo_passo_ate__lt=hoje) | Q(previsao__lt=hoje))
             .count()
         )
         numeros.append(
@@ -427,14 +430,14 @@ def _das_demandas_do_dia(condominio, hoje):
         Demanda.objects.filter(condominio=condominio, ativo=True)
         .fora_do_plano()
         .abertas()
-        .filter(Q(prazo__lte=hoje) | Q(prazo_proxima_acao__lte=hoje))
+        .filter(Q(proximo_passo_ate__lte=hoje) | Q(prazo_proxima_acao__lte=hoje))
         .select_related("local")
     )
     linhas = []
     for demanda in demandas:
         datas = [
             data
-            for data in (demanda.prazo, demanda.prazo_proxima_acao)
+            for data in (demanda.proximo_passo_ate, demanda.prazo_proxima_acao)
             if data is not None and data <= hoje
         ]
         dias = (min(datas) - hoje).days if datas else 0
@@ -690,6 +693,38 @@ def _das_propostas_esperando(condominio):
             dias=0,
         )
     ]
+
+
+def _das_automacoes(usuario, condominio):
+    """As tarefas agendadas que pararam ou falharam — a linha "o sistema rodou?".
+
+    A leitura já vem pronta de ``automacoes_com_problema``: aqui só se decide se
+    a pessoa enxerga esse assunto. Só quem responde pelo condomínio — síndica e
+    administradora — recebe a linha; para os demais a lista fica vazia. Quando
+    está tudo em dia, nada aparece.
+    """
+    from apps.core.automacoes import automacoes_com_problema
+    from apps.core.permissoes import pode_ver_automacoes
+
+    if not pode_ver_automacoes(usuario, condominio):
+        return []
+
+    linhas = []
+    for problema in automacoes_com_problema():
+        linhas.append(
+            _linha(
+                tipo="Automação",
+                pk=problema["tarefa"],
+                titulo=problema["mensagem"],
+                local="Automações",
+                quando="",
+                atrasado=True,
+                acao="Conferir",
+                url=reverse("core:automacoes"),
+                dias=0,
+            )
+        )
+    return linhas
 
 
 def _pk_do_destino(destino):

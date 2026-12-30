@@ -164,13 +164,32 @@ class ManutencaoForm(forms.Form):
         widget=forms.Select(attrs={"class": "form-select"}),
     )
     data_prevista = forms.DateField(
-        label="Data prevista",
+        label="Até quando",
         required=False,
         input_formats=["%Y-%m-%d", "%d/%m/%Y"],
         widget=forms.DateInput(
             attrs={"class": "form-control", "type": "date"},
             format="%Y-%m-%d",
         ),
+        help_text="A data do próximo passo. É ela que diz se a manutenção está "
+        "atrasada.",
+    )
+    # O que a manutenção espera agora e até quando — o par que substitui a ideia
+    # de prazo único. O nome é curto: "Retirada", "Orçamento", "Peça".
+    proximo_passo = forms.CharField(
+        label="Esperando",
+        max_length=40,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "id": "id_manutencao_proximo_passo",
+                "placeholder": "Retirada, orçamento, peça…",
+                "autocomplete": "off",
+            }
+        ),
+        help_text="O que a manutenção espera agora. É o nome da espera, não a "
+        "situação.",
     )
     custo_previsto = forms.DecimalField(
         label="Custo previsto",
@@ -469,6 +488,35 @@ class NovidadeDeManutencaoForm(forms.Form):
                 "rows": 3,
                 "placeholder": "Ex.: O técnico começou a vistoria hoje de manhã.",
             }
+        ),
+    )
+    # O próximo passo e a data dele andam em par: o nome da espera e até quando
+    # ela vale. É a mesma data da "Até quando" da edição — uma data só, dois
+    # nomes —, e é ela que diz se a manutenção está atrasada.
+    proximo_passo = forms.CharField(
+        label="Esperando",
+        max_length=40,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "id": "id_novidade_proximo_passo",
+                "placeholder": "Retirada, orçamento, peça…",
+                "autocomplete": "off",
+            }
+        ),
+    )
+    proximo_passo_ate = forms.DateField(
+        label="Até quando",
+        required=False,
+        input_formats=["%Y-%m-%d", "%d/%m/%Y"],
+        widget=forms.DateInput(
+            attrs={
+                "class": "form-control",
+                "id": "id_novidade_proximo_passo_ate",
+                "type": "date",
+            },
+            format="%Y-%m-%d",
         ),
     )
 

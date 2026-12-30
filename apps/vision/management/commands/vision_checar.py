@@ -14,6 +14,7 @@ Uso:
 """
 from django.core.management.base import BaseCommand, CommandError
 
+from apps.core.automacoes import registrar_execucao
 from apps.vision import services
 from apps.vision.trava import Trava, TravaOcupada
 
@@ -22,9 +23,14 @@ class Command(BaseCommand):
     help = "Checa a disponibilidade das câmeras e avisa a gestão quando falham."
 
     def handle(self, *args, **opcoes):
+        # A trava fica por fora: rodada que nem chegou a começar, por causa de
+        # outra em andamento, não é falha nem execução — e por isso não é
+        # registrada.
         try:
             with Trava():
-                gravadores = services.checar_todos()
+                with registrar_execucao("vision_checar") as situacao:
+                    gravadores = services.checar_todos()
+                    situacao.itens = len(gravadores)
         except TravaOcupada as erro:
             raise CommandError(str(erro))
 

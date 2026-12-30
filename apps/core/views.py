@@ -41,7 +41,12 @@ from apps.condominios.acesso import condominios_com_papel
 from apps.condominios.constants import Papel
 from apps.core import audio, caixa_entrada, economia, email_acoes, gmail, rede
 from apps.core import pergunte as pergunte_servico
+from apps.core.automacoes import resumo_das_automacoes
 from apps.core.models import PerguntaFeita
+from apps.core.permissoes import (
+    condominios_para_ver as condominios_para_ver_automacoes,
+    pode_ver_automacoes,
+)
 from apps.core.pergunte import servico as pergunte_resposta
 from apps.core.predio import (
     fora_de_uso,
@@ -532,10 +537,38 @@ def predio(request):
             "locais_do_desenho": _locais_do_desenho(condominio),
             "pode_perguntar": pode_perguntar,
             "pode_rede": pode_perguntar,
+            "pode_ver_automacoes": pode_ver_automacoes(request.user, condominio),
             "pergunta": pergunta,
             "resposta": resposta,
             "niveis_destacados": niveis_destacados,
             "historico": request.session.get(CHAVE_HISTORICO, [])[:5],
+        },
+    )
+
+
+@login_required
+def automacoes(request):
+    """O estado das tarefas agendadas: o sistema está rodando?
+
+    A tela lê o registro de tarefas e a última execução de cada uma pela mesma
+    leitura que o painel usa (``apps.core.automacoes``) e só apresenta — nada é
+    recalculado aqui. Quem abre é quem responde pelo condomínio: a síndica e a
+    administradora. Operacional, portaria e morador não entram.
+    """
+    condominios = list(condominios_para_ver_automacoes(request.user))
+    condominio = _condominio_da_home(request, condominios)
+    if not pode_ver_automacoes(request.user, condominio):
+        raise PermissionDenied("Esta pessoa não vê as automações do prédio.")
+
+    return render(
+        request,
+        "pages/core/automacoes.html",
+        {
+            "condominios": condominios,
+            "condominio_atual": condominio,
+            "logo_do_condominio": logo.endereco(condominio),
+            "mostrar_seletor": len(condominios) > 1,
+            "automacoes": resumo_das_automacoes(),
         },
     )
 

@@ -349,6 +349,20 @@ class Demanda(models.Model):
         blank=True,
         help_text="Data em que a demanda deve estar resolvida, quando houver.",
     )
+    proximo_passo = models.CharField(
+        "Próximo passo",
+        max_length=40,
+        blank=True,
+        help_text="O que a demanda espera agora: retirada, orçamento, aprovação, "
+        "peça, entrega. É o nome da espera, não a situação.",
+    )
+    proximo_passo_ate = models.DateField(
+        "Próximo passo até",
+        null=True,
+        blank=True,
+        help_text="Até quando o próximo passo deve acontecer. É esta data que "
+        "diz se a demanda está atrasada — não um prazo único de solução.",
+    )
     concluido_em = models.DateTimeField("Concluída em", null=True, blank=True)
     cancelado_em = models.DateTimeField("Cancelada em", null=True, blank=True)
     local = models.ForeignKey(

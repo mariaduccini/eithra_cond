@@ -216,6 +216,36 @@ SITUACOES_DO_RELATO = (
     (StatusDemanda.AGUARDANDO, AguardandoTipo.OUTRO, "Esperando outro"),
 )
 
+# Os nomes de espera e os prazos que o "Contar novidade" oferece como chips. Não
+# são um catálogo fechado: "Outro" abre o campo curto, e o campo aceita qualquer
+# texto. Os prazos são contados de hoje; "Escolher data" abre o calendário.
+PASSOS_SUGERIDOS = (
+    "Retirada",
+    "Orçamento",
+    "Aprovação",
+    "Peça",
+    "Entrega",
+    "Execução",
+)
+PRAZOS_SUGERIDOS = (
+    {"rotulo": "Amanhã", "dias": 1},
+    {"rotulo": "Em 3 dias", "dias": 3},
+    {"rotulo": "Em 7 dias", "dias": 7},
+    {"rotulo": "Em 15 dias", "dias": 15},
+)
+
+
+def _frase_do_passo_vencido(demanda) -> str:
+    """A frase que abre o "Contar novidade" quando a data do passo já passou."""
+    ate = demanda.proximo_passo_ate
+    if not ate or ate >= timezone.localdate():
+        return ""
+    data = ate.strftime("%d/%m")
+    passo = (demanda.proximo_passo or "").strip()
+    if passo:
+        return f"{passo} estava previsto para {data}. Qual o próximo passo e até quando?"
+    return f"A data prevista era {data}. Até quando agora?"
+
 
 def _situacoes_do_relato(demanda, permitidos, escolhida="") -> list[dict]:
     """Os botões de situação da janela do relato.
@@ -657,6 +687,7 @@ def editar(request, pk):
         prioridade=dados["prioridade"],
         responsavel=dados["responsavel"],
         prazo=dados["prazo"],
+        proximo_passo=dados.get("proximo_passo") or "",
         local=dados["local"],
         local_contexto=dados.get("local_contexto"),
         **classificacao,
@@ -2682,6 +2713,13 @@ def _render_detalhe(
         "situacoes_do_relato": _situacoes_do_relato(
             demanda, permitidos, escolhida=situacao_escolhida
         ),
+        # Os chips do próximo passo no "Contar novidade": o nome da espera e a
+        # data. Não são um catálogo: o campo aceita qualquer texto.
+        "passos_sugeridos": PASSOS_SUGERIDOS,
+        "prazos_sugeridos": PRAZOS_SUGERIDOS,
+        # Quando a data já passou, a janela abre dizendo isso em vez de só
+        # perguntar de novo.
+        "frase_do_passo_vencido": _frase_do_passo_vencido(demanda),
         # A janela de conclusão: o relato opcional do que foi feito e a prova que
         # o sustenta. Vazio, ela é a mesma leitura limpa de sempre.
         "formulario_conclusao": formulario_conclusao or ConclusaoDaDemandaForm(),
@@ -2923,7 +2961,7 @@ def _recorte_do_chip(queryset, chip):
         return (
             queryset.fora_do_plano()
             .abertas()
-            .filter(Q(prazo__lt=hoje) | Q(previsao__lt=hoje))
+            .filter(Q(proximo_passo_ate__lt=hoje) | Q(previsao__lt=hoje))
         )
     if chip == "esperando":
         return queryset.fora_do_plano().abertas().filter(
@@ -3184,6 +3222,7 @@ def _iniciais_da_demanda(demanda):
         "responsavel": demanda.responsavel_id,
         "solicitante": demanda.solicitante_id,
         "prazo": demanda.prazo,
+        "proximo_passo": demanda.proximo_passo,
         "local": demanda.local_id,
         # O lugar é perguntado como busca: aparece o nome do cadastro e, quando
         # é tudo o que se sabe, o texto que ficou guardado do lugar.
@@ -4334,6 +4373,20 @@ def _acompanhamento_para_tela(demanda):
     quem acompanha, sem que isso mude nada na demanda.
     """
     linhas = []
+    if demanda.proximo_passo:
+        linhas.append(
+            {"rotulo": "Esperando", "valor": demanda.proximo_passo, "tom": "primary"}
+        )
+    if demanda.proximo_passo_ate:
+        vencida_passo = demanda.proximo_passo_ate < timezone.localdate()
+        linhas.append(
+            {
+                "rotulo": "Até",
+                "valor": _prazo_por_extenso(demanda.proximo_passo_ate),
+                "nota": "Vencida" if vencida_passo else "",
+                "tom": "danger" if vencida_passo else "",
+            }
+        )
     if demanda.aguardando_tipo or demanda.aguardando_descricao:
         linhas.append(
             {"rotulo": "Aguardando", "valor": demanda.aguardando_para_exibir, "tom": ""}
@@ -4489,22 +4542,51 @@ def _tempo_relativo(momento, hoje) -> str:
 def _situacao_humana(demanda, hoje):
     """A situação dita em uma frase, com o tom que a pinta.
 
-    O atraso vem com os dias; a espera vem com quem se aguarda — o nome próprio
-    quando houver, a categoria quando não. Encerrada, é a própria situação. É a
-    leitura que substitui as colunas separadas de prazo e situação.
+    O atraso vem do próximo passo: a data que o sistema esperava e não veio.
+    Vencida, é "Retirada atrasada 3 dias"; em curso, é "Esperando orçamento ·
+    até 06/01". Sem passo, a data fala sozinha. Encerrada, é a própria
+    situação.
     """
     if demanda.esta_encerrada:
         return demanda.get_status_display(), TOM_POR_STATUS.get(
             demanda.status, "secondary"
         )
-    if demanda.prazo and demanda.prazo < hoje:
-        dias = (hoje - demanda.prazo).days
-        return f"Atrasada {dias} dia{'s' if dias != 1 else ''}", "danger"
+    ate = demanda.proximo_passo_ate
+    passo = (demanda.proximo_passo or "").strip()
+    if ate and ate < hoje:
+        dias = (hoje - ate).days
+        plural = "s" if dias != 1 else ""
+        if passo:
+            return f"{passo} atrasado {dias} dia{plural}", "danger"
+        return f"Atrasada {dias} dia{plural}", "danger"
+    if passo and ate:
+        return f"Esperando {passo.lower()} · até {ate.strftime('%d/%m')}", "warning"
+    if ate:
+        return f"Até {ate.strftime('%d/%m')}", "warning"
+    if passo:
+        return f"Esperando {passo.lower()}", "warning"
     if demanda.aguardando_descricao:
         return f"Aguardando {demanda.aguardando_descricao}", "warning"
     if demanda.aguardando_tipo:
         return f"Aguardando {demanda.get_aguardando_tipo_display().lower()}", "warning"
     return demanda.get_status_display(), TOM_POR_STATUS.get(demanda.status, "secondary")
+
+
+def _passo_para_exibir(demanda) -> str:
+    """O próximo passo como a lista e o detalhe o mostram.
+
+    "Esperando orçamento · até 06/01" quando há passo e data; "Até 06/01"
+    quando só há data; "Sem prazo" quando não há nem um nem outro.
+    """
+    ate = demanda.proximo_passo_ate
+    passo = (demanda.proximo_passo or "").strip()
+    if passo and ate:
+        return f"Esperando {passo.lower()} · até {ate.strftime('%d/%m')}"
+    if ate:
+        return f"Até {ate.strftime('%d/%m')}"
+    if passo:
+        return f"Esperando {passo.lower()}"
+    return "Sem prazo"
 
 
 def _prazo_da_sintese(prazo, leitura) -> str:
@@ -4673,7 +4755,9 @@ def _demanda_para_tela(demanda, usuario=None, *, para_comprar=False):
     comum não paga por três consultas que não usa.
     """
     hoje = timezone.localdate()
-    situacao, tom = _situacao_do_prazo(demanda.prazo, demanda.esta_encerrada, hoje)
+    situacao, tom = _situacao_do_prazo(
+        demanda.proximo_passo_ate, demanda.esta_encerrada, hoje
+    )
     rotulo_situacao, tom_situacao = _situacao_humana(demanda, hoje)
     sinal = _sinal_do_acompanhamento(demanda)
     # O chip já diz "Aguardando fornecedor": o mesmo texto embaixo só repete.
@@ -4716,7 +4800,7 @@ def _demanda_para_tela(demanda, usuario=None, *, para_comprar=False):
         "email_natureza": email["email_natureza"],
         "condominio": demanda.condominio.nome,
         "responsavel": _nome_de(demanda.responsavel),
-        "prazo": _prazo_por_extenso(demanda.prazo),
+        "prazo": _passo_para_exibir(demanda),
         "prazo_situacao": situacao,
         "prazo_tom": tom,
         # O que merece parada no olho: prazo vencido ou vencendo hoje. O resto
@@ -5601,13 +5685,32 @@ def _proposta_de_acompanhamento(
     """Combina o que o relato sustenta com as correções explícitas da pessoa."""
     proposta = dict(leitura.acompanhamento_proposto())
     if enviado:
+        enviados = formulario_acompanhamento.data
         for campo, valor in formulario_acompanhamento.cleaned_data.items():
+            # Só o que a tela perguntou pode mudar: um campo ausente do envio não
+            # é uma decisão de limpá-lo.
+            if campo not in enviados:
+                continue
             atual = getattr(demanda, campo)
             if campo == "responsavel_acompanhamento":
                 atual = getattr(atual, "pk", None)
                 valor = getattr(valor, "pk", None)
             if valor != atual:
                 proposta[campo] = formulario_acompanhamento.cleaned_data[campo]
+        # A data do próximo passo vencida é reafirmada mesmo sem troca: o
+        # domínio registra "Data vencida mantida", e a demanda para de mentir.
+        if (
+            demanda.proximo_passo_ate
+            and demanda.proximo_passo_ate < timezone.localdate()
+            and "proximo_passo_ate" in enviados
+            and "proximo_passo_ate" not in proposta
+        ):
+            proposta["proximo_passo_ate"] = formulario_acompanhamento.cleaned_data.get(
+                "proximo_passo_ate"
+            )
+            proposta["proximo_passo"] = (
+                formulario_acompanhamento.cleaned_data.get("proximo_passo") or ""
+            )
     return proposta
 
 
@@ -5621,6 +5724,8 @@ def _resumo_acompanhamento_para_tela(demanda, proposta):
         "previsao": "Previsão",
         "impedimento": "Impedimento",
         "responsavel_acompanhamento": "Quem acompanha",
+        "proximo_passo": "Esperando",
+        "proximo_passo_ate": "Até quando",
     }
     tipos_aguardados = dict(AguardandoTipo.choices)
     linhas = []
@@ -5629,11 +5734,18 @@ def _resumo_acompanhamento_para_tela(demanda, proposta):
         atual_comparavel = getattr(atual, "pk", atual)
         valor_comparavel = getattr(valor, "pk", valor)
         if atual_comparavel == valor_comparavel:
+            # A data vencida reafirmada não muda, mas é uma decisão: aparece.
+            if (
+                campo == "proximo_passo_ate"
+                and atual
+                and atual < timezone.localdate()
+            ):
+                linhas.append({"rotulo": rotulos[campo], "valor": "Data vencida mantida"})
             continue
 
         if campo == "aguardando_tipo":
             exibicao = tipos_aguardados.get(valor, valor) if valor else "Remover definição"
-        elif campo in {"prazo_proxima_acao", "previsao"}:
+        elif campo in {"prazo_proxima_acao", "previsao", "proximo_passo_ate"}:
             exibicao = valor.strftime("%d/%m/%Y") if valor else "Remover data"
         elif campo == "responsavel_acompanhamento":
             exibicao = str(valor) if valor else "Remover definição"

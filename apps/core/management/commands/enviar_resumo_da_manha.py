@@ -10,6 +10,7 @@ condomínios ativos.
 """
 from django.core.management.base import BaseCommand
 
+from apps.core.automacoes import registrar_execucao
 from apps.core.resumo_da_manha import (
     condominios_por_referencia,
     destinatarios_do_resumo,
@@ -35,27 +36,31 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **opcoes):
-        simular = opcoes["simular"]
-        condominios = condominios_por_referencia(opcoes.get("condominio"))
-        if not condominios.exists():
-            self.stderr.write("Nenhum condomínio encontrado para o resumo.")
-            return
+        with registrar_execucao("enviar_resumo_da_manha") as situacao:
+            simular = opcoes["simular"]
+            condominios = condominios_por_referencia(opcoes.get("condominio"))
+            if not condominios.exists():
+                self.stderr.write("Nenhum condomínio encontrado para o resumo.")
+                return
 
-        for condominio in condominios:
-            if simular:
-                resumo = montar_resumo(condominio)
-                self.stdout.write(f"[{condominio.nome}] {resumo.assunto}")
-                self.stdout.write(texto_do_resumo(resumo))
-                continue
+            enviados_no_total = 0
+            for condominio in condominios:
+                if simular:
+                    resumo = montar_resumo(condominio)
+                    self.stdout.write(f"[{condominio.nome}] {resumo.assunto}")
+                    self.stdout.write(texto_do_resumo(resumo))
+                    continue
 
-            destinatarios = destinatarios_do_resumo(condominio)
-            if not destinatarios:
+                destinatarios = destinatarios_do_resumo(condominio)
+                if not destinatarios:
+                    self.stdout.write(
+                        f"{condominio.nome}: sem destinatários; nada enviado."
+                    )
+                    continue
+
+                enviados = enviar_resumo_da_manha(condominio)
+                enviados_no_total += enviados
                 self.stdout.write(
-                    f"{condominio.nome}: sem destinatários; nada enviado."
+                    f"{condominio.nome}: resumo enviado a {enviados} destinatário(s)."
                 )
-                continue
-
-            enviados = enviar_resumo_da_manha(condominio)
-            self.stdout.write(
-                f"{condominio.nome}: resumo enviado a {enviados} destinatário(s)."
-            )
+            situacao.itens = enviados_no_total

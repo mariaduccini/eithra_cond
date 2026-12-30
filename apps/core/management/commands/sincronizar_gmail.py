@@ -43,6 +43,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from apps.condominios.models import Condominio
 from apps.core import caixa_entrada, gmail
+from apps.core.automacoes import registrar_execucao
 from apps.core.constants import OrigemImportacaoHistorica
 from apps.core.gmail import (
     GmailCredencialInvalida,
@@ -134,28 +135,33 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **opcoes):
-        # O interruptor vem antes de tudo: com a integração desligada a execução
-        # não faz nada, avisa e termina — sem consultar credencial, sem tocar a
-        # rede e sem criar lote. É um no-op deliberado, não uma falha.
-        if not gmail.ativo():
-            logger.warning(AVISO_GMAIL_DESLIGADO)
-            self.stdout.write(self.style.WARNING(AVISO_GMAIL_DESLIGADO))
-            return
+        with registrar_execucao("sincronizar_gmail") as situacao:
+            # O interruptor vem antes de tudo: com a integração desligada a execução
+            # não faz nada, avisa e termina — sem consultar credencial, sem tocar a
+            # rede e sem criar lote. É um no-op deliberado, não uma falha.
+            if not gmail.ativo():
+                logger.warning(AVISO_GMAIL_DESLIGADO)
+                self.stdout.write(self.style.WARNING(AVISO_GMAIL_DESLIGADO))
+                return
 
-        if not gmail.configurado():
-            raise CommandError(
-                "O acesso ao Gmail não está configurado neste ambiente. "
-                "Defina as variáveis EITHRA_GMAIL_* antes de sincronizar."
+            if not gmail.configurado():
+                raise CommandError(
+                    "O acesso ao Gmail não está configurado neste ambiente. "
+                    "Defina as variáveis EITHRA_GMAIL_* antes de sincronizar."
+                )
+
+            condominio = self._resolver_condominio(opcoes["condominio"])
+            consulta = _consulta_efetiva(opcoes["consulta"], opcoes["desde"])
+            limite = self._resolver_limite(opcoes["limite"], consulta=consulta)
+
+            resumo = self._ingerir(
+                condominio=condominio,
+                consulta=consulta,
+                limite=limite,
+                dry_run=opcoes["dry_run"],
             )
-
-        condominio = self._resolver_condominio(opcoes["condominio"])
-        consulta = _consulta_efetiva(opcoes["consulta"], opcoes["desde"])
-        limite = self._resolver_limite(opcoes["limite"], consulta=consulta)
-
-        resumo = self._ingerir(
-            condominio=condominio, consulta=consulta, limite=limite, dry_run=opcoes["dry_run"]
-        )
-        self._relatar(resumo)
+            situacao.itens = resumo.processadas
+            self._relatar(resumo)
 
     @staticmethod
     def _ingerir(*, condominio, consulta, limite, dry_run) -> ResumoIngestao:

@@ -38,6 +38,10 @@ def _manutencao(condominio, criado_por, **campos):
         "status": StatusManutencao.ABERTA,
         "tipo": TipoManutencao.CORRETIVA,
     }
+    # A data prevista e a data do próximo passo são a mesma data: a criação
+    # pergunta só a primeira, e ela espelha a segunda.
+    if "data_prevista" in campos:
+        campos.setdefault("proximo_passo_ate", campos["data_prevista"])
     base.update(campos)
     return Manutencao.objects.create(
         condominio=condominio, criado_por=criado_por, **base

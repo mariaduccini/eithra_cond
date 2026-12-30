@@ -525,7 +525,16 @@
                 </div>
               </div>
 
-              <div class="row g-3">
+              <div class="row g-3 mb-6">
+                <div class="col-12 col-sm-6">
+                  <label class="form-label" for="{{ formulario_manutencao.proximo_passo.id_for_label }}">
+                    {{ formulario_manutencao.proximo_passo.label }}
+                  </label>
+                  {{ formulario_manutencao.proximo_passo }}
+                  {% for erro in formulario_manutencao.proximo_passo.errors %}
+                    <div class="text-danger small mt-1">{{ erro }}</div>
+                  {% endfor %}
+                </div>
                 <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.data_prevista.id_for_label }}">
                     {{ formulario_manutencao.data_prevista.label }}<span class="eithra-leitura-ponto" data-eithra-leitura-ponto="data_prevista" title="Lido da sua fala" hidden></span>
@@ -535,6 +544,9 @@
                     <div class="text-danger small mt-1">{{ erro }}</div>
                   {% endfor %}
                 </div>
+              </div>
+
+              <div class="row g-3">
                 <div class="col-12 col-sm-6">
                   <label class="form-label" for="{{ formulario_manutencao.custo_previsto.id_for_label }}">
                     {{ formulario_manutencao.custo_previsto.label }}<span class="eithra-leitura-ponto" data-eithra-leitura-ponto="custo_previsto" title="Lido da sua fala" hidden></span>

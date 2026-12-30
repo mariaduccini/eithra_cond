@@ -245,6 +245,7 @@ def criar_demanda(
         prioridade=prioridade,
         responsavel=responsavel,
         prazo=prazo,
+        proximo_passo_ate=prazo,
         local=local,
         local_contexto=_texto(local_contexto),
         equipamento=equipamento,
@@ -392,6 +393,7 @@ def editar_demanda(
     responsavel=None,
     solicitante=_NAO_INFORMADO,
     prazo=None,
+    proximo_passo=_NAO_INFORMADO,
     local=None,
     local_contexto=None,
     equipamento=_NAO_INFORMADO,
@@ -631,7 +633,9 @@ def editar_demanda(
         demanda.responsavel = responsavel
         campos.append("responsavel")
 
-    if prazo != demanda.prazo:
+    # A data que a tela pergunta é a do próximo passo. O prazo antigo continua
+    # guardado, mas espelha essa data: uma data só, dois nomes, sem divergir.
+    if prazo != demanda.proximo_passo_ate:
         _registrar(
             demanda,
             usuario,
@@ -641,7 +645,23 @@ def editar_demanda(
             novos={"prazo": prazo.isoformat() if prazo else None},
         )
         demanda.prazo = prazo
-        campos.append("prazo")
+        demanda.proximo_passo_ate = prazo
+        campos.extend(["prazo", "proximo_passo_ate"])
+
+    if proximo_passo is not _NAO_INFORMADO:
+        novo_passo = _texto(proximo_passo)
+        if novo_passo != demanda.proximo_passo:
+            _registrar(
+                demanda,
+                usuario,
+                TipoEventoDemanda.ACOMPANHAMENTO,
+                f"Esperando: {demanda.proximo_passo or 'nada definido'} → "
+                f"{novo_passo or 'nada definido'}",
+                anteriores={"proximo_passo": demanda.proximo_passo or None},
+                novos={"proximo_passo": novo_passo or None},
+            )
+            demanda.proximo_passo = novo_passo
+            campos.append("proximo_passo")
 
     if e_compra is not _NAO_INFORMADO:
         novo = bool(e_compra)
@@ -1076,6 +1096,7 @@ def atualizar_acompanhamento(
     Devolve o evento produzido, ou ``None`` quando nada mudou.
     """
     anteriores, novos, frases = {}, {}, []
+    campos_tocados = []
 
     for campo in CAMPOS_DO_ACOMPANHAMENTO:
         if campo not in mudancas:
@@ -1092,11 +1113,38 @@ def atualizar_acompanhamento(
         anteriores[campo] = _guardado_do_acompanhamento(campo, atual)
         novos[campo] = _guardado_do_acompanhamento(campo, novo)
         setattr(demanda, campo, novo)
+        campos_tocados.append(campo)
+
+    # O próximo passo é lido em par: o nome da espera e a data andam juntos, e a
+    # data espelha o prazo antigo, que segue guardado como estava. Só o que mudou
+    # vira evento; reafirmar uma data já vencida também é uma decisão.
+    if "proximo_passo" in mudancas or "proximo_passo_ate" in mudancas:
+        passo_novo = _texto(mudancas.get("proximo_passo", demanda.proximo_passo))
+        ate_novo = mudancas.get("proximo_passo_ate", demanda.proximo_passo_ate) or None
+        if passo_novo != demanda.proximo_passo or ate_novo != demanda.proximo_passo_ate:
+            frases.append(
+                _frase_do_passo(
+                    demanda.proximo_passo,
+                    demanda.proximo_passo_ate,
+                    passo_novo,
+                    ate_novo,
+                )
+            )
+            anteriores["proximo_passo"] = demanda.proximo_passo or None
+            anteriores["proximo_passo_ate"] = _iso(demanda.proximo_passo_ate)
+            novos["proximo_passo"] = passo_novo or None
+            novos["proximo_passo_ate"] = _iso(ate_novo)
+            demanda.proximo_passo = passo_novo
+            demanda.proximo_passo_ate = ate_novo
+            demanda.prazo = ate_novo
+            campos_tocados.extend(["proximo_passo", "proximo_passo_ate", "prazo"])
+        elif ate_novo is not None and ate_novo < timezone.localdate():
+            frases.append("Data vencida mantida")
 
     if not frases:
         return None
 
-    demanda.save(update_fields=[*anteriores, "atualizado_em"])
+    demanda.save(update_fields=[*campos_tocados, "atualizado_em"])
     return _registrar(
         demanda,
         usuario,
@@ -1105,6 +1153,32 @@ def atualizar_acompanhamento(
         anteriores=anteriores,
         novos=novos,
     )
+
+
+def _iso(valor) -> str | None:
+    """A data como ela vai para o histórico, ou a ausência dela."""
+    return valor.isoformat() if valor else None
+
+
+def _frase_do_passo(passo_antes, ate_antes, passo_depois, ate_depois) -> str:
+    """A frase do próximo passo, lida em par: passo e data juntos.
+
+    Ex.: "Agora esperando orçamento até 06/01 (antes: retirada até 29/12)".
+    """
+    depois = _passo_por_extenso(passo_depois, ate_depois)
+    if passo_antes or ate_antes:
+        antes = _passo_por_extenso(passo_antes, ate_antes, com_verbo=False)
+        return f"Agora {depois} (antes: {antes})"
+    return f"Agora {depois}"
+
+
+def _passo_por_extenso(passo, ate, *, com_verbo: bool = True) -> str:
+    """O próximo passo em uma expressão curta: "esperando peça até 06/01"."""
+    data = ate.strftime("%d/%m") if ate else "sem data"
+    if passo:
+        prefixo = "esperando " if com_verbo else ""
+        return f"{prefixo}{passo.lower()} até {data}"
+    return f"até {data}"
 
 
 def _normalizar_do_acompanhamento(campo: str, valor):

@@ -35,13 +35,20 @@ HOJE = date(2026, 11, 3)
 
 
 def _manutencao(condominio, criado_por, **campos):
-    """Uma manutenção do condomínio, com o que o teste quiser trocar."""
+    """Uma manutenção do condomínio, com o que o teste quiser trocar.
+
+    A atenção lê a data do próximo passo. Quando o teste fala só de
+    ``data_prevista``, o próximo passo recebe a mesma data — no domínio elas
+    andam espelhadas, e aqui não é diferente.
+    """
     base = {
         "titulo": "Serviço de teste",
         "status": StatusManutencao.ABERTA,
         "tipo": TipoManutencao.CORRETIVA,
-        "data_prevista": HOJE,
+        "proximo_passo_ate": HOJE,
     }
+    if "data_prevista" in campos:
+        campos.setdefault("proximo_passo_ate", campos["data_prevista"])
     base.update(campos)
     return Manutencao.objects.create(
         condominio=condominio, criado_por=criado_por, **base

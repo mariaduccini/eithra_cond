@@ -24,6 +24,11 @@
         </div>
       {% endif %}
       {% include "pages/cadastros/_seletor_condominio.html" %}
+      {% if pode_ver_automacoes %}
+        <a class="btn btn-label-secondary btn-sm" href="{% url 'core:automacoes' %}{% if condominio_atual %}?condominio={{ condominio_atual.pk }}{% endif %}">
+          <i class="bx bx-cog me-1" aria-hidden="true"></i>Automações
+        </a>
+      {% endif %}
     </div>
   </div>
 

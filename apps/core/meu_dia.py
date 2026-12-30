@@ -288,7 +288,7 @@ def _das_manutencoes(usuario, condominio, hoje) -> list[ItemDoMeuDia]:
                 TIPO_MANUTENCAO,
                 manutencao.titulo,
                 manutencao.local.nome if manutencao.local_id else "",
-                manutencao.data_prevista or hoje,
+                manutencao.proximo_passo_ate or hoje,
                 hoje,
                 reverse("manutencoes:detalhe", args=[manutencao.pk]),
             )
@@ -310,7 +310,7 @@ def _das_demandas(usuario, condominio, hoje, incluir_registradas=False) -> list[
     # A demanda só entra no "meu dia" quando o prazo já chegou — com uma exceção:
     # a que a própria operação registrou entra desde o registro, porque é ela
     # quem a conduz e não há prazo a esperar.
-    prazo = Q(prazo_proxima_acao__lte=hoje) | Q(prazo__lte=hoje)
+    prazo = Q(prazo_proxima_acao__lte=hoje) | Q(proximo_passo_ate__lte=hoje)
     if incluir_registradas:
         pessoas |= Q(criado_por=usuario)
         prazo |= Q(criado_por=usuario)
@@ -326,7 +326,7 @@ def _das_demandas(usuario, condominio, hoje, incluir_registradas=False) -> list[
     for demanda in demandas:
         datas = [
             data
-            for data in (demanda.prazo_proxima_acao, demanda.prazo)
+            for data in (demanda.prazo_proxima_acao, demanda.proximo_passo_ate)
             if data is not None
         ]
         referencia = min(datas) if datas else hoje

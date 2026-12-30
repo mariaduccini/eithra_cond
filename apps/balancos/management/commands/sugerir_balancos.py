@@ -30,6 +30,7 @@ from apps.balancos import classificacao, correcoes
 from apps.balancos.categorias import CategoriaEithra
 from apps.balancos.constants import StatusBalanco
 from apps.balancos.models import BalancoMensal
+from apps.core.automacoes import registrar_execucao
 
 SISTEMA_CLASSIFICAR = (
     "Você classifica despesas de condomínio em uma lista fechada de categorias. "
@@ -176,56 +177,59 @@ class Command(BaseCommand):
     def handle(self, *args, **opcoes):
         from apps.core import llm
 
-        alvo = opcoes.get("condominio")
-        balancos = BalancoMensal.objects.select_related("condominio").filter(
-            status=StatusBalanco.VALIDADO
-        )
-        if alvo:
-            balancos = balancos.filter(condominio_id=alvo)
-        balancos = balancos.order_by("condominio__nome", "competencia")
-
-        if not self._modelo():
-            self.stdout.write(
-                "A IA local não está configurada (EITHRA_INSPETOR_MODEL): nada a sugerir."
+        with registrar_execucao("sugerir_balancos") as situacao:
+            alvo = opcoes.get("condominio")
+            balancos = BalancoMensal.objects.select_related("condominio").filter(
+                status=StatusBalanco.VALIDADO
             )
-            return
+            if alvo:
+                balancos = balancos.filter(condominio_id=alvo)
+            balancos = balancos.order_by("condominio__nome", "competencia")
 
-        sugestoes_gravadas = 0
-        resumos_gravados = 0
-        for balanco in balancos:
-            validado = balanco.dados_validados or {}
-            leitura = validado.get("leitura") or {}
+            if not self._modelo():
+                self.stdout.write(
+                    "A IA local não está configurada (EITHRA_INSPETOR_MODEL): "
+                    "nada a sugerir."
+                )
+                return
 
-            sugestoes = self._sugerir(leitura, llm=llm)
-            resumo = self._resumir(leitura, llm=llm)
+            sugestoes_gravadas = 0
+            resumos_gravados = 0
+            for balanco in balancos:
+                validado = balanco.dados_validados or {}
+                leitura = validado.get("leitura") or {}
 
-            if not sugestoes and not resumo:
-                continue
+                sugestoes = self._sugerir(leitura, llm=llm)
+                resumo = self._resumir(leitura, llm=llm)
 
+                if not sugestoes and not resumo:
+                    continue
+
+                self.stdout.write(
+                    f"{balanco.condominio.nome} — "
+                    f"{balanco.competencia:%m/%Y}: "
+                    f"{len(sugestoes)} sugestão(ões), "
+                    f"resumo {'gravado' if resumo else 'não escrito'}."
+                )
+
+                with transaction.atomic():
+                    if sugestoes:
+                        leitura["sugestoes_ia"] = {
+                            **(leitura.get("sugestoes_ia") or {}),
+                            **sugestoes,
+                        }
+                        sugestoes_gravadas += len(sugestoes)
+                    if resumo:
+                        leitura["resumo_ia"] = resumo
+                        resumos_gravados += 1
+                    balanco.dados_validados["leitura"] = leitura
+                    balanco.save(update_fields=["dados_validados", "atualizado_em"])
+
+            situacao.itens = sugestoes_gravadas + resumos_gravados
             self.stdout.write(
-                f"{balanco.condominio.nome} — "
-                f"{balanco.competencia:%m/%Y}: "
-                f"{len(sugestoes)} sugestão(ões), "
-                f"resumo {'gravado' if resumo else 'não escrito'}."
+                f"\n{sugestoes_gravadas} sugestão(ões) e {resumos_gravados} resumo(s) "
+                "prontos para o toque da gestão."
             )
-
-            with transaction.atomic():
-                if sugestoes:
-                    leitura["sugestoes_ia"] = {
-                        **(leitura.get("sugestoes_ia") or {}),
-                        **sugestoes,
-                    }
-                    sugestoes_gravadas += len(sugestoes)
-                if resumo:
-                    leitura["resumo_ia"] = resumo
-                    resumos_gravados += 1
-                balanco.dados_validados["leitura"] = leitura
-                balanco.save(update_fields=["dados_validados", "atualizado_em"])
-
-        self.stdout.write(
-            f"\n{sugestoes_gravadas} sugestão(ões) e {resumos_gravados} resumo(s) "
-            "prontos para o toque da gestão."
-        )
 
     def _sugerir(self, leitura: dict, *, llm) -> dict:
         linhas = linhas_para_ia(leitura)

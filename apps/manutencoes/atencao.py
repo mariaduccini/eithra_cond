@@ -166,7 +166,7 @@ class AtencaoManutencao:
         return f"Atrasada há {dias} {rotulo} · execução não registrada"
 
     def _data_prevista_formatada(self) -> str:
-        return self.manutencao.data_prevista.strftime("%d/%m/%Y")
+        return self.manutencao.proximo_passo_ate.strftime("%d/%m/%Y")
 
 
 @dataclass(frozen=True)
@@ -274,7 +274,7 @@ def _atencao_da_manutencao(manutencao, *, hoje, dias_antecedencia):
     secundários — sem responsável, execução não registrada — compõem a mesma
     atenção em vez de gerar avisos paralelos.
     """
-    prevista = manutencao.data_prevista
+    prevista = manutencao.proximo_passo_ate
     executada = manutencao.data_execucao is not None
     sem_responsavel = manutencao.responsavel_id is None
     conferencia = manutencao.status_conferencia

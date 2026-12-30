@@ -607,7 +607,7 @@ def _ultimas_manutencoes(condominio, termo):
     for manutencao in consulta:
         if not _combina(termo, manutencao.titulo, _nome(manutencao.local), _nome(manutencao.equipamento)):
             continue
-        quando = manutencao.data_conclusao or manutencao.data_execucao or manutencao.data_prevista
+        quando = manutencao.data_conclusao or manutencao.data_execucao or manutencao.proximo_passo_ate
         candidatos.append(
             (
                 quando,

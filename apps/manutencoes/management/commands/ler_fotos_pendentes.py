@@ -13,6 +13,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.core.management.base import BaseCommand
 
 from apps.core import leitura_foto
+from apps.core.automacoes import registrar_execucao
 from apps.core.storage import ErroDeStorage
 from apps.demandas import evidencias as evidencias_de_demanda
 from apps.demandas.models import EvidenciaDemanda
@@ -34,15 +35,19 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         from apps.governanca.importacao import ia_ligada
 
-        base_url = getattr(settings, "EITHRA_INSPETOR_BASE_URL", "")
-        modelo = str(getattr(settings, "EITHRA_INSPETOR_MODEL", "") or "").strip()
-        if not ia_ligada(base_url, modelo):
-            self.stdout.write("IA local não configurada: nada a ler.")
-            return
+        with registrar_execucao("ler_fotos_pendentes") as situacao:
+            base_url = getattr(settings, "EITHRA_INSPETOR_BASE_URL", "")
+            modelo = str(
+                getattr(settings, "EITHRA_INSPETOR_MODEL", "") or ""
+            ).strip()
+            if not ia_ligada(base_url, modelo):
+                self.stdout.write("IA local não configurada: nada a ler.")
+                return
 
-        limite = max(1, int(options["limite"]))
-        lidas = self._ler_manutencoes(limite) + self._ler_demandas(limite)
-        self.stdout.write(f"Fotos lidas: {lidas}.")
+            limite = max(1, int(options["limite"]))
+            lidas = self._ler_manutencoes(limite) + self._ler_demandas(limite)
+            situacao.itens = lidas
+            self.stdout.write(f"Fotos lidas: {lidas}.")
 
     def _ler_manutencoes(self, limite: int) -> int:
         pendentes = list(

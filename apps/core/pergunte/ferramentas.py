@@ -329,7 +329,7 @@ def manutencoes(condominio, *, texto="", equipamento="", local="") -> dict:
     consulta = (
         Manutencao.objects.do_condominio(condominio)
         .select_related("local", "equipamento", "fornecedor")
-        .order_by("-data_execucao", "-data_prevista")[:LIMITE_CANDIDATOS]
+        .order_by("-data_execucao", "-proximo_passo_ate")[:LIMITE_CANDIDATOS]
     )
     for manutencao in consulta:
         nome_local = _nome(manutencao.local)
@@ -348,7 +348,7 @@ def manutencoes(condominio, *, texto="", equipamento="", local="") -> dict:
         if local and not _casa(grupo_local, nome_local):
             continue
         achados += 1
-        quando = manutencao.data_execucao or manutencao.data_conclusao or manutencao.data_prevista
+        quando = manutencao.data_execucao or manutencao.data_conclusao or manutencao.proximo_passo_ate
         custo = manutencao.custo_real if manutencao.custo_real is not None else manutencao.custo_previsto
         itens.append(
             {
@@ -381,7 +381,7 @@ def demandas(condominio, *, texto="", situacao="") -> dict:
     situacao = _texto(situacao)
     if situacao in dict(StatusDemanda.choices):
         consulta = consulta.filter(status=situacao)
-    consulta = consulta.order_by("prazo", "-criado_em")[:LIMITE_CANDIDATOS]
+    consulta = consulta.order_by("proximo_passo_ate", "-criado_em")[:LIMITE_CANDIDATOS]
 
     itens = []
     achados = 0
@@ -396,7 +396,7 @@ def demandas(condominio, *, texto="", situacao="") -> dict:
                 "texto": (
                     f"{demanda.titulo} · {local or 'sem local'} · "
                     f"{demanda.get_status_display()} · "
-                    f"{'prazo ' + _data(demanda.prazo) if demanda.prazo else 'sem prazo'}{plano}"
+                    f"{'prazo ' + _data(demanda.proximo_passo_ate) if demanda.proximo_passo_ate else 'sem prazo'}{plano}"
                 ),
                 "url": reverse("demandas:detalhe", kwargs={"pk": demanda.pk}),
             }

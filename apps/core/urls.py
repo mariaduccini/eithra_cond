@@ -16,6 +16,9 @@ urlpatterns = [
     # e-mail: o mesmo conteúdo, lido pela mesma regra.
     path("meu-dia/resumo/", views.resumo_da_manha, name="resumo_da_manha"),
     path("predio/", views.predio, name="predio"),
+    # O estado das tarefas agendadas: a síndica confere se o sistema está
+    # rodando. Só a gestão do condomínio entra.
+    path("predio/automacoes/", views.automacoes, name="automacoes"),
     # A pergunta em voz ou texto, respondida pelas consultas do próprio sistema —
     # a IA local só escolhe qual consulta roda. A fala é transcrita pela mesma
     # porta de áudio das outras telas.

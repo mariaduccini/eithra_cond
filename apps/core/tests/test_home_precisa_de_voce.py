@@ -42,6 +42,10 @@ class BaseDaHomePrecisaTests(TestCase):
 
     def _demanda(self, **campos):
         base = {"titulo": "Demanda de teste", "status": StatusDemanda.ABERTA}
+        # O prazo e a data do próximo passo são a mesma data: a criação pergunta
+        # só a primeira, e ela espelha a segunda.
+        if "prazo" in campos:
+            campos.setdefault("proximo_passo_ate", campos["prazo"])
         base.update(campos)
         return Demanda.objects.create(
             condominio=self.condominio, criado_por=self.gestao, **base

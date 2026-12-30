@@ -52,6 +52,10 @@ class BaseDoPrecisaTests(TestCase):
 
     def _demanda(self, **campos):
         base = {"titulo": "Demanda de teste", "status": StatusDemanda.ABERTA}
+        # O prazo e a data do próximo passo são a mesma data: a criação pergunta
+        # só a primeira, e ela espelha a segunda.
+        if "prazo" in campos:
+            campos.setdefault("proximo_passo_ate", campos["prazo"])
         base.update(campos)
         return Demanda.objects.create(
             condominio=self.condominio, criado_por=self.gestao, **base
@@ -63,6 +67,10 @@ class BaseDoPrecisaTests(TestCase):
             "status": StatusManutencao.ABERTA,
             "tipo": TipoManutencao.CORRETIVA,
         }
+        # A data prevista e a data do próximo passo são a mesma data: a criação
+        # pergunta só a primeira, e ela espelha a segunda.
+        if "data_prevista" in campos:
+            campos.setdefault("proximo_passo_ate", campos["data_prevista"])
         base.update(campos)
         return Manutencao.objects.create(
             condominio=self.condominio, criado_por=self.gestao, **base

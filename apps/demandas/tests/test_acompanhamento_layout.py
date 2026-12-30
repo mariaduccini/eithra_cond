@@ -81,10 +81,12 @@ class ModalDeAcompanhamentoTests(TestCase):
         """Uma coluna no celular, duas no desktop — o par vem do próprio tema."""
         janela = self._janela()
         self.assertIn("row g-3", janela)
-        self.assertEqual(janela.count("col-12 col-lg-6"), 8)
+        # Dez campos: os oito do acompanhamento e o par do próximo passo, que
+        # viaja em "Esperando" e "Até quando".
+        self.assertEqual(janela.count("col-12 col-lg-6"), 10)
         # O respiro entre os campos vem do vão da grade, não de margem em cada um.
         self.assertNotIn("mb-6", janela)
-        self.assertEqual(janela.count("mb-0"), 11)
+        self.assertEqual(janela.count("mb-0"), 13)
 
     def test_a_janela_nao_cria_card_interno(self):
         janela = self._janela()
