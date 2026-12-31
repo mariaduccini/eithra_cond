@@ -40,8 +40,19 @@ LEITURA_VALIDA = {
 }
 
 
+@override_settings(
+    EITHRA_INSPETOR_BASE_URL="http://127.0.0.1:11434/v1",
+    EITHRA_INSPETOR_MODEL="modelo-de-teste",
+    EITHRA_INSPETOR_API_KEY="",
+)
 class BaseDoAnexoGuiado(TestCase):
-    """Uma gestão ligada ao condomínio e um storage em memória no lugar do bucket."""
+    """Uma gestão ligada ao condomínio e um storage em memória no lugar do bucket.
+
+    O endereço do Inspetor aponta para a própria máquina — sem IA de verdade —
+    porque a configuração de teste zera o endereço real. O cliente da IA é
+    trocado por um simulado em cada teste, então nenhuma chamada de rede
+    acontece; o que se prende é o que as Manutenções fazem com a resposta.
+    """
 
     def setUp(self):
         self.condominio = criar_condominio("Alpha")

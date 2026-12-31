@@ -359,9 +359,14 @@ class MenuContextualTests(BaseTelasTests):
     """
 
     def _menu(self, usuario):
-        """Devolve os rótulos do menu como a pessoa os vê."""
+        """Devolve os rótulos do menu como a pessoa os vê.
+
+        Quem só opera a portaria não vê a home: o sistema abre direto na tela da
+        portaria. Seguir o desvio devolve o menu desta tela — o que a pessoa tem
+        de fato, e não a navegação da home que ela nunca alcança.
+        """
         self.client.force_login(usuario)
-        resposta = self.client.get(reverse("core:home"))
+        resposta = self.client.get(reverse("core:home"), follow=True)
         return [item["label"] for item in resposta.context["navigation"]]
 
     def test_aparece_para_sindica(self):
